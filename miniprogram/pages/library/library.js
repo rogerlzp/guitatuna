@@ -1,16 +1,46 @@
-const { evaluateChordMatch } = require("../../core/score-engine.js");
+const { evaluateChordMatch, parsePastedWebTabToSong } = require("../../core/score-engine.js");
 
 const app = getApp();
 
 Page({
   data: {
     keyword: "",
+    catFilter: "全部",
+    categories: [
+      "全部",
+      "华语流行",
+      "城市民谣",
+      "华语摇滚",
+      "欧美经典",
+      "经典金曲",
+      "动漫影视",
+      "古典指弹",
+      "尤克里里专区",
+      "我的导入",
+    ],
     instFilter: "all",
     noBarreOnly: false,
-    commonFilterChords: ["C", "G", "Am", "Em", "Fmaj7", "D", "Dm", "E7", "B7"],
+    commonFilterChords: ["C", "G", "Am", "Em", "Fmaj7", "D", "Dm", "Cadd9", "Em7"],
     selectedChords: [],
     selectedChordMap: {},
     filteredSongs: [],
+
+    showImportModal: false,
+    impTitle: "",
+    impArtist: "",
+    impText: "",
+  },
+
+  onLoad() {
+    try {
+      const userImported = wx.getStorageSync("gt_user_imported_songs") || [];
+      if (Array.isArray(userImported) && userImported.length) {
+        const existingIds = new Set((app.globalData.catalog.songs || []).map((s) => s.id));
+        userImported.forEach((u) => {
+          if (!existingIds.has(u.id)) app.globalData.catalog.songs.unshift(u);
+        });
+      }
+    } catch (e) {}
   },
 
   onShow() {
@@ -19,6 +49,10 @@ Page({
 
   onKeywordInput(e) {
     this.setData({ keyword: e.detail.value || "" }, () => this.applyFilters());
+  },
+
+  setCatFilter(e) {
+    this.setData({ catFilter: e.currentTarget.dataset.cat }, () => this.applyFilters());
   },
 
   setInstFilter(e) {
@@ -54,16 +88,18 @@ Page({
   applyFilters() {
     const allSongs = app.globalData.catalog.songs || [];
     const kw = this.data.keyword.trim().toLowerCase();
+    const cat = this.data.catFilter;
     const inst = this.data.instFilter;
     const noBarre = this.data.noBarreOnly;
     const known = this.data.selectedChords;
 
     let result = allSongs
       .filter((s) => {
+        if (cat !== "全部" && s.category !== cat) return false;
         if (inst !== "all" && s.instrument !== inst) return false;
         if (noBarre && s.has_barre && (!s.simplified_chords || !s.simplified_chords.length)) return false;
         if (kw) {
-          const hay = `${s.title} ${s.artist} ${(s.tags || []).join(" ")}`.toLowerCase();
+          const hay = `${s.title} ${s.artist} ${s.category || ""} ${(s.tags || []).join(" ")}`.toLowerCase();
           if (!hay.includes(kw)) return false;
         }
         return true;
@@ -80,7 +116,6 @@ Page({
       });
 
     if (known.length > 0) {
-      // 仅保留覆盖率 >= 50% 的曲目，并把「当前直接能弹」排在最前
       result = result
         .filter((s) => s.matchInfo.coverage >= 0.5)
         .sort((a, b) => b.matchInfo.coverage - a.matchInfo.coverage);
@@ -89,23 +124,72 @@ Page({
     this.setData({ filteredSongs: result });
   },
 
+  openImportModal() {
+    this.setData({ showImportModal: true });
+  },
+
+  closeImportModal() {
+    this.setData({ showImportModal: false });
+  },
+
+  onImpTitle(e) {
+    this.setData({ impTitle: e.detail.value });
+  },
+
+  onImpArtist(e) {
+    this.setData({ impArtist: e.detail.value });
+  },
+
+  onImpText(e) {
+    this.setData({ impText: e.detail.value });
+  },
+
+  fillSampleWebTab() {
+    this.setData({
+      impTitle: "我的自导弹唱谱 (示例)",
+      impArtist: "本地一键导谱",
+      impText:
+        "Capo: 2\n选调: G  速度: 72\nEm7      Cadd9      G          D\n把你在网上找到的双行文本吉他谱粘贴进来\nEm7      Cadd9      G          D\n系统自动对齐和弦与汉字并配好四轨伴奏",
+    });
+  },
+
+  confirmImportWebTab() {
+    if (!this.data.impText.trim()) {
+      wx.showToast({ title: "请先粘贴曲谱内容", icon: "none" });
+      return;
+    }
+    const song = parsePastedWebTabToSong(
+      this.data.impText,
+      this.data.impTitle || "我的导入新谱",
+      this.data.impArtist || "本地导入"
+    );
+    app.globalData.catalog.songs.unshift(song);
+    try {
+      const saved = wx.getStorageSync("gt_user_imported_songs") || [];
+      saved.unshift(song);
+      wx.setStorageSync("gt_user_imported_songs", saved);
+    } catch (e) {}
+
+    this.setData({ showImportModal: false, catFilter: "全部", impText: "" }, () => {
+      this.applyFilters();
+      wx.navigateTo({ url: `/pages/song/song?id=${song.id}` });
+    });
+  },
+
   onSyncFromStudio() {
     wx.showLoading({ title: "连接制谱台..." });
     app.syncCatalogFromStudio((err, data) => {
       wx.hideLoading();
       if (err) {
         wx.showToast({
-          title: "未检测到本地 8765 制谱服务，已使用内置种子库",
+          title: "当前使用内置 153 首知名金曲库",
           icon: "none",
-          duration: 2600,
+          duration: 2400,
         });
         return;
       }
       this.applyFilters();
-      wx.showToast({
-        title: `已热同步 ${data.songs.length} 首曲谱！`,
-        icon: "success",
-      });
+      wx.showToast({ title: `已热同步 ${data.songs.length} 首曲谱`, icon: "success" });
     });
   },
 

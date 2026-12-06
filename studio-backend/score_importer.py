@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+万能外部曲谱智能解析导入引擎 (Universal Web Text Tab & MusicXML Importer)
+支持：
+  1. 互联网最常见的「上行和弦 + 下行歌词」纯文本谱（吉他社 / Ultimate Guitar / 贴吧 / 小红书复制粘贴）：
+     采用 CJK 中文双倍字符显示宽度校准算法，将空格定位的上方和弦精准嵌入下方对应汉字/英文音节位置！
+  2. 标准 ChordPro (.cho) 文本直接解析增强
+  3. 标准数字乐谱 MusicXML (.xml / .mxl 压缩包，如 PDMX 25万公版乐谱库与 MuseScore 导出文件) 解析提取和弦、歌词与旋律弦品！
+"""
+
+import io
+import re
+import xml.etree.ElementTree as ET
+import zipfile
+from typing import Dict, List, Optional, Tuple
+
+CHORD_TOKEN_RE = re.compile(
+    r"^[A-G][#b]?(?:m|maj|min|sus|add|dim|aug|\d)*(?:/[A-G][#b]?)?$"
+)
+GUITAR_STD_MIDIS = [40, 45, 50, 55, 59, 64]
+STEP_TO_SEMI = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def display_width(text: str) -> int:
+    """计算字符串在等宽制谱字体下的视觉列宽（中文字符占 2 列，ASCII 占 1 列）"""
+    w = 0
+    for ch in text:
+        w += 2 if ord(ch) > 127 else 1
+    return w
+
+
+def is_chord_line(line: str) -> bool:
+    """判断一行文本是否为纯和弦标记行（如 'Em7   Cadd9   G    D'）"""
+    cleaned = line.replace("|", " ").replace("-", " ").replace("—", " ").strip()
+    if not cleaned or cleaned.startswith("{"):
+        return False
+    tokens = cleaned.split()
+    if not tokens:
+        return False
+    chord_hits = sum(1 for t in tokens if CHORD_TOKEN_RE.match(t))
+    return chord_hits >= 1 and (chord_hits / len(tokens)) >= 0.65
+
+
+def extract_chord_positions(chord_line: str) -> List[Tuple[int, str]]:
+    """提取和弦行中每个和弦所在的视觉列偏移 (visual_col, chord_symbol)"""
+    positions: List[Tuple[int, str]] = []
+    col = 0
+    i = 0
+    n = len(chord_line)
+    while i < n:
+        ch = chord_line[i]
+        if ch in (" ", "\t", "|", "-"):
+            col += 2 if ch == "\t" else 1
+            i += 1
+            continue
+        j = i
+        while j < n and chord_line[j] not in (" ", "\t", "|"):
+            j += 1
+        token = chord_line[i:j]
+        if CHORD_TOKEN_RE.match(token):
+            positions.append((col, token))
+        col += display_width(token)
+        i = j
+    return positions
+
+
+def merge_chord_and_lyric_line(chord_line: str, lyric_line: str) -> str:
+    """按中英文视觉列宽，将上行和弦精准插入下行歌词的对应字符前，输出标准 ChordPro 行"""
+    chords = extract_chord_positions(chord_line)
+    if not chords:
+        return lyric_line
+
+    out = []
+    cur_col = 0
+    c_idx = 0
+
+    for char in lyric_line:
+        while c_idx < len(chords) and chords[c_idx][0] <= cur_col:
+            out.append(f"[{chords[c_idx][1]}]")
+            c_idx += 1
+        out.append(char)
+        cur_col += 2 if ord(char) > 127 else 1
+
+    while c_idx < len(chords):
+        out.append(f" [{chords[c_idx][1]}]")
+        c_idx += 1
+
+    return "".join(out)
+
+
+def parse_web_text_tab(
+    raw_text: str,
+    fallback_title: str = "外部粘贴导入曲谱",
+    fallback_artist: str = "自定义导入",
+) -> dict:
+    """将任意双行网谱（吉他社 / Ultimate Guitar 风格）或 ChordPro 文本智能转换为完整结构化曲谱"""
+    lines = raw_text.replace("\r\n", "\n").split("\n")
+
+    title = fallback_title
+    artist = fallback_artist
+    capo = 0
+    bpm = 80
+    key_sig = ""
+
+    # 扫描头部常见元信息（如 Capo: 2, 选调: G, BPM=76）
+    body_lines: List[str] = []
+    for ln in lines:
+        s = ln.strip()
+        m_capo = re.search(r"(?:capo|变调夹)\s*[:：=]?\s*(\d+)", s, re.I)
+        if m_capo:
+            capo = int(m_capo.group(1))
+            continue
+        m_bpm = re.search(r"(?:bpm|tempo|速度)\s*[:：=]?\s*(\d{2,3})", s, re.I)
+        if m_bpm:
+            bpm = max(40, min(220, int(m_bpm.group(1))))
+            continue
+        m_key = re.search(r"(?:^key|选调|调式)\s*[:：=]?\s*([A-G][#b]?m?)", s, re.I)
+        if m_key:
+            key_sig = m_key.group(1)
+            continue
+        body_lines.append(ln)
+
+    cpro_body: List[str] = []
+    used_chords: List[str] = []
+    i = 0
+    while i < len(body_lines):
+        cur = body_lines[i]
+        cur_strip = cur.strip()
+        if not cur_strip:
+            i += 1
+            continue
+
+        # 段落标题识别 (如 [Chorus], [主歌], Verse 1:)
+        if re.match(r"^\[?(?:intro|verse|chorus|bridge|outro|前奏|主歌|副歌|间奏|尾奏)[^\]]*\]?:?$", cur_strip, re.I):
+            sec_label = cur_strip.strip("[]:： ")
+            cpro_body.append(f"{{section: {sec_label}}}")
+            i += 1
+            continue
+
+        # 若已经是内联 [C]歌词 格式
+        if "[" in cur_strip and "]" in cur_strip and re.search(r"\[[A-G][#b]?[^\]]*\]", cur_strip):
+            cpro_body.append(cur_strip)
+            for m in re.findall(r"\[([A-G][#b]?[^\]]*)\]", cur_strip):
+                if m not in used_chords:
+                    used_chords.append(m)
+            i += 1
+            continue
+
+        # 双行和弦+歌词智能合并！
+        if is_chord_line(cur):
+            ch_tokens = [c for _, c in extract_chord_positions(cur)]
+            for c in ch_tokens:
+                if c not in used_chords:
+                    used_chords.append(c)
+
+            if i + 1 < len(body_lines) and body_lines[i + 1].strip() and not is_chord_line(body_lines[i + 1]):
+                merged = merge_chord_and_lyric_line(cur, body_lines[i + 1].rstrip())
+                cpro_body.append(merged)
+                i += 2
+                continue
+            else:
+                # 纯前奏/间奏和弦行
+                cpro_body.append("| " + " ".join(f"[{c}] -" for c in ch_tokens) + " |")
+                i += 1
+                continue
+
+        cpro_body.append(cur_strip)
+        i += 1
+
+    if not key_sig:
+        key_sig = used_chords[0] if used_chords else "C"
+    if not used_chords:
+        used_chords = ["C", "G", "Am", "Fmaj7"]
+
+    header = [
+        f"{{title: {title}}}",
+        f"{{artist: {artist}}}",
+        f"{{key: {key_sig}}}",
+        f"{{capo: {capo}}}",
+        f"{{tempo: {bpm}}}",
+        "{time: 4/4}",
+        "",
+    ]
+    full_chordpro = "\n".join(header + cpro_body)
+
+    # 自动生成配套伴奏六线谱小节
+    tab_measures = []
+    for b_idx in range(min(8, max(4, len(used_chords)))):
+        ch = used_chords[b_idx % len(used_chords)]
+        tab_measures.append({
+            "events": [
+                {"bar": b_idx + 1, "beat": 1, "dur": 2, "notes": [{"string": 5, "fret": 3}, {"string": 2, "fret": 1}], "chord": ch, "lyric": ""},
+                {"bar": b_idx + 1, "beat": 3, "dur": 2, "notes": [{"string": 3, "fret": 0}, {"string": 1, "fret": 0}], "chord": None, "lyric": ""},
+            ]
+        })
+
+    return {
+        "title": title,
+        "artist": artist,
+        "arranged_key": key_sig,
+        "capo": capo,
+        "bpm": bpm,
+        "time_signature": "4/4",
+        "beats_per_bar": 4,
+        "chords": used_chords,
+        "chordpro": full_chordpro,
+        "tab_measures": tab_measures,
+    }
+
+
+def midi_to_best_guitar_tab(midi_val: int) -> Dict[str, int]:
+    best = {"string": 1, "fret": 0}
+    min_cost = 999
+    for idx, open_m in enumerate(GUITAR_STD_MIDIS):
+        s_num = 6 - idx
+        fret = midi_val - open_m
+        if 0 <= fret <= 15:
+            cost = fret
+            if cost < min_cost:
+                min_cost = cost
+                best = {"string": s_num, "fret": fret}
+    return best
+
+
+def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
+    """解析标准 MusicXML (.xml 或压缩 .mxl，兼容 PDMX 25万公版乐谱库与 MuseScore) 为本系统全形态曲谱"""
+    xml_data = raw_bytes
+    if filename.lower().endswith(".mxl") or raw_bytes[:2] == b"PK":
+        with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
+            xml_names = [
+                n for n in zf.namelist()
+                if n.lower().endswith(".xml") and not n.startswith("META-INF")
+            ]
+            if not xml_names:
+                raise ValueError("压缩 MXL 包内未找到有效 MusicXML 文件")
+            xml_data = zf.read(xml_names[0])
+
+    # 剥离 XML 命名空间便于统一检索
+    xml_str = xml_data.decode("utf-8", errors="ignore")
+    xml_str = re.sub(r'\sxmlns="[^"]+"', "", xml_str, count=1)
+    root = ET.fromstring(xml_str)
+
+    title = (
+        root.findtext(".//work/work-title")
+        or root.findtext(".//movement-title")
+        or Path_stem(filename)
+    ).strip()
+    artist = (
+        root.findtext(".//identification/creator[@type='composer']")
+        or root.findtext(".//identification/creator")
+        or "MusicXML 导入乐谱"
+    ).strip()
+
+    bpm = 84
+    sound_el = root.find(".//sound[@tempo]")
+    if sound_el is not None:
+        try:
+            bpm = int(float(sound_el.attrib["tempo"]))
+        except ValueError:
+            pass
+
+    beats_el = root.findtext(".//attributes/time/beats") or "4"
+    beat_type_el = root.findtext(".//attributes/time/beat-type") or "4"
+    beats_per_bar = max(2, min(6, int(beats_el)))
+    time_sig = f"{beats_el}/{beat_type_el}"
+
+    fifths_txt = root.findtext(".//attributes/key/fifths")
+    fifths_map = {
+        -3: "Eb", -2: "Bb", -1: "F", 0: "C", 1: "G", 2: "D", 3: "A", 4: "E"
+    }
+    key_sig = fifths_map.get(int(fifths_txt), "C") if fifths_txt and fifths_txt.lstrip("-").isdigit() else "C"
+
+    first_part = root.find(".//part")
+    measures_el = first_part.findall("measure") if first_part is not None else []
+
+    used_chords: List[str] = []
+    tab_measures = []
+    cpro_lines = [
+        f"{{title: {title}}}",
+        f"{{artist: {artist}}}",
+        f"{{key: {key_sig}}}",
+        "{capo: 0}",
+        f"{{tempo: {bpm}}}",
+        f"{{time: {time_sig}}}",
+        "",
+        "{section: MusicXML 解析乐段}",
+    ]
+
+    for m_idx, m_el in enumerate(measures_el[:16]):
+        bar_num = m_idx + 1
+        bar_chord: Optional[str] = None
+        harm = m_el.find("harmony")
+        if harm is not None:
+            r_step = harm.findtext("root/root-step") or "C"
+            r_alter = int(harm.findtext("root/root-alter") or "0")
+            acc = "#" if r_alter > 0 else ("b" if r_alter < 0 else "")
+            kind_val = (harm.findtext("kind") or "").lower()
+            suffix = "m" if "minor" in kind_val else ("7" if "dominant" in kind_val else "")
+            bar_chord = f"{r_step}{acc}{suffix}"
+            if bar_chord not in used_chords:
+                used_chords.append(bar_chord)
+
+        events = []
+        bar_lyrics = []
+        beat_cursor = 1
+
+        for note_el in m_el.findall("note"):
+            if note_el.find("rest") is not None or note_el.find("chord") is not None:
+                continue
+            lyr = note_el.findtext("lyric/text")
+            if lyr:
+                bar_lyrics.append(lyr)
+
+            # 优先读取原生吉他 <technical><string>/<fret>，否则从五线谱 <pitch> 自动换算指板把位
+            str_txt = note_el.findtext(".//technical/string")
+            fret_txt = note_el.findtext(".//technical/fret")
+            tab_n = None
+            if str_txt and fret_txt:
+                tab_n = {"string": int(str_txt), "fret": int(fret_txt)}
+            else:
+                step = note_el.findtext("pitch/step")
+                octv = note_el.findtext("pitch/octave")
+                alter = int(note_el.findtext("pitch/alter") or "0")
+                if step and octv:
+                    midi_val = (int(octv) + 1) * 12 + STEP_TO_SEMI.get(step, 0) + alter
+                    tab_n = midi_to_best_guitar_tab(midi_val)
+
+            if tab_n and len(events) < beats_per_bar:
+                events.append({
+                    "bar": bar_num,
+                    "beat": beat_cursor,
+                    "dur": 1,
+                    "notes": [tab_n],
+                    "chord": bar_chord if len(events) == 0 else None,
+                    "lyric": lyr or "",
+                })
+                beat_cursor += 1
+
+        if not events:
+            events.append({
+                "bar": bar_num, "beat": 1, "dur": beats_per_bar,
+                "notes": [{"string": 3, "fret": 0}], "chord": bar_chord or key_sig, "lyric": ""
+            })
+        tab_measures.append({"events": events})
+
+        ch_tag = f"[{bar_chord or key_sig}]"
+        if bar_lyrics:
+            cpro_lines.append(ch_tag + "".join(bar_lyrics))
+        else:
+            cpro_lines.append(f"| {ch_tag} - - - |")
+
+    if not used_chords:
+        used_chords = [key_sig, "G", "Am"]
+
+    return {
+        "title": title,
+        "artist": artist,
+        "arranged_key": key_sig,
+        "capo": 0,
+        "bpm": bpm,
+        "time_signature": time_sig,
+        "beats_per_bar": beats_per_bar,
+        "chords": used_chords,
+        "chordpro": "\n".join(cpro_lines),
+        "tab_measures": tab_measures,
+    }
+
+
+def Path_stem(name: str) -> str:
+    base = name.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    return base.rsplit(".", 1)[0] if "." in base else base

@@ -208,8 +208,13 @@
     </div>
     <div style="display:flex; gap:10px; align-items:center;">
       <span id="statusInfo" style="font-size:12px; color:var(--text-2);">已连接本地曲库 API</span>
+      <button class="btn" onclick="openPasteImportModal()">📋 粘贴网谱一键导入</button>
+      <label class="btn" style="margin:0;">
+        📄 导入 MusicXML
+        <input type="file" accept=".xml,.musicxml,.mxl" style="display:none;" onchange="uploadMusicXmlFile(event)" />
+      </label>
       <button class="btn btn-blue" onclick="playPreviewSynth()">▶ 合成试听前奏</button>
-      <button class="btn btn-primary" onclick="saveSongToCatalog()">🚀 保存并热同步至微信小程序</button>
+      <button class="btn btn-primary" onclick="saveSongToCatalog()">🚀 保存并热同步至双端</button>
     </div>
   </header>
 
@@ -880,6 +885,49 @@
       el.style.display = "block";
       clearTimeout(window.__toastTimer);
       window.__toastTimer = setTimeout(() => { el.style.display = "none"; }, 3800);
+    }
+
+    async function openPasteImportModal() {
+      const sample = "Capo: 2\n选调: G  速度: 68\n[主歌]\nEm7      Cadd9      G          D\n这里粘贴网上复制的双行吉他谱 上一行是和弦下一行是歌词";
+      const raw = prompt("📋 请粘贴从吉他社 / Ultimate Guitar / 贴吧复制的『上行和弦+下行歌词』文本谱：", sample);
+      if (!raw || !raw.trim()) return;
+      const title = prompt("请输入歌曲名称：", "外部网谱导入新歌") || "外部网谱导入新歌";
+      const artist = prompt("请输入歌手名称：", "知名歌手") || "知名歌手";
+      const res = await fetch("/api/import/text", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ raw_text: raw, title, artist })
+      });
+      const data = await res.json();
+      currentSong = { id: null, instrument: "guitar", tuning_id: "guitar_standard", ...data };
+      document.getElementById("fTitle").value = data.title;
+      document.getElementById("fArtist").value = data.artist;
+      document.getElementById("fKey").value = data.arranged_key;
+      document.getElementById("fCapo").value = data.capo;
+      document.getElementById("fBpm").value = data.bpm;
+      document.getElementById("chordproEditor").value = data.chordpro;
+      renderTabGrid();
+      renderPreview();
+      showToast("✅ 双行网谱已自动对齐和弦与歌词！点击右上角保存即可同步到小程序与安卓端");
+    }
+
+    async function uploadMusicXmlFile(ev) {
+      const f = ev.target.files[0];
+      if (!f) return;
+      const fd = new FormData();
+      fd.append("score_file", f);
+      showToast("📄 正在解析 MusicXML 乐谱结构与指板把位...");
+      const res = await fetch("/api/import/musicxml", { method: "POST", body: fd });
+      const data = await res.json();
+      currentSong = { id: null, instrument: "guitar", tuning_id: "guitar_standard", ...data };
+      document.getElementById("fTitle").value = data.title;
+      document.getElementById("fArtist").value = data.artist;
+      document.getElementById("fKey").value = data.arranged_key;
+      document.getElementById("fBpm").value = data.bpm;
+      document.getElementById("chordproEditor").value = data.chordpro;
+      renderTabGrid();
+      renderPreview();
+      showToast(`✅ 已成功解析 MusicXML《${data.title}》，共提取 ${data.tab_measures.length} 小节六线谱！`);
     }
 
     initStudio();

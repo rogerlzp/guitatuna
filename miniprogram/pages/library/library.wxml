@@ -1,15 +1,31 @@
 <view class="lib-page">
-  <!-- 顶部搜索栏与后台制谱工作台一键同步 -->
+  <!-- 顶部搜索栏 + 粘贴外部谱 + 同步后台 -->
   <view class="search-row">
     <input
       class="search-input"
-      placeholder="搜歌名 / 歌手 / 曲风标签（如：送别、卡农）"
+      placeholder="搜 150+ 知名歌名/歌手（如：晴天、周杰伦、成都、Beyond）"
       placeholder-style="color:#64748b"
       value="{{keyword}}"
       bindinput="onKeywordInput"
     />
-    <view class="sync-btn" bindtap="onSyncFromStudio">🔄 同步后台新谱</view>
+    <view class="paste-btn" bindtap="openImportModal">➕ 导谱</view>
+    <view class="sync-btn" bindtap="onSyncFromStudio">🔄</view>
   </view>
+
+  <!-- 9 大热门分类横向滑动歌单栏 -->
+  <scroll-view scroll-x="true" class="cat-scroll" enable-flex="true">
+    <view class="cat-row">
+      <view
+        wx:for="{{categories}}"
+        wx:key="*this"
+        class="cat-pill {{catFilter === item ? 'active' : ''}}"
+        bindtap="setCatFilter"
+        data-cat="{{item}}"
+      >
+        {{item}}
+      </view>
+    </view>
+  </scroll-view>
 
   <!-- 乐器与免大横按快速过滤 -->
   <view class="filter-row">
@@ -21,13 +37,12 @@
     <view class="pill-btn {{noBarreOnly ? 'active' : ''}}" bindtap="toggleNoBarre">✨ 免横按友好</view>
   </view>
 
-  <!-- 杀手级高转化功能：勾选「我会弹的和弦」智能筛歌 -->
+  <!-- 勾选「我会弹的和弦」智能筛歌 -->
   <view class="chord-filter-card card">
     <view class="cf-header">
       <text class="cf-title">🎸 按「我已学会的和弦」反向筛歌</text>
       <text wx:if="{{selectedChords.length > 0}}" class="cf-clear" bindtap="clearSelectedChords">清空已选({{selectedChords.length}})</text>
     </view>
-    <view class="cf-sub">勾选你会按的几个基础和弦，自动找出今天就能完整弹唱的歌曲：</view>
     <view class="cf-chips">
       <view
         wx:for="{{commonFilterChords}}"
@@ -43,7 +58,7 @@
 
   <!-- 歌曲卡片列表 -->
   <view class="song-count-bar">
-    共找到 <text style="color:#34d399; font-weight:700;">{{filteredSongs.length}}</text> 首全形态正版/公版曲谱（均含词谱·六线谱·分轨·跟弹）
+    当前歌单共 <text style="color:#34d399; font-weight:700;">{{filteredSongs.length}}</text> 首知名曲谱（支持一键移调·四轨静音伴奏·跟弹）
   </view>
 
   <view
@@ -56,7 +71,7 @@
     <view class="sc-top">
       <view>
         <view class="sc-title">{{item.title}}</view>
-        <view class="sc-artist">{{item.artist}}</view>
+        <view class="sc-artist">{{item.artist}} · {{item.category || '精选'}}</view>
       </view>
       <view class="badge-emerald">{{item.difficulty_label}}</view>
     </view>
@@ -70,12 +85,28 @@
     </view>
 
     <view class="sc-chords-row">
-      <text class="sc-chord-label">本曲和弦：</text>
+      <text class="sc-chord-label">和弦：</text>
       <text wx:for="{{item.chords}}" wx:for-item="ch" wx:key="*this" class="sc-chord-pill">{{ch}}</text>
     </view>
 
     <view wx:if="{{selectedChords.length > 0}}" class="match-tip {{item.matchInfo.playableNow ? 'ready' : ''}}">
       {{item.matchInfo.playableNow ? '✅ 用你已会的和弦即可直接完整弹唱！' : '💡 仅需多学 [' + item.matchInfo.missingText + '] 即可解锁'}}
+    </view>
+  </view>
+
+  <!-- 手机端一键粘贴外部双行网谱弹窗 -->
+  <view wx:if="{{showImportModal}}" class="modal-mask">
+    <view class="modal-box card">
+      <view class="m-title">📋 一键粘贴外部吉他谱入库</view>
+      <view class="m-tip">复制吉他社 / Ultimate Guitar / 贴吧『上一行和弦、下一行歌词』纯文本谱粘贴至下方，自动对齐生成可移调伴奏谱：</view>
+      <input class="m-input" placeholder="歌曲名称（如：晴天 完整词版）" value="{{impTitle}}" bindinput="onImpTitle" />
+      <input class="m-input" placeholder="歌手名称（如：周杰伦）" value="{{impArtist}}" bindinput="onImpArtist" />
+      <textarea class="m-textarea" maxlength="-1" placeholder="粘贴曲谱内容..." value="{{impText}}" bindinput="onImpText"></textarea>
+      <view class="m-btns">
+        <view class="pill-btn" bindtap="fillSampleWebTab">填入示例网谱</view>
+        <view class="pill-btn" bindtap="closeImportModal">取消</view>
+        <view class="pill-btn active" bindtap="confirmImportWebTab">✨ 解析入库</view>
+      </view>
     </view>
   </view>
 </view>

@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -54,6 +55,7 @@ fun LibraryScreen(
 ) {
     val context = LocalContext.current
     var keyword by remember { mutableStateOf("") }
+    var catFilter by remember { mutableStateOf("全部") }
     var instFilter by remember { mutableStateOf("all") }
     var noBarreOnly by remember { mutableStateOf(false) }
     val selectedChords = remember { mutableStateListOf<String>() }
@@ -61,14 +63,24 @@ fun LibraryScreen(
     var showSyncDialog by remember { mutableStateOf(false) }
     var studioUrl by remember { mutableStateOf("http://10.0.2.2:8765") }
 
-    val commonChords = listOf("C", "G", "Am", "Em", "Fmaj7", "D", "Dm", "E7", "B7")
+    var showPasteDialog by remember { mutableStateOf(false) }
+    var pasteTitle by remember { mutableStateOf("") }
+    var pasteArtist by remember { mutableStateOf("") }
+    var pasteBody by remember { mutableStateOf("") }
+
+    val categories = listOf(
+        "全部", "华语流行", "城市民谣", "华语摇滚", "欧美经典",
+        "经典金曲", "动漫影视", "古典指弹", "尤克里里专区", "我的导入"
+    )
+    val commonChords = listOf("C", "G", "Am", "Em", "Fmaj7", "D", "Dm", "Cadd9", "Em7")
 
     val filtered = songs.mapNotNull { song ->
+        if (catFilter != "全部" && song.category != catFilter) return@mapNotNull null
         if (instFilter != "all" && song.instrument != instFilter) return@mapNotNull null
         if (noBarreOnly && song.hasBarre && song.simplifiedChords.isEmpty()) return@mapNotNull null
         val kw = keyword.trim().lowercase()
         if (kw.isNotEmpty()) {
-            val hay = "${song.title} ${song.artist} ${song.tags.joinToString(" ")}".lowercase()
+            val hay = "${song.title} ${song.artist} ${song.category} ${song.tags.joinToString(" ")}".lowercase()
             if (!hay.contains(kw)) return@mapNotNull null
         }
 
@@ -83,6 +95,76 @@ fun LibraryScreen(
         Triple(song, missing, coverage)
     }.let { list ->
         if (selectedChords.isNotEmpty()) list.sortedByDescending { it.third } else list
+    }
+
+    if (showPasteDialog) {
+        AlertDialog(
+            onDismissRequest = { showPasteDialog = false },
+            title = { Text("📋 一键粘贴外部吉他谱入库") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "支持从吉他社 / Ultimate Guitar / 贴吧复制任意『上一行和弦、下一行歌词』纯文本谱，自动对齐生成可升降调四轨伴奏谱！",
+                        fontSize = 11.sp
+                    )
+                    OutlinedTextField(
+                        value = pasteTitle,
+                        onValueChange = { pasteTitle = it },
+                        singleLine = true,
+                        label = { Text("歌曲名称") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = pasteArtist,
+                        onValueChange = { pasteArtist = it },
+                        singleLine = true,
+                        label = { Text("歌手名称") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = pasteBody,
+                        onValueChange = { pasteBody = it },
+                        minLines = 4,
+                        maxLines = 7,
+                        label = { Text("粘贴双行和弦歌词谱或 ChordPro") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(onClick = {
+                        pasteTitle = "晴天 (自定义完整词导谱示例)"
+                        pasteArtist = "周杰伦"
+                        pasteBody = "Capo: 0\n选调: G  速度: 68\nEm7      Cadd9      G          D\n把你在网上找到的双行文本吉他谱粘贴进来\nEm7      Cadd9      G          D\n系统自动对齐和弦与歌词并生成四轨伴奏"
+                    }) {
+                        Text("✨ 点此填入双行网谱示例", fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (pasteBody.isBlank()) {
+                        Toast.makeText(context, "请先粘贴曲谱内容", Toast.LENGTH_SHORT).show()
+                        return@TextButton
+                    }
+                    val newSong = CatalogRepository.importPastedWebTab(
+                        context = context,
+                        rawText = pasteBody,
+                        title = pasteTitle.ifBlank { "自定义导入热歌" },
+                        artist = pasteArtist.ifBlank { "本地导入" }
+                    )
+                    val refreshed = CatalogRepository.loadCatalog(context)
+                    onCatalogSynced(refreshed)
+                    showPasteDialog = false
+                    pasteBody = ""
+                    onOpenSong(newSong)
+                }) {
+                    Text("解析入库并打开")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPasteDialog = false }) {
+                    Text("取消")
+                }
+            }
+        )
     }
 
     if (showSyncDialog) {
@@ -110,11 +192,12 @@ fun LibraryScreen(
                     Thread {
                         val res = CatalogRepository.syncFromStudioUrl(context, studioUrl)
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            res.onSuccess { bundle ->
-                                onCatalogSynced(bundle)
-                                Toast.makeText(context, "已成功热同步 ${bundle.songs.size} 首曲谱！", Toast.LENGTH_SHORT).show()
+                            res.onSuccess {
+                                val merged = CatalogRepository.loadCatalog(context)
+                                onCatalogSynced(merged)
+                                Toast.makeText(context, "已成功热同步 ${merged.songs.size} 首曲谱！", Toast.LENGTH_SHORT).show()
                             }.onFailure { err ->
-                                Toast.makeText(context, "连接失败(${err.message})，当前使用内置离线曲库", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, "连接失败(${err.message})，当前使用内置 153 首金曲库", Toast.LENGTH_LONG).show()
                             }
                         }
                     }.start()
@@ -136,21 +219,34 @@ fun LibraryScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = spec.horizontalPadding, vertical = 12.dp)
     ) {
+        // 搜索 + 粘贴导谱 + 同步栏
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             OutlinedTextField(
                 value = keyword,
                 onValueChange = { keyword = it },
-                placeholder = { Text("搜歌名 / 歌手 / 标签（如：送别、卡农）", fontSize = 12.sp) },
+                placeholder = { Text("搜 150+ 歌名/歌手（如：晴天、周杰伦、Beyond）", fontSize = 12.sp) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "🔄 同步新谱",
+                text = "➕ 导谱",
                 fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF34D399),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0x2E10B981))
+                    .border(1.dp, Color(0xFF10B981), RoundedCornerShape(10.dp))
+                    .clickable { showPasteDialog = true }
+                    .padding(horizontal = 10.dp, vertical = 14.dp)
+            )
+            Text(
+                text = "🔄",
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF93C5FD),
                 modifier = Modifier
@@ -158,8 +254,38 @@ fun LibraryScreen(
                     .background(Color(0x2E3B82F6))
                     .border(1.dp, Color(0x733B82F6), RoundedCornerShape(10.dp))
                     .clickable { showSyncDialog = true }
-                    .padding(horizontal = 12.dp, vertical = 14.dp)
+                    .padding(horizontal = 10.dp, vertical = 14.dp)
             )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // 9大热门分类横向滑动歌单条
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            categories.forEach { cat ->
+                val active = catFilter == cat
+                Text(
+                    text = cat,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (active) Color.White else Color(0xFF94A3B8),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(if (active) Color(0xFF3B82F6) else Color(0xFF131A26))
+                        .border(
+                            1.dp,
+                            if (active) Color(0xFF3B82F6) else Color(0xFF1F2B3E),
+                            RoundedCornerShape(99.dp)
+                        )
+                        .clickable { catFilter = cat }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -199,7 +325,7 @@ fun LibraryScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         Column(
             modifier = Modifier
@@ -223,12 +349,7 @@ fun LibraryScreen(
                     )
                 }
             }
-            Text(
-                text = "点选你会按的几个基础和弦，立即筛出今天就能完整弹唱的歌曲：",
-                color = Color(0xFF94A3B8),
-                fontSize = 11.sp,
-                modifier = Modifier.padding(top = 3.dp, bottom = 8.dp)
-            )
+            Spacer(modifier = Modifier.height(6.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
@@ -256,7 +377,7 @@ fun LibraryScreen(
                                     chords.find { it.symbol == ch }?.let { audioEngine.strumMidiNotes(it.midiNotes, 0.25) }
                                 }
                             }
-                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
             }
@@ -264,13 +385,12 @@ fun LibraryScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "共找到 ${filtered.size} 首全深度曲谱（自适应 ${spec.songGridColumns} 列网格）",
+            text = "当前歌单共 ${filtered.size} 首知名金曲（点右上角「➕ 导谱」可粘贴任意网谱入库）",
             color = Color(0xFF94A3B8),
             fontSize = 11.sp
         )
         Spacer(modifier = Modifier.height(8.dp))
 
-        // 自适应 1 列（手机）或 2 列（折叠屏/平板/横屏）歌曲网格
         filtered.chunked(spec.songGridColumns).forEach { rowItems ->
             Row(
                 modifier = Modifier
@@ -296,7 +416,7 @@ fun LibraryScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(song.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
-                                Text(song.artist, color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+                                Text("${song.artist} · ${song.category}", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
                             }
                             Text(
                                 text = song.difficultyLabel,

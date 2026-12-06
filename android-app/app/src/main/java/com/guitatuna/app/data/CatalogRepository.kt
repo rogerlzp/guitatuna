@@ -70,6 +70,7 @@ data class SongItem(
     val id: String,
     val title: String,
     val artist: String,
+    val category: String,
     val license: String,
     val instrument: String,
     val tuningId: String,
@@ -99,17 +100,124 @@ data class CatalogBundle(
 object CatalogRepository {
 
     private const val SYNC_CACHE_FILE = "synced_catalog.json"
+    private const val USER_IMPORTED_FILE = "user_imported_songs.json"
 
     fun loadCatalog(context: Context): CatalogBundle {
-        val cachedFile = File(context.filesDir, SYNC_CACHE_FILE)
-        if (cachedFile.exists()) {
-            try {
-                return parseCatalogJson(cachedFile.readText(Charsets.UTF_8))
-            } catch (_: Throwable) {
+        val baseBundle = run {
+            val cachedFile = File(context.filesDir, SYNC_CACHE_FILE)
+            if (cachedFile.exists()) {
+                try {
+                    return@run parseCatalogJson(cachedFile.readText(Charsets.UTF_8))
+                } catch (_: Throwable) {
+                }
             }
+            val raw = context.assets.open("catalog.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            parseCatalogJson(raw)
         }
-        val raw = context.assets.open("catalog.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
-        return parseCatalogJson(raw)
+        val imported = loadUserImportedSongs(context)
+        return if (imported.isEmpty()) baseBundle else baseBundle.copy(songs = imported + baseBundle.songs)
+    }
+
+    fun importPastedWebTab(context: Context, rawText: String, title: String, artist: String): SongItem {
+        val chordsOut = ArrayList<String>()
+        val capoBpm = IntArray(2)
+        val chordPro = com.guitatuna.app.core.ScoreTheoryEngine.convertWebTextTabToChordPro(
+            rawText, title, artist, chordsOut, capoBpm
+        )
+        val capo = capoBpm[0]
+        val bpm = capoBpm[1].coerceIn(40, 220)
+        val key = chordsOut.firstOrNull()?.replace(Regex("(?:7|add9|maj7)"), "") ?: "C"
+        val msPerBeat = 60000.0 / bpm
+        val barChords = chordsOut.take(8).ifEmpty { listOf("C", "G", "Am", "Fmaj7") }
+
+        val measures = barChords.mapIndexed { idx, ch ->
+            TabMeasure(
+                events = listOf(
+                    TabEvent(idx + 1, 1.0, 2.0, listOf(TabNote(5, 3), TabNote(2, 1)), ch, ""),
+                    TabEvent(idx + 1, 3.0, 2.0, listOf(TabNote(3, 0), TabNote(1, 0)), null, "")
+                )
+            )
+        }
+        val guitarStems = barChords.mapIndexed { idx, ch ->
+            GuitarStemEvent((idx * 4 * msPerBeat).toLong(), listOf(48, 52, 55, 60, 64), ch)
+        }
+        val drumStems = (0 until barChords.size * 4).map { b ->
+            val t = if (b % 4 == 0) "kick" else if (b % 4 == 2) "snare" else "hihat"
+            DrumStemEvent((b * msPerBeat).toLong(), t)
+        }
+
+        val song = SongItem(
+            id = "user_imp_${System.currentTimeMillis()}",
+            title = title,
+            artist = artist,
+            category = "我的导入",
+            license = "本地个人练习导谱",
+            instrument = "guitar",
+            tuningId = "guitar_standard",
+            arrangedKey = key,
+            capo = capo,
+            bpm = bpm,
+            timeSignature = "4/4",
+            beatsPerBar = 4,
+            difficultyLabel = "自定义导谱",
+            hasBarre = chordsOut.any { it in listOf("F", "Bm", "B", "F#m") },
+            chords = chordsOut,
+            simplifiedChords = chordsOut.map { if (it == "F") "Fmaj7" else if (it == "Bm") "Bm7" else it },
+            tags = listOf("我的导入", "双行网谱"),
+            summary = "手机本地一键解析入库 · ${key}调 · Capo ${capo}品",
+            chordPro = chordPro,
+            totalMs = (barChords.size * 4 * msPerBeat).toLong(),
+            tabMeasures = measures,
+            stems = SongStems(emptyList(), guitarStems, emptyList(), drumStems)
+        )
+
+        try {
+            val file = File(context.filesDir, USER_IMPORTED_FILE)
+            val arr = if (file.exists()) JSONArray(file.readText(Charsets.UTF_8)) else JSONArray()
+            val obj = JSONObject().apply {
+                put("id", song.id)
+                put("title", song.title)
+                put("artist", song.artist)
+                put("category", song.category)
+                put("license", song.license)
+                put("instrument", song.instrument)
+                put("tuning_id", song.tuningId)
+                put("arranged_key", song.arrangedKey)
+                put("capo", song.capo)
+                put("bpm", song.bpm)
+                put("time_signature", song.timeSignature)
+                put("beats_per_bar", song.beatsPerBar)
+                put("difficulty_label", song.difficultyLabel)
+                put("has_barre", song.hasBarre)
+                put("chords", JSONArray(song.chords))
+                put("simplified_chords", JSONArray(song.simplifiedChords))
+                put("tags", JSONArray(song.tags))
+                put("summary", song.summary)
+                put("chordpro", song.chordPro)
+                put("total_ms", song.totalMs)
+            }
+            val nextArr = JSONArray().apply {
+                put(obj)
+                for (i in 0 until arr.length()) put(arr.getJSONObject(i))
+            }
+            file.writeText(nextArr.toString(), Charsets.UTF_8)
+        } catch (_: Throwable) {
+        }
+
+        return song
+    }
+
+    private fun loadUserImportedSongs(context: Context): List<SongItem> {
+        val file = File(context.filesDir, USER_IMPORTED_FILE)
+        if (!file.exists()) return emptyList()
+        return try {
+            val wrapper = JSONObject().apply {
+                put("songs", JSONArray(file.readText(Charsets.UTF_8)))
+            }
+            parseCatalogJson(wrapper.toString()).songs
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     /**
@@ -254,6 +362,7 @@ object CatalogRepository {
                 id = o.optString("id"),
                 title = o.optString("title", "未命名"),
                 artist = o.optString("artist", ""),
+                category = o.optString("category", "精选"),
                 license = o.optString("license", "Public Domain"),
                 instrument = o.optString("instrument", "guitar"),
                 tuningId = o.optString("tuning_id", "guitar_standard"),

@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import ai_transcriber  # noqa: E402
 import build_seed_catalog  # noqa: E402
+import score_importer  # noqa: E402
 
 app = FastAPI(title="GuitaTuna Tab Studio & AI Transcriber API", version="1.0.0")
 
@@ -80,6 +81,12 @@ def sync_miniprogram_bundle():
 
 class DemoAudioRequest(BaseModel):
     preset: str = "canon_c"
+
+
+class TextTabImportRequest(BaseModel):
+    raw_text: str
+    title: str = "外部网谱一键导入"
+    artist: str = "自定义歌手"
 
 
 class SongSaveRequest(BaseModel):
@@ -164,6 +171,26 @@ async def upload_and_transcribe(
         return result
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"AI 音频解析失败: {exc}") from exc
+
+
+@app.post("/api/import/text")
+def import_web_text_tab(req: TextTabImportRequest):
+    """将网上复制的『上行和弦+下行歌词』纯文本谱或 ChordPro 一键解析为结构化谱面"""
+    if not req.raw_text.strip():
+        raise HTTPException(status_code=400, detail="粘贴内容不能为空")
+    return score_importer.parse_web_text_tab(req.raw_text, req.title, req.artist)
+
+
+@app.post("/api/import/musicxml")
+async def import_musicxml_file(score_file: UploadFile = File(...)):
+    """导入标准 MusicXML (.xml / .mxl) 乐谱并自动换算吉他指板六线谱与和声"""
+    raw = await score_file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="上传乐谱为空")
+    try:
+        return score_importer.parse_musicxml_bytes(raw, score_file.filename or "score.xml")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"MusicXML 解析失败: {exc}") from exc
 
 
 @app.post("/api/songs")

@@ -180,4 +180,154 @@ public class ScoreTheoryEngine {
 
         return new ParsedScore(blocks, new ArrayList<>(used));
     }
+
+    private static final Pattern STRICT_CHORD_TOKEN = Pattern.compile(
+        "^[A-G][#b]?(?:m|maj|min|sus|add|dim|aug|\\d)*(?:/[A-G][#b]?)?$"
+    );
+
+    private static int visualWidth(String s) {
+        int w = 0;
+        for (int i = 0; i < s.length(); i++) {
+            w += (s.charAt(i) > 127) ? 2 : 1;
+        }
+        return w;
+    }
+
+    private static boolean isChordOnlyLine(String line) {
+        String clean = line.replace("|", " ").replace("-", " ").replace("—", " ").trim();
+        if (clean.isEmpty() || clean.startsWith("{")) return false;
+        String[] tokens = clean.split("\\s+");
+        if (tokens.length == 0) return false;
+        int hits = 0;
+        for (String t : tokens) {
+            if (STRICT_CHORD_TOKEN.matcher(t).matches()) hits++;
+        }
+        return hits >= 1 && ((double) hits / tokens.length) >= 0.65;
+    }
+
+    /**
+     * 将网上复制的『上行和弦 + 下行歌词』双行纯文本谱按中英文视觉宽度精准合并为 ChordPro
+     */
+    public static String convertWebTextTabToChordPro(
+        String rawText, String title, String artist, List<String> outChords, int[] outCapoAndBpm
+    ) {
+        String[] lines = (rawText != null ? rawText : "").replace("\r\n", "\n").split("\n");
+        int capo = 0;
+        int bpm = 78;
+        String key = "";
+        List<String> body = new ArrayList<>();
+
+        Pattern pCapo = Pattern.compile("(?:capo|变调夹)\\s*[:：=]?\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
+        Pattern pBpm = Pattern.compile("(?:bpm|tempo|速度)\\s*[:：=]?\\s*(\\d{2,3})", Pattern.CASE_INSENSITIVE);
+        Pattern pKey = Pattern.compile("(?:^key|选调|调式)\\s*[:：=]?\\s*([A-G][#b]?m?)", Pattern.CASE_INSENSITIVE);
+
+        for (String ln : lines) {
+            String s = ln.trim();
+            Matcher mc = pCapo.matcher(s);
+            if (mc.find()) {
+                capo = Integer.parseInt(mc.group(1));
+                continue;
+            }
+            Matcher mb = pBpm.matcher(s);
+            if (mb.find()) {
+                bpm = Math.max(40, Math.min(220, Integer.parseInt(mb.group(1))));
+                continue;
+            }
+            Matcher mk = pKey.matcher(s);
+            if (mk.find()) {
+                key = mk.group(1);
+                continue;
+            }
+            body.add(ln);
+        }
+
+        Set<String> used = new LinkedHashSet<>();
+        List<String> cpro = new ArrayList<>();
+        int idx = 0;
+        while (idx < body.size()) {
+            String cur = body.get(idx);
+            String st = cur.trim();
+            if (st.isEmpty()) {
+                idx++;
+                continue;
+            }
+            if (st.contains("[") && st.contains("]")) {
+                cpro.add(st);
+                Matcher mInline = Pattern.compile("\\[([A-G][#b]?[^\\]]*)\\]").matcher(st);
+                while (mInline.find()) used.add(mInline.group(1));
+                idx++;
+                continue;
+            }
+            if (isChordOnlyLine(cur)) {
+                List<int[]> cols = new ArrayList<>();
+                List<String> syms = new ArrayList<>();
+                int col = 0;
+                int p = 0;
+                while (p < cur.length()) {
+                    char ch = cur.charAt(p);
+                    if (ch == ' ' || ch == '\t' || ch == '|' || ch == '-') {
+                        col += (ch == '\t') ? 2 : 1;
+                        p++;
+                        continue;
+                    }
+                    int q = p;
+                    while (q < cur.length() && cur.charAt(q) != ' ' && cur.charAt(q) != '\t' && cur.charAt(q) != '|') q++;
+                    String tok = cur.substring(p, q);
+                    if (STRICT_CHORD_TOKEN.matcher(tok).matches()) {
+                        cols.add(new int[]{col});
+                        syms.add(tok);
+                        used.add(tok);
+                    }
+                    col += visualWidth(tok);
+                    p = q;
+                }
+
+                if (idx + 1 < body.size() && !body.get(idx + 1).trim().isEmpty() && !isChordOnlyLine(body.get(idx + 1))) {
+                    String lyr = body.get(idx + 1).stripTrailing();
+                    StringBuilder sb = new StringBuilder();
+                    int curCol = 0;
+                    int cPtr = 0;
+                    for (int k = 0; k < lyr.length(); k++) {
+                        while (cPtr < syms.size() && cols.get(cPtr)[0] <= curCol) {
+                            sb.append("[").append(syms.get(cPtr)).append("]");
+                            cPtr++;
+                        }
+                        char c = lyr.charAt(k);
+                        sb.append(c);
+                        curCol += (c > 127) ? 2 : 1;
+                    }
+                    while (cPtr < syms.size()) {
+                        sb.append(" [").append(syms.get(cPtr++)).append("]");
+                    }
+                    cpro.add(sb.toString());
+                    idx += 2;
+                    continue;
+                } else {
+                    StringBuilder sb = new StringBuilder("| ");
+                    for (String sym : syms) sb.append("[").append(sym).append("] - ");
+                    sb.append("|");
+                    cpro.add(sb.toString());
+                    idx++;
+                    continue;
+                }
+            }
+            cpro.add(st);
+            idx++;
+        }
+
+        if (used.isEmpty()) {
+            used.addAll(Arrays.asList("C", "G", "Am", "Fmaj7"));
+        }
+        outChords.clear();
+        outChords.addAll(used);
+        if (key.isEmpty()) {
+            key = outChords.get(0).replaceAll("(?:7|add9|maj7)", "");
+        }
+        if (outCapoAndBpm != null && outCapoAndBpm.length >= 2) {
+            outCapoAndBpm[0] = capo;
+            outCapoAndBpm[1] = bpm;
+        }
+        return "{title: " + title + "}\n{artist: " + artist + "}\n{key: " + key + "}\n{capo: " + capo + "}\n{tempo: " + bpm + "}\n{section: 导入词谱}\n"
+            + String.join("\n", cpro);
+    }
 }

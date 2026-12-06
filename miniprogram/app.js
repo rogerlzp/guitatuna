@@ -11,7 +11,7 @@ App({
     },
     currentTuningId: "guitar_standard",
     pendingTuningId: null,
-    lastPracticedSongId: "song_songbie_c",
+    lastPracticedSongId: "cn_qingtian",
     synth: null,
   },
 
