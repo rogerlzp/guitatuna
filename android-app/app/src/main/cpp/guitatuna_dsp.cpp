@@ -16,9 +16,9 @@
 
 namespace {
 
-constexpr int SAMPLE_RATE = 44100;
+constexpr int SAMPLE_RATE = 48000;
 constexpr int CHORUS_BUF_LEN = 2048;
-constexpr int DELAY_BUF_LEN = 22050; // up to 500ms
+constexpr int DELAY_BUF_LEN = 24000; // up to 500ms @ 48kHz
 
 struct CombFilter {
     float buffer[2048]{};
@@ -103,11 +103,12 @@ public:
 
     float delayBuf[DELAY_BUF_LEN]{};
     int delayPos = 0;
-    int delaySamples = 13671; // ~310ms
+    int delaySamples = 14880; // ~310ms @ 48kHz
 
     float cabLowpassState = 0.0f;
     BiquadResonator bodyAirEq;
     BiquadResonator bodyWoodEq;
+    BiquadResonator bodyBoxCutEq;
 
     CombFilter combs[4];
     AllPassFilter allpasses[2];
@@ -124,9 +125,10 @@ public:
         lfoPhase = 0.0f;
         cabLowpassState = 0.0f;
 
-        // Dreadnought 民谣木吉他桶身 105Hz 音孔空气腔共鸣 + 235Hz 云杉面板木质共鸣
-        bodyAirEq.setPeakingEq(105.0f, 2.2f, 5.5f, static_cast<float>(SAMPLE_RATE));
-        bodyWoodEq.setPeakingEq(235.0f, 1.8f, 3.8f, static_cast<float>(SAMPLE_RATE));
+        // Dreadnought 民谣木吉他桶身 98Hz 音孔空气腔 + 218Hz 云杉面板暖频 + 690Hz 鼻音削减
+        bodyAirEq.setPeakingEq(98.0f, 2.0f, 3.4f, static_cast<float>(SAMPLE_RATE));
+        bodyWoodEq.setPeakingEq(218.0f, 1.7f, 2.8f, static_cast<float>(SAMPLE_RATE));
+        bodyBoxCutEq.setPeakingEq(690.0f, 1.5f, -2.2f, static_cast<float>(SAMPLE_RATE));
 
         combs[0].init(1116);
         combs[1].init(1188);
@@ -142,27 +144,32 @@ public:
 
             // 1. 木吉他箱体共鸣腔建模 (Acoustic Body IR Approximation)
             if (bodyWarmth > 0.05f) {
-                float resonated = bodyWoodEq.process(bodyAirEq.process(x));
+                float resonated = bodyBoxCutEq.process(bodyWoodEq.process(bodyAirEq.process(x))) * 0.80f;
                 x = x * (1.0f - 0.55f * bodyWarmth) + resonated * (0.55f * bodyWarmth);
             }
 
-            // 2. 电子管非对称软削波过载失真 + 4.2kHz 箱体模拟低通
+            // 2. 电子管非对称软削波过载失真 + 箱体模拟低通
             if (driveAmount > 0.02f) {
-                float preGain = 1.0f + driveAmount * 14.0f;
+                float preGain = 1.0f + driveAmount * 12.0f;
                 float driven = std::tanh(x * preGain + 0.08f * driveAmount) - std::tanh(0.08f * driveAmount);
-                cabLowpassState += 0.44f * (driven - cabLowpassState);
+                cabLowpassState += 0.38f * (driven - cabLowpassState);
                 x = cabLowpassState * 0.72f;
             }
 
-            // 3. LFO 调制合唱 (Chorus)
+            // 3. 分数延迟线性插值 LFO 调制合唱 (彻底消除整数截断拉链沙哑噪声！)
             chorusBuf[chorusPos] = x;
             if (chorusMix > 0.01f) {
                 lfoPhase += 2.0f * static_cast<float>(M_PI) * 1.15f / SAMPLE_RATE;
                 if (lfoPhase > 2.0f * static_cast<float>(M_PI)) lfoPhase -= 2.0f * static_cast<float>(M_PI);
-                float modDelay = 620.0f + 180.0f * std::sin(lfoPhase);
-                int rIdx = chorusPos - static_cast<int>(modDelay);
-                if (rIdx < 0) rIdx += CHORUS_BUF_LEN;
-                x = x * (1.0f - 0.45f * chorusMix) + chorusBuf[rIdx] * (0.55f * chorusMix);
+                float modDelay = 680.0f + 190.0f * std::sin(lfoPhase);
+                int dInt = static_cast<int>(modDelay);
+                float frac = modDelay - static_cast<float>(dInt);
+                int idx0 = chorusPos - dInt;
+                if (idx0 < 0) idx0 += CHORUS_BUF_LEN;
+                int idx1 = idx0 - 1;
+                if (idx1 < 0) idx1 += CHORUS_BUF_LEN;
+                float wetChorus = chorusBuf[idx0] * (1.0f - frac) + chorusBuf[idx1] * frac;
+                x = x * (1.0f - 0.42f * chorusMix) + wetChorus * (0.48f * chorusMix);
             }
             if (++chorusPos >= CHORUS_BUF_LEN) chorusPos = 0;
 
@@ -184,10 +191,13 @@ public:
                 x = x * (1.0f - 0.30f * reverbMix) + revSum * reverbMix;
             }
 
-            // 6. 输出软限幅防削顶
-            if (x > 0.98f) x = 0.98f;
-            else if (x < -0.98f) x = -0.98f;
-            pcm[i] = static_cast<int16_t>(x * 31000.0f);
+            // 6. C1 平滑母带软限幅防削顶
+            float ax = std::fabs(x);
+            if (ax > 0.72f) {
+                float comp = 0.72f + 0.26f * std::tanh((ax - 0.72f) / 0.26f);
+                x = (x >= 0.0f) ? comp : -comp;
+            }
+            pcm[i] = static_cast<int16_t>(x * 32000.0f);
         }
     }
 };

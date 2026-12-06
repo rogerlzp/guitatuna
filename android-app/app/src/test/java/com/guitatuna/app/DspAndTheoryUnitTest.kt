@@ -1,5 +1,6 @@
 package com.guitatuna.app
 
+import com.guitatuna.app.core.AndroidGuitarAudioEngine
 import com.guitatuna.app.core.ChordDetectorEngine
 import com.guitatuna.app.core.PitchDspEngine
 import com.guitatuna.app.core.ScoreTheoryEngine
@@ -91,5 +92,24 @@ class DspAndTheoryUnitTest {
         assertEquals(68, capoBpm[1])
         assertTrue(cpro.contains("[Em7]"))
         assertTrue(cpro.contains("[Cadd9]"))
+    }
+
+    @Test
+    fun testSmoothMasterLimiterHasZeroDiscontinuity() {
+        // 验证母带软限制器在 [-4.0, +4.0] 全动态范围内严格单调递增、C1 平滑连续且永不越界 [-1.0, +1.0]
+        var prev = AndroidGuitarAudioEngine.smoothMasterLimit(-4.0f)
+        assertTrue(prev > -0.99f && prev < -0.95f)
+        var x = -3.99f
+        while (x <= 4.0f) {
+            val cur = AndroidGuitarAudioEngine.smoothMasterLimit(x)
+            assertTrue("Limiter must be non-decreasing at x=$x", cur >= prev)
+            if (x in -1.5f..1.5f) {
+                assertTrue("Limiter must be strictly increasing in active knee at x=$x", cur > prev)
+            }
+            assertTrue("Limiter must have no sudden step jump at x=$x", (cur - prev) < 0.015f)
+            assertTrue("Limiter must stay within [-0.99, +0.99]", kotlin.math.abs(cur) <= 0.99f)
+            prev = cur
+            x += 0.01f
+        }
     }
 }

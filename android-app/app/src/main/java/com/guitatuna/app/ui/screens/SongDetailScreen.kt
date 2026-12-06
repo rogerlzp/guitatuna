@@ -119,26 +119,33 @@ fun SongDetailScreen(
     }
 
     LaunchedEffect(isPlaying) {
-        if (!isPlaying) return@LaunchedEffect
+        if (!isPlaying) {
+            audioEngine.allNotesOff()
+            return@LaunchedEffect
+        }
         val beatsPerBar = song.beatsPerBar.coerceAtLeast(1)
-        val msPerBar = (60000.0 / song.bpm.coerceAtLeast(40)) * beatsPerBar
+        val msPerBeat = 60000.0 / song.bpm.coerceAtLeast(40)
+        val msPerBar = msPerBeat * beatsPerBar
         var cursorMs = ((loopStartBar - 1) * msPerBar).toLong()
         var lastWall = System.currentTimeMillis()
+        var strumToggle = 0
 
         fun fireRange(fromMs: Long, toMs: Long) {
             if (stemMute["lead"] != true) {
                 song.stems.lead.filter { it.ms in fromMs until toMs }.forEach { ev ->
-                    ev.midis.forEach { m -> audioEngine.pluckMidi(m + transpose, 0.9, 0.34) }
+                    ev.midis.forEach { m -> audioEngine.pluckLeadMidi(m + transpose, 1.05, 0.34) }
                 }
             }
             if (stemMute["guitar"] != true) {
                 song.stems.guitar.filter { it.ms in fromMs until toMs }.forEach { ev ->
-                    audioEngine.strumMidiNotes(ev.midis.map { it + transpose }, 0.22)
+                    val beatPos = (ev.ms / msPerBeat) % beatsPerBar
+                    val isOffbeatUpstroke = (beatPos - beatPos.toInt()) >= 0.35 || (strumToggle++ % 2 == 1 && beatPos >= 1.0)
+                    audioEngine.strumMidiNotes(ev.midis.map { it + transpose }, 0.24, upstroke = isOffbeatUpstroke)
                 }
             }
             if (stemMute["bass"] != true) {
                 song.stems.bass.filter { it.ms in fromMs until toMs }.forEach { ev ->
-                    audioEngine.pluckMidi(ev.midi + transpose, 1.1, 0.32)
+                    audioEngine.playBassMidi(ev.midi + transpose, 1.25, 0.35)
                 }
             }
             if (stemMute["drums"] != true) {
@@ -235,6 +242,7 @@ fun SongDetailScreen(
     DisposableEffect(Unit) {
         onDispose {
             isPlaying = false
+            audioEngine.allNotesOff()
             audioEngine.stopMicrophoneStream()
         }
     }
