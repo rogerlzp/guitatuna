@@ -1047,6 +1047,13 @@ def main():
     mp_out = MINIPROGRAM_DATA_DIR / "seed-catalog.js"
     mp_out.write_text(js_code, encoding="utf-8")
 
+    # 同步输出 Android 原生版内置离线曲库 assets/catalog.json
+    android_assets = BASE_DIR.parent / "android-app" / "app" / "src" / "main" / "assets"
+    if android_assets.exists():
+        (android_assets / "catalog.json").write_text(
+            json.dumps(mp_bundle, ensure_ascii=False), encoding="utf-8"
+        )
+
     print(f"[SUCCESS] Built {len(tunings)} tunings, {len(chords)} chords, {len(songs)} multi-modal songs.")
     print(f"[SUCCESS] Mini-program seed bundle size: {mp_out.stat().st_size / 1024:.1f} KB -> {mp_out}")
 

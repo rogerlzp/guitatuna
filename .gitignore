@@ -13,8 +13,17 @@ Thumbs.db
 node_modules/
 npm-debug.log*
 
-# WeChat Mini Program local user state (keep project.config.json, ignore private session config)
+# WeChat Mini Program local user state
 miniprogram/project.private.config.json
+
+# Android Gradle build artifacts & machine-local SDK path
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+releases/
+*.iml
+.idea/
 
 # Secrets & local temporary audio
 .env

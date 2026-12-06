@@ -69,6 +69,12 @@ def sync_miniprogram_bundle():
         + ";\n",
         encoding="utf-8",
     )
+    # 同步更新 Android 原生工程内置离线数据包 assets/catalog.json
+    android_assets_dir = ROOT_DIR / "android-app" / "app" / "src" / "main" / "assets"
+    if android_assets_dir.exists():
+        (android_assets_dir / "catalog.json").write_text(
+            json.dumps(mp_bundle, ensure_ascii=False), encoding="utf-8"
+        )
     return mp_bundle["version"]
 
 

@@ -1,0 +1,434 @@
+package com.guitatuna.app.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.guitatuna.app.core.AndroidGuitarAudioEngine
+import com.guitatuna.app.data.ChordVoicing
+import com.guitatuna.app.ui.ResponsiveSpec
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ToolkitScreen(
+    spec: ResponsiveSpec,
+    chords: List<ChordVoicing>,
+    audioEngine: AndroidGuitarAudioEngine
+) {
+    val timeSigs = listOf("4/4" to 4, "3/4" to 3, "6/8" to 6)
+    var bpm by remember { mutableIntStateOf(90) }
+    var sigIdx by remember { mutableIntStateOf(0) }
+    var metroPlaying by remember { mutableStateOf(false) }
+    var currentBeat by remember { mutableIntStateOf(1) }
+    val tapTimes = remember { mutableStateListOf<Long>() }
+
+    var blitzRunning by remember { mutableStateOf(false) }
+    var blitzSeconds by remember { mutableIntStateOf(30) }
+    var blitzCount by remember { mutableIntStateOf(0) }
+    var bestBlitz by remember { mutableIntStateOf(0) }
+    var blitzTarget by remember { mutableStateOf("C") }
+
+    var dictInst by remember { mutableStateOf("guitar") }
+
+    LaunchedEffect(metroPlaying, bpm, sigIdx) {
+        if (!metroPlaying) return@LaunchedEffect
+        val totalBeats = timeSigs[sigIdx].second
+        var beat = 0
+        while (metroPlaying) {
+            beat = (beat % totalBeats) + 1
+            currentBeat = beat
+            audioEngine.playDrumHit(if (beat == 1) "accent" else "click")
+            delay((60000L / bpm.coerceIn(40, 220)))
+        }
+    }
+
+    LaunchedEffect(blitzRunning) {
+        if (!blitzRunning) return@LaunchedEffect
+        while (blitzRunning && blitzSeconds > 0) {
+            delay(1000L)
+            blitzSeconds -= 1
+            if (blitzSeconds <= 0) {
+                blitzRunning = false
+                if (blitzCount > bestBlitz) bestBlitz = blitzCount
+            }
+        }
+    }
+
+    val filteredChords = chords.filter { it.instrument == dictInst }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = spec.horizontalPadding, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 1. 专业节拍器
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF131A26))
+                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
+                .padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("⏱️ 专业节拍器 (流式混音零漂移)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(timeSigs[sigIdx].first, color = Color(0xFF34D399), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val totalBeats = timeSigs[sigIdx].second
+                for (b in 1..totalBeats) {
+                    val lit = metroPlaying && currentBeat == b
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    lit && b == 1 -> Color(0xFF10B981)
+                                    lit -> Color(0x4D3B82F6)
+                                    else -> Color(0xFF0D131F)
+                                }
+                            )
+                            .border(1.5.dp, if (lit) Color(0xFF34D399) else Color(0xFF263248), CircleShape)
+                    ) {
+                        Text(
+                            text = "$b",
+                            color = if (lit && b == 1) Color(0xFF042F2E) else Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(-5, -1).forEach { d ->
+                    Text(
+                        text = "$d",
+                        color = Color(0xFFCBD5E1),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF1C2536))
+                            .clickable { bpm = (bpm + d).coerceIn(40, 220) }
+                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                    )
+                }
+                Text("$bpm BPM", color = Color(0xFF34D399), fontSize = 24.sp, fontWeight = FontWeight.Black)
+                listOf("+1" to 1, "+5" to 5).forEach { (lbl, d) ->
+                    Text(
+                        text = lbl,
+                        color = Color(0xFFCBD5E1),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF1C2536))
+                            .clickable { bpm = (bpm + d).coerceIn(40, 220) }
+                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            Slider(
+                value = bpm.toFloat(),
+                onValueChange = { bpm = it.roundToInt().coerceIn(40, 220) },
+                valueRange = 40f..220f
+            )
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = if (metroPlaying) "⏹ 停止节拍" else "▶ 启动节拍",
+                    color = Color(0xFF042F2E),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (metroPlaying) Color(0xFFF59E0B) else Color(0xFF10B981))
+                        .clickable { metroPlaying = !metroPlaying }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+
+                Text(
+                    text = "👆 Tap 点按测速",
+                    color = Color(0xFFE2E8F0),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1C2536))
+                        .clickable {
+                            val now = System.currentTimeMillis()
+                            tapTimes.removeAll { now - it > 3000L }
+                            tapTimes.add(now)
+                            audioEngine.playDrumHit("click")
+                            if (tapTimes.size >= 2) {
+                                val intervals = (1 until tapTimes.size).map { tapTimes[it] - tapTimes[it - 1] }
+                                val avg = intervals.average()
+                                if (avg > 100) {
+                                    bpm = (60000.0 / avg).roundToInt().coerceIn(40, 220)
+                                }
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+
+                Text(
+                    text = "拍号 ${timeSigs[sigIdx].first}",
+                    color = Color(0xFFE2E8F0),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1C2536))
+                        .clickable { sigIdx = (sigIdx + 1) % timeSigs.size }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        }
+
+        // 2. 30秒和弦闪电切换游戏
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF131A26))
+                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
+                .padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("⚡ 30秒和弦闪电切换挑战", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("最高纪录: $bestBlitz 次", color = Color(0xFFFBBF24), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            if (!blitzRunning) {
+                Text("随机刷出常用开放和弦，训练左手肌肉记忆！", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "🚀 开始 30 秒极速挑战",
+                    color = Color(0xFF042F2E),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF10B981))
+                        .clickable {
+                            blitzSeconds = 30
+                            blitzCount = 0
+                            blitzTarget = "C"
+                            blitzRunning = true
+                        }
+                        .padding(horizontal = 18.dp, vertical = 9.dp)
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("⏳ 剩余 ${blitzSeconds}s", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+                    Text("已完成: $blitzCount 次", color = Color(0xFF34D399), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                Text(blitzTarget, color = Color(0xFFFBBF24), fontSize = 44.sp, fontWeight = FontWeight.Black)
+                Text(
+                    text = "🎸 按好并扫响 [$blitzTarget] ▸ 下一和弦",
+                    color = Color(0xFF042F2E),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF10B981))
+                        .clickable {
+                            chords.find { it.symbol == blitzTarget }?.let {
+                                audioEngine.strumMidiNotes(it.midiNotes, 0.28)
+                            }
+                            val pool = listOf("C", "G", "Am", "Em", "Fmaj7", "D", "Dm").filter { it != blitzTarget }
+                            blitzTarget = pool.random()
+                            blitzCount += 1
+                        }
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                )
+            }
+        }
+
+        // 3. 自适应 1~4 列和弦指法字典网格
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF131A26))
+                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
+                .padding(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "📖 和弦指法字典 (${spec.chordGridColumns}列自适应)",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("guitar" to "吉他", "ukulele" to "尤克").forEach { (k, lbl) ->
+                        val active = dictInst == k
+                        Text(
+                            text = lbl,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active) Color(0xFF042F2E) else Color(0xFF94A3B8),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (active) Color(0xFF10B981) else Color(0xFF0B0F17))
+                                .clickable { dictInst = k }
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            val cols = spec.chordGridColumns
+            filteredChords.chunked(cols).forEach { rowGroup ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowGroup.forEach { chord ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF0D131F))
+                                .border(1.dp, Color(0xFF263248), RoundedCornerShape(12.dp))
+                                .clickable { audioEngine.strumMidiNotes(chord.midiNotes, 0.30) }
+                                .padding(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(chord.symbol, color = Color(0xFF34D399), fontSize = 17.sp, fontWeight = FontWeight.Black)
+                                if (chord.isBarre) {
+                                    Text("横按", color = Color(0xFFFBBF24), fontSize = 10.sp)
+                                }
+                            }
+                            Text(chord.nameZh, color = Color(0xFF94A3B8), fontSize = 11.sp)
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF131B2B))
+                                    .padding(6.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                chord.frets.forEachIndexed { idx, fretVal ->
+                                    val finger = chord.fingers.getOrElse(idx) { 0 }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = when {
+                                                fretVal < 0 -> "✕"
+                                                fretVal == 0 -> "○"
+                                                else -> " "
+                                            },
+                                            color = Color(0xFFCBD5E1),
+                                            fontSize = 9.sp
+                                        )
+                                        for (f in 1..4) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .size(width = 15.dp, height = 15.dp)
+                                                    .border(0.5.dp, Color(0xFF334155))
+                                            ) {
+                                                if (fretVal == f) {
+                                                    Box(
+                                                        contentAlignment = Alignment.Center,
+                                                        modifier = Modifier
+                                                            .size(12.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color(0xFF10B981))
+                                                    ) {
+                                                        Text(
+                                                            text = if (finger > 0) "$finger" else "",
+                                                            color = Color(0xFF042F2E),
+                                                            fontSize = 8.sp,
+                                                            fontWeight = FontWeight.Black
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    repeat(cols - rowGroup.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
