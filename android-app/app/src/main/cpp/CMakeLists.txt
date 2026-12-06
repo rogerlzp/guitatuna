@@ -11,6 +11,7 @@ add_library(
 )
 
 target_compile_options(guitatuna_dsp PRIVATE -O3 -ffast-math)
+target_link_options(guitatuna_dsp PRIVATE "-Wl,-z,max-page-size=16384")
 
 find_library(log-lib log)
 

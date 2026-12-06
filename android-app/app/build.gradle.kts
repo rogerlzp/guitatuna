@@ -12,8 +12,8 @@ android {
         applicationId = "com.guitatuna.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "3.1.0"
+        versionCode = 5
+        versionName = "3.1.1"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -62,6 +62,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
