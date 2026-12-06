@@ -213,6 +213,11 @@
         📄 导入 MusicXML
         <input type="file" accept=".xml,.musicxml,.mxl" style="display:none;" onchange="uploadMusicXmlFile(event)" />
       </label>
+      <label class="btn" style="margin:0;">
+        🎸 导入 GP5
+        <input type="file" accept=".gp3,.gp4,.gp5" style="display:none;" onchange="uploadGpFile(event)" />
+      </label>
+      <button class="btn btn-blue" onclick="runStemSeparationDemo()">🎛️ AI 去吉他四轨分离</button>
       <button class="btn btn-blue" onclick="playPreviewSynth()">▶ 合成试听前奏</button>
       <button class="btn btn-primary" onclick="saveSongToCatalog()">🚀 保存并热同步至双端</button>
     </div>
@@ -928,6 +933,43 @@
       renderTabGrid();
       renderPreview();
       showToast(`✅ 已成功解析 MusicXML《${data.title}》，共提取 ${data.tab_measures.length} 小节六线谱！`);
+    }
+
+    async function uploadGpFile(ev) {
+      const f = ev.target.files[0];
+      if (!f) return;
+      const fd = new FormData();
+      fd.append("gp_file", f);
+      showToast("🎸 正在解析 Guitar Pro 二进制音轨与演奏技法...");
+      const res = await fetch("/api/import/gp", { method: "POST", body: fd });
+      const data = await res.json();
+      currentSong = { id: null, instrument: "guitar", tuning_id: "guitar_standard", ...data };
+      document.getElementById("fTitle").value = data.title;
+      document.getElementById("fArtist").value = data.artist;
+      document.getElementById("fKey").value = data.arranged_key;
+      document.getElementById("fBpm").value = data.bpm;
+      document.getElementById("chordproEditor").value = data.chordpro;
+      renderTabGrid();
+      renderPreview();
+      showToast(`✅ 已解析 GP 乐谱《${data.title}》(${data.gp_version})，提取音轨: ${(data.tracks_found || []).slice(0,3).join("/")}`);
+    }
+
+    async function runStemSeparationDemo() {
+      showToast("🎛️ 正在运行 HPSS + Mid/Side 四轨音源分离（剥离原曲吉他生成纯伴奏轨）...");
+      const fileInput = document.getElementById("audioUpload");
+      const fd = new FormData();
+      if (fileInput && fileInput.files && fileInput.files.length > 0) {
+        fd.append("audio_file", fileInput.files[0]);
+      }
+      const res = await fetch("/api/ai/separate-stems", { method: "POST", body: fd });
+      const data = await res.json();
+      if (data.stems_audio && data.stems_audio.backing_no_guitar) {
+        const audioEl = document.getElementById("studioAudio");
+        audioEl.src = data.stems_audio.backing_no_guitar;
+        audioEl.play().catch(() => {});
+        const e = data.energy_levels || {};
+        showToast(`🎉 四轨分离成功！已切换播放『去吉他纯伴奏轨』(能量比 人声:${e.vocals} 吉他:${e.guitar} 贝斯:${e.bass} 鼓:${e.drums})`);
+      }
     }
 
     initStudio();

@@ -97,6 +97,8 @@ fun TunerScreen(
     var overTension by remember { mutableStateOf(false) }
     var statusHint by remember { mutableStateOf("点击各弦试听标准参考音，开启拾音自动识别音高") }
     var idleGauge by remember { mutableStateOf(true) }
+    var stabilityPct by remember { mutableIntStateOf(0) }
+    var centHistory by remember { mutableStateOf(FloatArray(0)) }
     val tunedMap = remember { mutableStateMapOf<Int, Boolean>() }
     var lastChimeMs by remember { mutableLongStateOf(0L) }
 
@@ -125,6 +127,8 @@ fun TunerScreen(
         overTension = res.overTension
         idleGauge = false
         statusHint = res.hint
+        stabilityPct = res.stabilityPercent
+        centHistory = res.centHistory ?: FloatArray(0)
         if (res.matchedString > 0) {
             activeString = res.matchedString
         }
@@ -294,6 +298,60 @@ fun TunerScreen(
                 textAlign = TextAlign.Center,
                 color = if (inTune) Color(0xFF34D399) else if (overTension) Color(0xFFFB7185) else Color(0xFFCBD5E1)
             )
+
+            // 实时音高滚动波形轨迹带 (训练推弦音准与揉弦均匀度利器！)
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF090D15))
+                    .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("📈 实时音分滚动轨迹 (-50c ~ +50c)", fontSize = 10.sp, color = Color(0xFF64748B))
+                    if (!idleGauge) {
+                        Text("延音稳定度: $stabilityPct%", fontSize = 10.sp, color = Color(0xFF34D399), fontWeight = FontWeight.Bold)
+                    }
+                }
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                ) {
+                    val midY = size.height / 2f
+                    // 0 cent 绿色准音基准线
+                    drawLine(
+                        color = Color(0x5510B981),
+                        start = Offset(0f, midY),
+                        end = Offset(size.width, midY),
+                        strokeWidth = 2f
+                    )
+                    if (centHistory.size >= 2) {
+                        val stepX = size.width / 71f
+                        var prevX = 0f
+                        var prevY = midY - (centHistory[0].coerceIn(-50f, 50f) / 50f) * (midY - 4f)
+                        for (i in 1 until centHistory.size) {
+                            val curX = i * stepX
+                            val curY = midY - (centHistory[i].coerceIn(-50f, 50f) / 50f) * (midY - 4f)
+                            val lineCol = if (abs(centHistory[i]) <= 4f) Color(0xFF10B981) else Color(0xFF38BDF8)
+                            drawLine(
+                                color = lineCol,
+                                start = Offset(prevX, prevY),
+                                end = Offset(curX, curY),
+                                strokeWidth = 3.5f,
+                                cap = StrokeCap.Round
+                            )
+                            prevX = curX
+                            prevY = curY
+                        }
+                    }
+                }
+            }
 
             if (mode != "chromatic" && currentTuning != null) {
                 Spacer(modifier = Modifier.height(12.dp))

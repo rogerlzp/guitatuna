@@ -32,7 +32,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import ai_transcriber  # noqa: E402
 import build_seed_catalog  # noqa: E402
+import gp_parser  # noqa: E402
 import score_importer  # noqa: E402
+import stem_separator  # noqa: E402
 
 app = FastAPI(title="GuitaTuna Tab Studio & AI Transcriber API", version="1.0.0")
 
@@ -191,6 +193,33 @@ async def import_musicxml_file(score_file: UploadFile = File(...)):
         return score_importer.parse_musicxml_bytes(raw, score_file.filename or "score.xml")
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"MusicXML 解析失败: {exc}") from exc
+
+
+@app.post("/api/import/gp")
+async def import_guitar_pro_file(gp_file: UploadFile = File(...)):
+    """导入原生 Guitar Pro (.gp3 / .gp4 / .gp5) 二进制乐谱，提取多音轨与推弦/滑音/击勾弦技法"""
+    raw = await gp_file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="上传 GP 文件为空")
+    try:
+        return gp_parser.parse_gp_bytes(raw, gp_file.filename or "score.gp5")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"GP 二进制解析失败: {exc}") from exc
+
+
+@app.post("/api/ai/separate-stems")
+async def separate_audio_stems(audio_file: Optional[UploadFile] = File(None)):
+    """对标 Moises.ai：将上传的真歌音频（或默认实测音频）分离为人声/吉他/贝斯/鼓组及『去吉他纯伴奏』"""
+    if audio_file is not None:
+        raw = await audio_file.read()
+        fname = audio_file.filename or "upload.wav"
+    else:
+        raw, _ = ai_transcriber.synthesize_demo_guitar_wav("canon_c")
+        fname = "demo_canon.wav"
+    try:
+        return stem_separator.separate_four_stems(raw, fname)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"四轨音源分离失败: {exc}") from exc
 
 
 @app.post("/api/songs")

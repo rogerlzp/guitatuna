@@ -20,6 +20,7 @@ miniprogram/project.private.config.json
 android-app/.gradle/
 android-app/build/
 android-app/app/build/
+android-app/app/.cxx/
 android-app/local.properties
 releases/
 *.iml

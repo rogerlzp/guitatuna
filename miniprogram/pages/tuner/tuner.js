@@ -88,7 +88,7 @@ Page({
       });
   },
 
-  drawGauge(cents = 0, inTune = false, idle = false) {
+  drawGauge(cents = 0, inTune = false, idle = false, centHistory = []) {
     const ctx = this.canvasCtx;
     if (!ctx) return;
     const w = this.canvasWidth;
@@ -145,6 +145,31 @@ Page({
     ctx.beginPath();
     ctx.arc(cx, cy, 7, 0, Math.PI * 2);
     ctx.fill();
+
+    // 实时音分滚动轨迹曲线 (辅助推弦到位与延音稳定性训练)
+    if (centHistory && centHistory.length > 1) {
+      const boxW = Math.min(w - 24, 210);
+      const boxX = cx - boxW / 2;
+      const boxY = cy - radius * 0.56;
+      const boxH = 26;
+      ctx.strokeStyle = "rgba(16, 185, 129, 0.25)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(boxX, boxY);
+      ctx.lineTo(boxX + boxW, boxY);
+      ctx.stroke();
+
+      ctx.strokeStyle = inTune ? "#10b981" : "#38bdf8";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < centHistory.length; i++) {
+        const px = boxX + (i / Math.max(1, centHistory.length - 1)) * boxW;
+        const py = boxY - (Math.max(-50, Math.min(50, centHistory[i])) / 50) * (boxH / 2);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
   },
 
   applyTuningByIndex(index) {
@@ -316,8 +341,9 @@ Page({
       }
     }
     const tunedCount = Object.keys(tunedMap).length;
-    this.drawGauge(res.cents, res.inTune, false);
+    this.drawGauge(res.cents, res.inTune, false, res.centHistory || []);
 
+    const stabText = res.stabilityPercent !== undefined ? ` · 稳定度 ${res.stabilityPercent}%` : "";
     this.setData({
       displayNote: res.note,
       cents: res.cents,
@@ -326,7 +352,7 @@ Page({
       inTune: res.inTune,
       overTension: !!res.overTension,
       activeString: res.matchedString || this.data.activeString,
-      statusHint: res.hint || "正在分析音高",
+      statusHint: (res.hint || "正在分析音高") + stabText,
       tunedMap,
       tunedCount,
     });

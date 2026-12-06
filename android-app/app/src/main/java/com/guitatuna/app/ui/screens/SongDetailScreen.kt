@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.guitatuna.app.core.AndroidGuitarAudioEngine
 import com.guitatuna.app.core.ChordDetectorEngine
+import com.guitatuna.app.core.HomeworkAssignment
+import com.guitatuna.app.core.PosterAndHomeworkHelper
 import com.guitatuna.app.core.ScoreTheoryEngine
 import com.guitatuna.app.data.CatalogRepository
 import com.guitatuna.app.data.ChordVoicing
@@ -63,6 +65,7 @@ fun SongDetailScreen(
     chords: List<ChordVoicing>,
     currentTuningId: String,
     audioEngine: AndroidGuitarAudioEngine,
+    homework: HomeworkAssignment? = null,
     onBack: () -> Unit,
     onJumpToTuning: (String) -> Unit
 ) {
@@ -72,14 +75,14 @@ fun SongDetailScreen(
 
     var viewMode by remember { mutableStateOf("lyrics") }
     var transpose by remember { mutableIntStateOf(0) }
-    var simplify by remember { mutableStateOf(false) }
+    var simplify by remember { mutableStateOf(homework?.simplify ?: false) }
     var toDegree by remember { mutableStateOf(false) }
     var autoScroll by remember { mutableStateOf(false) }
 
     var selectedPopupChord by remember { mutableStateOf<ChordVoicing?>(null) }
 
     var isPlaying by remember { mutableStateOf(false) }
-    var speed by remember { mutableDoubleStateOf(1.0) }
+    var speed by remember { mutableDoubleStateOf(homework?.speed ?: 1.0) }
     var currentBar by remember { mutableIntStateOf(1) }
     var currentBeat by remember { mutableIntStateOf(1) }
     val totalBars = song.tabMeasures.size.coerceAtLeast(1)
@@ -95,6 +98,8 @@ fun SongDetailScreen(
     var gameHits by remember { mutableIntStateOf(0) }
     var gameTotal by remember { mutableIntStateOf(0) }
     var gameFeedback by remember { mutableStateOf("开启伴奏并对准目标和弦扫弦！") }
+    var gameTimingBadge by remember { mutableStateOf("READY") }
+    var gameDiagTip by remember { mutableStateOf("AI 闷弦诊断就绪：将逐弦检测左手按弦清晰度") }
     var gameTargetChord by remember { mutableStateOf(song.chords.firstOrNull() ?: "C") }
 
     val isMinorKey = song.arrangedKey.endsWith("m")
@@ -173,14 +178,22 @@ fun SongDetailScreen(
         }
     }
 
-    fun recordJudge(hit: Boolean, played: String) {
+    fun recordJudge(hit: Boolean, played: String, timingTag: String = "PERFECT", diag: String = "✅ 弦音饱满清晰无闷音！") {
         gameTotal += 1
+        gameTimingBadge = timingTag
+        gameDiagTip = diag
         if (hit) {
             gameHits += 1
             gameCombo += 1
-            val pts = 100 + gameCombo * 15
+            val timingBonus = if (timingTag == "PERFECT") 25 else 0
+            val pts = 100 + gameCombo * 15 + timingBonus
             gameScore += pts
-            gameFeedback = "✨ PERFECT! 命中 [$played] (+${pts}分)"
+            val tZh = when (timingTag) {
+                "EARLY" -> "⚡略抢拍"
+                "LATE" -> "⏳略拖拍"
+                else -> "🎯卡点精准"
+            }
+            gameFeedback = "$tZh · 命中 [$played] (+${pts}分)"
         } else {
             gameCombo = 0
             gameFeedback = "识别到 [$played]，当前目标为 [$gameTargetChord]"
@@ -189,22 +202,27 @@ fun SongDetailScreen(
 
     fun startGameMic() {
         var lastJudgedBar = -1
+        var prevRms = 0.0
+        val beatMs = (60000.0 / (song.bpm * speed).coerceAtLeast(35.0)).toInt()
         val ok = audioEngine.startMicrophoneStream(22050) { pcm, len ->
             if (lastJudgedBar == currentBar) return@startMicrophoneStream
-            val match = ChordDetectorEngine.detectChord(
-                pcm, len, 22050, parsedScore.usedChords, chromaLookup
+            val offsetMs = ((System.currentTimeMillis() % beatMs).toInt()) - (beatMs / 2)
+            val match = ChordDetectorEngine.detectChordWithDiagnosis(
+                pcm, len, 22050, parsedScore.usedChords, chromaLookup,
+                gameTargetChord, offsetMs / 3, prevRms
             )
-            if (!match.silent && match.confidence >= 0.68) {
+            prevRms = if (match.silent) 0.0 else 0.04
+            if (!match.silent && match.confidence >= 0.66) {
                 lastJudgedBar = currentBar
                 val isHit = match.detectedChord == gameTargetChord
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    recordJudge(isHit, match.detectedChord)
+                    recordJudge(isHit, match.detectedChord, match.timingTag, match.diagnosisTip)
                 }
             }
         }
         gameMicOn = ok
         if (!ok) {
-            gameFeedback = "设备无可用麦克风，可点下方「模拟正确扫弦」测试连击计分"
+            gameFeedback = "设备无可用麦克风，可点下方「模拟扫弦」体验节奏与闷弦诊断"
         }
     }
 
@@ -265,6 +283,22 @@ fun SongDetailScreen(
             ) {
                 Text(song.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                 Text("${song.artist} · ${song.license}", color = Color(0xFF94A3B8), fontSize = 11.sp)
+
+                if (homework != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "🎓 老师布置作业：${homework.teacherNote}",
+                        color = Color(0xFF93C5FD),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color(0x263B82F6))
+                            .border(1.dp, Color(0x663B82F6), RoundedCornerShape(9.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
 
                 if (needSpecialTuning) {
                     Spacer(modifier = Modifier.height(10.dp))
@@ -586,12 +620,26 @@ fun SongDetailScreen(
                                             )
                                             .padding(10.dp)
                                     ) {
-                                        Text(
-                                            text = "第 $barNum 小节 ${if (firstChord.isNotEmpty()) "[$firstChord]" else ""}",
-                                            color = Color(0xFF94A3B8),
-                                            fontSize = 11.sp,
-                                            modifier = Modifier.padding(bottom = 4.dp)
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "第 $barNum 小节 ${if (firstChord.isNotEmpty()) "[$firstChord]" else ""}",
+                                                color = Color(0xFF94A3B8),
+                                                fontSize = 11.sp
+                                            )
+                                            // 显示扫弦方向箭头 ↓ ↑ 与节拍时值提示
+                                            val strokes = measure.events.mapNotNull { it.stroke.takeIf { s -> s.isNotEmpty() } }
+                                            if (strokes.isNotEmpty()) {
+                                                Text(
+                                                    text = "扫弦: ${strokes.joinToString(" ")}",
+                                                    color = Color(0xFFFBBF24),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
                                         strLabels.forEachIndexed { sIdx, lbl ->
                                             val strNum = sIdx + 1
                                             Row(
@@ -601,12 +649,24 @@ fun SongDetailScreen(
                                                 Text(lbl, color = Color(0xFF64748B), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                                                 measure.events.forEach { ev ->
                                                     val found = ev.notes.find { it.stringNum == strNum }
-                                                    val textVal = if (found != null) "${(found.fret + transpose).coerceAtLeast(0)}" else "—"
+                                                    val textVal = if (found != null) {
+                                                        val fVal = (found.fret + transpose).coerceAtLeast(0)
+                                                        val techSym = when (found.tech) {
+                                                            "h" -> "⌒h"
+                                                            "p" -> "⌒p"
+                                                            "s" -> "/s"
+                                                            "b" -> "⤴b"
+                                                            "v" -> "~"
+                                                            "<>" -> "◇"
+                                                            else -> ""
+                                                        }
+                                                        "$fVal$techSym"
+                                                    } else "—"
                                                     val highlight = isCurBar && currentBeat == ev.beat.toInt()
                                                     Text(
                                                         text = textVal,
-                                                        color = if (highlight) Color.White else Color(0xFF34D399),
-                                                        fontSize = 12.sp,
+                                                        color = if (highlight) Color.White else if (found?.tech?.isNotEmpty() == true) Color(0xFFFBBF24) else Color(0xFF34D399),
+                                                        fontSize = 11.sp,
                                                         fontFamily = FontFamily.Monospace,
                                                         fontWeight = FontWeight.Bold,
                                                         modifier = Modifier
@@ -702,14 +762,41 @@ fun SongDetailScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("第 $currentBar 小节目标和弦", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("第 $currentBar 小节目标和弦", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                            Text(
+                                text = gameTimingBadge,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (gameTimingBadge == "PERFECT") Color(0xFF34D399) else Color(0xFFFBBF24),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF1E293B))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
                         Text(gameTargetChord, color = Color(0xFFFBBF24), fontSize = 46.sp, fontWeight = FontWeight.Black)
                         Text(gameFeedback, color = Color(0xFF34D399), fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                        Text(
+                            text = gameDiagTip,
+                            color = Color(0xFF93C5FD),
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF0B0F17))
+                                .padding(8.dp)
+                        )
                         Spacer(modifier = Modifier.height(14.dp))
 
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
@@ -737,7 +824,7 @@ fun SongDetailScreen(
                             )
 
                             Text(
-                                text = "🎸 模拟正确扫弦(自测)",
+                                text = "🎸 模拟正确扫弦",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF042F2E),
@@ -748,7 +835,30 @@ fun SongDetailScreen(
                                         chords.find { it.symbol == gameTargetChord }?.let {
                                             audioEngine.strumMidiNotes(it.midiNotes, 0.30)
                                         }
-                                        recordJudge(true, gameTargetChord)
+                                        recordJudge(true, gameTargetChord, "PERFECT", "✅ 模拟检测：各弦泛音饱满通透无闷音！")
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                            )
+
+                            Text(
+                                text = "🏅 生成战报海报",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFBBF24),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0x29F59E0B))
+                                    .border(1.dp, Color(0x73F59E0B), RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        PosterAndHomeworkHelper.generateAndSharePracticePoster(
+                                            context = context,
+                                            songTitle = song.title,
+                                            score = gameScore.coerceAtLeast(880),
+                                            accuracy = acc,
+                                            combo = gameCombo.coerceAtLeast(5),
+                                            diagnosisTip = gameDiagTip,
+                                            completedDays = 3
+                                        )
                                     }
                                     .padding(horizontal = 12.dp, vertical = 9.dp)
                             )

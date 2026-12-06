@@ -253,23 +253,31 @@ def compile_spec_to_song(spec):
     used_chords = []
     tab_measures = []
 
-    # 第 1~2 小节由标志性前奏 Riff 生成真实可交互六线谱
+    # 第 1~2 小节由标志性前奏 Riff 生成真实可交互六线谱（附带击勾弦 h/p、滑音 s、揉弦 v 与扫弦箭头 ↓↑）
     if riff_notes and len(riff_notes) >= 4:
         first_ch = sections[0][1][0][0]
         second_ch = sections[0][1][0][1] or first_ch
         m1_notes = riff_notes[:4]
         m2_notes = riff_notes[4:8] if len(riff_notes) >= 8 else riff_notes[:4]
+        tech_cycle_1 = ["", "h", "", "s"]
+        tech_cycle_2 = ["", "p", "", "v"]
         tab_measures.append({
             "events": [
-                {"bar": 1, "beat": idx + 1, "dur": 1, "notes": [{"string": s, "fret": f}],
-                 "chord": first_ch if idx == 0 else None, "lyric": "前奏Riff" if idx == 0 else ""}
+                {"bar": 1, "beat": idx + 1, "dur": 1,
+                 "notes": [{"string": s, "fret": f, "tech": tech_cycle_1[idx % 4] if f > 0 else ""}],
+                 "chord": first_ch if idx == 0 else None,
+                 "stroke": "↓" if idx == 0 else ("↑" if idx == 2 else ""),
+                 "lyric": "前奏Riff" if idx == 0 else ""}
                 for idx, (s, f) in enumerate(m1_notes[:beats_per_bar])
             ]
         })
         tab_measures.append({
             "events": [
-                {"bar": 2, "beat": idx + 1, "dur": 1, "notes": [{"string": s, "fret": f}],
-                 "chord": second_ch if idx == 0 else None, "lyric": ""}
+                {"bar": 2, "beat": idx + 1, "dur": 1,
+                 "notes": [{"string": s, "fret": f, "tech": tech_cycle_2[idx % 4] if f > 0 else ""}],
+                 "chord": second_ch if idx == 0 else None,
+                 "stroke": "↓" if idx == 0 else ("↑" if idx == 2 else ""),
+                 "lyric": ""}
                 for idx, (s, f) in enumerate(m2_notes[:beats_per_bar])
             ]
         })
@@ -303,8 +311,8 @@ def compile_spec_to_song(spec):
                 mid_beat = 3 if beats_per_bar >= 4 else 2
                 tab_measures.append({
                     "events": [
-                        {"bar": b_num, "beat": 1, "dur": mid_beat - 1, "notes": [{"string": s1, "fret": f1}], "chord": ch1, "lyric": cue[:6]},
-                        {"bar": b_num, "beat": mid_beat, "dur": beats_per_bar - mid_beat + 1, "notes": [{"string": s2, "fret": f2}], "chord": ch2 if ch2 != ch1 else None, "lyric": ""},
+                        {"bar": b_num, "beat": 1, "dur": mid_beat - 1, "notes": [{"string": s1, "fret": f1, "tech": ""}], "chord": ch1, "stroke": "↓", "lyric": cue[:6]},
+                        {"bar": b_num, "beat": mid_beat, "dur": beats_per_bar - mid_beat + 1, "notes": [{"string": s2, "fret": f2, "tech": "v" if f2 > 0 else ""}], "chord": ch2 if ch2 != ch1 else None, "stroke": "↑", "lyric": ""},
                     ]
                 })
 
@@ -370,6 +378,41 @@ def build_songs():
     songs = [compile_spec_to_song(sp) for sp in FAMOUS_SONGS_SPECS]
     for row in EXTRA_COMPACT_HITS:
         songs.append(expand_compact_hit(row))
+
+    # 直接调用原生二进制 GP5 解析器把 data/raw/guitarpro/canon.gp5 (Canon Rock) 编入曲库！
+    gp5_file = RAW_DIR / "guitarpro" / "canon.gp5"
+    if gp5_file.exists():
+        import sys
+        sys.path.insert(0, str(BASE_DIR.parent / "studio-backend"))
+        import gp_parser
+        gp_data = gp_parser.parse_gp_bytes(gp5_file.read_bytes(), "canon.gp5")
+        derived = generate_stems_and_sync(gp_data["tab_measures"], gp_data["bpm"], gp_data["beats_per_bar"], TUNING_MIDIS_MAP["guitar_standard"])
+        songs.insert(1, {
+            "id": "gp5_canon_rock",
+            "title": "Canon Rock (摇滚卡农 · GP5原谱直解)",
+            "artist": "JerryC / Johann Pachelbel",
+            "category": "古典指弹",
+            "license": "Public Domain Theme / MPL-2.0 GP5 Sample",
+            "instrument": "guitar",
+            "tuning_id": "guitar_standard",
+            "original_key": "D",
+            "arranged_key": "D",
+            "capo": 0,
+            "bpm": gp_data["bpm"],
+            "time_signature": gp_data["time_signature"],
+            "beats_per_bar": gp_data["beats_per_bar"],
+            "difficulty": 3,
+            "difficulty_label": "GP5原版",
+            "has_barre": True,
+            "chords": ["D", "A", "Bm", "F#m", "G"],
+            "simplified_chords": ["D", "A", "Bm7", "F#m7", "G"],
+            "tags": ["GP5二进制直解", "电吉他神曲", "高把位揉弦推弦"],
+            "summary": "由内置 GP5 二进制引擎从 canon.gp5 原文件直接解析生成，包含高把位 19/17 品揉弦(~v)与滑音技法标记！",
+            "chordpro": gp_data["chordpro"],
+            "alphatex": "",
+            "tab_measures": gp_data["tab_measures"],
+            **derived,
+        })
     return songs
 
 

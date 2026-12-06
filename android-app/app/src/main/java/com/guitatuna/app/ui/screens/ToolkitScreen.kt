@@ -1,5 +1,9 @@
 package com.guitatuna.app.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,8 +26,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,10 +39,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.guitatuna.app.core.AndroidGuitarAudioEngine
+import com.guitatuna.app.core.NativeGuitarFxBridge
 import com.guitatuna.app.data.ChordVoicing
 import com.guitatuna.app.ui.ResponsiveSpec
 import kotlinx.coroutines.delay
@@ -63,6 +72,40 @@ fun ToolkitScreen(
     var blitzTarget by remember { mutableStateOf("C") }
 
     var dictInst by remember { mutableStateOf("guitar") }
+
+    // C++17 NDK 电箱琴效果器与内录状态
+    val context = LocalContext.current
+    var fxPreset by remember { mutableStateOf("clean") }
+    var fxDrive by remember { mutableFloatStateOf(0.0f) }
+    var fxChorus by remember { mutableFloatStateOf(0.25f) }
+    var fxDelay by remember { mutableFloatStateOf(0.15f) }
+    var fxReverb by remember { mutableFloatStateOf(0.32f) }
+    var fxBodyWarmth by remember { mutableFloatStateOf(1.0f) }
+    var isRecordingTake by remember { mutableStateOf(false) }
+    var inputLevel by remember { mutableFloatStateOf(0f) }
+    var hasTake by remember { mutableStateOf(audioEngine.hasRecordedTake()) }
+
+    fun syncCppFx() {
+        NativeGuitarFxBridge.setFxParameters(fxDrive, fxChorus, fxDelay, fxReverb, fxBodyWarmth)
+    }
+
+    LaunchedEffect(Unit) { syncCppFx() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (isRecordingTake) audioEngine.stopMicrophoneStream()
+        }
+    }
+
+    val recPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            isRecordingTake = audioEngine.startFxPracticeRecorder { lvl ->
+                inputLevel = lvl
+            }
+        }
+    }
 
     LaunchedEffect(metroPlaying, bpm, sigIdx) {
         if (!metroPlaying) return@LaunchedEffect
@@ -97,6 +140,140 @@ fun ToolkitScreen(
             .padding(horizontal = spec.horizontalPadding, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 0. C++17 NDK 电箱琴效果器与内录台 (对标 Fender Tune / ToneBridge)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF131A26))
+                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("🎛️ C++17 原生电箱琴效果器与内录台", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                Text(
+                    text = if (NativeGuitarFxBridge.isNativeLoaded) "NDK C++ 已激活" else "DSP 就绪",
+                    color = Color(0xFF34D399),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Color(0x2810B981))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    Triple("clean", "🌿 木吉他美音", floatArrayOf(0.0f, 0.25f, 0.12f, 0.32f, 1.0f)),
+                    Triple("blues", "🎷 蓝调暖过载", floatArrayOf(0.38f, 0.12f, 0.22f, 0.28f, 0.5f)),
+                    Triple("rock", "🔥 摇滚失真墙", floatArrayOf(0.82f, 0.08f, 0.28f, 0.25f, 0.2f)),
+                    Triple("ambient", "🌌 梦幻合唱厅", floatArrayOf(0.05f, 0.72f, 0.55f, 0.78f, 0.9f))
+                ).forEach { (id, name, p) ->
+                    val active = fxPreset == id
+                    Text(
+                        text = name,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (active) Color(0xFF042F2E) else Color(0xFFE2E8F0),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) Color(0xFF10B981) else Color(0xFF1C2536))
+                            .clickable {
+                                fxPreset = id
+                                fxDrive = p[0]; fxChorus = p[1]; fxDelay = p[2]; fxReverb = p[3]; fxBodyWarmth = p[4]
+                                syncCppFx()
+                                audioEngine.auditionCppFxRiff()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("过载失真 ${(fxDrive * 100).toInt()}%", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.weight(0.32f))
+                Slider(
+                    value = fxDrive,
+                    onValueChange = { fxDrive = it; syncCppFx() },
+                    modifier = Modifier.weight(0.68f)
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("合唱与混响 ${((fxChorus + fxReverb) * 50).toInt()}%", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.weight(0.32f))
+                Slider(
+                    value = fxReverb,
+                    onValueChange = { fxReverb = it; fxChorus = (it * 0.8f).coerceAtMost(1f); syncCppFx() },
+                    modifier = Modifier.weight(0.68f)
+                )
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "🎸 试听当前效果链 Riff",
+                    color = Color(0xFF042F2E),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color(0xFF10B981))
+                        .clickable { audioEngine.auditionCppFxRiff() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+
+                Text(
+                    text = if (isRecordingTake) "⏹ 停止内录 (电平 ${(inputLevel * 100).toInt()}%)" else "🔴 录制真琴效果片段",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (isRecordingTake) Color(0xFFF43F5E) else Color(0xFF1C2536))
+                        .clickable {
+                            if (isRecordingTake) {
+                                audioEngine.stopMicrophoneStream()
+                                isRecordingTake = false
+                                hasTake = audioEngine.hasRecordedTake()
+                            } else {
+                                val hasPerm = ContextCompat.checkSelfPermission(
+                                    context, Manifest.permission.RECORD_AUDIO
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (hasPerm) {
+                                    isRecordingTake = audioEngine.startFxPracticeRecorder { lvl -> inputLevel = lvl }
+                                } else {
+                                    recPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+
+                if (hasTake) {
+                    Text(
+                        text = "▶️ 回放内录 (${audioEngine.getRecordedDurationSec()}s)",
+                        color = Color(0xFF93C5FD),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color(0x2E3B82F6))
+                            .clickable { audioEngine.playLastRecordedTake() }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+
         // 1. 专业节拍器
         Column(
             modifier = Modifier

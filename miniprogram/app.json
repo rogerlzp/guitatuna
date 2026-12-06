@@ -2,13 +2,14 @@
   "pages": [
     "pages/tuner/tuner",
     "pages/library/library",
+    "pages/course/course",
     "pages/song/song",
     "pages/toolkit/toolkit"
   ],
   "window": {
     "backgroundTextStyle": "dark",
     "navigationBarBackgroundColor": "#0b0f17",
-    "navigationBarTitleText": "GuitaTuna 智能调音曲库",
+    "navigationBarTitleText": "GuitaTuna Pro 调音曲库",
     "navigationBarTextStyle": "white",
     "backgroundColor": "#0b0f17"
   },
@@ -20,15 +21,19 @@
     "list": [
       {
         "pagePath": "pages/tuner/tuner",
-        "text": "智能调音"
+        "text": "调音台"
       },
       {
         "pagePath": "pages/library/library",
-        "text": "全能曲库"
+        "text": "百首曲库"
+      },
+      {
+        "pagePath": "pages/course/course",
+        "text": "7天闯关"
       },
       {
         "pagePath": "pages/toolkit/toolkit",
-        "text": "节拍与和弦"
+        "text": "效果与节拍"
       }
     ]
   },

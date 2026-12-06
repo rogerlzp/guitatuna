@@ -25,9 +25,11 @@ class PitchTunerEngine {
     this.samplesSinceLastProcess = 0;
     this.filledSamples = 0;
 
-    // 状态平滑与锁定计数器
+    // 状态平滑与锁定计数器 + 实时音高滚动轨迹队列
     this.smoothedHz = 0;
     this.lockCounter = 0;
+    this.centHistory = [];
+    this.maxHistoryLen = 64;
     this.wasmExports = null;
     this.wasmHeapF32 = null;
   }
@@ -60,8 +62,39 @@ class PitchTunerEngine {
   reset() {
     this.smoothedHz = 0;
     this.lockCounter = 0;
+    this.centHistory = [];
     this.filledSamples = 0;
     this.samplesSinceLastProcess = 0;
+  }
+
+  goertzelProbe(frame, freq) {
+    if (freq <= 20 || freq >= this.sampleRate * 0.45) return 0;
+    const n = frame.length;
+    const omega = (2 * Math.PI * freq) / this.sampleRate;
+    const coeff = 2 * Math.cos(omega);
+    let q0 = 0;
+    let q1 = 0;
+    let q2 = 0;
+    for (let i = 0; i < n; i++) {
+      const hann = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1));
+      q0 = coeff * q1 - q2 + frame[i] * hann;
+      q2 = q1;
+      q1 = q0;
+    }
+    return Math.sqrt(Math.max(0, q1 * q1 + q2 * q2 - q1 * q2 * coeff));
+  }
+
+  recordHistoryAndStability(centsVal) {
+    this.centHistory.push(centsVal);
+    if (this.centHistory.length > this.maxHistoryLen) {
+      this.centHistory.shift();
+    }
+    const recent = this.centHistory.slice(-16);
+    if (recent.length < 3) return 85;
+    const mean = recent.reduce((a, b) => a + b, 0) / recent.length;
+    const variance = recent.reduce((acc, v) => acc + (v - mean) * (v - mean), 0) / recent.length;
+    const std = Math.sqrt(variance);
+    return Math.round(Math.max(0, Math.min(100, 100 - std * 4.5)));
   }
 
   /**
@@ -185,9 +218,34 @@ class PitchTunerEngine {
       }
     }
 
+    let chosenTau = chosen.tau;
+    const doubleTau = chosenTau * 2;
+    if (doubleTau + 3 < tauMax) {
+      let subPeak = -1;
+      let subTau = doubleTau;
+      const lo = Math.max(tauMin, doubleTau - 4);
+      const hi = Math.min(tauMax - 1, doubleTau + 4);
+      for (let t = lo; t <= hi; t++) {
+        if (nsdf[t] > subPeak) {
+          subPeak = nsdf[t];
+          subTau = t;
+        }
+      }
+      if (subPeak > chosen.val + 0.025) {
+        const fCand = this.sampleRate / chosenTau;
+        const mag2f0 = this.goertzelProbe(frame, fCand);
+        const mag1f0 = this.goertzelProbe(frame, fCand * 0.5);
+        const mag3f0 = this.goertzelProbe(frame, fCand * 1.5);
+        const oddRatio = Math.max(mag1f0, mag3f0) / Math.max(1e-6, mag2f0);
+        if (mag2f0 > rms * N * 0.05 && oddRatio >= 0.12) {
+          chosenTau = subTau;
+        }
+      }
+    }
+
     // 5. 三点抛物线插值提升至亚采样 < 0.3 cent 精度
-    let refinedTau = chosen.tau;
-    const t0 = chosen.tau;
+    let refinedTau = chosenTau;
+    const t0 = chosenTau;
     if (t0 > tauMin && t0 < tauMax - 1) {
       const y0 = nsdf[t0 - 1];
       const y1 = nsdf[t0];
@@ -269,6 +327,8 @@ class PitchTunerEngine {
     else if (rawCents > 12) hint = "音偏高 · 请放松琴弦 ↓";
     else if (rawCents > 3.5) hint = "略偏高 · 微调放松 ↓";
 
+    const stabilityPercent = this.recordHistoryAndStability(clampedCents);
+
     return {
       silent: false,
       hz: Number(hz.toFixed(1)),
@@ -285,6 +345,8 @@ class PitchTunerEngine {
       overTension,
       hint,
       matchedString: matched.string,
+      stabilityPercent,
+      centHistory: this.centHistory.slice(),
     };
   }
 }

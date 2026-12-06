@@ -137,7 +137,9 @@ Page({
           const noteObj = (ev.notes || []).find((n) => n.string === strNum);
           let val = "·";
           if (noteObj !== undefined) {
-            val = String(Math.max(0, noteObj.fret + this.data.transpose));
+            const fNum = Math.max(0, noteObj.fret + this.data.transpose);
+            const techMap = { h: "⌒h", p: "⌒p", s: "/s", b: "⤴b", v: "~", "<>": "◇" };
+            val = String(fNum) + (techMap[noteObj.tech] || "");
           }
           return { beatIdx: bIdx, beat: Math.round(ev.beat), val };
         });
@@ -359,5 +361,13 @@ Page({
         ? `✨ PERFECT! 精准弹响 [${playedChord}] (+${100 + combo * 15}分)`
         : `识别到 [${playedChord}]，当前目标为 [${this.data.gameTargetChord}]`,
     });
+  },
+
+  onShareAppMessage() {
+    const s = this.data.song || { id: "cn_qingtian", title: "晴天" };
+    return {
+      title: `🏅 我在 GuitaTuna 跟弹《${s.title}》获得 ${this.data.gameAccuracy}% 准确率！一起来练琴`,
+      path: `/pages/song/song?id=${s.id}`,
+    };
   },
 });

@@ -41,7 +41,11 @@ data class ChordVoicing(
     val description: String
 )
 
-data class TabNote(val stringNum: Int, val fret: Int)
+data class TabNote(
+    val stringNum: Int,
+    val fret: Int,
+    val tech: String = ""
+)
 
 data class TabEvent(
     val bar: Int,
@@ -49,7 +53,8 @@ data class TabEvent(
     val dur: Double,
     val notes: List<TabNote>,
     val chord: String?,
-    val lyric: String
+    val stroke: String = "",
+    val lyric: String = ""
 )
 
 data class TabMeasure(val events: List<TabEvent>)
@@ -133,8 +138,8 @@ object CatalogRepository {
         val measures = barChords.mapIndexed { idx, ch ->
             TabMeasure(
                 events = listOf(
-                    TabEvent(idx + 1, 1.0, 2.0, listOf(TabNote(5, 3), TabNote(2, 1)), ch, ""),
-                    TabEvent(idx + 1, 3.0, 2.0, listOf(TabNote(3, 0), TabNote(1, 0)), null, "")
+                    TabEvent(idx + 1, 1.0, 2.0, listOf(TabNote(5, 3), TabNote(2, 1)), ch, stroke = "↓", lyric = ""),
+                    TabEvent(idx + 1, 3.0, 2.0, listOf(TabNote(3, 0), TabNote(1, 0)), null, stroke = "↑", lyric = "")
                 )
             )
         }
@@ -319,7 +324,11 @@ object CatalogRepository {
                     val nArr = eo.optJSONArray("notes") ?: JSONArray()
                     val notes = (0 until nArr.length()).map { nIdx ->
                         val no = nArr.getJSONObject(nIdx)
-                        TabNote(no.optInt("string", 1), no.optInt("fret", 0))
+                        TabNote(
+                            stringNum = no.optInt("string", 1),
+                            fret = no.optInt("fret", 0),
+                            tech = no.optString("tech", "")
+                        )
                     }
                     TabEvent(
                         bar = eo.optInt("bar", mIdx + 1),
@@ -327,6 +336,7 @@ object CatalogRepository {
                         dur = eo.optDouble("dur", 1.0),
                         notes = notes,
                         chord = if (eo.isNull("chord")) null else eo.optString("chord").takeIf { it.isNotEmpty() },
+                        stroke = eo.optString("stroke", ""),
                         lyric = eo.optString("lyric", "")
                     )
                 }

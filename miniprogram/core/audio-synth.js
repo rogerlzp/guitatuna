@@ -53,15 +53,28 @@ class GuitarAudioSynth {
 
     let p = 0;
     for (let i = 0; i < len; i++) {
-      out[i] = ring[p] * gainVal;
+      // 叠加前 5ms 拨片触弦瞬态擦弦泛音 (Pick Click Transient)
+      const pickClick = i < 240 ? Math.exp(-i / 55) * Math.sin((2 * Math.PI * 2900 * i) / sr) * 0.15 : 0;
+      out[i] = (ring[p] + pickClick) * gainVal;
       const nxt = (p + 1) % period;
-      ring[p] = brightness * 0.5 * (ring[p] + ring[nxt]);
+      ring[p] = brightness * (0.54 * ring[p] + 0.46 * ring[nxt]);
       p = nxt;
     }
 
+    // 施加 Dreadnought 木吉他 110Hz 音孔空气腔双二阶共鸣滤波，让干涩合成音秒变温润木吉他！
     const src = ctx.createBufferSource();
     src.buffer = buffer;
-    src.connect(ctx.destination);
+    if (typeof ctx.createBiquadFilter === "function") {
+      const bodyEq = ctx.createBiquadFilter();
+      bodyEq.type = "peaking";
+      bodyEq.frequency.value = 112;
+      bodyEq.Q.value = 2.0;
+      bodyEq.gain.value = 5.2;
+      src.connect(bodyEq);
+      bodyEq.connect(ctx.destination);
+    } else {
+      src.connect(ctx.destination);
+    }
     src.start(ctx.currentTime + Math.max(0, delaySec));
   }
 

@@ -25,6 +25,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,9 +36,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.guitatuna.app.core.AndroidGuitarAudioEngine
+import com.guitatuna.app.core.HomeworkAssignment
+import com.guitatuna.app.data.CatalogBundle
 import com.guitatuna.app.data.CatalogRepository
 import com.guitatuna.app.data.SongItem
+import com.guitatuna.app.ui.ResponsiveSpec
 import com.guitatuna.app.ui.rememberResponsiveSpec
+import com.guitatuna.app.ui.screens.CourseScreen
 import com.guitatuna.app.ui.screens.LibraryScreen
 import com.guitatuna.app.ui.screens.SongDetailScreen
 import com.guitatuna.app.ui.screens.ToolkitScreen
@@ -59,7 +64,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var audioEngine: AndroidGuitarAudioEngine
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // 全面兼容 Android 7.0 ~ Android 15 沉浸式挖孔屏与手势导航栏安全边距
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#0B0F17")),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#0F1522"))
@@ -70,9 +74,10 @@ class MainActivity : ComponentActivity() {
         val initialCatalog = CatalogRepository.loadCatalog(this)
 
         val navTabs = listOf(
-            Triple("tuner", "🎯", "智能调音"),
-            Triple("library", "📚", "全能曲库"),
-            Triple("toolkit", "⏱️", "节拍和弦")
+            Triple("tuner", "🎯", "调音台"),
+            Triple("library", "📚", "百首曲库"),
+            Triple("course", "🏆", "7天闯关"),
+            Triple("toolkit", "🎸", "效果与节拍")
         )
 
         setContent {
@@ -82,9 +87,11 @@ class MainActivity : ComponentActivity() {
                 var currentTab by remember { mutableStateOf("tuner") }
                 var selectedTuningId by remember { mutableStateOf("guitar_standard") }
                 var activeSong by remember { mutableStateOf<SongItem?>(null) }
+                var activeHomework by remember { mutableStateOf<HomeworkAssignment?>(null) }
 
                 BackHandler(enabled = activeSong != null) {
                     activeSong = null
+                    activeHomework = null
                 }
 
                 Surface(
@@ -96,7 +103,6 @@ class MainActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     if (spec.useSideRail) {
-                        // 折叠屏展开态 / 平板 / 横屏模式：自动切换为左侧 NavigationRail 释放纵向高度
                         Row(modifier = Modifier.fillMaxSize()) {
                             if (activeSong == null) {
                                 NavigationRail(
@@ -107,7 +113,7 @@ class MainActivity : ComponentActivity() {
                                         NavigationRailItem(
                                             selected = currentTab == tabKey,
                                             onClick = { currentTab = tabKey },
-                                            icon = { Text(iconTxt, fontSize = 18.sp) },
+                                            icon = { Text(iconTxt, fontSize = 17.sp) },
                                             label = {
                                                 Text(
                                                     text = title,
@@ -129,24 +135,32 @@ class MainActivity : ComponentActivity() {
                                 MainContentStage(
                                     spec = spec,
                                     activeSong = activeSong,
+                                    activeHomework = activeHomework,
                                     currentTab = currentTab,
                                     catalog = catalog,
                                     selectedTuningId = selectedTuningId,
                                     audioEngine = audioEngine,
                                     onTuningSelected = { selectedTuningId = it },
                                     onCatalogSynced = { catalog = it },
-                                    onOpenSong = { activeSong = it },
-                                    onCloseSong = { activeSong = null },
+                                    onOpenSong = { song, hw ->
+                                        activeSong = song
+                                        activeHomework = hw
+                                    },
+                                    onCloseSong = {
+                                        activeSong = null
+                                        activeHomework = null
+                                    },
+                                    onSwitchTab = { currentTab = it },
                                     onJumpToTuning = { targetTuning ->
                                         selectedTuningId = targetTuning
                                         activeSong = null
+                                        activeHomework = null
                                         currentTab = "tuner"
                                     }
                                 )
                             }
                         }
                     } else {
-                        // 紧凑小屏与常规竖屏手机模式：底部 NavigationBar
                         Scaffold(
                             containerColor = Color(0xFF0B0F17),
                             bottomBar = {
@@ -163,7 +177,7 @@ class MainActivity : ComponentActivity() {
                                                 label = {
                                                     Text(
                                                         text = title,
-                                                        fontSize = 12.sp,
+                                                        fontSize = 11.sp,
                                                         fontWeight = if (currentTab == tabKey) FontWeight.ExtraBold else FontWeight.Medium
                                                     )
                                                 },
@@ -186,17 +200,26 @@ class MainActivity : ComponentActivity() {
                                 MainContentStage(
                                     spec = spec,
                                     activeSong = activeSong,
+                                    activeHomework = activeHomework,
                                     currentTab = currentTab,
                                     catalog = catalog,
                                     selectedTuningId = selectedTuningId,
                                     audioEngine = audioEngine,
                                     onTuningSelected = { selectedTuningId = it },
                                     onCatalogSynced = { catalog = it },
-                                    onOpenSong = { activeSong = it },
-                                    onCloseSong = { activeSong = null },
+                                    onOpenSong = { song, hw ->
+                                        activeSong = song
+                                        activeHomework = hw
+                                    },
+                                    onCloseSong = {
+                                        activeSong = null
+                                        activeHomework = null
+                                    },
+                                    onSwitchTab = { currentTab = it },
                                     onJumpToTuning = { targetTuning ->
                                         selectedTuningId = targetTuning
                                         activeSong = null
+                                        activeHomework = null
                                         currentTab = "tuner"
                                     }
                                 )
@@ -216,18 +239,20 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@androidx.compose.runtime.Composable
+@Composable
 private fun MainContentStage(
-    spec: com.guitatuna.app.ui.ResponsiveSpec,
+    spec: ResponsiveSpec,
     activeSong: SongItem?,
+    activeHomework: HomeworkAssignment?,
     currentTab: String,
-    catalog: com.guitatuna.app.data.CatalogBundle,
+    catalog: CatalogBundle,
     selectedTuningId: String,
     audioEngine: AndroidGuitarAudioEngine,
     onTuningSelected: (String) -> Unit,
-    onCatalogSynced: (com.guitatuna.app.data.CatalogBundle) -> Unit,
-    onOpenSong: (SongItem) -> Unit,
+    onCatalogSynced: (CatalogBundle) -> Unit,
+    onOpenSong: (SongItem, HomeworkAssignment?) -> Unit,
     onCloseSong: () -> Unit,
+    onSwitchTab: (String) -> Unit,
     onJumpToTuning: (String) -> Unit
 ) {
     if (activeSong != null) {
@@ -238,6 +263,7 @@ private fun MainContentStage(
             chords = catalog.chords,
             currentTuningId = selectedTuningId,
             audioEngine = audioEngine,
+            homework = activeHomework,
             onBack = onCloseSong,
             onJumpToTuning = onJumpToTuning
         )
@@ -250,7 +276,7 @@ private fun MainContentStage(
                 selectedTuningId = selectedTuningId,
                 onTuningSelected = onTuningSelected,
                 audioEngine = audioEngine,
-                onOpenSong = onOpenSong
+                onOpenSong = { onOpenSong(it, null) }
             )
 
             "library" -> LibraryScreen(
@@ -259,7 +285,16 @@ private fun MainContentStage(
                 chords = catalog.chords,
                 audioEngine = audioEngine,
                 onCatalogSynced = onCatalogSynced,
-                onOpenSong = onOpenSong
+                onOpenSong = { onOpenSong(it, null) }
+            )
+
+            "course" -> CourseScreen(
+                spec = spec,
+                songs = catalog.songs,
+                chords = catalog.chords,
+                audioEngine = audioEngine,
+                onJumpToTuner = { onSwitchTab("tuner") },
+                onOpenSongWithHomework = { s, hw -> onOpenSong(s, hw) }
             )
 
             "toolkit" -> ToolkitScreen(

@@ -1,0 +1,67 @@
+<view class="course-page">
+  <!-- 顶部闯关看板与微信群战报转发 -->
+  <view class="hero-card card">
+    <view class="h-left">
+      <view class="h-title">🏆 零基础 7 天弹出第一首歌</view>
+      <view class="h-sub">已通关：{{doneCount}} / 7 关 · 坚持每天 15 分钟建立肌肉记忆</view>
+    </view>
+    <button open-type="share" class="share-btn">🏅 晒战报</button>
+  </view>
+
+  <!-- 7天关卡胶囊矩阵 -->
+  <view class="card">
+    <view class="days-row">
+      <view
+        wx:for="{{days}}"
+        wx:key="day"
+        class="day-chip {{selectedDay === item.day ? 'active' : ''}} {{doneMap[item.day] ? 'done' : ''}}"
+        bindtap="selectDay"
+        data-day="{{item.day}}"
+      >
+        {{doneMap[item.day] ? '✅' : '🔒'}} Day {{item.day}}
+      </view>
+    </view>
+
+    <view class="stage-title">{{activeStage.title}}</view>
+    <view class="stage-sub">{{activeStage.subtitle}}</view>
+    <view class="stage-tip">💡 动作要领：{{activeStage.tip}}</view>
+
+    <view class="chords-row">
+      <text class="text-muted">点击跟练本关和弦：</text>
+      <view
+        wx:for="{{activeStage.chords}}"
+        wx:key="*this"
+        class="c-pill"
+        bindtap="playChord"
+        data-chord="{{item}}"
+      >
+        🔊 {{item}}
+      </view>
+    </view>
+
+    <view class="stage-actions">
+      <view class="pill-btn active" bindtap="goStagePractice">🎵 进入本关实操跟练 ▸</view>
+      <view class="pill-btn" bindtap="toggleStageDone">
+        {{doneMap[selectedDay] ? '✓ 已打卡 (点击取消)' : '⭐ 标记本关通关'}}
+      </view>
+    </view>
+  </view>
+
+  <!-- 琴行师生微信群作业口令中心 -->
+  <view class="card">
+    <view class="sec-title">🎓 琴行师生作业口令中心 (微信群发作业/领任务)</view>
+    <view class="text-muted" style="margin: 8rpx 0 14rpx;">粘贴老师发在群里的 GT3:... 作业口令，自动配好慢速与免横按进入指定练习曲：</view>
+    <view class="hw-row">
+      <input class="hw-input" placeholder="粘贴 GT3:... 作业口令" value="{{hwInput}}" bindinput="onHwInput" />
+      <view class="pill-btn active" bindtap="claimHomework">领作业</view>
+    </view>
+
+    <view class="teacher-box">
+      <view class="tb-head">
+        <text style="color:#93c5fd; font-weight:700;">👩‍🏫 我是老师 · 布置：《{{teacherSongTitle}}》</text>
+        <text style="color:#38bdf8;" bindtap="nextTeacherSong">换一首 ↻</text>
+      </view>
+      <view class="gen-btn" bindtap="generateTeacherCode">📋 一键生成并复制微信群作业口令</view>
+    </view>
+  </view>
+</view>
