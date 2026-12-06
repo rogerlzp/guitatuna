@@ -1,0 +1,37 @@
+{
+  "pages": [
+    "pages/tuner/tuner",
+    "pages/library/library",
+    "pages/song/song",
+    "pages/toolkit/toolkit"
+  ],
+  "window": {
+    "backgroundTextStyle": "dark",
+    "navigationBarBackgroundColor": "#0b0f17",
+    "navigationBarTitleText": "GuitaTuna 智能调音曲库",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#0b0f17"
+  },
+  "tabBar": {
+    "color": "#64748b",
+    "selectedColor": "#10b981",
+    "backgroundColor": "#0f1522",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/tuner/tuner",
+        "text": "智能调音"
+      },
+      {
+        "pagePath": "pages/library/library",
+        "text": "全能曲库"
+      },
+      {
+        "pagePath": "pages/toolkit/toolkit",
+        "text": "节拍与和弦"
+      }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

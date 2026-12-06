@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# macOS / OS
+.DS_Store
+Thumbs.db
+
+# Node / Frontend
+node_modules/
+npm-debug.log*
+
+# WeChat Mini Program local user state (keep project.config.json, ignore private session config)
+miniprogram/project.private.config.json
+
+# Secrets & local temporary audio
+.env
+*.local
+studio-backend/tmp_uploads/

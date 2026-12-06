@@ -1,0 +1,272 @@
+.tuner-page {
+  padding: 20rpx 24rpx 40rpx;
+}
+
+.top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 18rpx 22rpx;
+}
+
+.tuning-picker {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.inst-tag {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+  font-size: 22rpx;
+  padding: 4rpx 12rpx;
+  border-radius: 8rpx;
+  font-weight: 600;
+}
+
+.tuning-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.a4-box {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  background: #0b0f17;
+  padding: 6rpx 12rpx;
+  border-radius: 12rpx;
+  border: 1px solid #263248;
+}
+
+.a4-btn {
+  width: 38rpx;
+  height: 38rpx;
+  line-height: 36rpx;
+  text-align: center;
+  background: #1c2536;
+  border-radius: 8rpx;
+  font-weight: 700;
+  color: #34d399;
+}
+
+.a4-label {
+  font-size: 22rpx;
+  color: #cbd5e1;
+}
+
+.mode-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20rpx;
+}
+
+.mode-tabs {
+  display: flex;
+  gap: 10rpx;
+}
+
+.mic-pill {
+  padding: 12rpx 20rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  background: #1e293b;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+}
+
+.mic-pill.listening {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border-color: #10b981;
+}
+
+.gauge-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20rpx 20rpx 26rpx;
+}
+
+.gauge-canvas {
+  width: 620rpx;
+  height: 250rpx;
+}
+
+.readout {
+  text-align: center;
+  margin-top: -10rpx;
+  margin-bottom: 22rpx;
+}
+
+.note-main {
+  font-size: 84rpx;
+  font-weight: 800;
+  letter-spacing: 2rpx;
+  color: #f8fafc;
+  line-height: 1.1;
+}
+
+.note-main.tune-ok {
+  color: #10b981;
+  text-shadow: 0 0 24rpx rgba(16, 185, 129, 0.55);
+}
+
+.note-main.tune-danger {
+  color: #f43f5e;
+}
+
+.freq-row {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: #94a3b8;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.cents-badge {
+  background: #1e293b;
+  padding: 2rpx 14rpx;
+  border-radius: 8rpx;
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+.cents-badge.ok {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+}
+
+.hint-bar {
+  margin-top: 12rpx;
+  font-size: 25rpx;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.hint-bar.ok {
+  color: #34d399;
+}
+
+.hint-bar.danger {
+  color: #fb7185;
+}
+
+.strings-wrap {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12rpx;
+  padding-top: 16rpx;
+  border-top: 1px solid #1e293b;
+}
+
+.string-peg {
+  width: 100rpx;
+  padding: 12rpx 6rpx;
+  background: #0d131f;
+  border: 1px solid #263248;
+  border-radius: 14rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+}
+
+.string-peg.selected {
+  border-color: #3b82f6;
+  background: rgba(59, 130, 246, 0.16);
+}
+
+.string-peg.done {
+  border-color: #10b981;
+}
+
+.s-num {
+  font-size: 20rpx;
+  color: #94a3b8;
+}
+
+.s-note {
+  font-size: 30rpx;
+  font-weight: 800;
+  color: #f8fafc;
+  margin: 2rpx 0;
+}
+
+.s-hz {
+  font-size: 18rpx;
+  color: #64748b;
+}
+
+.s-check {
+  font-size: 18rpx;
+  color: #34d399;
+  font-weight: 700;
+  margin-top: 2rpx;
+}
+
+.sim-card {
+  padding: 18rpx 22rpx;
+}
+
+.sim-title {
+  font-size: 22rpx;
+  color: #94a3b8;
+}
+
+.sim-btns {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 12rpx;
+}
+
+.sim-btn {
+  flex: 1;
+  text-align: center;
+  padding: 12rpx 0;
+  background: #1c2536;
+  border: 1px solid #2a364d;
+  border-radius: 10rpx;
+  font-size: 22rpx;
+  color: #e2e8f0;
+  font-weight: 600;
+}
+
+.sim-btn.ok {
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #34d399;
+}
+
+.rec-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: linear-gradient(135deg, #112224 0%, #131a26 100%);
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.rec-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  margin-top: 8rpx;
+}
+
+.rec-sub {
+  font-size: 22rpx;
+  color: #94a3b8;
+  margin-top: 4rpx;
+}
+
+.rec-arrow {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #34d399;
+  padding-left: 16rpx;
+}

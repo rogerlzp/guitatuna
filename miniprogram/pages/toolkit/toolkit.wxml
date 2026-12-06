@@ -1,0 +1,94 @@
+<view class="tk-page">
+  <!-- 模块1：WebAudio 高精度节拍器与 Tap Tempo -->
+  <view class="card">
+    <view class="sec-head">
+      <text class="sec-title">⏱️ 专业节拍器 (WebAudio 零漂移引擎)</text>
+      <text class="badge-emerald">{{timeSig}}</text>
+    </view>
+
+    <view class="leds-row">
+      <view
+        wx:for="{{beatsArray}}"
+        wx:key="*this"
+        class="led-dot {{metroPlaying && currentBeat === item ? (item === 1 ? 'accent' : 'on') : ''}}"
+      >
+        {{item}}
+      </view>
+    </view>
+
+    <view class="bpm-ctrl">
+      <view class="bpm-step" bindtap="stepBpm" data-delta="-5">-5</view>
+      <view class="bpm-step" bindtap="stepBpm" data-delta="-1">-1</view>
+      <view class="bpm-big">{{bpm}} <text class="bpm-unit">BPM</text></view>
+      <view class="bpm-step" bindtap="stepBpm" data-delta="1">+1</view>
+      <view class="bpm-step" bindtap="stepBpm" data-delta="5">+5</view>
+    </view>
+
+    <slider min="40" max="220" value="{{bpm}}" activeColor="#10b981" backgroundColor="#1e293b" block-size="20" bindchanging="onBpmSlider" bindchange="onBpmSlider" />
+
+    <view class="metro-btns">
+      <view class="pill-btn {{metroPlaying ? 'active' : ''}}" bindtap="toggleMetronome">
+        {{metroPlaying ? '⏹ 停止节拍器' : '▶ 启动节拍器'}}
+      </view>
+      <view class="pill-btn" bindtap="onTapTempo">👆 Tap 连续点按测速</view>
+      <view class="pill-btn" bindtap="cycleTimeSig">拍号 {{timeSig}}</view>
+    </view>
+  </view>
+
+  <!-- 模块2：60秒和弦闪电切换闯关小游戏 (GuitarTuna 经典留存玩法) -->
+  <view class="card blitz-card">
+    <view class="sec-head">
+      <text class="sec-title">⚡ 60秒和弦闪电切换挑战</text>
+      <text class="badge-amber">最高纪录: {{bestBlitzScore}} 次</text>
+    </view>
+    <view wx:if="{{!blitzRunning}}" class="blitz-idle">
+      <view class="text-muted">随机刷出 C / G / Am / Em / Fmaj7 / D 目标和弦，限时训练肌肉记忆！</view>
+      <view class="pill-btn active" style="margin-top:16rpx;" bindtap="startBlitzGame">🚀 开始 30 秒极速挑战</view>
+    </view>
+    <view wx:else class="blitz-active">
+      <view class="blitz-stats">
+        <text>⏳ 剩余 {{blitzSeconds}}s</text>
+        <text style="color:#34d399; font-weight:800;">已完成切换：{{blitzCount}} 次</text>
+      </view>
+      <view class="blitz-target">{{blitzTarget}}</view>
+      <view class="pill-btn active" bindtap="confirmBlitzChord">🎸 按好并扫响 [{{blitzTarget}}] ▸ 下一和弦</view>
+    </view>
+  </view>
+
+  <!-- 模块3：交互式和弦指法字典（可视化六线指板图 + 点按琶音扫弦） -->
+  <view class="card">
+    <view class="sec-head">
+      <text class="sec-title">📖 交互式和弦指法字典 (点击卡片真实扫弦)</text>
+      <view class="inst-mini">
+        <text class="im-btn {{dictInst === 'guitar' ? 'on' : ''}}" bindtap="setDictInst" data-inst="guitar">吉他</text>
+        <text class="im-btn {{dictInst === 'ukulele' ? 'on' : ''}}" bindtap="setDictInst" data-inst="ukulele">尤克</text>
+      </view>
+    </view>
+
+    <view class="chord-grid">
+      <view
+        wx:for="{{displayedChords}}"
+        wx:key="id"
+        class="chord-box"
+        bindtap="playChordCard"
+        data-id="{{item.id}}"
+      >
+        <view class="cb-top">
+          <text class="cb-sym">{{item.symbol}}</text>
+          <text wx:if="{{item.is_barre}}" class="cb-tag">横按</text>
+        </view>
+        <view class="cb-zh">{{item.name_zh}}</view>
+
+        <!-- 直观指板品格矩阵 -->
+        <view class="fretboard">
+          <view wx:for="{{item.stringDetails}}" wx:for-item="st" wx:key="strIdx" class="fb-col">
+            <text class="fb-open">{{st.topMark}}</text>
+            <view wx:for="{{[1,2,3,4]}}" wx:for-item="fNum" wx:key="*this" class="fb-cell">
+              <view wx:if="{{st.fret === fNum}}" class="fb-dot">{{st.finger || ''}}</view>
+            </view>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

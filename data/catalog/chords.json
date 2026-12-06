@@ -1,0 +1,1340 @@
+[
+  {
+    "id": "guitar_C",
+    "instrument": "guitar",
+    "symbol": "C",
+    "name_zh": "C大三和弦",
+    "frets": [
+      -1,
+      3,
+      2,
+      0,
+      1,
+      0
+    ],
+    "fingers": [
+      0,
+      3,
+      2,
+      0,
+      1,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      48,
+      52,
+      55,
+      60,
+      64
+    ],
+    "chroma": [
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "description": "入门必学第1个和弦"
+  },
+  {
+    "id": "guitar_G",
+    "instrument": "guitar",
+    "symbol": "G",
+    "name_zh": "G大三和弦",
+    "frets": [
+      3,
+      2,
+      0,
+      0,
+      0,
+      3
+    ],
+    "fingers": [
+      2,
+      1,
+      0,
+      0,
+      0,
+      3
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      43,
+      47,
+      50,
+      55,
+      59,
+      67
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774
+    ],
+    "description": "民谣万能和弦，声音饱满"
+  },
+  {
+    "id": "guitar_Am",
+    "instrument": "guitar",
+    "symbol": "Am",
+    "name_zh": "A小三和弦",
+    "frets": [
+      -1,
+      0,
+      2,
+      2,
+      1,
+      0
+    ],
+    "fingers": [
+      0,
+      0,
+      2,
+      3,
+      1,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      45,
+      52,
+      57,
+      60,
+      64
+    ],
+    "chroma": [
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0
+    ],
+    "description": "色彩温柔忧伤的开放小和弦"
+  },
+  {
+    "id": "guitar_Em",
+    "instrument": "guitar",
+    "symbol": "Em",
+    "name_zh": "E小三和弦",
+    "frets": [
+      0,
+      2,
+      2,
+      0,
+      0,
+      0
+    ],
+    "fingers": [
+      0,
+      2,
+      3,
+      0,
+      0,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      40,
+      47,
+      52,
+      55,
+      59,
+      64
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774
+    ],
+    "description": "只需两根手指的最简单和弦"
+  },
+  {
+    "id": "guitar_F",
+    "instrument": "guitar",
+    "symbol": "F",
+    "name_zh": "F大三(大横按)",
+    "frets": [
+      1,
+      3,
+      3,
+      2,
+      1,
+      1
+    ],
+    "fingers": [
+      1,
+      3,
+      4,
+      2,
+      1,
+      1
+    ],
+    "base_fret": 1,
+    "is_barre": true,
+    "simplified_to": "Fmaj7",
+    "midi_notes": [
+      41,
+      48,
+      53,
+      57,
+      60,
+      65
+    ],
+    "chroma": [
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0
+    ],
+    "description": "新手第一道大横按难关，可一键简化为 Fmaj7"
+  },
+  {
+    "id": "guitar_Fmaj7",
+    "instrument": "guitar",
+    "symbol": "Fmaj7",
+    "name_zh": "F大七(免横按简化)",
+    "frets": [
+      -1,
+      -1,
+      3,
+      2,
+      1,
+      0
+    ],
+    "fingers": [
+      0,
+      0,
+      3,
+      2,
+      1,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      53,
+      57,
+      60,
+      64
+    ],
+    "chroma": [
+      0.5,
+      0.0,
+      0.0,
+      0.0,
+      0.5,
+      0.5,
+      0.0,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0
+    ],
+    "description": "F和弦最佳免横按替代，音色通透温暖"
+  },
+  {
+    "id": "guitar_D",
+    "instrument": "guitar",
+    "symbol": "D",
+    "name_zh": "D大三和弦",
+    "frets": [
+      -1,
+      -1,
+      0,
+      2,
+      3,
+      2
+    ],
+    "fingers": [
+      0,
+      0,
+      0,
+      1,
+      3,
+      2
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      50,
+      57,
+      62,
+      66
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0
+    ],
+    "description": "清脆明亮的高音区三角指法"
+  },
+  {
+    "id": "guitar_Dm",
+    "instrument": "guitar",
+    "symbol": "Dm",
+    "name_zh": "D小三和弦",
+    "frets": [
+      -1,
+      -1,
+      0,
+      2,
+      3,
+      1
+    ],
+    "fingers": [
+      0,
+      0,
+      0,
+      2,
+      3,
+      1
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      50,
+      57,
+      62,
+      65
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0
+    ],
+    "description": "C调二级小和弦，常接 G7 或 G"
+  },
+  {
+    "id": "guitar_E",
+    "instrument": "guitar",
+    "symbol": "E",
+    "name_zh": "E大三和弦",
+    "frets": [
+      0,
+      2,
+      2,
+      1,
+      0,
+      0
+    ],
+    "fingers": [
+      0,
+      2,
+      3,
+      1,
+      0,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      40,
+      47,
+      52,
+      56,
+      59,
+      64
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.5774
+    ],
+    "description": "六弦全响气势宏大的大和弦"
+  },
+  {
+    "id": "guitar_E7",
+    "instrument": "guitar",
+    "symbol": "E7",
+    "name_zh": "E属七和弦",
+    "frets": [
+      0,
+      2,
+      0,
+      1,
+      0,
+      0
+    ],
+    "fingers": [
+      0,
+      2,
+      0,
+      1,
+      0,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      40,
+      47,
+      50,
+      56,
+      59,
+      64
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5
+    ],
+    "description": "经典蓝调与民谣过渡属七和弦"
+  },
+  {
+    "id": "guitar_A",
+    "instrument": "guitar",
+    "symbol": "A",
+    "name_zh": "A大三和弦",
+    "frets": [
+      -1,
+      0,
+      2,
+      2,
+      2,
+      0
+    ],
+    "fingers": [
+      0,
+      0,
+      1,
+      2,
+      3,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      45,
+      52,
+      57,
+      61,
+      64
+    ],
+    "chroma": [
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0
+    ],
+    "description": "A调主和弦"
+  },
+  {
+    "id": "guitar_A7",
+    "instrument": "guitar",
+    "symbol": "A7",
+    "name_zh": "A属七和弦",
+    "frets": [
+      -1,
+      0,
+      2,
+      0,
+      2,
+      0
+    ],
+    "fingers": [
+      0,
+      0,
+      2,
+      0,
+      3,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      45,
+      52,
+      55,
+      61,
+      64
+    ],
+    "chroma": [
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.5,
+      0.0,
+      0.0
+    ],
+    "description": "明亮富有推动力的属七和弦"
+  },
+  {
+    "id": "guitar_Bm",
+    "instrument": "guitar",
+    "symbol": "Bm",
+    "name_zh": "B小三(二品横按)",
+    "frets": [
+      -1,
+      2,
+      4,
+      4,
+      3,
+      2
+    ],
+    "fingers": [
+      0,
+      1,
+      3,
+      4,
+      2,
+      1
+    ],
+    "base_fret": 1,
+    "is_barre": true,
+    "simplified_to": "Bm7",
+    "midi_notes": [
+      47,
+      54,
+      59,
+      62,
+      66
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.5774
+    ],
+    "description": "D调/G调高频大横按，新手可简化为开放 Bm7"
+  },
+  {
+    "id": "guitar_Bm7",
+    "instrument": "guitar",
+    "symbol": "Bm7",
+    "name_zh": "B小七(免横按开放版)",
+    "frets": [
+      -1,
+      2,
+      0,
+      2,
+      0,
+      2
+    ],
+    "fingers": [
+      0,
+      1,
+      0,
+      2,
+      0,
+      3
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      47,
+      50,
+      57,
+      59,
+      66
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.5
+    ],
+    "description": "免大横按开放指法，轻松替代 Bm"
+  },
+  {
+    "id": "guitar_B7",
+    "instrument": "guitar",
+    "symbol": "B7",
+    "name_zh": "B属七和弦",
+    "frets": [
+      -1,
+      2,
+      1,
+      2,
+      0,
+      2
+    ],
+    "fingers": [
+      0,
+      2,
+      1,
+      3,
+      0,
+      4
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      47,
+      51,
+      57,
+      59,
+      66
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.5
+    ],
+    "description": "Em调常用五级属七和弦（爱的罗曼史核心和弦）"
+  },
+  {
+    "id": "guitar_B",
+    "instrument": "guitar",
+    "symbol": "B",
+    "name_zh": "B大三(横按)",
+    "frets": [
+      -1,
+      2,
+      4,
+      4,
+      4,
+      2
+    ],
+    "fingers": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      1
+    ],
+    "base_fret": 1,
+    "is_barre": true,
+    "simplified_to": "B7",
+    "midi_notes": [
+      47,
+      54,
+      59,
+      63,
+      66
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.5774
+    ],
+    "description": "高张力横按和弦，弹唱常可用 B7/Bsus2 替代"
+  },
+  {
+    "id": "guitar_Cadd9",
+    "instrument": "guitar",
+    "symbol": "Cadd9",
+    "name_zh": "C加九和弦",
+    "frets": [
+      -1,
+      3,
+      2,
+      0,
+      3,
+      3
+    ],
+    "fingers": [
+      0,
+      2,
+      1,
+      0,
+      3,
+      4
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      48,
+      52,
+      55,
+      62,
+      67
+    ],
+    "chroma": [
+      0.5,
+      0.0,
+      0.5,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "description": "现代流行民谣神仙和弦（与 G 切换无名指不动）"
+  },
+  {
+    "id": "guitar_Em7",
+    "instrument": "guitar",
+    "symbol": "Em7",
+    "name_zh": "E小七和弦",
+    "frets": [
+      0,
+      2,
+      2,
+      0,
+      3,
+      3
+    ],
+    "fingers": [
+      0,
+      1,
+      2,
+      0,
+      3,
+      4
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      40,
+      47,
+      52,
+      55,
+      62,
+      67
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.0,
+      0.5
+    ],
+    "description": "《晴天》《Wonderwall》标志性现代音色"
+  },
+  {
+    "id": "guitar_G7",
+    "instrument": "guitar",
+    "symbol": "G7",
+    "name_zh": "G属七和弦",
+    "frets": [
+      3,
+      2,
+      0,
+      0,
+      0,
+      1
+    ],
+    "fingers": [
+      3,
+      2,
+      0,
+      0,
+      0,
+      1
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      43,
+      47,
+      50,
+      55,
+      59,
+      65
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.0,
+      0.5
+    ],
+    "description": "强烈导向 C 和弦的经典属七和弦"
+  },
+  {
+    "id": "guitar_D7",
+    "instrument": "guitar",
+    "symbol": "D7",
+    "name_zh": "D属七和弦",
+    "frets": [
+      -1,
+      -1,
+      0,
+      2,
+      1,
+      2
+    ],
+    "fingers": [
+      0,
+      0,
+      0,
+      2,
+      1,
+      3
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      50,
+      57,
+      60,
+      66
+    ],
+    "chroma": [
+      0.5,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0
+    ],
+    "description": "G调五级属七和弦"
+  },
+  {
+    "id": "guitar_Am7",
+    "instrument": "guitar",
+    "symbol": "Am7",
+    "name_zh": "A小七和弦",
+    "frets": [
+      -1,
+      0,
+      2,
+      0,
+      1,
+      0
+    ],
+    "fingers": [
+      0,
+      0,
+      2,
+      0,
+      1,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      45,
+      52,
+      55,
+      60,
+      64
+    ],
+    "chroma": [
+      0.5,
+      0.0,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.5,
+      0.0,
+      0.0
+    ],
+    "description": "爵士与城市民谣常用柔和色彩"
+  },
+  {
+    "id": "guitar_F#m",
+    "instrument": "guitar",
+    "symbol": "F#m",
+    "name_zh": "升F小三(横按)",
+    "frets": [
+      2,
+      4,
+      4,
+      2,
+      2,
+      2
+    ],
+    "fingers": [
+      1,
+      3,
+      4,
+      1,
+      1,
+      1
+    ],
+    "base_fret": 1,
+    "is_barre": true,
+    "simplified_to": "F#m7",
+    "midi_notes": [
+      42,
+      49,
+      54,
+      57,
+      61,
+      66
+    ],
+    "chroma": [
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0
+    ],
+    "description": "A调六级横按和弦"
+  },
+  {
+    "id": "guitar_F#m7",
+    "instrument": "guitar",
+    "symbol": "F#m7",
+    "name_zh": "升F小七(免横按版)",
+    "frets": [
+      2,
+      0,
+      2,
+      2,
+      2,
+      0
+    ],
+    "fingers": [
+      1,
+      0,
+      2,
+      3,
+      4,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      42,
+      45,
+      52,
+      57,
+      61,
+      64
+    ],
+    "chroma": [
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0
+    ],
+    "description": "免大横按简化指法"
+  },
+  {
+    "id": "ukulele_C",
+    "instrument": "ukulele",
+    "symbol": "C",
+    "name_zh": "C大三(尤克里里)",
+    "frets": [
+      0,
+      0,
+      0,
+      3
+    ],
+    "fingers": [
+      0,
+      0,
+      0,
+      3
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      67,
+      60,
+      64,
+      72
+    ],
+    "chroma": [
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "description": "一指禅最简单尤克里里和弦"
+  },
+  {
+    "id": "ukulele_Am",
+    "instrument": "ukulele",
+    "symbol": "Am",
+    "name_zh": "A小三(尤克里里)",
+    "frets": [
+      2,
+      0,
+      0,
+      0
+    ],
+    "fingers": [
+      2,
+      0,
+      0,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      69,
+      60,
+      64,
+      69
+    ],
+    "chroma": [
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0
+    ],
+    "description": "中指按4弦2品即可"
+  },
+  {
+    "id": "ukulele_F",
+    "instrument": "ukulele",
+    "symbol": "F",
+    "name_zh": "F大三(尤克里里)",
+    "frets": [
+      2,
+      0,
+      1,
+      0
+    ],
+    "fingers": [
+      2,
+      0,
+      1,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      69,
+      60,
+      65,
+      69
+    ],
+    "chroma": [
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0
+    ],
+    "description": "尤克里里上 F 和弦无需横按，极易上手"
+  },
+  {
+    "id": "ukulele_G",
+    "instrument": "ukulele",
+    "symbol": "G",
+    "name_zh": "G大三(尤克里里)",
+    "frets": [
+      0,
+      2,
+      3,
+      2
+    ],
+    "fingers": [
+      0,
+      1,
+      3,
+      2
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      67,
+      62,
+      67,
+      71
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774
+    ],
+    "description": "尤克里里经典三角指法"
+  },
+  {
+    "id": "ukulele_Em",
+    "instrument": "ukulele",
+    "symbol": "Em",
+    "name_zh": "E小三(尤克里里)",
+    "frets": [
+      0,
+      4,
+      3,
+      2
+    ],
+    "fingers": [
+      0,
+      3,
+      2,
+      1
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      67,
+      64,
+      67,
+      71
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774
+    ],
+    "description": "阶梯式指法"
+  },
+  {
+    "id": "ukulele_Dm",
+    "instrument": "ukulele",
+    "symbol": "Dm",
+    "name_zh": "D小三(尤克里里)",
+    "frets": [
+      2,
+      2,
+      1,
+      0
+    ],
+    "fingers": [
+      2,
+      3,
+      1,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      69,
+      62,
+      65,
+      69
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0
+    ],
+    "description": "C调二级小和弦"
+  }
+]

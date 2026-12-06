@@ -1,0 +1,179 @@
+.lib-page {
+  padding: 20rpx 24rpx 40rpx;
+}
+
+.search-row {
+  display: flex;
+  gap: 14rpx;
+  margin-bottom: 18rpx;
+}
+
+.search-input {
+  flex: 1;
+  height: 74rpx;
+  background: #131a26;
+  border: 1px solid #263248;
+  border-radius: 16rpx;
+  padding: 0 22rpx;
+  font-size: 26rpx;
+  color: #f8fafc;
+}
+
+.sync-btn {
+  height: 74rpx;
+  padding: 0 20rpx;
+  background: rgba(59, 130, 246, 0.18);
+  border: 1px solid rgba(59, 130, 246, 0.45);
+  color: #93c5fd;
+  border-radius: 16rpx;
+  font-size: 23rpx;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+}
+
+.filter-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20rpx;
+}
+
+.inst-pills {
+  display: flex;
+  gap: 10rpx;
+}
+
+.chord-filter-card {
+  padding: 20rpx 22rpx;
+}
+
+.cf-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.cf-title {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.cf-clear {
+  font-size: 22rpx;
+  color: #38bdf8;
+}
+
+.cf-sub {
+  font-size: 22rpx;
+  color: #94a3b8;
+  margin: 6rpx 0 14rpx;
+}
+
+.cf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.cf-chip {
+  padding: 8rpx 20rpx;
+  border-radius: 10rpx;
+  background: #0d131f;
+  border: 1px solid #2a364d;
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.cf-chip.selected {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: #10b981;
+  color: #34d399;
+}
+
+.song-count-bar {
+  font-size: 23rpx;
+  color: #94a3b8;
+  margin-bottom: 16rpx;
+}
+
+.song-card {
+  transition: transform 0.1s;
+}
+
+.sc-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.sc-title {
+  font-size: 32rpx;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.sc-artist {
+  font-size: 23rpx;
+  color: #94a3b8;
+  margin-top: 4rpx;
+}
+
+.sc-summary {
+  font-size: 24rpx;
+  color: #cbd5e1;
+  margin: 14rpx 0;
+  line-height: 1.5;
+}
+
+.sc-meta {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-wrap: wrap;
+}
+
+.meta-txt {
+  font-size: 22rpx;
+  color: #94a3b8;
+}
+
+.sc-chords-row {
+  margin-top: 14rpx;
+  padding-top: 14rpx;
+  border-top: 1px dashed #1f2b3e;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10rpx;
+}
+
+.sc-chord-label {
+  font-size: 22rpx;
+  color: #94a3b8;
+}
+
+.sc-chord-pill {
+  background: #1c2536;
+  color: #34d399;
+  font-size: 22rpx;
+  font-weight: 700;
+  padding: 2rpx 12rpx;
+  border-radius: 8rpx;
+}
+
+.match-tip {
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.1);
+  padding: 8rpx 14rpx;
+  border-radius: 10rpx;
+}
+
+.match-tip.ready {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.12);
+}

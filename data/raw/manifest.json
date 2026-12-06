@@ -1,0 +1,110 @@
+{
+  "fetched_at": "2026-12-06T12:08:31Z",
+  "description": "Verified legal open-source & Public Domain score samples",
+  "items": [
+    {
+      "id": "chordpro_swinglow",
+      "title": "Swing Low, Sweet Chariot",
+      "format": "chordpro",
+      "subdir": "chordpro",
+      "filename": "swinglow.cho",
+      "license": "Public Domain Song / Artistic-2.0 Repo (Official ChordPro)",
+      "url": "https://raw.githubusercontent.com/chordpro/chordpro/master/lib/ChordPro/res/examples/swinglow.cho",
+      "local_path": "raw/chordpro/swinglow.cho",
+      "status": "downloaded",
+      "bytes": 482,
+      "sha256": "27cd939b5f6ce1cbc0ee51f2eaf042098a40a25323f7b1e85a3d817a8004d95e"
+    },
+    {
+      "id": "chordpro_mollymalone",
+      "title": "Molly Malone (Cockles and Mussels)",
+      "format": "chordpro",
+      "subdir": "chordpro",
+      "filename": "mollymalone.cho",
+      "license": "Public Domain Irish Traditional / Official ChordPro Example",
+      "url": "https://raw.githubusercontent.com/chordpro/chordpro/master/lib/ChordPro/res/examples/mollymalone.cho",
+      "local_path": "raw/chordpro/mollymalone.cho",
+      "status": "downloaded",
+      "bytes": 1834,
+      "sha256": "bc875aa309791d154d55b274444afcca379b06bb9953bceff2e36f4a8797c048"
+    },
+    {
+      "id": "alphatab_canon_gp5",
+      "title": "Canon in D (Johann Pachelbel)",
+      "format": "gp5",
+      "subdir": "guitarpro",
+      "filename": "canon.gp5",
+      "license": "Public Domain Composition / MPL-2.0 (Official alphaTab Test Suite)",
+      "url": "https://raw.githubusercontent.com/CoderLine/alphaTab/develop/packages/alphatab/test-data/guitarpro5/canon.gp5",
+      "local_path": "raw/guitarpro/canon.gp5",
+      "status": "downloaded",
+      "bytes": 127863,
+      "sha256": "946d82d47b269276e0db9eeead60f0052f0afe0f6846d252e472c070547e502b"
+    },
+    {
+      "id": "alphatab_chords_gp5",
+      "title": "Guitar Chords & Strumming Reference",
+      "format": "gp5",
+      "subdir": "guitarpro",
+      "filename": "chords.gp5",
+      "license": "MPL-2.0 (Official alphaTab Test Suite)",
+      "url": "https://raw.githubusercontent.com/CoderLine/alphaTab/develop/packages/alphatab/test-data/guitarpro5/chords.gp5",
+      "local_path": "raw/guitarpro/chords.gp5",
+      "status": "downloaded",
+      "bytes": 2548,
+      "sha256": "60068359a12ce40f8dab7d39d40c9b8709552df5436b113438872d69710dde6c"
+    },
+    {
+      "id": "alphatab_bends_gp5",
+      "title": "Guitar String Bends Technique Sample",
+      "format": "gp5",
+      "subdir": "guitarpro",
+      "filename": "bends.gp5",
+      "license": "MPL-2.0 (Official alphaTab Test Suite)",
+      "url": "https://raw.githubusercontent.com/CoderLine/alphaTab/develop/packages/alphatab/test-data/guitarpro5/bends.gp5",
+      "local_path": "raw/guitarpro/bends.gp5",
+      "status": "downloaded",
+      "bytes": 1695,
+      "sha256": "378c05e5886a1e0f6a7786a0bd58d144a1f9ab4c7711513d2fa008a0713bd686"
+    },
+    {
+      "id": "musicxml_beethoven",
+      "title": "An die ferne Geliebte Op. 98 (L. van Beethoven)",
+      "format": "musicxml",
+      "subdir": "musicxml",
+      "filename": "BeetAnGeSample.xml",
+      "license": "Public Domain Composition / W3C MusicXML Sample License",
+      "url": "https://raw.githubusercontent.com/CoderLine/alphaTab/develop/packages/alphatab/test-data/musicxml-samples/BeetAnGeSample.xml",
+      "local_path": "raw/musicxml/BeetAnGeSample.xml",
+      "status": "downloaded",
+      "bytes": 116130,
+      "sha256": "0a2d1c8c04841bd60c92619b63daf4d71f633eeca024fd02492da948701f20c6"
+    },
+    {
+      "id": "musicxml_binchois",
+      "title": "Files a marier (Gilles Binchois)",
+      "format": "musicxml",
+      "subdir": "musicxml",
+      "filename": "Binchois.xml",
+      "license": "Public Domain Composition / W3C MusicXML Sample License",
+      "url": "https://raw.githubusercontent.com/CoderLine/alphaTab/develop/packages/alphatab/test-data/musicxml-samples/Binchois.xml",
+      "local_path": "raw/musicxml/Binchois.xml",
+      "status": "downloaded",
+      "bytes": 71847,
+      "sha256": "b0c8b1e4f5f512545e9e57f3142f599b0078690b35c3ac45cb2a0e891bd45eee"
+    },
+    {
+      "id": "mutopia_tarrega_adelita",
+      "title": "Adelita - Classical Guitar Mazurka (Francisco Tárrega)",
+      "format": "lilypond",
+      "subdir": "alphatex",
+      "filename": "tarrega_adelita.ly",
+      "license": "Public Domain (Mutopia Project)",
+      "url": "https://raw.githubusercontent.com/MutopiaProject/MutopiaProject/master/ftp/TarregaF/adelita/adelita.ly",
+      "local_path": "raw/alphatex/tarrega_adelita.ly",
+      "status": "downloaded",
+      "bytes": 6919,
+      "sha256": "4813dec9c4d97f36d8db88968f2e82276839ec741e8f66bf23b936f581c9dc21"
+    }
+  ]
+}

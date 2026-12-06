@@ -1,0 +1,88 @@
+<view class="tuner-page">
+  <!-- 顶部调弦预设切换与校准栏 -->
+  <view class="top-bar card">
+    <picker mode="selector" range="{{tunings}}" range-key="name" value="{{tuningIndex}}" bindchange="onTuningChange">
+      <view class="tuning-picker">
+        <text class="inst-tag">{{currentTuning.instrument_name}}</text>
+        <text class="tuning-title">{{currentTuning.name}} ▾</text>
+      </view>
+    </picker>
+    <view class="a4-box">
+      <text class="a4-btn" bindtap="adjustA4" data-delta="-1">−</text>
+      <text class="a4-label">A4={{a4Hz}}Hz</text>
+      <text class="a4-btn" bindtap="adjustA4" data-delta="1">+</text>
+    </view>
+  </view>
+
+  <!-- 模式切换与麦克风开关 -->
+  <view class="mode-row">
+    <view class="mode-tabs">
+      <view class="pill-btn {{mode === 'auto' ? 'active' : ''}}" bindtap="switchMode" data-mode="auto">自动识弦</view>
+      <view class="pill-btn {{mode === 'manual' ? 'active' : ''}}" bindtap="switchMode" data-mode="manual">手动锁弦+耳音</view>
+      <view class="pill-btn {{mode === 'chromatic' ? 'active' : ''}}" bindtap="switchMode" data-mode="chromatic">半音阶</view>
+    </view>
+    <view class="mic-pill {{isListening ? 'listening' : ''}}" bindtap="toggleMicrophone">
+      {{isListening ? '🎙️ 监听中' : '🎙️ 开启拾音'}}
+    </view>
+  </view>
+
+  <!-- Canvas 2D 高帧率音分表盘与主音名指示区 -->
+  <view class="gauge-card card">
+    <canvas type="2d" id="tunerGauge" class="gauge-canvas"></canvas>
+
+    <view class="readout">
+      <view class="note-main {{inTune ? 'tune-ok' : (overTension ? 'tune-danger' : '')}}">
+        {{displayNote}}
+      </view>
+      <view class="freq-row">
+        <text class="cents-badge {{inTune ? 'ok' : ''}}">
+          {{cents > 0 ? '+' + cents : cents}} cents
+        </text>
+        <text class="hz-text">{{currentHz > 0 ? currentHz + ' Hz' : '请拨响琴弦'}}</text>
+        <text wx:if="{{targetHz > 0}}" class="hz-target"> / 目标 {{targetHz}} Hz</text>
+      </view>
+      <view class="hint-bar {{overTension ? 'danger' : (inTune ? 'ok' : '')}}">
+        {{statusHint}}
+      </view>
+    </view>
+
+    <!-- 琴头弦位交互矩阵（点击播放标准参考音 & 手动锁弦） -->
+    <view wx:if="{{mode !== 'chromatic'}}" class="strings-wrap">
+      <view
+        wx:for="{{currentTuning.strings}}"
+        wx:key="string"
+        class="string-peg {{activeString === item.string ? 'selected' : ''}} {{tunedMap[item.string] ? 'done' : ''}}"
+        bindtap="onTapStringPeg"
+        data-string="{{item.string}}"
+      >
+        <text class="s-num">{{item.string}}弦</text>
+        <text class="s-note">{{item.note}}</text>
+        <text class="s-hz">{{item.hz}}Hz</text>
+        <text wx:if="{{tunedMap[item.string]}}" class="s-check">✓已准</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 开发者工具 / 无麦环境一键注入真实谐波 PCM 测试条 -->
+  <view class="sim-card card">
+    <view class="sim-header">
+      <text class="sim-title">🧪 拨弦信号模拟自测（注入真实含泛音 PCM 流验证 WASM 算法）</text>
+    </view>
+    <view class="sim-btns">
+      <view class="sim-btn" bindtap="simulatePluck" data-cents="-24">偏低 -24c</view>
+      <view class="sim-btn" bindtap="simulatePluck" data-cents="-7">微低 -7c</view>
+      <view class="sim-btn ok" bindtap="simulatePluck" data-cents="0">标准准音 0c</view>
+      <view class="sim-btn" bindtap="simulatePluck" data-cents="14">偏高 +14c</view>
+    </view>
+  </view>
+
+  <!-- 调音 -> 曲库核心交叉转化推荐卡片 -->
+  <view wx:if="{{recommendedSong}}" class="rec-card card" bindtap="goPracticeRecommended">
+    <view class="rec-left">
+      <view class="badge-emerald">{{tunedCount >= currentTuning.strings.length ? '🎉 全弦已调准！立即开弹' : '🎵 当前调弦推荐练习曲'}}</view>
+      <view class="rec-title">《{{recommendedSong.title}}》</view>
+      <view class="rec-sub">{{recommendedSong.difficulty_label}} · {{recommendedSong.arranged_key}}调 · 和弦: {{recommendedSong.chordsText}}</view>
+    </view>
+    <view class="rec-arrow">去弹唱 ›</view>
+  </view>
+</view>

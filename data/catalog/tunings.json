@@ -1,0 +1,384 @@
+[
+  {
+    "id": "guitar_standard",
+    "instrument": "guitar",
+    "instrument_name": "民谣/电吉他",
+    "name": "标准调弦 (Standard)",
+    "badge": "最常用",
+    "is_premium": false,
+    "description": "吉他通用标准定弦 E-A-D-G-B-E，适用 95% 弹唱与指弹曲目",
+    "strings": [
+      {
+        "string": 6,
+        "note": "E2",
+        "pitch_class": "E",
+        "midi": 40,
+        "hz": 82.41
+      },
+      {
+        "string": 5,
+        "note": "A2",
+        "pitch_class": "A",
+        "midi": 45,
+        "hz": 110.0
+      },
+      {
+        "string": 4,
+        "note": "D3",
+        "pitch_class": "D",
+        "midi": 50,
+        "hz": 146.83
+      },
+      {
+        "string": 3,
+        "note": "G3",
+        "pitch_class": "G",
+        "midi": 55,
+        "hz": 196.0
+      },
+      {
+        "string": 2,
+        "note": "B3",
+        "pitch_class": "B",
+        "midi": 59,
+        "hz": 246.94
+      },
+      {
+        "string": 1,
+        "note": "E4",
+        "pitch_class": "E",
+        "midi": 64,
+        "hz": 329.63
+      }
+    ]
+  },
+  {
+    "id": "guitar_drop_d",
+    "instrument": "guitar",
+    "instrument_name": "民谣/电吉他",
+    "name": "Drop D 调弦",
+    "badge": "指弹/摇滚",
+    "is_premium": false,
+    "description": "6弦降低全音至 D2，低音浑厚共鸣极佳，常用于指弹与摇滚 Riff",
+    "strings": [
+      {
+        "string": 6,
+        "note": "D2",
+        "pitch_class": "D",
+        "midi": 38,
+        "hz": 73.42
+      },
+      {
+        "string": 5,
+        "note": "A2",
+        "pitch_class": "A",
+        "midi": 45,
+        "hz": 110.0
+      },
+      {
+        "string": 4,
+        "note": "D3",
+        "pitch_class": "D",
+        "midi": 50,
+        "hz": 146.83
+      },
+      {
+        "string": 3,
+        "note": "G3",
+        "pitch_class": "G",
+        "midi": 55,
+        "hz": 196.0
+      },
+      {
+        "string": 2,
+        "note": "B3",
+        "pitch_class": "B",
+        "midi": 59,
+        "hz": 246.94
+      },
+      {
+        "string": 1,
+        "note": "E4",
+        "pitch_class": "E",
+        "midi": 64,
+        "hz": 329.63
+      }
+    ]
+  },
+  {
+    "id": "guitar_half_down",
+    "instrument": "guitar",
+    "instrument_name": "民谣/电吉他",
+    "name": "降半音调弦 (Eb Standard)",
+    "badge": "弹唱护嗓",
+    "is_premium": true,
+    "description": "全弦降低半音，张力更柔和且降低高音演唱压力",
+    "strings": [
+      {
+        "string": 6,
+        "note": "D#2",
+        "pitch_class": "D#",
+        "midi": 39,
+        "hz": 77.78
+      },
+      {
+        "string": 5,
+        "note": "G#2",
+        "pitch_class": "G#",
+        "midi": 44,
+        "hz": 103.83
+      },
+      {
+        "string": 4,
+        "note": "C#3",
+        "pitch_class": "C#",
+        "midi": 49,
+        "hz": 138.59
+      },
+      {
+        "string": 3,
+        "note": "F#3",
+        "pitch_class": "F#",
+        "midi": 54,
+        "hz": 185.0
+      },
+      {
+        "string": 2,
+        "note": "A#3",
+        "pitch_class": "A#",
+        "midi": 58,
+        "hz": 233.08
+      },
+      {
+        "string": 1,
+        "note": "D#4",
+        "pitch_class": "D#",
+        "midi": 63,
+        "hz": 311.13
+      }
+    ]
+  },
+  {
+    "id": "guitar_open_g",
+    "instrument": "guitar",
+    "instrument_name": "民谣/电吉他",
+    "name": "Open G 开放调弦",
+    "badge": "布鲁斯",
+    "is_premium": true,
+    "description": "空弦扫弦即构成完整 G 大三和弦，滑棒布鲁斯经典定弦",
+    "strings": [
+      {
+        "string": 6,
+        "note": "D2",
+        "pitch_class": "D",
+        "midi": 38,
+        "hz": 73.42
+      },
+      {
+        "string": 5,
+        "note": "G2",
+        "pitch_class": "G",
+        "midi": 43,
+        "hz": 98.0
+      },
+      {
+        "string": 4,
+        "note": "D3",
+        "pitch_class": "D",
+        "midi": 50,
+        "hz": 146.83
+      },
+      {
+        "string": 3,
+        "note": "G3",
+        "pitch_class": "G",
+        "midi": 55,
+        "hz": 196.0
+      },
+      {
+        "string": 2,
+        "note": "B3",
+        "pitch_class": "B",
+        "midi": 59,
+        "hz": 246.94
+      },
+      {
+        "string": 1,
+        "note": "D4",
+        "pitch_class": "D",
+        "midi": 62,
+        "hz": 293.66
+      }
+    ]
+  },
+  {
+    "id": "guitar_dadgad",
+    "instrument": "guitar",
+    "instrument_name": "民谣/电吉他",
+    "name": "DADGAD 凯尔特指弹",
+    "badge": "大师指弹",
+    "is_premium": true,
+    "description": "押尾光太郎、Pierre Bensusan 等指弹大师常用空灵定弦",
+    "strings": [
+      {
+        "string": 6,
+        "note": "D2",
+        "pitch_class": "D",
+        "midi": 38,
+        "hz": 73.42
+      },
+      {
+        "string": 5,
+        "note": "A2",
+        "pitch_class": "A",
+        "midi": 45,
+        "hz": 110.0
+      },
+      {
+        "string": 4,
+        "note": "D3",
+        "pitch_class": "D",
+        "midi": 50,
+        "hz": 146.83
+      },
+      {
+        "string": 3,
+        "note": "G3",
+        "pitch_class": "G",
+        "midi": 55,
+        "hz": 196.0
+      },
+      {
+        "string": 2,
+        "note": "A3",
+        "pitch_class": "A",
+        "midi": 57,
+        "hz": 220.0
+      },
+      {
+        "string": 1,
+        "note": "D4",
+        "pitch_class": "D",
+        "midi": 62,
+        "hz": 293.66
+      }
+    ]
+  },
+  {
+    "id": "ukulele_standard",
+    "instrument": "ukulele",
+    "instrument_name": "尤克里里",
+    "name": "尤克里里标准 (High-G)",
+    "badge": "最常用",
+    "is_premium": false,
+    "description": "标准高音 G4-C4-E4-A4 定弦，音色欢快明亮",
+    "strings": [
+      {
+        "string": 4,
+        "note": "G4",
+        "pitch_class": "G",
+        "midi": 67,
+        "hz": 392.0
+      },
+      {
+        "string": 3,
+        "note": "C4",
+        "pitch_class": "C",
+        "midi": 60,
+        "hz": 261.63
+      },
+      {
+        "string": 2,
+        "note": "E4",
+        "pitch_class": "E",
+        "midi": 64,
+        "hz": 329.63
+      },
+      {
+        "string": 1,
+        "note": "A4",
+        "pitch_class": "A",
+        "midi": 69,
+        "hz": 440.0
+      }
+    ]
+  },
+  {
+    "id": "ukulele_low_g",
+    "instrument": "ukulele",
+    "instrument_name": "尤克里里",
+    "name": "尤克里里低音 G (Low-G)",
+    "badge": "指弹独奏",
+    "is_premium": true,
+    "description": "4弦更换低八度 G3 缠弦，拓展旋律低音域适合指弹独奏",
+    "strings": [
+      {
+        "string": 4,
+        "note": "G3",
+        "pitch_class": "G",
+        "midi": 55,
+        "hz": 196.0
+      },
+      {
+        "string": 3,
+        "note": "C4",
+        "pitch_class": "C",
+        "midi": 60,
+        "hz": 261.63
+      },
+      {
+        "string": 2,
+        "note": "E4",
+        "pitch_class": "E",
+        "midi": 64,
+        "hz": 329.63
+      },
+      {
+        "string": 1,
+        "note": "A4",
+        "pitch_class": "A",
+        "midi": 69,
+        "hz": 440.0
+      }
+    ]
+  },
+  {
+    "id": "bass_standard_4",
+    "instrument": "bass",
+    "instrument_name": "电贝斯",
+    "name": "四弦贝斯标准 (E-A-D-G)",
+    "badge": "乐队低音",
+    "is_premium": false,
+    "description": "标准 4 弦电贝斯低频定弦（最低 E1 = 41.2Hz）",
+    "strings": [
+      {
+        "string": 4,
+        "note": "E1",
+        "pitch_class": "E",
+        "midi": 28,
+        "hz": 41.2
+      },
+      {
+        "string": 3,
+        "note": "A1",
+        "pitch_class": "A",
+        "midi": 33,
+        "hz": 55.0
+      },
+      {
+        "string": 2,
+        "note": "D2",
+        "pitch_class": "D",
+        "midi": 38,
+        "hz": 73.42
+      },
+      {
+        "string": 1,
+        "note": "G2",
+        "pitch_class": "G",
+        "midi": 43,
+        "hz": 98.0
+      }
+    ]
+  }
+]

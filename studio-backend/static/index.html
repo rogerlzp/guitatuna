@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GuitaTuna Tab Studio — AI 自动扒和弦打轴 & 可视化制谱工作台</title>
+  <style>
+    :root {
+      --bg-0: #0b0f17;
+      --bg-1: #131a26;
+      --bg-2: #1c2536;
+      --bg-3: #263248;
+      --accent: #10b981;
+      --accent-hover: #059669;
+      --blue: #3b82f6;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --text-0: #f8fafc;
+      --text-1: #cbd5e1;
+      --text-2: #94a3b8;
+      --border: #2a364d;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      background: var(--bg-0);
+      color: var(--text-0);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    header {
+      height: 56px;
+      background: var(--bg-1);
+      border-bottom: 1px solid var(--border);
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+    .brand-dot {
+      width: 12px; height: 12px; border-radius: 50%;
+      background: var(--accent); box-shadow: 0 0 12px var(--accent);
+    }
+    .badge {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px;
+      background: rgba(16,185,129,0.16); color: #34d399; border: 1px solid rgba(16,185,129,0.35);
+    }
+    .btn {
+      background: var(--bg-2); color: var(--text-0); border: 1px solid var(--border);
+      padding: 7px 13px; border-radius: 7px; font-size: 13px; cursor: pointer;
+      transition: all 0.15s; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn:hover { background: var(--bg-3); }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #042f2e; font-weight: 600; }
+    .btn-primary:hover { background: var(--accent-hover); color: #fff; }
+    .btn-blue { background: rgba(59,130,246,0.18); border-color: rgba(59,130,246,0.45); color: #93c5fd; }
+    .btn-blue:hover { background: rgba(59,130,246,0.32); }
+    .btn-sm { padding: 4px 9px; font-size: 12px; }
+
+    /* AI Timeline Bar */
+    .ai-strip {
+      background: linear-gradient(180deg, #131c2e 0%, #0f1522 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 20px;
+      flex-shrink: 0;
+    }
+    .ai-controls {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px;
+    }
+    select, input[type="text"], input[type="number"], textarea {
+      background: var(--bg-0); color: var(--text-0); border: 1px solid var(--border);
+      border-radius: 6px; padding: 6px 10px; font-size: 13px; outline: none;
+    }
+    select:focus, input:focus, textarea:focus { border-color: var(--accent); }
+    .timeline-box {
+      position: relative; height: 74px; background: #080b11;
+      border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+    }
+    #waveCanvas { width: 100%; height: 42px; display: block; }
+    .chord-track {
+      position: relative; height: 30px; background: rgba(255,255,255,0.03);
+      border-top: 1px solid rgba(255,255,255,0.06); overflow: hidden;
+    }
+    .chord-chip-tl {
+      position: absolute; top: 3px; height: 24px;
+      background: rgba(16,185,129,0.22); border: 1px solid rgba(16,185,129,0.55);
+      color: #6ee7b7; border-radius: 4px; font-size: 11px; font-weight: 700;
+      display: flex; align-items: center; padding: 0 6px; cursor: pointer;
+      overflow: hidden; white-space: nowrap;
+    }
+    .chord-chip-tl:hover { background: rgba(16,185,129,0.4); }
+    .playhead {
+      position: absolute; top: 0; bottom: 0; width: 2px;
+      background: var(--amber); pointer-events: none; left: 0%;
+    }
+
+    /* Main 3-Column Workspace */
+    .workspace {
+      flex: 1; display: grid;
+      grid-template-columns: 270px 1fr 375px;
+      min-height: 0;
+    }
+    .panel {
+      display: flex; flex-direction: column; min-height: 0;
+      border-right: 1px solid var(--border);
+    }
+    .panel:last-child { border-right: none; }
+    .panel-header {
+      padding: 10px 14px; background: var(--bg-1); border-bottom: 1px solid var(--border);
+      font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; align-items: center;
+    }
+    .scroll-y { flex: 1; overflow-y: auto; padding: 12px; }
+
+    /* Left Catalog */
+    .song-item {
+      padding: 10px; border-radius: 8px; border: 1px solid transparent;
+      background: var(--bg-1); margin-bottom: 8px; cursor: pointer; transition: 0.15s;
+    }
+    .song-item:hover { border-color: var(--bg-3); }
+    .song-item.active { border-color: var(--accent); background: rgba(16,185,129,0.08); }
+    .song-title { font-size: 13px; font-weight: 600; margin-bottom: 3px; }
+    .song-meta { font-size: 11px; color: var(--text-2); display: flex; gap: 6px; flex-wrap: wrap; }
+    .mini-tag { background: var(--bg-2); padding: 1px 6px; border-radius: 4px; color: var(--text-1); }
+
+    /* Center Editor */
+    .meta-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px;
+    }
+    .field label { display: block; font-size: 11px; color: var(--text-2); margin-bottom: 3px; }
+    .field input, .field select { width: 100%; }
+    .chord-palette {
+      display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 10px;
+      padding: 8px; background: var(--bg-1); border-radius: 8px; border: 1px solid var(--border);
+    }
+    .editor-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+    .tab-pill {
+      padding: 5px 12px; border-radius: 6px; font-size: 12px; cursor: pointer;
+      background: var(--bg-1); color: var(--text-2); border: 1px solid var(--border);
+    }
+    .tab-pill.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+    #chordproEditor {
+      width: 100%; height: 270px; font-family: "JetBrains Mono", "Menlo", monospace;
+      font-size: 13px; line-height: 1.65; resize: vertical; padding: 12px;
+    }
+    /* Interactive 6-String TAB Grid */
+    .tab-grid-wrap {
+      background: #090d14; border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; overflow-x: auto;
+    }
+    .measure-box {
+      display: inline-block; vertical-align: top; border-right: 2px solid #334155;
+      padding: 0 10px; margin-bottom: 12px;
+    }
+    .measure-title { font-size: 11px; color: var(--amber); margin-bottom: 4px; font-weight: 600; }
+    .tab-row { display: flex; align-items: center; height: 22px; position: relative; }
+    .tab-row::before {
+      content: ""; position: absolute; left: 18px; right: 0; top: 50%;
+      height: 1px; background: #263248; z-index: 0;
+    }
+    .str-label { width: 18px; font-size: 11px; color: var(--text-2); font-family: monospace; z-index: 1; }
+    .fret-cell {
+      width: 28px; height: 20px; margin: 0 3px; z-index: 1;
+      background: rgba(15,23,42,0.9); border: 1px dashed #334155; border-radius: 4px;
+      color: #34d399; font-family: monospace; font-size: 12px; font-weight: 700;
+      text-align: center; cursor: pointer; line-height: 18px;
+    }
+    .fret-cell:hover { border-color: var(--accent); background: var(--bg-2); }
+
+    /* Right Phone Preview */
+    .phone-frame {
+      background: #0d121c; border: 3px solid #28344b; border-radius: 26px;
+      padding: 14px; height: 100%; display: flex; flex-direction: column;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+    }
+    .phone-toolbar {
+      display: flex; gap: 5px; flex-wrap: wrap; padding-bottom: 10px;
+      border-bottom: 1px solid var(--border); margin-bottom: 10px;
+    }
+    .preview-body { flex: 1; overflow-y: auto; font-size: 14px; line-height: 2.1; }
+    .section-badge {
+      font-size: 11px; color: var(--amber); font-weight: 700;
+      margin: 10px 0 4px; letter-spacing: 0.5px;
+    }
+    .lyric-line { display: flex; flex-wrap: wrap; margin-bottom: 6px; }
+    .token-pair { display: inline-flex; flex-direction: column; margin-right: 2px; }
+    .token-chord {
+      font-size: 12px; font-weight: 700; color: var(--accent);
+      line-height: 1.2; min-height: 15px; padding-right: 6px; cursor: pointer;
+    }
+    .token-lyric { font-size: 14px; color: var(--text-0); line-height: 1.4; white-space: pre; }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; background: var(--accent);
+      color: #042f2e; font-weight: 700; padding: 10px 18px; border-radius: 8px;
+      display: none; z-index: 999; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span>GuitaTuna Tab Studio</span>
+      <span class="badge">AI 自动扒和弦/打轴 + 可视化制谱生产台</span>
+    </div>
+    <div style="display:flex; gap:10px; align-items:center;">
+      <span id="statusInfo" style="font-size:12px; color:var(--text-2);">已连接本地曲库 API</span>
+      <button class="btn btn-blue" onclick="playPreviewSynth()">▶ 合成试听前奏</button>
+      <button class="btn btn-primary" onclick="saveSongToCatalog()">🚀 保存并热同步至微信小程序</button>
+    </div>
+  </header>
+
+  <!-- 顶部 AI 听歌自动扒和弦 & 波形打轴栏 -->
+  <section class="ai-strip">
+    <div class="ai-controls">
+      <strong style="font-size:12px; color:#6ee7b7;">🤖 AI 听歌扒谱引擎：</strong>
+      <select id="demoPreset">
+        <option value="canon_c">演示实录1：卡农走向木吉他 (C-G-Am-Em-F-C-Dm-G · 84BPM)</option>
+        <option value="pop_cgamf">演示实录2：华语流行四大件 (C-G-Am-F · 92BPM)</option>
+        <option value="folk_em">演示实录3：深情小调分解木吉他 (Em-C-G-D · 80BPM)</option>
+      </select>
+      <button class="btn btn-primary btn-sm" onclick="runDemoAiTranscribe()">✨ 一键合成吉他音频并运行 AI 自动扒谱打轴</button>
+      <span style="color:var(--text-2); font-size:12px;">| 或上传本地 WAV/MP3/M4A：</span>
+      <input type="file" id="audioUpload" accept="audio/*" style="font-size:12px; width:190px;" onchange="uploadLocalAudio()" />
+      <audio id="studioAudio" controls style="height:28px; vertical-align:middle;"></audio>
+      <span id="aiMetricBadge" class="badge" style="display:none;"></span>
+    </div>
+    <div class="timeline-box" onclick="seekAudioByClick(event)">
+      <canvas id="waveCanvas" width="1200" height="42"></canvas>
+      <div id="chordTrack" class="chord-track">
+        <div style="padding:5px 12px; font-size:11px; color:var(--text-2);">
+          点击上方「一键合成吉他音频并运行 AI 自动扒谱打轴」或上传音频，此处将自动绘制波形与节拍对齐和弦轴（点击和弦块可校准修改）
+        </div>
+      </div>
+      <div id="playhead" class="playhead"></div>
+    </div>
+  </section>
+
+  <!-- 三栏核心工作区 -->
+  <div class="workspace">
+    <!-- 左栏：种子曲库与合法开源原始谱列表 -->
+    <aside class="panel">
+      <div class="panel-header">
+        <span>📚 多模态曲库 (<span id="songCount">0</span>)</span>
+        <button class="btn btn-sm" onclick="createNewBlankSong()">+ 新建曲谱</button>
+      </div>
+      <div class="scroll-y">
+        <div id="songList"></div>
+        <div style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border);">
+          <div style="font-size:12px; font-weight:600; color:var(--text-1); margin-bottom:8px;">
+            📦 已采集的合法开源原始谱件
+          </div>
+          <div id="rawManifestList" style="font-size:11px; color:var(--text-2);"></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 中栏：ChordPro + 交互六线谱可视化双模编辑器 -->
+    <main class="panel">
+      <div class="panel-header">
+        <span>✍️ 结构化曲谱编辑器（自动生成四轨伴奏与跟弹判定数据）</span>
+        <span style="font-size:11px; color:var(--text-2);">点击和弦按钮可在光标处快速插入标记</span>
+      </div>
+      <div class="scroll-y">
+        <div class="meta-grid">
+          <div class="field"><label>歌曲标题</label><input type="text" id="fTitle" oninput="renderPreview()" /></div>
+          <div class="field"><label>歌手 / 作曲来源</label><input type="text" id="fArtist" oninput="renderPreview()" /></div>
+          <div class="field">
+            <label>适用乐器</label>
+            <select id="fInstrument" onchange="onInstrumentChange()">
+              <option value="guitar">民谣/电吉他 (6弦)</option>
+              <option value="ukulele">尤克里里 (4弦)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>所需调弦预设</label>
+            <select id="fTuning"></select>
+          </div>
+          <div class="field"><label>编配选调 (Key)</label><input type="text" id="fKey" value="C" oninput="renderPreview()" /></div>
+          <div class="field"><label>推荐变调夹 (Capo品)</label><input type="number" id="fCapo" value="0" min="0" max="12" oninput="renderPreview()" /></div>
+          <div class="field"><label>速度 (BPM)</label><input type="number" id="fBpm" value="80" min="40" max="240" /></div>
+          <div class="field">
+            <label>拍号</label>
+            <select id="fTimeSig">
+              <option value="4/4">4/4 拍</option>
+              <option value="3/4">3/4 拍</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="chord-palette" id="chordPalette"></div>
+
+        <div class="editor-tabs">
+          <div class="tab-pill active" id="pillChordpro" onclick="switchEditorTab('chordpro')">ChordPro 弹唱词谱源码</div>
+          <div class="tab-pill" id="pillTabGrid" onclick="switchEditorTab('tabgrid')">交互式六线谱 TAB 弦品网格</div>
+          <div class="tab-pill" id="pillAlphatex" onclick="switchEditorTab('alphatex')">alphaTex 标准交换源码</div>
+        </div>
+
+        <div id="paneChordpro">
+          <textarea id="chordproEditor" oninput="renderPreview()" spellcheck="false"></textarea>
+        </div>
+
+        <div id="paneTabGrid" style="display:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <span style="font-size:12px; color:var(--text-2);">点击任意琴弦格子修改品格数字（0=空弦，留空=不弹），修改时自动拨弦试听！</span>
+            <button class="btn btn-sm" onclick="appendMeasure()">+ 新增一小节</button>
+          </div>
+          <div id="tabGridContainer" class="tab-grid-wrap"></div>
+        </div>
+
+        <div id="paneAlphatex" style="display:none;">
+          <textarea id="alphatexEditor" style="width:100%; height:240px; font-family:monospace;" spellcheck="false"></textarea>
+        </div>
+      </div>
+    </main>
+
+    <!-- 右栏：微信小程序竖屏实时模拟器 -->
+    <aside class="panel" style="padding:12px; background:#090c12;">
+      <div class="phone-frame">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <div>
+            <div id="pvTitle" style="font-size:15px; font-weight:700;">加载中...</div>
+            <div id="pvMeta" style="font-size:11px; color:var(--text-2);"></div>
+          </div>
+          <span class="badge">小程序竖屏实时预览</span>
+        </div>
+
+        <div class="phone-toolbar">
+          <button class="btn btn-sm" onclick="changeTranspose(-1)">降半音 ♭</button>
+          <span id="pvTransposeLabel" style="font-size:12px; line-height:26px; padding:0 4px; color:var(--amber);">原调</span>
+          <button class="btn btn-sm" onclick="changeTranspose(1)">升半音 ♯</button>
+          <button class="btn btn-sm" id="btnSimplify" onclick="toggleSimplify()">免横按简化: 关</button>
+          <button class="btn btn-sm" id="btnDegree" onclick="toggleDegree()">级数谱: 关</button>
+        </div>
+
+        <div id="pvChordsBar" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;"></div>
+        <div id="previewBody" class="preview-body"></div>
+      </div>
+    </aside>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    const FLAT_ALIAS = { Db: "C#", Eb: "D#", Gb: "F#", Ab: "G#", Bb: "A#" };
+    const SIMPLIFY_MAP = { F: "Fmaj7", Bm: "Bm7", B: "B7", "F#m": "F#m7" };
+    const GUITAR_MIDIS = [40, 45, 50, 55, 59, 64]; // 6->1弦
+
+    let catalog = { tunings: [], chords: [], songs: [], raw_manifest: { items: [] } };
+    let currentSong = null;
+    let currentTimeline = [];
+    let currentDurationMs = 1000;
+    let pvTranspose = 0;
+    let pvSimplify = false;
+    let pvDegree = false;
+    let audioCtx = null;
+
+    function ensureAudioCtx() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    }
+
+    // 浏览器端 Karplus-Strong 拨弦物理合成（点击和弦或六线谱格子即时发声）
+    function pluckMidi(midi, delaySec = 0, duration = 1.3) {
+      const ctx = ensureAudioCtx();
+      const sr = ctx.sampleRate;
+      const freq = 440 * Math.pow(2, (midi - 69) / 12);
+      const len = Math.floor(sr * duration);
+      const period = Math.max(2, Math.round(sr / freq));
+      const buffer = ctx.createBuffer(1, len, sr);
+      const data = buffer.getChannelData(0);
+      const ring = new Float32Array(period);
+      for (let i = 0; i < period; i++) ring[i] = Math.random() * 2 - 1;
+      let p = 0;
+      for (let i = 0; i < len; i++) {
+        data[i] = ring[p] * 0.35;
+        const nxt = (p + 1) % period;
+        ring[p] = 0.994 * 0.5 * (ring[p] + ring[nxt]);
+        p = nxt;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(ctx.destination);
+      src.start(ctx.currentTime + delaySec);
+    }
+
+    function strumChordSymbol(sym) {
+      const inst = document.getElementById("fInstrument").value;
+      const found = catalog.chords.find(c => c.instrument === inst && c.symbol === sym)
+        || catalog.chords.find(c => c.symbol === sym);
+      if (found && found.midi_notes) {
+        found.midi_notes.forEach((m, idx) => pluckMidi(m, idx * 0.025, 1.5));
+      } else {
+        [48, 52, 55, 60].forEach((m, idx) => pluckMidi(m, idx * 0.025, 1.5));
+      }
+    }
+
+    async function initStudio() {
+      const res = await fetch("/api/catalog");
+      catalog = await res.json();
+      populateTunings();
+      buildChordPalette();
+      renderSongSidebar();
+      renderRawManifest();
+      if (catalog.songs.length > 0) selectSong(catalog.songs[0].id);
+
+      const audioEl = document.getElementById("studioAudio");
+      audioEl.addEventListener("timeupdate", () => {
+        if (audioEl.duration > 0) {
+          const pct = (audioEl.currentTime / audioEl.duration) * 100;
+          document.getElementById("playhead").style.left = pct + "%";
+        }
+      });
+    }
+
+    function populateTunings() {
+      const inst = document.getElementById("fInstrument").value;
+      const sel = document.getElementById("fTuning");
+      sel.innerHTML = "";
+      catalog.tunings
+        .filter(t => t.instrument === inst)
+        .forEach(t => {
+          const opt = document.createElement("option");
+          opt.value = t.id;
+          opt.textContent = t.name;
+          sel.appendChild(opt);
+        });
+    }
+
+    function onInstrumentChange() {
+      populateTunings();
+      renderTabGrid();
+      renderPreview();
+    }
+
+    function buildChordPalette() {
+      const box = document.getElementById("chordPalette");
+      const quick = ["C", "G", "Am", "Em", "F", "Fmaj7", "D", "Dm", "E", "E7", "A", "Bm", "Bm7", "B7", "Cadd9"];
+      box.innerHTML = quick.map(c =>
+        `<button class="btn btn-sm" onclick="insertChordToken('${c}')">[${c}]</button>`
+      ).join("");
+    }
+
+    function insertChordToken(sym) {
+      strumChordSymbol(sym);
+      const ta = document.getElementById("chordproEditor");
+      const start = ta.selectionStart || 0;
+      const end = ta.selectionEnd || 0;
+      const token = `[${sym}]`;
+      ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
+      ta.focus();
+      ta.selectionStart = ta.selectionEnd = start + token.length;
+      renderPreview();
+    }
+
+    function renderSongSidebar() {
+      document.getElementById("songCount").textContent = catalog.songs.length;
+      const list = document.getElementById("songList");
+      list.innerHTML = catalog.songs.map(s => `
+        <div class="song-item ${currentSong && currentSong.id === s.id ? "active" : ""}" onclick="selectSong('${s.id}')">
+          <div class="song-title">${s.title}</div>
+          <div class="song-meta">
+            <span class="mini-tag">${s.instrument === "ukulele" ? "尤克里里" : "吉他"}</span>
+            <span class="mini-tag">${s.arranged_key}调 · ${s.bpm}BPM</span>
+            <span>${(s.chords || []).slice(0, 4).join("/")}</span>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function renderRawManifest() {
+      const items = (catalog.raw_manifest && catalog.raw_manifest.items) || [];
+      document.getElementById("rawManifestList").innerHTML = items.map(it => `
+        <div style="padding:5px 0; border-bottom:1px dashed #1e293b;">
+          <div style="color:#93c5fd; font-weight:600;">${it.filename} <span style="color:#34d399;">[${it.format.toUpperCase()}]</span></div>
+          <div>${it.title} · ${(it.bytes / 1024).toFixed(1)} KB</div>
+        </div>
+      `).join("");
+    }
+
+    function selectSong(songId) {
+      const s = catalog.songs.find(x => x.id === songId);
+      if (!s) return;
+      currentSong = JSON.parse(JSON.stringify(s));
+      document.getElementById("fTitle").value = currentSong.title;
+      document.getElementById("fArtist").value = currentSong.artist;
+      document.getElementById("fInstrument").value = currentSong.instrument || "guitar";
+      populateTunings();
+      document.getElementById("fTuning").value = currentSong.tuning_id || "guitar_standard";
+      document.getElementById("fKey").value = currentSong.arranged_key || "C";
+      document.getElementById("fCapo").value = currentSong.capo || 0;
+      document.getElementById("fBpm").value = currentSong.bpm || 80;
+      document.getElementById("fTimeSig").value = currentSong.time_signature || "4/4";
+      document.getElementById("chordproEditor").value = currentSong.chordpro || "";
+      document.getElementById("alphatexEditor").value = currentSong.alphatex || "";
+      pvTranspose = 0;
+      renderSongSidebar();
+      renderTabGrid();
+      renderPreview();
+    }
+
+    function createNewBlankSong() {
+      currentSong = {
+        id: null,
+        title: "未命名新编曲谱",
+        artist: "Studio 制谱师",
+        instrument: "guitar",
+        tuning_id: "guitar_standard",
+        arranged_key: "C",
+        capo: 0,
+        bpm: 84,
+        time_signature: "4/4",
+        chordpro: "{title: 未命名新编曲谱}\n{key: C}\n{tempo: 84}\n\n{section: 主歌}\n[C]在这里输入第一句歌[G]词\n[Am]点击上方和弦按钮[Fmaj7]快速打轴插入",
+        alphatex: "\\title \"New Song\"\n\\tempo 84\n.\n0.1 1.2 0.3 2.4",
+        tab_measures: [
+          { events: [
+            { bar: 1, beat: 1, dur: 1, notes: [{ string: 5, fret: 3 }, { string: 1, fret: 0 }], chord: "C", lyric: "" },
+            { bar: 1, beat: 2, dur: 1, notes: [{ string: 3, fret: 0 }], chord: null, lyric: "" },
+            { bar: 1, beat: 3, dur: 1, notes: [{ string: 2, fret: 1 }], chord: null, lyric: "" },
+            { bar: 1, beat: 4, dur: 1, notes: [{ string: 3, fret: 0 }], chord: null, lyric: "" }
+          ]}
+        ]
+      };
+      document.getElementById("fTitle").value = currentSong.title;
+      document.getElementById("fArtist").value = currentSong.artist;
+      document.getElementById("chordproEditor").value = currentSong.chordpro;
+      document.getElementById("alphatexEditor").value = currentSong.alphatex;
+      renderSongSidebar();
+      renderTabGrid();
+      renderPreview();
+    }
+
+    function switchEditorTab(mode) {
+      ["chordpro", "tabgrid", "alphatex"].forEach(m => {
+        document.getElementById("pill" + m.charAt(0).toUpperCase() + m.slice(1)).classList.toggle("active", m === mode);
+      });
+      document.getElementById("paneChordpro").style.display = mode === "chordpro" ? "block" : "none";
+      document.getElementById("paneTabGrid").style.display = mode === "tabgrid" ? "block" : "none";
+      document.getElementById("paneAlphatex").style.display = mode === "alphatex" ? "block" : "none";
+      if (mode === "tabgrid") renderTabGrid();
+    }
+
+    function renderTabGrid() {
+      if (!currentSong) return;
+      const inst = document.getElementById("fInstrument").value;
+      const nStrings = inst === "ukulele" ? 4 : 6;
+      const strNames = inst === "ukulele" ? ["A", "E", "C", "G"] : ["e", "B", "G", "D", "A", "E"];
+      const measures = currentSong.tab_measures || [];
+      const box = document.getElementById("tabGridContainer");
+
+      box.innerHTML = measures.map((m, mIdx) => {
+        const events = m.events || [];
+        let rowsHtml = "";
+        for (let sRow = 0; sRow < nStrings; sRow++) {
+          const strNum = sRow + 1; // 1弦在最上方
+          const cells = events.map((ev, eIdx) => {
+            const found = (ev.notes || []).find(n => n.string === strNum);
+            const val = found !== undefined ? found.fret : "-";
+            return `<div class="fret-cell" onclick="editFretCell(${mIdx},${eIdx},${strNum})">${val}</div>`;
+          }).join("");
+          rowsHtml += `<div class="tab-row"><span class="str-label">${strNames[sRow]}</span>${cells}</div>`;
+        }
+        const firstChord = (events.find(e => e.chord) || {}).chord || "";
+        return `<div class="measure-box">
+          <div class="measure-title">第 ${mIdx + 1} 小节 ${firstChord ? "[" + firstChord + "]" : ""}</div>
+          ${rowsHtml}
+        </div>`;
+      }).join("");
+    }
+
+    function editFretCell(mIdx, eIdx, strNum) {
+      const ev = currentSong.tab_measures[mIdx].events[eIdx];
+      const existingIdx = (ev.notes || []).findIndex(n => n.string === strNum);
+      const curVal = existingIdx >= 0 ? ev.notes[existingIdx].fret : "";
+      const input = prompt(`设置第 ${mIdx + 1} 小节 · 第 ${strNum} 弦品格 (0~18，留空清除):`, curVal);
+      if (input === null) return;
+      if (input.trim() === "" || input.trim() === "-") {
+        if (existingIdx >= 0) ev.notes.splice(existingIdx, 1);
+      } else {
+        const fret = Math.max(0, Math.min(22, parseInt(input, 10) || 0));
+        if (existingIdx >= 0) ev.notes[existingIdx].fret = fret;
+        else ev.notes.push({ string: strNum, fret });
+        const baseMidi = GUITAR_MIDIS[6 - strNum] || 55;
+        pluckMidi(baseMidi + fret, 0, 1.1);
+      }
+      renderTabGrid();
+    }
+
+    function appendMeasure() {
+      if (!currentSong.tab_measures) currentSong.tab_measures = [];
+      const bar = currentSong.tab_measures.length + 1;
+      currentSong.tab_measures.push({
+        events: [1, 2, 3, 4].map(b => ({ bar, beat: b, dur: 1, notes: [], chord: b === 1 ? "C" : null, lyric: "" }))
+      });
+      renderTabGrid();
+    }
+
+    // 乐理移调与级数转换
+    function transposeChordName(chordSym, semitones, keyRoot = "C") {
+      if (!chordSym) return "";
+      let sym = chordSym;
+      if (pvSimplify && SIMPLIFY_MAP[sym]) sym = SIMPLIFY_MAP[sym];
+
+      const m = sym.match(/^([A-G][#b]?)(.*)$/);
+      if (!m) return sym;
+      let root = FLAT_ALIAS[m[1]] || m[1];
+      const suffix = m[2] || "";
+      let idx = NOTES.indexOf(root);
+      if (idx < 0) return sym;
+      idx = (idx + semitones + 120) % 12;
+
+      if (pvDegree) {
+        const kNorm = FLAT_ALIAS[keyRoot.replace("m", "")] || keyRoot.replace("m", "");
+        const kIdx = Math.max(0, NOTES.indexOf(kNorm));
+        const degNames = ["1", "#1", "2", "b3", "3", "4", "#4", "5", "b6", "6", "b7", "7"];
+        return degNames[(idx - kIdx + 12) % 12] + suffix;
+      }
+      return NOTES[idx] + suffix;
+    }
+
+    function extractAllChords(text) {
+      const set = [];
+      const re = /\[([^\]]+)\]/g;
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        if (!set.includes(m[1])) set.push(m[1]);
+      }
+      return set;
+    }
+
+    function renderPreview() {
+      const title = document.getElementById("fTitle").value || "未命名";
+      const artist = document.getElementById("fArtist").value || "";
+      const baseKey = document.getElementById("fKey").value || "C";
+      const capo = parseInt(document.getElementById("fCapo").value || "0", 10);
+      const text = document.getElementById("chordproEditor").value || "";
+
+      const displayedKey = transposeChordName(baseKey.replace("m", ""), pvTranspose) + (baseKey.endsWith("m") ? "m" : "");
+      document.getElementById("pvTitle").textContent = title;
+      document.getElementById("pvMeta").textContent = `${artist} · 选调 ${displayedKey} · Capo ${capo}品`;
+      document.getElementById("pvTransposeLabel").textContent =
+        pvTranspose === 0 ? "原调" : (pvTranspose > 0 ? `+${pvTranspose}半音` : `${pvTranspose}半音`);
+
+      const rawChords = extractAllChords(text);
+      const mappedChords = [...new Set(rawChords.map(c => transposeChordName(c, pvTranspose, displayedKey)))];
+      document.getElementById("pvChordsBar").innerHTML = mappedChords.map(c =>
+        `<span class="badge" style="cursor:pointer;" onclick="strumChordSymbol('${c}')">🔊 ${c}</span>`
+      ).join("");
+
+      const lines = text.split("\n");
+      let html = "";
+      for (const rawLine of lines) {
+        const ln = rawLine.trim();
+        if (!ln) continue;
+        if (ln.startsWith("{")) {
+          const secMatch = ln.match(/^\{section:\s*(.+)\}$/i);
+          if (secMatch) html += `<div class="section-badge">▎${secMatch[1]}</div>`;
+          continue;
+        }
+        // 解析 [Chord]Lyric 对
+        const parts = rawLine.split(/(\[[^\]]+\])/g);
+        let pairsHtml = "";
+        let pendingChord = "";
+        for (const p of parts) {
+          if (!p) continue;
+          if (p.startsWith("[") && p.endsWith("]")) {
+            if (pendingChord) {
+              const tc = transposeChordName(pendingChord, pvTranspose, displayedKey);
+              pairsHtml += `<span class="token-pair"><span class="token-chord" onclick="strumChordSymbol('${tc}')">${tc}</span><span class="token-lyric"> </span></span>`;
+            }
+            pendingChord = p.slice(1, -1);
+          } else {
+            const tc = pendingChord ? transposeChordName(pendingChord, pvTranspose, displayedKey) : "";
+            pairsHtml += `<span class="token-pair"><span class="token-chord" onclick="${tc ? `strumChordSymbol('${tc}')` : ""}">${tc}</span><span class="token-lyric">${p}</span></span>`;
+            pendingChord = "";
+          }
+        }
+        if (pendingChord) {
+          const tc = transposeChordName(pendingChord, pvTranspose, displayedKey);
+          pairsHtml += `<span class="token-pair"><span class="token-chord" onclick="strumChordSymbol('${tc}')">${tc}</span><span class="token-lyric"> </span></span>`;
+        }
+        html += `<div class="lyric-line">${pairsHtml}</div>`;
+      }
+      document.getElementById("previewBody").innerHTML = html;
+    }
+
+    function changeTranspose(delta) {
+      pvTranspose = Math.max(-6, Math.min(6, pvTranspose + delta));
+      renderPreview();
+    }
+
+    function toggleSimplify() {
+      pvSimplify = !pvSimplify;
+      document.getElementById("btnSimplify").textContent = `免横按简化: ${pvSimplify ? "开" : "关"}`;
+      renderPreview();
+    }
+
+    function toggleDegree() {
+      pvDegree = !pvDegree;
+      document.getElementById("btnDegree").textContent = `级数谱: ${pvDegree ? "开" : "关"}`;
+      renderPreview();
+    }
+
+    function playPreviewSynth() {
+      if (!currentSong || !currentSong.tab_measures) return;
+      const bpm = parseInt(document.getElementById("fBpm").value || "80", 10);
+      const beatSec = 60 / bpm;
+      let offset = 0;
+      currentSong.tab_measures.slice(0, 4).forEach(m => {
+        (m.events || []).forEach(ev => {
+          const t = offset + (ev.beat - 1) * beatSec;
+          (ev.notes || []).forEach((n, idx) => {
+            const baseM = GUITAR_MIDIS[6 - n.string] || 55;
+            pluckMidi(baseM + n.fret + pvTranspose, t + idx * 0.02, 1.2);
+          });
+        });
+        offset += 4 * beatSec;
+      });
+      showToast("🔊 正在通过物理建模合成器试听前 4 小节六线谱...");
+    }
+
+    // AI 听歌自动扒和弦与波形打轴渲染
+    async function runDemoAiTranscribe() {
+      const preset = document.getElementById("demoPreset").value;
+      showToast("🤖 正在合成木吉他演录音频并执行 STFT 节拍追踪 + HMM 和弦解码...");
+      const res = await fetch("/api/ai/demo-audio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preset })
+      });
+      const data = await res.json();
+      applyAiResult(data);
+    }
+
+    async function uploadLocalAudio() {
+      const fileInput = document.getElementById("audioUpload");
+      if (!fileInput.files.length) return;
+      const file = fileInput.files[0];
+      const url = URL.createObjectURL(file);
+      document.getElementById("studioAudio").src = url;
+
+      const fd = new FormData();
+      fd.append("audio_file", file);
+      fd.append("title", file.name.replace(/\.[^.]+$/, ""));
+      fd.append("artist", "本地上传音频 AI 扒谱");
+      showToast("🤖 正在解码本地音频并提取节拍与和弦...");
+      const res = await fetch("/api/ai/transcribe", { method: "POST", body: fd });
+      const data = await res.json();
+      applyAiResult(data, url);
+    }
+
+    function applyAiResult(data, customAudioUrl = null) {
+      if (data.audio_data_url || customAudioUrl) {
+        const audioEl = document.getElementById("studioAudio");
+        audioEl.src = customAudioUrl || data.audio_data_url;
+        audioEl.play().catch(() => {});
+      }
+      currentSong = {
+        id: null,
+        title: data.title,
+        artist: data.artist,
+        instrument: "guitar",
+        tuning_id: "guitar_standard",
+        arranged_key: data.detected_key,
+        capo: 0,
+        bpm: data.bpm,
+        time_signature: data.time_signature,
+        chordpro: data.chordpro,
+        alphatex: data.alphatex,
+        tab_measures: data.tab_measures
+      };
+      document.getElementById("fTitle").value = data.title;
+      document.getElementById("fArtist").value = data.artist;
+      document.getElementById("fKey").value = data.detected_key;
+      document.getElementById("fBpm").value = data.bpm;
+      document.getElementById("chordproEditor").value = data.chordpro;
+      document.getElementById("alphatexEditor").value = data.alphatex;
+
+      const badge = document.getElementById("aiMetricBadge");
+      badge.style.display = "inline-block";
+      badge.textContent = `识别调性: ${data.detected_key} · 速度: ${data.bpm} BPM · 共 ${data.chord_timeline.length} 处和弦切分`;
+
+      drawWaveform(data.waveform_peaks || []);
+      currentTimeline = data.chord_timeline || [];
+      currentDurationMs = Math.max(1000, (data.duration_sec || 10) * 1000);
+      renderTimelineChords();
+      renderTabGrid();
+      renderPreview();
+      showToast(`✅ AI 扒谱完成！识别主调 ${data.detected_key} (${data.bpm} BPM)，可点击时间轴微调后一键发布至小程序`);
+    }
+
+    function drawWaveform(peaks) {
+      const canvas = document.getElementById("waveCanvas");
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (!peaks.length) return;
+      const barW = canvas.width / peaks.length;
+      ctx.fillStyle = "#3b82f6";
+      peaks.forEach((p, i) => {
+        const h = Math.max(3, p * (canvas.height - 6));
+        const y = (canvas.height - h) / 2;
+        ctx.fillRect(i * barW, y, Math.max(1.5, barW - 1.5), h);
+      });
+    }
+
+    function renderTimelineChords() {
+      const track = document.getElementById("chordTrack");
+      track.innerHTML = currentTimeline.map((item, idx) => {
+        const leftPct = (item.start_ms / currentDurationMs) * 100;
+        const widthPct = Math.max(2.5, ((item.end_ms - item.start_ms) / currentDurationMs) * 100);
+        return `<div class="chord-chip-tl" style="left:${leftPct}%; width:${widthPct}%;"
+          onclick="editTimelineChord(event, ${idx})"
+          title="第${item.bar}小节第${item.beat}拍 (${(item.start_ms/1000).toFixed(2)}s) - 点击校准和弦">
+          ${item.chord}
+        </div>`;
+      }).join("");
+    }
+
+    function editTimelineChord(ev, idx) {
+      ev.stopPropagation();
+      const oldSym = currentTimeline[idx].chord;
+      const nextSym = prompt(`校准第 ${currentTimeline[idx].bar} 小节时间轴和弦:`, oldSym);
+      if (!nextSym || nextSym === oldSym) return;
+      currentTimeline[idx].chord = nextSym.trim();
+      strumChordSymbol(currentTimeline[idx].chord);
+      renderTimelineChords();
+    }
+
+    function seekAudioByClick(ev) {
+      const audioEl = document.getElementById("studioAudio");
+      if (!audioEl.duration) return;
+      const rect = ev.currentTarget.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      audioEl.currentTime = ratio * audioEl.duration;
+      audioEl.play().catch(() => {});
+    }
+
+    async function saveSongToCatalog() {
+      const chordpro = document.getElementById("chordproEditor").value;
+      const payload = {
+        id: currentSong ? currentSong.id : null,
+        title: document.getElementById("fTitle").value || "未命名新谱",
+        artist: document.getElementById("fArtist").value || "Studio 制谱师",
+        instrument: document.getElementById("fInstrument").value,
+        tuning_id: document.getElementById("fTuning").value,
+        original_key: document.getElementById("fKey").value || "C",
+        arranged_key: document.getElementById("fKey").value || "C",
+        capo: parseInt(document.getElementById("fCapo").value || "0", 10),
+        bpm: parseInt(document.getElementById("fBpm").value || "80", 10),
+        time_signature: document.getElementById("fTimeSig").value,
+        beats_per_bar: document.getElementById("fTimeSig").value === "3/4" ? 3 : 4,
+        chords: extractAllChords(chordpro),
+        chordpro,
+        alphatex: document.getElementById("alphatexEditor").value,
+        tab_measures: (currentSong && currentSong.tab_measures) || []
+      };
+      const res = await fetch("/api/songs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const out = await res.json();
+      if (out.ok) {
+        const catRes = await fetch("/api/catalog");
+        catalog = await catRes.json();
+        currentSong = out.song;
+        renderSongSidebar();
+        showToast(`🚀 已入库并同步至小程序离线包 (${out.miniprogram_bundle_version})！当前共 ${out.total_songs} 首曲谱`);
+      }
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.style.display = "block";
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => { el.style.display = "none"; }, 3800);
+    }
+
+    initStudio();
+  </script>
+</body>
+</html>

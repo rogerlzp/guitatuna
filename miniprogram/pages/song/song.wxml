@@ -1,0 +1,181 @@
+<view class="song-page" wx:if="{{song}}">
+  <!-- 顶部歌曲信息与特殊调弦联动提醒 -->
+  <view class="header-card card">
+    <view class="h-top">
+      <view>
+        <view class="s-title">{{song.title}}</view>
+        <view class="s-artist">{{song.artist}} · {{song.license}}</view>
+      </view>
+      <view class="badge-emerald">{{displayedKey}}调 · {{effectiveBpm}}BPM</view>
+    </view>
+
+    <view wx:if="{{needSpecialTuning}}" class="tuning-alert" bindtap="jumpToSpecialTuning">
+      <text>⚠️ 本谱需使用「{{requiredTuningName}}」定弦</text>
+      <text class="ta-link">一键去调音 ▸</text>
+    </view>
+
+    <!-- 四层曲库深度模式切换栏 -->
+    <view class="depth-tabs">
+      <view class="d-tab {{viewMode === 'lyrics' ? 'active' : ''}}" bindtap="switchViewMode" data-mode="lyrics">弹唱词谱</view>
+      <view class="d-tab {{viewMode === 'tab' ? 'active' : ''}}" bindtap="switchViewMode" data-mode="tab">交互六线谱</view>
+      <view class="d-tab {{viewMode === 'stems' ? 'active' : ''}}" bindtap="switchViewMode" data-mode="stems">四轨伴奏台</view>
+      <view class="d-tab {{viewMode === 'game' ? 'active' : ''}}" bindtap="switchViewMode" data-mode="game">听音跟弹打分</view>
+    </view>
+
+    <!-- 乐理实时变换工具条 -->
+    <view class="theory-bar">
+      <view class="t-group">
+        <text class="t-btn" bindtap="changeTranspose" data-delta="-1">降调♭</text>
+        <text class="t-val">{{transpose === 0 ? '原调' : (transpose > 0 ? '+' + transpose : transpose)}}</text>
+        <text class="t-btn" bindtap="changeTranspose" data-delta="1">升调♯</text>
+      </view>
+      <view class="t-pill {{simplify ? 'on' : ''}}" bindtap="toggleSimplify">免横按简化</view>
+      <view class="t-pill {{toDegree ? 'on' : ''}}" bindtap="toggleDegree">级数谱</view>
+      <view wx:if="{{viewMode === 'lyrics'}}" class="t-pill {{autoScrolling ? 'on' : ''}}" bindtap="toggleAutoScroll">
+        {{autoScrolling ? '⏸ 滚屏中' : '⇣ 自动滚屏'}}
+      </view>
+    </view>
+  </view>
+
+  <!-- 本曲和弦速查顶栏（点击弹出指法图并扫弦试听） -->
+  <view class="chord-strip card">
+    <text class="cs-label">点按试听指法：</text>
+    <view
+      wx:for="{{parsedScore.usedChords}}"
+      wx:key="*this"
+      class="cs-chip {{selectedPopupChord && selectedPopupChord.symbol === item ? 'active' : ''}}"
+      bindtap="inspectChord"
+      data-chord="{{item}}"
+    >
+      🔊 {{item}}
+    </view>
+    <view wx:if="{{selectedPopupChord}}" class="chord-popup">
+      <view class="cp-head">
+        <text class="cp-name">{{selectedPopupChord.symbol}} · {{selectedPopupChord.name_zh}}</text>
+        <text class="cp-close" bindtap="closeChordPopup">收起 ✕</text>
+      </view>
+      <view class="cp-frets">
+        弦品(低→高)：<text class="cp-code">{{selectedPopupChord.fretsText}}</text>
+        ｜ 指法：<text class="cp-code">{{selectedPopupChord.fingersText}}</text>
+      </view>
+      <view class="cp-desc">{{selectedPopupChord.description}}</view>
+    </view>
+  </view>
+
+  <!-- 深度1：手机竖屏自适应弹唱词谱 -->
+  <view wx:if="{{viewMode === 'lyrics'}}" class="lyrics-card card">
+    <block wx:for="{{parsedScore.blocks}}" wx:key="index">
+      <view wx:if="{{item.type === 'section'}}" class="sec-title">▎{{item.label}}</view>
+      <view wx:else class="lyric-line">
+        <view
+          wx:for="{{item.tokens}}"
+          wx:for-item="tk"
+          wx:key="index"
+          class="token-box"
+          bindtap="inspectChord"
+          data-chord="{{tk.lookupChord}}"
+        >
+          <text class="tk-chord">{{tk.chord}}</text>
+          <text class="tk-lyric">{{tk.text}}</text>
+        </view>
+      </view>
+    </block>
+  </view>
+
+  <!-- 深度2：矢量交互六线谱 TAB + A-B 小节循环 -->
+  <view wx:if="{{viewMode === 'tab'}}" class="tab-card card">
+    <view class="loop-bar">
+      <text class="loop-txt">🔁 慢练小节区间：第 {{loopStartBar}} ~ {{loopEndBar}} 小节</text>
+      <view class="loop-btns">
+        <text class="l-btn" bindtap="cycleLoopRange">切换A-B循环段</text>
+        <text class="l-btn" bindtap="resetLoopRange">全曲</text>
+      </view>
+    </view>
+
+    <view
+      wx:for="{{renderedTabMeasures}}"
+      wx:key="barNum"
+      class="tab-measure {{currentBar === item.barNum ? 'playing' : ''}}"
+    >
+      <view class="tm-head">
+        <text>第 {{item.barNum}} 小节 {{item.firstChord ? '[' + item.firstChord + ']' : ''}}</text>
+        <text class="tm-lyric">{{item.lyricSummary}}</text>
+      </view>
+      <view wx:for="{{item.stringRows}}" wx:for-item="sRow" wx:key="strLabel" class="tm-row">
+        <text class="tm-slabel">{{sRow.strLabel}}</text>
+        <view class="tm-line"></view>
+        <view
+          wx:for="{{sRow.cells}}"
+          wx:for-item="cell"
+          wx:key="beatIdx"
+          class="tm-cell {{currentBar === item.barNum && currentBeat === cell.beat ? 'cursor' : ''}}"
+        >
+          {{cell.val}}
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 深度3：四轨独立合成伴奏混音台（支持静音原曲吉他自己合奏！） -->
+  <view wx:if="{{viewMode === 'stems'}}" class="stems-card card">
+    <view class="stems-title">🎛️ 多轨伴奏混音台（建议静音「吉他伴奏」用真琴顶替合奏）</view>
+    <view class="stem-row" bindtap="toggleStemMute" data-stem="lead">
+      <text class="stem-name">🎵 主旋律轨 (Lead Melody)</text>
+      <text class="stem-status {{stemMute.lead ? 'muted' : 'on'}}">{{stemMute.lead ? '已静音 MUTE' : '发声中 ON'}}</text>
+    </view>
+    <view class="stem-row" bindtap="toggleStemMute" data-stem="guitar">
+      <text class="stem-name">🎸 吉他伴奏轨 (Acoustic Backing)</text>
+      <text class="stem-status {{stemMute.guitar ? 'muted' : 'on'}}">{{stemMute.guitar ? '已静音 MUTE' : '发声中 ON'}}</text>
+    </view>
+    <view class="stem-row" bindtap="toggleStemMute" data-stem="bass">
+      <text class="stem-name">🔊 贝斯低音轨 (Bassline)</text>
+      <text class="stem-status {{stemMute.bass ? 'muted' : 'on'}}">{{stemMute.bass ? '已静音 MUTE' : '发声中 ON'}}</text>
+    </view>
+    <view class="stem-row" bindtap="toggleStemMute" data-stem="drums">
+      <text class="stem-name">🥁 鼓组节拍轨 (Drums & Groove)</text>
+      <text class="stem-status {{stemMute.drums ? 'muted' : 'on'}}">{{stemMute.drums ? '已静音 MUTE' : '发声中 ON'}}</text>
+    </view>
+  </view>
+
+  <!-- 深度4：实时麦克风听音跟弹闯关打分 -->
+  <view wx:if="{{viewMode === 'game'}}" class="game-card card">
+    <view class="g-score-row">
+      <view class="g-stat"><text class="g-num">{{gameScore}}</text><text class="g-lbl">总得分</text></view>
+      <view class="g-stat"><text class="g-num">{{gameCombo}}x</text><text class="g-lbl">连击Combo</text></view>
+      <view class="g-stat"><text class="g-num">{{gameAccuracy}}%</text><text class="g-lbl">命中率</text></view>
+    </view>
+
+    <view class="g-highway">
+      <view class="g-prompt-lbl">当前目标扫弦和弦（第 {{currentBar}} 小节）</view>
+      <view class="g-target-chord">{{gameTargetChord || '准备开始'}}</view>
+      <view class="g-feedback {{gameLastJudge === 'PERFECT' ? 'ok' : ''}}">
+        {{gameFeedbackText}}
+      </view>
+    </view>
+
+    <view class="g-actions">
+      <view class="pill-btn {{gameMicActive ? 'active' : ''}}" bindtap="toggleGameMic">
+        {{gameMicActive ? '🎙️ 真琴拾音判分中' : '🎙️ 开启麦克风跟弹识别'}}
+      </view>
+      <view class="pill-btn active" bindtap="simulateGameChordHit">🎸 模拟正确扫弦命中(自测)</view>
+    </view>
+  </view>
+
+  <!-- 底部常驻播放与无损变速控制坞 -->
+  <view class="player-dock">
+    <view class="play-main-btn {{isPlaying ? 'playing' : ''}}" bindtap="togglePlayback">
+      {{isPlaying ? '⏸ 暂停伴奏' : '▶ 播放合成伴奏'}}
+    </view>
+    <view class="speed-pills">
+      <view
+        wx:for="{{speedOptions}}"
+        wx:key="*this"
+        class="sp-pill {{playbackSpeed === item ? 'active' : ''}}"
+        bindtap="changeSpeed"
+        data-speed="{{item}}"
+      >
+        {{item}}x
+      </view>
+    </view>
+  </view>
+</view>
