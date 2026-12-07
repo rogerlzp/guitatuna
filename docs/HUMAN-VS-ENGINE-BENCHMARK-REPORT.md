@@ -87,3 +87,23 @@
 | **4–6 分** | **电吉他双箱体（2x12 Clean / 4x12 Drive）** | 对比 GarageBand / Real Guitar | ① 在「弹吉他」或个人中心选 `⚡ 电琴清音` 与 `🔥 电琴过载`；② 重点听高把位独奏推弦是否顺滑，以及过载和弦会不会有刺耳数码毛刺（`4.65kHz` 锥盆滚降应平滑不刺耳） |
 | **6–8 分** | **手机外放 vs 耳机母带** | 分别用手机外放（70% 音量）和有线耳机播放《送别》《卡农》 | ① 外放时低频会不会打喇叭/破音？人声/主旋律有没有被伴奏闷住？② 和有谱么 / Songsterr 同音量切歌对比，确认响度稳且底噪干净 |
 | **8–10 分** | **全屏手感 & 克制体验回访** | 随便弹一首 + 录 5 秒保存分享 | 在「弹吉他」录一段，回到右上角头像 →「我的琴房」回放与分享 WAV，整个链路中是否有任何打断心流的红点或多余弹窗 |
+
+---
+
+## 五、Wave 4.1 演奏行为精修对比（`v3.9` 工程基线 vs `Wave 4.1` 候选 vs 真人实录）
+
+> 注：依据评审意见，`v3.9.0-beta1` 定位为**工程 Beta 基线**；Wave 4.1 在**零新增采样、零堆分配、不改动电吉他 Dual-Cab** 的前提下，完成了计划级扫弦聚类识别、`SampleBank` 跨技巧误路由修复、伴奏 `65Hz/960Hz` 动态让位与短切音/原声阻尼等演奏行为升级。完整盲测交付物与任务书见 [Wave-4.1-Audio-Quality-Improvement-Task-Book.md](file:///Users/zhengpingli/work/guitatuna/docs/Wave-4.1-Audio-Quality-Improvement-Task-Book.md)。
+
+| 曲目 (`track_id`) | Lite V1 (`v3.9 -> Wave 4.1`) | HD V2 (`v3.9 -> Wave 4.1`) | 光谱余弦 (`v3.9 -> W4.1`, HD) | LTAS MAE (`v3.9 -> W4.1`, HD) | 工程变化说明 |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `00_BN1-129-Eb_comp` (Bossa 扫弦) | `57.80 -> 64.44` (**`+6.64`**) | `62.02 -> 67.18` (**`+5.16`**) | `0.9310 -> 0.9477` | `5.03 -> 3.89 dB` | 中频声墙由 `+10.23` 压至 `+6.26 dB`，低频由 `-7.23` 回补至 `-4.26 dB` |
+| `01_Funk1-114-Ab_comp` (Funk 闷音) | `67.13 -> 69.15` (**`+2.02`**) | `62.87 -> 68.59` (**`+5.72`**) | `0.9454 -> 0.9731` | `4.05 -> 2.63 dB` | `85ms/60ms` 短切音释放在多弦伴奏上消除粘连，中频由 `+6.87` 降至 `+2.73 dB` |
+| `02_Jazz1-130-D_solo` (Jazz 独奏) | `71.65 -> 71.59` (`-0.06`) | `74.91 -> 72.97` (`-1.94`) | `0.9782 -> 0.9739` | `1.37 -> 1.80 dB` | 修复 `v3.9` 中 `art=0` 音符（`MIDI 69`）误触发 `FRET_NOISE` 的路由 Bug |
+| `00_BN1-129-Eb_solo` (Bossa 独奏) | `74.36 -> 71.99` (`-2.37`) | `77.50 -> 71.82` (`-5.68`) | `0.9828 -> 0.9823` | `1.49 -> 1.86 dB` | 修复 `MIDI 57/69` 在 `v3.9` 误中 `art=8/9` 的伪抬分后，光谱余弦保持 `0.9823` |
+| **四曲汇总均值** | **`67.73 -> 69.29`** (**`+1.56`**) | **`69.33 -> 70.14`** (**`+0.81`**) | **`0.9594 -> 0.9692`** | **`2.99 -> 2.54 dB`** | **Lite 与 HD 双包均获正收益；平均谱差压低至 ~2.5 dB** |
+
+### 5.1 升级版双轨 5 乐句匿名盲测包路径
+- **交互式盲测网页（无答案，测试 A 细节 + 测试 B 完整乐句）**：[index.html](file:///Users/zhengpingli/.gemini/antigravity/brain/6c2d5121-3668-4939-a879-ebbb5d00de92/scratch/wave41_blind_abx_kit/index.html)
+- **外发吉他手盲测压缩包（彻底零答案泄露）**：[wave41_guitarist_blind_test.zip](file:///Users/zhengpingli/.gemini/antigravity/brain/6c2d5121-3668-4939-a879-ebbb5d00de92/scratch/wave41_blind_abx_kit/wave41_guitarist_blind_test.zip)
+- **OpenAI 独立审核压缩包（含线性对齐 + 原始 WAV + 答案 + 前后对比 JSON）**：[wave41_openai_independent_audit_pack.zip](file:///Users/zhengpingli/.gemini/antigravity/brain/6c2d5121-3668-4939-a879-ebbb5d00de92/scratch/wave41_blind_abx_kit/wave41_openai_independent_audit_pack.zip)
+

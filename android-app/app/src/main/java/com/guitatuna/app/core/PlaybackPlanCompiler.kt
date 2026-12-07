@@ -206,6 +206,8 @@ object PlaybackPlanCompiler {
         // 3. Guitar stem: support pre-arranged rich groove (arpeggio/upstroke/chuck) OR legacy strum enrichment
         val hasPreArrangedGroove = guitarList.any { it.upstroke || it.isChuck || it.midis.size in 1..2 }
         if (hasPreArrangedGroove) {
+            var prevMultiChord: String? = null
+            var prevMultiMs: Long = -1000L
             guitarList.forEach { ev ->
                 val baseTick = msToTick(ev.ms.toDouble(), bpm, ppq)
                 val baseVel = (ev.velocity.coerceIn(0.2, 1.0) * 124.0).roundToInt().coerceIn(28, 127)
@@ -257,13 +259,40 @@ object PlaybackPlanCompiler {
                 } else {
                     val sorted = ev.midis.sorted()
                     val notes = if (ev.upstroke) sorted.takeLast(min(4, sorted.size)).reversed() else sorted
+                    val isShortMuted = (ev.durMs in 1L..175L) || (ev.upstroke && ev.velocity < 0.58)
+                    if (ev.chord.isNotEmpty() && prevMultiChord != null && ev.chord != prevMultiChord && (ev.ms - prevMultiMs) >= 140L) {
+                        events.add(
+                            RawEvent(
+                                tick = max(0, baseTick - msToTick(48.0, bpm, ppq)),
+                                durationTicks = msToTick(95.0, bpm, ppq),
+                                stem = 1,
+                                stringChannel = 0,
+                                midiNote = sorted.firstOrNull()?.coerceIn(40, 74) ?: 45,
+                                velocity = 26,
+                                articulation = 9, // FRET_NOISE
+                                drumType = 0,
+                                panQ7 = -16,
+                                flags = preferNylonFlag
+                            )
+                        )
+                    }
+                    if (ev.chord.isNotEmpty()) {
+                        prevMultiChord = ev.chord
+                        prevMultiMs = ev.ms
+                    }
                     var accTicks = 0
                     val rawChordTicks = if (ev.durMs > 0L) {
-                        msToTick(ev.durMs.toDouble(), bpm, ppq).coerceAtLeast(ppq / 4)
+                        msToTick(ev.durMs.toDouble(), bpm, ppq).coerceAtLeast(msToTick(65.0, bpm, ppq))
                     } else if (ev.upstroke) {
                         ppq
                     } else {
                         ppq * 2
+                    }
+                    val chordArt = if (isShortMuted) 8 else if (ev.upstroke) 1 else 0
+                    val deltaMs = when ((baseTick / 240) % 3) {
+                        0 -> -1.2
+                        1 -> 0.0
+                        else -> 1.4
                     }
                     notes.forEachIndexed { sIdx, midi ->
                         val strCh = if (ev.upstroke) (sIdx + 1).coerceIn(1, 6) else (6 - sIdx).coerceIn(1, 6)
@@ -283,13 +312,17 @@ object PlaybackPlanCompiler {
                                 stringChannel = strCh,
                                 midiNote = midi.coerceIn(0, 127),
                                 velocity = noteVel,
-                                articulation = if (ev.upstroke) 1 else 0,
+                                articulation = chordArt,
                                 drumType = 0,
                                 panQ7 = pan,
                                 flags = preferNylonFlag
                             )
                         )
-                        val stepMs = if (ev.upstroke) 10.0 else max(10.0, 18.0 - sIdx * 1.4)
+                        val stepMs = if (ev.upstroke) {
+                            (8.5 + deltaMs * 0.5).coerceIn(6.5, 11.5)
+                        } else {
+                            max(8.5, 15.5 + deltaMs - sIdx * 1.1)
+                        }
                         accTicks += msToTick(stepMs, bpm, ppq)
                     }
                 }

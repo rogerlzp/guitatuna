@@ -121,6 +121,7 @@ def compile_notes_to_gpl1(
     bpm: float = 120.0,
     human_pcm: Optional[np.ndarray] = None,
     sr: int = 48000,
+    infer_articulations: bool = True,
 ) -> bytes:
     """将真实吉他注记编译为 C++ EngineTypes.h 100% 兼容的 GPL1 二进制播放计划。"""
     safe_bpm = max(40, min(240, int(round(bpm if bpm > 0 else 120.0))))
@@ -128,7 +129,7 @@ def compile_notes_to_gpl1(
     ticks_per_sec = safe_bpm * ppq / 60.0
     sorted_notes = sorted(notes, key=lambda n: float(n["onset_s"]))
 
-    # 如果提供人类实录波形，反推每个音符的起音局部能量并映射至 velocity 34..120
+    # 如果提供人类实录波形，反推每个音符的起音局部能量并映射至 velocity 40..118
     local_energies: List[float] = []
     if human_pcm is not None and len(human_pcm) > 0:
         win_len = int(0.065 * sr)
@@ -144,43 +145,88 @@ def compile_notes_to_gpl1(
     else:
         p10, span = 0.0, 1.0
 
-    records: List[bytes] = []
+    raw_events: List[Tuple[int, int, int, int, int, int, int, int, int]] = []
     max_end_tick = int(round(max(1.0, duration_s) * ticks_per_sec))
+
+    # Build clusters of close onsets (<= 55ms) for fair comping palm-mute & chord-shift fret-noise inference
+    clusters: List[List[int]] = []
     for idx, n in enumerate(sorted_notes):
-        onset_s = max(0.0, float(n["onset_s"]))
-        offset_s = max(onset_s + 0.08, float(n["offset_s"]))
-        tick = int(round(onset_s * ticks_per_sec))
-        dur_ticks = max(48, int(round((offset_s - onset_s) * ticks_per_sec)))
-        max_end_tick = max(max_end_tick, tick + dur_ticks)
-
-        midi = max(36, min(96, int(round(float(n["midi"])))))
-        # GuitarSet string: 0=LowE .. 5=HighE -> 本引擎 stringChannel 6..1
-        gs_str = int(n.get("string", 2))
-        string_channel = max(1, min(6, 6 - gs_str))
-
-        if local_energies:
-            norm_v = max(0.0, min(1.0, (local_energies[idx] - p10) / span))
-            vel = int(round(40 + norm_v * 78))
+        t = max(0.0, float(n["onset_s"]))
+        if not clusters or (t - float(sorted_notes[clusters[-1][-1]]["onset_s"])) > 0.055:
+            clusters.append([idx])
         else:
-            vel = 86
+            clusters[-1].append(idx)
 
+    note_is_palm_mute = [False] * len(sorted_notes)
+    if infer_articulations:
+        for cl in clusters:
+            if len(cl) >= 2:
+                for idx in cl:
+                    onset_s = max(0.0, float(sorted_notes[idx]["onset_s"]))
+                    raw_dur = max(0.055, float(sorted_notes[idx]["offset_s"]) - onset_s)
+                    if raw_dur <= 0.130:
+                        note_is_palm_mute[idx] = True
+
+    prev_chord_cluster_t: Optional[float] = None
+    prev_chord_med_midi: Optional[float] = None
+
+    for cl in clusters:
+        cl_t = max(0.0, float(sorted_notes[cl[0]]["onset_s"]))
+        if infer_articulations and len(cl) >= 2:
+            med_midi = float(np.median([float(sorted_notes[i]["midi"]) for i in cl]))
+            if (
+                prev_chord_cluster_t is not None
+                and prev_chord_med_midi is not None
+                and abs(med_midi - prev_chord_med_midi) >= 3.0
+                and (cl_t - prev_chord_cluster_t) >= 0.18
+            ):
+                fn_t = max(0.0, cl_t - 0.045)
+                fn_tick = int(round(fn_t * ticks_per_sec))
+                fn_dur = max(36, int(round(0.095 * ticks_per_sec)))
+                raw_events.append((fn_tick, fn_dur, 1, 0, max(40, min(74, int(round(med_midi)))), 20, 9, 0, -16))
+            prev_chord_cluster_t = cl_t
+            prev_chord_med_midi = med_midi
+
+        for idx in cl:
+            n = sorted_notes[idx]
+            onset_s = max(0.0, float(n["onset_s"]))
+            offset_s = max(onset_s + 0.055, float(n["offset_s"]))
+            tick = int(round(onset_s * ticks_per_sec))
+            dur_ticks = max(32, int(round((offset_s - onset_s) * ticks_per_sec)))
+            max_end_tick = max(max_end_tick, tick + dur_ticks)
+
+            midi = max(36, min(96, int(round(float(n["midi"])))))
+            # GuitarSet string: 0=LowE .. 5=HighE -> 本引擎 stringChannel 6..1
+            gs_str = int(n.get("string", 2))
+            string_channel = max(1, min(6, 6 - gs_str))
+
+            if local_energies:
+                norm_v = max(0.0, min(1.0, (local_energies[idx] - p10) / span))
+                vel = int(round(40 + norm_v * 78))
+            else:
+                vel = 86
+
+            art = 8 if note_is_palm_mute[idx] else 0
+            raw_events.append((tick, dur_ticks, 1, string_channel, midi, vel, art, 0, 0))
+
+    raw_events.sort(key=lambda r: r[0])
+    records: List[bytes] = []
+    for tick, dur_ticks, stem, str_ch, midi, vel, art, drum, pan in raw_events[:16000]:
         records.append(
             struct.pack(
                 EVENT_FMT,
                 tick,
                 dur_ticks,
-                1,              # StemId::GUITAR
-                string_channel,
+                stem,
+                str_ch,
                 midi,
                 vel,
-                0,              # ArticulationId::NONE
-                0,              # drumType
-                0,              # panQ7
-                0,              # flags
+                art,
+                drum,
+                pan,
+                0,
             )
         )
-        if len(records) >= 16000:
-            break
 
     ticks_per_bar = ppq * 4
     total_bars = max(1, (max_end_tick + ticks_per_bar - 1) // ticks_per_bar)
@@ -407,6 +453,7 @@ def run_benchmark(
     lite_gbank: Path,
     hd_gbank: Optional[Path],
     out_dir: Path,
+    infer_articulations: bool = True,
 ) -> Dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     meta_files = sorted(glob.glob(str(clips_dir / "*_meta.json")))
@@ -426,6 +473,7 @@ def run_benchmark(
             bpm=float(meta.get("tempo_bpm", 120.0)),
             human_pcm=human_pcm,
             sr=sr,
+            infer_articulations=infer_articulations,
         )
         gpl1_path = out_dir / f"{tid}.gpl1"
         gpl1_path.write_bytes(gpl1_bytes)
@@ -503,6 +551,7 @@ def main() -> int:
         "--out-dir",
         default="/Users/zhengpingli/.gemini/antigravity/brain/6c2d5121-3668-4939-a879-ebbb5d00de92/scratch/human_vs_engine_ab",
     )
+    parser.add_argument("--legacy-compile", action="store_true", help="关闭 PALM_MUTE / FRET_NOISE 自动推理")
     args = parser.parse_args()
 
     hd_path = Path(args.hd_gbank) if args.hd_gbank else None
@@ -512,6 +561,7 @@ def main() -> int:
         lite_gbank=Path(args.lite_gbank),
         hd_gbank=hd_path,
         out_dir=Path(args.out_dir),
+        infer_articulations=not args.legacy_compile,
     )
     print(json.dumps({
         "summary_lite_v1": summary["summary_lite_v1"],

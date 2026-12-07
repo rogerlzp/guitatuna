@@ -14,6 +14,8 @@ struct PlanSlot {
     double pendingSpeed{1.0};
     int32_t pendingTranspose{0};
     uint8_t pendingMuteMask{0};
+    bool hasRhythmSection{false};
+    bool isCompingPlan{false};
 
     void reserveMax() {
         events.resize(kMaxPlanEvents);
@@ -35,6 +37,8 @@ public:
     void stop() noexcept;
 
     bool isRunning() const noexcept { return running_; }
+    bool activePlanHasRhythmSection() const noexcept { return activeSlot_ && activeSlot_->hasRhythmSection; }
+    bool activePlanIsComping() const noexcept { return activeSlot_ && activeSlot_->isCompingPlan; }
     int32_t transpose() const noexcept { return transpose_; }
     double speed() const noexcept { return speed_; }
     uint16_t activeBpm() const noexcept { return activeSlot_ ? activeSlot_->header.bpm : 80; }

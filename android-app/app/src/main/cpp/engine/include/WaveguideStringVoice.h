@@ -35,7 +35,8 @@ public:
         int32_t sampleRate,
         uint32_t rrSeed,
         int32_t startOffsetInBlock,
-        const SampleZoneData* sampleZone
+        const SampleZoneData* sampleZone,
+        uint8_t velocity = 96
     ) noexcept;
 
     // Smoothly transitions pitch on an already vibrating string (Hammer-on / Pull-off)
@@ -124,6 +125,17 @@ private:
     float realRmsSq_{0.0f};
     float wgRmsSq_{0.0f};
     float handoffScale_{1.0f};
+
+    // Wave 4.1 expressive behavior state
+    bool disableWaveguideHandoff_{false};
+    bool isFretNoise_{false};
+    bool allowOrganicVibrato_{false};
+    float palmMuteEnv_{1.0f};
+    float palmMuteDecay_{1.0f};
+    float pickEdgeEnv_{0.0f};
+    float pickEdgePrev_{0.0f};
+    double vibPhaseOffset_{0.0};
+    double vibRateHz_{4.7};
 
     // Legato glide state
     double legatoStartFreq_{0.0};

@@ -295,11 +295,20 @@ const SampleZoneData* SampleBank::findZone(
     double bestScore = 1e9;
     const uint8_t desiredRr = static_cast<uint8_t>(rrSeed & 3u);
     const uint8_t desiredRr2 = static_cast<uint8_t>(rrSeed & 1u);
+    const bool wantsFretNoise = (articulation == static_cast<uint8_t>(ArticulationId::FRET_NOISE));
+    const bool isElectricInstr =
+        (instrumentId == INSTR_ELECTRIC_CLEAN) || (instrumentId == INSTR_ELECTRIC_DRIVE);
+    const bool wantsNativePalmMute =
+        (articulation == static_cast<uint8_t>(ArticulationId::PALM_MUTE)) && isElectricInstr;
 
     for (const auto& z : storage->zones) {
         if (z.instrumentId != instrumentId) continue;
+        if (wantsFretNoise && z.articulation != static_cast<uint8_t>(ArticulationId::FRET_NOISE)) continue;
+        if (!wantsFretNoise && z.articulation == static_cast<uint8_t>(ArticulationId::FRET_NOISE)) continue;
+        if (!wantsNativePalmMute && z.articulation == static_cast<uint8_t>(ArticulationId::PALM_MUTE)) continue;
         const double dist = std::abs(static_cast<double>(z.midiNote) - targetMidi);
-        if (dist > maxDistSemitones) continue;
+        const double effMaxDist = wantsFretNoise ? 12.0 : (wantsNativePalmMute ? std::max(maxDistSemitones, 7.0) : maxDistSemitones);
+        if (dist > effMaxDist) continue;
 
         double velPenalty = 0.0;
         if (velocity < z.velMin) {
@@ -310,10 +319,7 @@ const SampleZoneData* SampleBank::findZone(
 
         double score = dist + velPenalty;
         if (z.articulation != articulation) {
-            const bool strictArt =
-                (articulation == static_cast<uint8_t>(ArticulationId::PALM_MUTE)) ||
-                (articulation == static_cast<uint8_t>(ArticulationId::FRET_NOISE));
-            score += strictArt ? 1.50 : 0.25;
+            score += wantsNativePalmMute ? 4.50 : 0.25;
         }
         const uint8_t rrMatch = (z.rrIndex >= 2) ? desiredRr : desiredRr2;
         if ((z.rrIndex & 3u) != rrMatch && (z.rrIndex & 1u) != desiredRr2) {

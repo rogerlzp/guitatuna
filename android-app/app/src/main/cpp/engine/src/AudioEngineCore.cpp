@@ -136,6 +136,53 @@ bool AudioEngineCore::loadPlaybackPlanGpl1(
     slot.pendingSpeed = speed;
     slot.pendingTranspose = transpose;
     slot.pendingMuteMask = muteMask;
+    bool hasRhythm = false;
+    const double bpmSafe = static_cast<double>(std::clamp<uint16_t>(hdr.bpm, 40, 240));
+    const double ppqSafe = static_cast<double>(hdr.ppq > 0 ? hdr.ppq : kDefaultPpq);
+    const int32_t ticks65ms = std::max<int32_t>(1, static_cast<int32_t>(std::llround((bpmSafe * ppqSafe * 0.065) / 60.0)));
+    int32_t totalClusters = 0;
+    int32_t chordClusters = 0;
+    int32_t clStartTick = -1;
+    uint32_t clStrMask = 0;
+    auto popcountMask = [](uint32_t mask) noexcept {
+        int32_t c = 0;
+        while (mask) {
+            c += static_cast<int32_t>(mask & 1u);
+            mask >>= 1u;
+        }
+        return c;
+    };
+    for (uint32_t i = 0; i < hdr.eventCount; ++i) {
+        const EventRecord& ev = slot.events[i];
+        const auto st = static_cast<StemId>(ev.stem);
+        if (st == StemId::BASS ||
+            (st == StemId::DRUMS && ev.drumType == static_cast<uint8_t>(DrumPieceId::KICK))) {
+            hasRhythm = true;
+        }
+        if (st == StemId::GUITAR &&
+            ev.articulation != static_cast<uint8_t>(ArticulationId::CHUCK) &&
+            ev.articulation != static_cast<uint8_t>(ArticulationId::FRET_NOISE)) {
+            const uint32_t chBit = (ev.stringChannel >= 1 && ev.stringChannel <= 6)
+                ? (1u << (ev.stringChannel - 1))
+                : (1u << (ev.midiNote % 6));
+            if (clStartTick < 0 || (ev.tick - clStartTick) > ticks65ms) {
+                if (clStartTick >= 0) {
+                    ++totalClusters;
+                    if (popcountMask(clStrMask) >= 3) ++chordClusters;
+                }
+                clStartTick = ev.tick;
+                clStrMask = chBit;
+            } else {
+                clStrMask |= chBit;
+            }
+        }
+    }
+    if (clStartTick >= 0) {
+        ++totalClusters;
+        if (popcountMask(clStrMask) >= 3) ++chordClusters;
+    }
+    slot.hasRhythmSection = hasRhythm;
+    slot.isCompingPlan = (chordClusters >= 4) && (chordClusters * 100 >= totalClusters * 15);
 
     EngineCommand cmd = EngineCommand::makeEmpty(CmdType::ACTIVATE_PLAN);
     cmd.channel = static_cast<uint8_t>(chosen);
@@ -326,6 +373,9 @@ void AudioEngineCore::triggerNote(
     }
 
     const uint32_t rrSeed = rrSeedCounter_++;
+    if (isBass) {
+        rhythmHoldSamples_ = sampleRate_ * 2;
+    }
     const double approxMidi = 69.0 + 12.0 * std::log2(std::max(25.0, freqHz) / 440.0);
     const SampleZoneData* zone = nullptr;
     if (!exactPitch) {
@@ -349,7 +399,8 @@ void AudioEngineCore::triggerNote(
         sampleRate_,
         rrSeed,
         startOffsetInBlock,
-        zone
+        zone,
+        velocity
     );
 }
 
@@ -362,6 +413,7 @@ void AudioEngineCore::triggerStrum(
     int32_t startOffsetInBlock
 ) noexcept {
     if (!midis || count <= 0) return;
+    compHoldSamples_ = sampleRate_ * 2;
     uint8_t sorted[6]{};
     const int32_t n = std::min<int32_t>(count, 6);
     for (int32_t i = 0; i < n; ++i) sorted[i] = midis[i];
@@ -405,6 +457,9 @@ void AudioEngineCore::triggerStrum(
 }
 
 void AudioEngineCore::triggerDrum(DrumPieceId piece, float gain, float pan, int32_t startOffsetInBlock) noexcept {
+    if (piece == DrumPieceId::KICK) {
+        rhythmHoldSamples_ = sampleRate_ * 2;
+    }
     // Realistic Open Hi-Hat Choke when Closed Hi-Hat strikes
     if (piece == DrumPieceId::HIHAT) {
         for (auto& dv : drumVoices_) {
@@ -593,14 +648,38 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
                     break;
                 }
                 case StemId::GUITAR: {
+                    const bool isPolyCompBlock = scheduler_.activePlanIsComping() || (compHoldSamples_ > 0);
+                    int32_t activeGtrVoices = 0;
+                    for (const auto& sv : stringVoices_) {
+                        if (sv.isActive() && !sv.isChoking() && sv.stem() == StemId::GUITAR) {
+                            ++activeGtrVoices;
+                        }
+                    }
+                    const float polyScale = (isPolyCompBlock && activeGtrVoices >= 3)
+                        ? std::clamp(1.0f / (1.0f + 0.075f * static_cast<float>(activeGtrVoices - 2)), 0.76f, 1.0f)
+                        : 1.0f;
+                    const float polyWarmthAdd = (isPolyCompBlock && activeGtrVoices >= 3) ? 0.045f : 0.0f;
+
                     if (art == ArticulationId::CHUCK) {
                         triggerDrum(DrumPieceId::CHUCK, 0.54f * velGain, -0.10f, off);
+                    } else if (art == ArticulationId::FRET_NOISE) {
+                        const int32_t m = std::clamp(static_cast<int32_t>(ev.midiNote) + tr, 36, 84);
+                        const double dur = std::clamp(rawDur, 0.065, 0.32);
+                        triggerNote(midiToHz(m), dur, 0.135f * velGain, 0.20f, pan, 0,
+                                    StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off);
+                    } else if (art == ArticulationId::PALM_MUTE) {
+                        const int32_t m = std::clamp(static_cast<int32_t>(ev.midiNote) + tr, 28, 88);
+                        const int32_t ch = ev.stringChannel > 0 ? ev.stringChannel : inferGuitarStringChannel(m);
+                        const double dur = std::clamp(rawDur, 0.060, 0.45);
+                        triggerNote(midiToHz(m), dur, 0.215f * velGain * polyScale, 0.40f + polyWarmthAdd, pan, ch,
+                                    StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off);
                     } else {
                         const int32_t m = std::clamp(static_cast<int32_t>(ev.midiNote) + tr, 28, 88);
                         const int32_t ch = ev.stringChannel > 0 ? ev.stringChannel : inferGuitarStringChannel(m);
-                        const float warmth = (art == ArticulationId::UPSTROKE) ? 0.19f : 0.24f;
-                        const double dur = std::clamp(rawDur, 0.22, 6.0);
-                        triggerNote(midiToHz(m), dur, 0.220f * velGain, warmth, pan, ch,
+                        const float baseWarmth = (art == ArticulationId::UPSTROKE) ? 0.19f : 0.24f;
+                        const double minDur = isPolyCompBlock ? 0.085 : 0.22;
+                        const double dur = std::clamp(rawDur, minDur, 6.0);
+                        triggerNote(midiToHz(m), dur, 0.220f * velGain * polyScale, baseWarmth + polyWarmthAdd, pan, ch,
                                     StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off);
                     }
                     break;
@@ -689,8 +768,14 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
             revSendR_[i] += leadBusR_[i] * 0.28f;
         }
     }
+    const bool hasRhythm = hasBassSignal || (rhythmHoldSamples_ > 0) || scheduler_.activePlanHasRhythmSection();
+    rhythmHoldSamples_ = std::max(0, rhythmHoldSamples_ - numFrames);
+
+    const bool isPolyComp = scheduler_.activePlanIsComping() || (compHoldSamples_ > 0);
+    compHoldSamples_ = std::max(0, compHoldSamples_ - numFrames);
+
     if (hasAcousticGuitarSignal) {
-        mixingBus_.processGuitarBus(gtrBusL_.data(), gtrBusR_.data(), numFrames, true);
+        mixingBus_.processGuitarBus(gtrBusL_.data(), gtrBusR_.data(), numFrames, true, hasRhythm, isPolyComp);
         for (int32_t i = 0; i < numFrames; ++i) {
             float duckGain = 1.0f;
             if (hasLeadSignal) {

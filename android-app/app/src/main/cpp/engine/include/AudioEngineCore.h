@@ -150,6 +150,8 @@ private:
     float leadDuckEnv_{0.0f};
     float leadDuckAtk_{0.0f};
     float leadDuckRel_{0.0f};
+    int32_t rhythmHoldSamples_{0};
+    int32_t compHoldSamples_{0};
 };
 
 } // namespace guitatuna::engine

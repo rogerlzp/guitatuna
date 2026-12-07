@@ -310,11 +310,15 @@ void MixingBus::prepare(int32_t sampleRate) {
     sampleRate_ = sampleRate > 0 ? sampleRate : kDefaultSampleRate;
     const double sr = static_cast<double>(sampleRate_);
 
-    // Guitar bus: 108Hz HPF (clears low-mid for Bass/Kick) + studio anti-mud strip + 8-modal synthesis body + Body IR
+    // Guitar bus: 108Hz solo/full-band HPF / 65Hz comping HPF + studio anti-mud strip + comping 960Hz mid carve
     gtrHpfL_.setHighPass(108.0, 0.707, sr);
     gtrHpfR_.setHighPass(108.0, 0.707, sr);
+    gtrCompHpfL_.setHighPass(65.0, 0.707, sr);
+    gtrCompHpfR_.setHighPass(65.0, 0.707, sr);
     gtrBoxCutL_.setPeakingEq(245.0, 1.35, -2.0, sr);
     gtrBoxCutR_.setPeakingEq(245.0, 1.35, -2.0, sr);
+    gtrMidCarveL_.setPeakingEq(960.0, 0.68, -4.6, sr);
+    gtrMidCarveR_.setPeakingEq(960.0, 0.68, -4.6, sr);
     gtrPresL_.setPeakingEq(3200.0, 1.15, 1.1, sr);
     gtrPresR_.setPeakingEq(3200.0, 1.15, 1.1, sr);
     gtrSideHpf_.setHighPass(300.0, 0.707, sr);
@@ -447,9 +451,14 @@ void MixingBus::syncSampleRate(int32_t sampleRate) {
 void MixingBus::resetState() noexcept {
     gtrHpfL_.reset();
     gtrHpfR_.reset();
+    gtrCompHpfL_.reset();
+    gtrCompHpfR_.reset();
     gtrBoxCutL_.reset();
     gtrBoxCutR_.reset();
+    gtrMidCarveL_.reset();
+    gtrMidCarveR_.reset();
     gtrPresL_.reset();
+    gtrCompBlend_ = 0.0f;
     gtrPresR_.reset();
     gtrSideHpf_.reset();
     gtrAp1Buf_.fill(0.0f);
@@ -634,7 +643,7 @@ void MixingBus::processFftPartitionZeroAlloc(
                     convOutQueueR_, convOverlapR_);
 }
 
-void MixingBus::processGuitarBus(float* gtrL, float* gtrR, int32_t frameCount, bool applyHpf) noexcept {
+void MixingBus::processGuitarBus(float* gtrL, float* gtrR, int32_t frameCount, bool applyHpf, bool hasRhythmSection, bool isPolyComp) noexcept {
     if (frameCount <= 0) return;
 
     if (cabMode_ != GuitarCabMode::ACOUSTIC_BODY) {
@@ -693,15 +702,35 @@ void MixingBus::processGuitarBus(float* gtrL, float* gtrR, int32_t frameCount, b
     static constexpr int32_t kTapR[6] = {43, 97, 151, 223, 293, 373};
     static constexpr float kTapW[6] = {0.26f, -0.22f, 0.18f, -0.15f, 0.12f, -0.09f};
 
+    const float targetCompBlend = isPolyComp ? 1.0f : 0.0f;
+    const bool useLowCompHpf = (!hasRhythmSection && isPolyComp);
     for (int32_t i = 0; i < frameCount; ++i) {
-        const float dryL = applyHpf ? gtrHpfL_.process(gtrL[i]) : gtrL[i];
-        const float dryR = applyHpf ? gtrHpfR_.process(gtrR[i]) : gtrR[i];
+        const float blendRate = (targetCompBlend > gtrCompBlend_) ? 0.002f : 0.0015f;
+        gtrCompBlend_ += blendRate * (targetCompBlend - gtrCompBlend_);
+        const float rawL = gtrL[i];
+        const float rawR = gtrR[i];
+        const float hpfBaseL = gtrHpfL_.process(rawL);
+        const float hpfBaseR = gtrHpfR_.process(rawR);
+        const float hpfLowL = gtrCompHpfL_.process(rawL);
+        const float hpfLowR = gtrCompHpfR_.process(rawR);
+        const float dryL = applyHpf
+            ? (useLowCompHpf ? (hpfBaseL + gtrCompBlend_ * (hpfLowL - hpfBaseL)) : hpfBaseL)
+            : rawL;
+        const float dryR = applyHpf
+            ? (useLowCompHpf ? (hpfBaseR + gtrCompBlend_ * (hpfLowR - hpfBaseR)) : hpfBaseR)
+            : rawR;
 
         float baseL = dryL;
         float baseR = dryR;
         if (realActive) {
-            baseL = gtrPresL_.process(gtrBoxCutL_.process(dryL));
-            baseR = gtrPresR_.process(gtrBoxCutR_.process(dryR));
+            const float boxL = gtrBoxCutL_.process(dryL);
+            const float boxR = gtrBoxCutR_.process(dryR);
+            const float carvedL = gtrMidCarveL_.process(boxL);
+            const float carvedR = gtrMidCarveR_.process(boxR);
+            const float mixCarveL = boxL + gtrCompBlend_ * (carvedL - boxL);
+            const float mixCarveR = boxR + gtrCompBlend_ * (carvedR - boxR);
+            baseL = gtrPresL_.process(mixCarveL);
+            baseR = gtrPresR_.process(mixCarveR);
         } else {
             for (size_t m = 0; m < 8; ++m) {
                 baseL = gtrBodyL_[m].process(baseL);

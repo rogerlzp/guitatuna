@@ -22,6 +22,15 @@ void WaveguideStringVoice::reset() noexcept {
     realRmsSq_ = 0.0f;
     wgRmsSq_ = 0.0f;
     handoffScale_ = 1.0f;
+    disableWaveguideHandoff_ = false;
+    isFretNoise_ = false;
+    allowOrganicVibrato_ = false;
+    palmMuteEnv_ = 1.0f;
+    palmMuteDecay_ = 1.0f;
+    pickEdgeEnv_ = 0.0f;
+    pickEdgePrev_ = 0.0f;
+    vibPhaseOffset_ = 0.0;
+    vibRateHz_ = 4.7;
 }
 
 void WaveguideStringVoice::beginChoke() noexcept {
@@ -214,7 +223,8 @@ void WaveguideStringVoice::noteOn(
     int32_t sampleRate,
     uint32_t rrSeed,
     int32_t startOffsetInBlock,
-    const SampleZoneData* sampleZone
+    const SampleZoneData* sampleZone,
+    uint8_t velocity
 ) noexcept {
     sampleRate_ = sampleRate > 0 ? sampleRate : kDefaultSampleRate;
     stringChannel_ = stringChannel;
@@ -242,7 +252,7 @@ void WaveguideStringVoice::noteOn(
     const double beta = isBass ? 0.24 : kPickBetas[rr];
     const double centsShift = exactPitch ? 0.0 : kDetuneCents[rr];
     double effFreq = std::clamp(freqHz, 28.0, 2400.0) * std::pow(2.0, centsShift / 1200.0);
-    double effDuration = std::max(0.12, durationSec);
+    double effDuration = std::max(0.055, durationSec);
     double effWarmth = static_cast<double>(toneWarmth);
 
     if (articulation == ArticulationId::HARMONIC) {
@@ -257,15 +267,22 @@ void WaveguideStringVoice::noteOn(
     toneWarmth_ = effWarmth;
     gain_ = gain * static_cast<float>(exactPitch ? 1.0 : kVelHuman[rr]);
 
-    totalSamples_ = std::max<int32_t>(512, static_cast<int32_t>(sampleRate_ * effDuration));
+    totalSamples_ = std::max<int32_t>(384, static_cast<int32_t>(sampleRate_ * effDuration));
     renderedSamples_ = 0;
 
-    attackSamples_ = (articulation == ArticulationId::HARMONIC)
-                         ? std::min<int32_t>(totalSamples_ / 4, (sampleRate_ * 25) / 1000)
-                         : ((articulation == ArticulationId::HAMMER_PULL)
-                                ? std::min<int32_t>(totalSamples_ / 4, (sampleRate_ * 16) / 1000)
-                                : 72);
-    releaseSamples_ = std::min<int32_t>(1400, totalSamples_ / 5);
+    const float velNorm = std::clamp((static_cast<float>(velocity) - 30.0f) / 92.0f, 0.0f, 1.0f);
+    if (articulation == ArticulationId::HARMONIC) {
+        attackSamples_ = std::min<int32_t>(totalSamples_ / 4, (sampleRate_ * 25) / 1000);
+    } else if (articulation == ArticulationId::HAMMER_PULL) {
+        attackSamples_ = std::min<int32_t>(totalSamples_ / 4, (sampleRate_ * 16) / 1000);
+    } else if (articulation == ArticulationId::PALM_MUTE) {
+        attackSamples_ = std::max<int32_t>(56, static_cast<int32_t>(std::llround(sampleRate_ * (0.0026 - 0.0010 * velNorm))));
+    } else {
+        attackSamples_ = 72;
+    }
+    releaseSamples_ = (articulation == ArticulationId::PALM_MUTE)
+        ? std::min<int32_t>(640, std::max<int32_t>(160, totalSamples_ / 3))
+        : std::min<int32_t>(1400, totalSamples_ / 5);
 
     double adaptiveAlpha = std::clamp(effWarmth * std::pow(180.0 / effFreq, 0.35), 0.06, 0.34);
     double verticalTau = isBass ? 1.85 : (2.25 - std::clamp((effFreq - 80.0) / 850.0, 0.0, 0.90));
@@ -280,7 +297,7 @@ void WaveguideStringVoice::noteOn(
     setupModeParameters(horiz_, horizFreq, std::clamp(effLoopAlpha * 0.85, 0.04, 0.30),
                         verticalTau * 1.32, true, beta, rr, isBass, 0.65);
 
-    if (articulation == ArticulationId::HARMONIC) {
+    if (articulation == ArticulationId::HARMONIC || articulation == ArticulationId::FRET_NOISE) {
         transientLen_ = 0;
     } else {
         buildTransient(beta, effFreq, isBass, rr);
@@ -297,9 +314,52 @@ void WaveguideStringVoice::noteOn(
     realRmsSq_ = 0.0f;
     wgRmsSq_ = 0.0f;
     handoffScale_ = 1.0f;
+    disableWaveguideHandoff_ = false;
+    isFretNoise_ = false;
+    allowOrganicVibrato_ = false;
+    vibRateHz_ = 4.5 + 0.20 * static_cast<double>(rr);
+    vibPhaseOffset_ = 0.7 * static_cast<double>(rr);
+    palmMuteEnv_ = 1.0f;
+    palmMuteDecay_ = 1.0f;
+    pickEdgeEnv_ = 0.0f;
+    pickEdgePrev_ = 0.0f;
+
     const float brightFactor = std::clamp(gain * 2.4f, 0.20f, 1.0f);
     sampleLpAlpha_ = std::clamp(0.10f + (1.0f - brightFactor) * 0.40f + static_cast<float>(toneWarmth_) * 0.22f, 0.06f, 0.65f);
-    if (zone_) {
+
+    if (articulation == ArticulationId::FRET_NOISE) {
+        isFretNoise_ = true;
+        disableWaveguideHandoff_ = true;
+        if (zone_ && zone_->articulation == static_cast<uint8_t>(ArticulationId::FRET_NOISE)) {
+            zoneBaseRatio_ = (static_cast<double>(zone_->sampleRate) / static_cast<double>(sampleRate_)) *
+                             (0.94 + 0.04 * static_cast<double>(rr));
+            attackSamples_ = std::min<int32_t>(totalSamples_ / 4, (sampleRate_ * 6) / 1000);
+            releaseSamples_ = std::min<int32_t>(totalSamples_ / 3, (sampleRate_ * 35) / 1000);
+            sampleLpAlpha_ = 0.14f;
+            hybridSampleAttack_ = true;
+        } else {
+            active_ = false;
+            return;
+        }
+    } else if (articulation == ArticulationId::PALM_MUTE) {
+        disableWaveguideHandoff_ = true;
+        const bool nativePmZone = (zone_ != nullptr && zone_->articulation == static_cast<uint8_t>(ArticulationId::PALM_MUTE));
+        const double tauPm = nativePmZone ? 0.85 : std::clamp(0.165 - (effFreq - 82.0) * 0.00010, 0.115, 0.175);
+        palmMuteDecay_ = static_cast<float>(std::exp(-1.0 / (tauPm * static_cast<double>(sampleRate_))));
+        if (!nativePmZone) {
+            sampleLpAlpha_ = std::clamp(sampleLpAlpha_ + 0.22f, 0.40f, 0.72f);
+        } else {
+            gain_ *= 1.85f;
+        }
+        releaseSamples_ = std::min<int32_t>(640, std::max<int32_t>(160, totalSamples_ / 3));
+        if (zone_) {
+            const double approxMidi = 69.0 + 12.0 * std::log2(effFreq / 440.0);
+            const double fineSemi = static_cast<double>(zone_->fineTuneCents) / 100.0;
+            zoneBaseRatio_ = (static_cast<double>(zone_->sampleRate) / static_cast<double>(sampleRate_)) *
+                             std::pow(2.0, (approxMidi - (static_cast<double>(zone_->midiNote) + fineSemi)) / 12.0);
+            hybridSampleAttack_ = true;
+        }
+    } else if (zone_) {
         const double approxMidi = 69.0 + 12.0 * std::log2(effFreq / 440.0);
         const double fineSemi = static_cast<double>(zone_->fineTuneCents) / 100.0;
         zoneBaseRatio_ = (static_cast<double>(zone_->sampleRate) / static_cast<double>(sampleRate_)) *
@@ -372,6 +432,10 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
             const double tVib = (sIdx - vibStart) / static_cast<double>(sampleRate_);
             const double ramp = std::min(1.0, tVib / 0.10);
             semiShift = 0.18 * ramp * std::sin(2.0 * kPi * 5.4 * tVib);
+        } else if (allowOrganicVibrato_ && sIdx > sampleRate_ * 0.24) {
+            const double tVib = (sIdx - sampleRate_ * 0.24) / static_cast<double>(sampleRate_);
+            const double ramp = std::min(1.0, tVib / 0.22);
+            semiShift = 0.036 * ramp * std::sin(2.0 * kPi * vibRateHz_ * tVib + vibPhaseOffset_);
         }
 
         if (semiShift != 0.0) {
@@ -400,58 +464,72 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
 
         float bodyMix = 0.0f;
         if (hybridSampleAttack_ && zone_) {
-            // Branch A: period-capture real sample directly into waveguide rings with 60ms RMS-matched crossfade
-            // strictly before build_cc0_gbank_v1.py's 125-135ms tail cosine fadeout
-            constexpr double kFadeStartRem = 9600.0;
-            constexpr double kFadeEndRem = 6720.0;
             const int32_t zoneFrames = static_cast<int32_t>(zone_->pcmMono.size());
             const double remFrames = static_cast<double>(zoneFrames - 4) - zonePos_;
 
-            if (!hasLegatoJumped_ && remFrames >= kFadeStartRem) {
-                const float rawSample = readSampleZoneHermite(zonePos_);
-                sampleLpState_ += (1.0f - sampleLpAlpha_) * (rawSample - sampleLpState_);
-                const float realSample = sampleLpState_;
-                realRmsSq_ += 0.0025f * (realSample * realSample - realRmsSq_);
-                zonePos_ += zoneBaseRatio_ * std::pow(2.0, semiShift / 12.0);
-
-                vert_.ring[vert_.pos] = realSample;
-                vert_.pos = (vert_.pos + 1 >= vert_.intDelay) ? 0 : (vert_.pos + 1);
-                horiz_.ring[horiz_.pos] = realSample;
-                horiz_.pos = (horiz_.pos + 1 >= horiz_.intDelay) ? 0 : (horiz_.pos + 1);
-                bodyMix = realSample;
-            } else if (!hasLegatoJumped_ && remFrames >= kFadeEndRem) {
-                if (!handoffLatched_) {
-                    finalizeCapture(vert_);
-                    finalizeCapture(horiz_);
-                    wgRmsSq_ = std::max(realRmsSq_, 1e-8f);
-                    handoffLatched_ = true;
+            if (disableWaveguideHandoff_) {
+                if (remFrames > 8.0) {
+                    const float rawSample = readSampleZoneHermite(zonePos_);
+                    if (isFretNoise_) {
+                        bodyMix = rawSample;
+                    } else {
+                        sampleLpState_ += (1.0f - sampleLpAlpha_) * (rawSample - sampleLpState_);
+                        bodyMix = sampleLpState_;
+                    }
+                    zonePos_ += zoneBaseRatio_;
                 }
-                const float rawSample = readSampleZoneHermite(zonePos_);
-                sampleLpState_ += (1.0f - sampleLpAlpha_) * (rawSample - sampleLpState_);
-                const float realSample = sampleLpState_;
-                zonePos_ += zoneBaseRatio_ * std::pow(2.0, semiShift / 12.0);
-
-                const float rawWg = 0.82f * stepMode(vert_) + 0.18f * stepMode(horiz_);
-                wgRmsSq_ += 0.006f * (rawWg * rawWg - wgRmsSq_);
-                const float targetScale = std::clamp(
-                    std::sqrt((realRmsSq_ + 1e-8f) / (wgRmsSq_ + 1e-8f)), 0.72f, 1.65f
-                );
-                handoffScale_ += 0.015f * (targetScale - handoffScale_);
-
-                const float u = static_cast<float>(
-                    std::clamp((remFrames - kFadeEndRem) / (kFadeStartRem - kFadeEndRem), 0.0, 1.0)
-                );
-                const float fade = static_cast<float>(0.5 * (1.0 - std::cos(kPi * static_cast<double>(u))));
-                bodyMix = realSample * fade + (rawWg * handoffScale_) * (1.0f - fade);
             } else {
-                if (!handoffLatched_) {
-                    if (sIdx >= std::max(vert_.intDelay, horiz_.intDelay)) {
+                // Branch A: period-capture real sample directly into waveguide rings with 60ms RMS-matched crossfade
+                // strictly before build_cc0_gbank_v1.py's 125-135ms tail cosine fadeout
+                constexpr double kFadeStartRem = 9600.0;
+                constexpr double kFadeEndRem = 6720.0;
+
+                if (!hasLegatoJumped_ && remFrames >= kFadeStartRem) {
+                    const float rawSample = readSampleZoneHermite(zonePos_);
+                    sampleLpState_ += (1.0f - sampleLpAlpha_) * (rawSample - sampleLpState_);
+                    const float realSample = sampleLpState_;
+                    realRmsSq_ += 0.0025f * (realSample * realSample - realRmsSq_);
+                    zonePos_ += zoneBaseRatio_ * std::pow(2.0, semiShift / 12.0);
+
+                    vert_.ring[vert_.pos] = realSample;
+                    vert_.pos = (vert_.pos + 1 >= vert_.intDelay) ? 0 : (vert_.pos + 1);
+                    horiz_.ring[horiz_.pos] = realSample;
+                    horiz_.pos = (horiz_.pos + 1 >= horiz_.intDelay) ? 0 : (horiz_.pos + 1);
+                    bodyMix = realSample;
+                } else if (!hasLegatoJumped_ && remFrames >= kFadeEndRem) {
+                    if (!handoffLatched_) {
                         finalizeCapture(vert_);
                         finalizeCapture(horiz_);
+                        wgRmsSq_ = std::max(realRmsSq_, 1e-8f);
+                        handoffLatched_ = true;
                     }
-                    handoffLatched_ = true;
+                    const float rawSample = readSampleZoneHermite(zonePos_);
+                    sampleLpState_ += (1.0f - sampleLpAlpha_) * (rawSample - sampleLpState_);
+                    const float realSample = sampleLpState_;
+                    zonePos_ += zoneBaseRatio_ * std::pow(2.0, semiShift / 12.0);
+
+                    const float rawWg = 0.82f * stepMode(vert_) + 0.18f * stepMode(horiz_);
+                    wgRmsSq_ += 0.006f * (rawWg * rawWg - wgRmsSq_);
+                    const float targetScale = std::clamp(
+                        std::sqrt((realRmsSq_ + 1e-8f) / (wgRmsSq_ + 1e-8f)), 0.72f, 1.65f
+                    );
+                    handoffScale_ += 0.015f * (targetScale - handoffScale_);
+
+                    const float u = static_cast<float>(
+                        std::clamp((remFrames - kFadeEndRem) / (kFadeStartRem - kFadeEndRem), 0.0, 1.0)
+                    );
+                    const float fade = static_cast<float>(0.5 * (1.0 - std::cos(kPi * static_cast<double>(u))));
+                    bodyMix = realSample * fade + (rawWg * handoffScale_) * (1.0f - fade);
+                } else {
+                    if (!handoffLatched_) {
+                        if (sIdx >= std::max(vert_.intDelay, horiz_.intDelay)) {
+                            finalizeCapture(vert_);
+                            finalizeCapture(horiz_);
+                        }
+                        handoffLatched_ = true;
+                    }
+                    bodyMix = (0.82f * stepMode(vert_) + 0.18f * stepMode(horiz_)) * handoffScale_;
                 }
-                bodyMix = (0.82f * stepMode(vert_) + 0.18f * stepMode(horiz_)) * handoffScale_;
             }
         } else {
             // Branch B: pure waveguide synthesis (exactPitch or fallback)
@@ -459,6 +537,17 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
             const float hSample = stepMode(horiz_);
             const float trans = (sIdx < transientLen_) ? transient_[sIdx] : 0.0f;
             bodyMix = 0.62f * vSample + 0.38f * hSample + trans;
+        }
+
+        if (articulation_ == ArticulationId::PALM_MUTE) {
+            bodyMix *= palmMuteEnv_;
+            palmMuteEnv_ *= palmMuteDecay_;
+        }
+        if (pickEdgeEnv_ > 1e-4f) {
+            const float hpTransient = bodyMix - pickEdgePrev_;
+            pickEdgePrev_ = bodyMix;
+            bodyMix += hpTransient * pickEdgeEnv_;
+            pickEdgeEnv_ *= 0.985f;
         }
 
         if (fretTapEnv_ > 1e-4f) {

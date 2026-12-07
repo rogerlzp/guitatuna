@@ -71,7 +71,7 @@ public:
 
     bool isTailQuiet() const noexcept;
 
-    void processGuitarBus(float* gtrL, float* gtrR, int32_t frameCount, bool applyHpf) noexcept;
+    void processGuitarBus(float* gtrL, float* gtrR, int32_t frameCount, bool applyHpf, bool hasRhythmSection = true, bool isPolyComp = false) noexcept;
     void processLeadBus(float* leadL, float* leadR, int32_t frameCount) noexcept;
     void processBassBus(float* bassL, float* bassR, int32_t frameCount) noexcept;
     void processMasterBus(float* mixL, float* mixR, int32_t frameCount) noexcept;
@@ -114,10 +114,13 @@ private:
     bool dynamicsBypassForTest_{false};
     GuitarCabMode cabMode_{GuitarCabMode::ACOUSTIC_BODY};
 
-    // Guitar stereo body bus filters (8 modal + 105Hz HPF + studio EQ strip + mono-compatible stereo imager)
+    // Guitar stereo body bus filters (8 modal + dynamic solo/comp HPF & mid carve + studio EQ strip)
     BiquadFilter gtrHpfL_, gtrHpfR_;
+    BiquadFilter gtrCompHpfL_, gtrCompHpfR_;
     BiquadFilter gtrBoxCutL_, gtrBoxCutR_;
+    BiquadFilter gtrMidCarveL_, gtrMidCarveR_;
     BiquadFilter gtrPresL_, gtrPresR_;
+    float gtrCompBlend_{0.0f};
     BiquadFilter gtrSideHpf_;
     static constexpr int32_t kAp1Len = 29;
     static constexpr int32_t kAp2Len = 67;

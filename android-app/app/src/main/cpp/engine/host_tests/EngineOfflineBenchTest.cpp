@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <thread>
+#include <atomic>
 #include <vector>
 
 using namespace guitatuna::engine;
@@ -613,6 +615,146 @@ void testElectricDualCabIrConvolution() {
     }
 }
 
+void testSpeakerRefRingConcurrencyProtocol() {
+    constexpr int32_t kSize = 32768;
+    constexpr int32_t kMask = kSize - 1;
+    constexpr uint64_t kGuard = 4096;
+    std::vector<std::atomic<uint32_t>> ringBits(kSize);
+    for (auto& slot : ringBits) slot.store(0u, std::memory_order_relaxed);
+    std::atomic<uint64_t> writeIdx{0};
+    std::atomic<bool> done{false};
+
+    auto f2u = [](float v) noexcept {
+        uint32_t b = 0;
+        std::memcpy(&b, &v, sizeof(b));
+        return b;
+    };
+    auto u2f = [](uint32_t b) noexcept {
+        float v = 0.0f;
+        std::memcpy(&v, &b, sizeof(v));
+        return v;
+    };
+
+    // Producer writes monotonic sample indices as float (exact for <= 16M)
+    std::thread writer([&]() {
+        uint64_t total = 0;
+        while (total < 240000) {
+            const int32_t block = 192;
+            const uint64_t w = writeIdx.load(std::memory_order_relaxed);
+            for (int32_t i = 0; i < block; ++i) {
+                const float val = static_cast<float>(w + static_cast<uint64_t>(i));
+                ringBits[(w + static_cast<uint64_t>(i)) & static_cast<uint64_t>(kMask)]
+                    .store(f2u(val), std::memory_order_relaxed);
+            }
+            writeIdx.store(w + static_cast<uint64_t>(block), std::memory_order_release);
+            total += block;
+        }
+        done.store(true, std::memory_order_release);
+    });
+
+    std::vector<float> snap(8192, 0.0f);
+    int32_t validSnapshots = 0;
+    while (!done.load(std::memory_order_acquire) || validSnapshots < 50) {
+        int32_t got = 0;
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            const uint64_t w1 = writeIdx.load(std::memory_order_acquire);
+            if (w1 == 0) break;
+            const int32_t maxSafe = static_cast<int32_t>(std::min<uint64_t>(w1, static_cast<uint64_t>(kSize / 2)));
+            const int32_t count = std::min<int32_t>(8192, maxSafe);
+            const uint64_t startIdx = w1 - static_cast<uint64_t>(count);
+            for (int32_t i = 0; i < count; ++i) {
+                snap[i] = u2f(ringBits[(startIdx + static_cast<uint64_t>(i)) & static_cast<uint64_t>(kMask)]
+                                  .load(std::memory_order_relaxed));
+            }
+            std::atomic_thread_fence(std::memory_order_acquire);
+            const uint64_t w2 = writeIdx.load(std::memory_order_acquire);
+            if (w2 >= w1 && (w2 - startIdx) <= static_cast<uint64_t>(kSize - kGuard)) {
+                // Every sample in validated snapshot must be strictly contiguous (+1.0 per frame)
+                for (int32_t i = 1; i < count; ++i) {
+                    assert(snap[i] == snap[i - 1] + 1.0f);
+                }
+                got = count;
+                ++validSnapshots;
+                break;
+            }
+        }
+        (void)got;
+    }
+    writer.join();
+    assert(validSnapshots >= 50);
+    std::printf("[PASS] Atomic speaker reference ring-buffer snapshot protocol (%d untorn snapshots, 240k frames)\n",
+                validSnapshots);
+}
+
+void testWave41ArticulationsAndDynamics(const std::string& gbankPath) {
+    AudioEngineCore eng;
+    eng.prepare(48000);
+    eng.setSpeakerOptimization(false);
+    if (!gbankPath.empty()) {
+        FILE* f = std::fopen(gbankPath.c_str(), "rb");
+        if (f) {
+            std::fseek(f, 0, SEEK_END);
+            long sz = std::ftell(f);
+            std::fseek(f, 0, SEEK_SET);
+            if (sz > 32) {
+                std::vector<uint8_t> bytes(static_cast<size_t>(sz));
+                if (std::fread(bytes.data(), 1, bytes.size(), f) == bytes.size()) {
+                    assert(eng.loadGbankV1(bytes.data(), bytes.size()));
+                }
+            }
+            std::fclose(f);
+        }
+    }
+
+    // Exercise short 85ms palm mute + fret noise + sustained solo note
+    std::vector<EventRecord> evs;
+    EventRecord pm{};
+    pm.tick = 0;
+    pm.durationTicks = 160; // ~83ms @ 120 BPM
+    pm.stem = static_cast<uint8_t>(StemId::GUITAR);
+    pm.stringChannel = 6;
+    pm.midiNote = 40;
+    pm.velocity = 95;
+    pm.articulation = static_cast<uint8_t>(ArticulationId::PALM_MUTE);
+    evs.push_back(pm);
+
+    EventRecord fn{};
+    fn.tick = 480;
+    fn.durationTicks = 220;
+    fn.stem = static_cast<uint8_t>(StemId::GUITAR);
+    fn.stringChannel = 0;
+    fn.midiNote = 45;
+    fn.velocity = 44;
+    fn.articulation = static_cast<uint8_t>(ArticulationId::FRET_NOISE);
+    evs.push_back(fn);
+
+    EventRecord solo{};
+    solo.tick = 960;
+    solo.durationTicks = 1440;
+    solo.stem = static_cast<uint8_t>(StemId::GUITAR);
+    solo.stringChannel = 1;
+    solo.midiNote = 64;
+    solo.velocity = 108;
+    evs.push_back(solo);
+
+    const auto gpl = buildGpl1Plan(120, 4, 2, evs);
+    assert(eng.loadPlaybackPlanGpl1(gpl.data(), gpl.size(), 1, 2, 1.0, 0, 0));
+
+    std::vector<float> out(48000 * 2 * 2, 0.0f);
+    resetRealtimeAllocCount();
+    for (int32_t off = 0; off < 48000 * 2; off += 256) {
+        eng.renderInterleavedStereo(out.data() + off * 2, std::min(256, 48000 * 2 - off));
+    }
+    assert(getRealtimeAllocCount() == 0);
+    float peak = 0.0f;
+    for (float s : out) {
+        assert(std::isfinite(s));
+        peak = std::max(peak, std::abs(s));
+    }
+    assert(peak > 0.02f && peak <= 0.8913f);
+    std::printf("[PASS] Wave 4.1 short PALM_MUTE + FRET_NOISE + sustained solo (peak=%.4f, allocs=0)\n", peak);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -632,6 +774,8 @@ int main(int argc, char** argv) {
     testRealBundledGbankAssetIfPresent(gbankPath);
     testTruePeakLimiterAndMasterTrim();
     testElectricDualCabIrConvolution();
+    testSpeakerRefRingConcurrencyProtocol();
+    testWave41ArticulationsAndDynamics(gbankPath);
     std::printf("ALL GUITAR ENGINE HOST BENCH TESTS PASSED\n");
     return 0;
 }
