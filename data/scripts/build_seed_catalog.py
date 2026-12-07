@@ -16,6 +16,7 @@ from pathlib import Path
 
 from famous_songs_db import EXTRA_COMPACT_HITS, FAMOUS_SONGS_SPECS
 from l3_flagship_scores import build_l3_flagship_songs
+from pd_expansion_db import PD_EXPANSION_SPECS
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR.parent / "studio-backend"))
@@ -511,6 +512,9 @@ def build_songs(include_copyright_charts: bool = False):
         if sid in l3_by_id:
             songs.append(l3_by_id[sid])
         else:
+            songs.append(compile_spec_to_song(sp))
+    for sp in PD_EXPANSION_SPECS:
+        if sp[-1] or include_copyright_charts:
             songs.append(compile_spec_to_song(sp))
     if include_copyright_charts:
         for row in EXTRA_COMPACT_HITS:

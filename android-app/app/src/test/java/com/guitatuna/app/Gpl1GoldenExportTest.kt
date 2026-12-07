@@ -34,7 +34,7 @@ class Gpl1GoldenExportTest {
         outDir.mkdirs()
 
         val bundle = CatalogRepository.parseCatalogJson(catalogFile.readText(Charsets.UTF_8))
-        assertEquals("Expected 18 songs in catalog.json", 18, bundle.songs.size)
+        assertTrue("Expected >= 60 legal songs in catalog.json, got ${bundle.songs.size}", bundle.songs.size >= 60)
         val chordMap = bundle.chords.associate { it.symbol to it.chroma }
 
         val songsManifest = JSONArray()
