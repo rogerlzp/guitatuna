@@ -140,9 +140,9 @@ void DrumSynthBank::prepare(int32_t sampleRate) {
         }
     }
 
-    // CHUCK (Guitar percussive mute slap)
+    // CHUCK (Warm acoustic guitar palm/string muted slap instead of harsh white noise)
     {
-        const int32_t len = static_cast<int32_t>(sr * 0.075);
+        const int32_t len = static_cast<int32_t>(sr * 0.080);
         auto& out = buffers_[static_cast<size_t>(DrumPieceId::CHUCK)];
         out.resize(len);
         uint64_t seed = 0x7A21B94CULL;
@@ -150,11 +150,13 @@ void DrumSynthBank::prepare(int32_t sampleRate) {
             const double t = static_cast<double>(i) / sr;
             seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
             const double noise = (static_cast<double>(seed >> 33) / 2147483647.0) * 2.0 - 1.0;
-            const double woodBody = std::sin(2.0 * kPi * 185.0 * t) * std::exp(-t * 48.0) * 0.35;
-            const double att = (i < 28) ? (i / 28.0) : 1.0;
-            out[i] = static_cast<float>(att * (std::exp(-t * 58.0) * noise * 0.55 + woodBody) * 0.24);
+            const double woodThump = std::sin(2.0 * kPi * 165.0 * t) * std::exp(-t * 42.0) * 0.42 +
+                                     std::sin(2.0 * kPi * 290.0 * t) * std::exp(-t * 55.0) * 0.24;
+            const double mutedString = std::sin(2.0 * kPi * 920.0 * t) * std::exp(-t * 78.0) * 0.14;
+            const double att = (i < 36) ? 0.5 * (1.0 - std::cos(kPi * i / 36.0)) : 1.0;
+            out[i] = static_cast<float>(att * (std::exp(-t * 72.0) * noise * 0.28 + woodThump + mutedString) * 0.34);
         }
-        applyBandPass(out, 1650.0, 0.85, sr);
+        applyBandPass(out, 1150.0, 0.72, sr);
     }
 
     // CHIME (Success lock chime)
@@ -171,6 +173,69 @@ void DrumSynthBank::prepare(int32_t sampleRate) {
                                                 0.22 * env2 * std::sin(2 * kPi * 1318.5 * t)));
         }
     }
+
+    // OPEN_HIHAT (Longer sizzling metallic bronze shimmer)
+    {
+        const int32_t len = static_cast<int32_t>(sr * 0.34);
+        auto& hat = buffers_[static_cast<size_t>(DrumPieceId::OPEN_HIHAT)];
+        hat.resize(len);
+        uint64_t seed = 0x55AA33CC9911ULL;
+        for (int32_t i = 0; i < len; ++i) {
+            const double t = static_cast<double>(i) / sr;
+            seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+            const double air = ((static_cast<double>(seed >> 33) / 2147483647.0) * 2.0 - 1.0) * 0.55;
+            const double partials = 0.25 * (
+                std::sin(2.0 * kPi * 3840.0 * t) +
+                std::sin(2.0 * kPi * 5620.0 * t) +
+                std::sin(2.0 * kPi * 8310.0 * t)
+            );
+            const double att = (i < 24) ? (i / 24.0) : 1.0;
+            hat[i] = static_cast<float>(att * std::exp(-t * 9.5) * (air + partials) * 0.22);
+        }
+        applyHighPass(hat, 4400.0, 0.75, sr);
+    }
+
+    // CRASH (Chorus climax cymbal swell)
+    {
+        const int32_t len = static_cast<int32_t>(sr * 0.65);
+        auto& crash = buffers_[static_cast<size_t>(DrumPieceId::CRASH)];
+        crash.resize(len);
+        uint64_t seed = 0x998877665544ULL;
+        for (int32_t i = 0; i < len; ++i) {
+            const double t = static_cast<double>(i) / sr;
+            seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+            const double air = ((static_cast<double>(seed >> 33) / 2147483647.0) * 2.0 - 1.0) * 0.62;
+            const double metal = 0.18 * (
+                std::sin(2.0 * kPi * 2420.0 * t) +
+                std::sin(2.0 * kPi * 3680.0 * t) +
+                std::sin(2.0 * kPi * 5940.0 * t)
+            );
+            const double att = (i < 36) ? (i / 36.0) : 1.0;
+            crash[i] = static_cast<float>(att * std::exp(-t * 4.2) * (air + metal) * 0.25);
+        }
+        applyHighPass(crash, 1900.0, 0.7, sr);
+    }
+
+    // RIDE (Clean defined ping + warm wash)
+    {
+        const int32_t len = static_cast<int32_t>(sr * 0.48);
+        auto& ride = buffers_[static_cast<size_t>(DrumPieceId::RIDE)];
+        ride.resize(len);
+        uint64_t seed = 0x314159265358ULL;
+        for (int32_t i = 0; i < len; ++i) {
+            const double t = static_cast<double>(i) / sr;
+            seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+            const double air = ((static_cast<double>(seed >> 33) / 2147483647.0) * 2.0 - 1.0) * 0.30;
+            const double ping = std::exp(-t * 24.0) * (
+                0.30 * std::sin(2.0 * kPi * 2960.0 * t) +
+                0.24 * std::sin(2.0 * kPi * 4680.0 * t)
+            );
+            const double wash = std::exp(-t * 6.0) * (air + 0.15 * std::sin(2.0 * kPi * 6850.0 * t));
+            const double att = (i < 20) ? (i / 20.0) : 1.0;
+            ride[i] = static_cast<float>(att * (ping + wash) * 0.24);
+        }
+        applyHighPass(ride, 2200.0, 0.7, sr);
+    }
 }
 
 const std::vector<float>& DrumSynthBank::getBuffer(DrumPieceId piece) const noexcept {
@@ -183,6 +248,7 @@ const std::vector<float>& DrumSynthBank::getBuffer(DrumPieceId piece) const noex
 
 void DrumPlaybackVoice::trigger(
     const std::vector<float>& pcm,
+    DrumPieceId piece,
     float gain,
     float pan,
     int32_t startOffsetInBlock
@@ -191,6 +257,9 @@ void DrumPlaybackVoice::trigger(
         active_ = false;
         return;
     }
+    piece_ = piece;
+    choking_ = false;
+    chokeGain_ = 1.0f;
     buf_ = pcm.data();
     len_ = static_cast<int32_t>(pcm.size());
     cursor_ = 0;
@@ -202,6 +271,13 @@ void DrumPlaybackVoice::trigger(
     active_ = true;
 }
 
+void DrumPlaybackVoice::beginChoke(int32_t sampleRate) noexcept {
+    if (active_) {
+        choking_ = true;
+        chokeStep_ = 1.0f / std::max(1.0f, static_cast<float>(sampleRate) * 0.006f);
+    }
+}
+
 bool DrumPlaybackVoice::renderBlock(float* outL, float* outR, int32_t frameCount) noexcept {
     if (!active_ || !buf_) return false;
     const int32_t startIdx = std::min(startOffset_, frameCount);
@@ -210,13 +286,18 @@ bool DrumPlaybackVoice::renderBlock(float* outL, float* outR, int32_t frameCount
     const int32_t rem = len_ - cursor_;
     const int32_t count = std::min(avail, rem);
     for (int32_t i = 0; i < count; ++i) {
-        const float s = buf_[cursor_ + i];
+        float s = buf_[cursor_ + i];
+        if (choking_) {
+            chokeGain_ = std::max(0.0f, chokeGain_ - chokeStep_);
+            s *= chokeGain_;
+        }
         outL[startIdx + i] += s * gainL_;
         outR[startIdx + i] += s * gainR_;
     }
     cursor_ += count;
-    if (cursor_ >= len_) {
+    if (cursor_ >= len_ || (choking_ && chokeGain_ <= 0.0001f)) {
         active_ = false;
+        choking_ = false;
         return false;
     }
     return true;

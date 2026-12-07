@@ -1,14 +1,34 @@
 #include "OboeAudioDriver.h"
 #include <algorithm>
-#include <thread>
+#include <chrono>
 
 namespace guitatuna::engine::android {
+
+OboeAudioDriver::OboeAudioDriver() {
+    controlThread_ = std::thread(&OboeAudioDriver::controlLoop, this);
+}
 
 OboeAudioDriver::~OboeAudioDriver() {
     stopAndClose();
 }
 
-bool OboeAudioDriver::openStreamLocked() {
+void OboeAudioDriver::updateStreamDiagnosticsLocked(const std::shared_ptr<oboe::AudioStream>& s) noexcept {
+    if (!s) return;
+    diagFramesPerBurst_.store(s->getFramesPerBurst(), std::memory_order_relaxed);
+    diagBufferSizeFrames_.store(s->getBufferSizeInFrames(), std::memory_order_relaxed);
+    diagBufferCapacityFrames_.store(s->getBufferCapacityInFrames(), std::memory_order_relaxed);
+    diagSharingMode_.store(
+        s->getSharingMode() == oboe::SharingMode::Exclusive ? 0 : 1,
+        std::memory_order_relaxed
+    );
+    const auto api = s->getAudioApi();
+    int64_t apiCode = 0;
+    if (api == oboe::AudioApi::OpenSLES) apiCode = 1;
+    else if (api == oboe::AudioApi::AAudio) apiCode = 2;
+    diagAudioApi_.store(apiCode, std::memory_order_relaxed);
+}
+
+bool OboeAudioDriver::openStreamLocked(bool isReconnect) {
     oboe::AudioStreamBuilder builder;
     builder.setDirection(oboe::Direction::Output)
         ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
@@ -32,14 +52,23 @@ bool OboeAudioDriver::openStreamLocked() {
     }
 
     const int32_t sr = stream_->getSampleRate() > 0 ? stream_->getSampleRate() : kDefaultSampleRate;
-    core_.prepare(sr);
+    if (isReconnect) {
+        core_.syncSampleRateIfNeeded(sr);
+    } else {
+        core_.prepare(sr);
+    }
 
     const int32_t burst = stream_->getFramesPerBurst();
     if (burst > 0) {
-        const int32_t target = std::min(stream_->getBufferCapacityInFrames(), burst * 2);
-        stream_->setBufferSizeInFrames(target);
+        const int32_t cap = stream_->getBufferCapacityInFrames();
+        const int32_t maxInitial = std::min(cap, burst * 6);
+        const int32_t target = std::min(maxInitial, burst * 2);
+        if (target > 0) {
+            stream_->setBufferSizeInFrames(target);
+        }
     }
     lastXRunCount_ = 0;
+    updateStreamDiagnosticsLocked(stream_);
     return true;
 }
 
@@ -47,25 +76,27 @@ bool OboeAudioDriver::start() {
     std::lock_guard<std::mutex> lock(streamMutex_);
     if (started_.load(std::memory_order_acquire) && stream_) {
         if (paused_.load(std::memory_order_acquire)) {
-            const auto res = stream_->requestStart();
-            if (res == oboe::Result::OK) {
+            if (stream_->requestStart() == oboe::Result::OK) {
                 paused_.store(false, std::memory_order_release);
                 return true;
             }
+            return false;
         }
         return true;
     }
 
     closing_.store(false, std::memory_order_release);
-    if (!openStreamLocked()) {
+    if (!openStreamLocked(/*isReconnect=*/false)) {
         return false;
     }
-    const oboe::Result res = stream_->requestStart();
-    if (res != oboe::Result::OK) {
+
+    if (stream_->requestStart() != oboe::Result::OK) {
         stream_->close();
         stream_.reset();
         return false;
     }
+
+    updateStreamDiagnosticsLocked(stream_);
     started_.store(true, std::memory_order_release);
     paused_.store(false, std::memory_order_release);
     return true;
@@ -83,35 +114,136 @@ void OboeAudioDriver::pause() {
 
 void OboeAudioDriver::resume() {
     std::lock_guard<std::mutex> lock(streamMutex_);
-    if (!stream_) {
-        if (!closing_.load(std::memory_order_acquire) && openStreamLocked()) {
-            if (stream_->requestStart() == oboe::Result::OK) {
-                started_.store(true, std::memory_order_release);
-                paused_.store(false, std::memory_order_release);
-            }
-        }
+    if (!started_.load(std::memory_order_acquire)) {
         return;
     }
-    if (paused_.load(std::memory_order_acquire)) {
+    if (!stream_) {
+        if (!openStreamLocked(/*isReconnect=*/true)) {
+            return;
+        }
+    }
+    if (paused_.load(std::memory_order_acquire) || stream_->getState() != oboe::StreamState::Started) {
         if (stream_->requestStart() == oboe::Result::OK) {
             paused_.store(false, std::memory_order_release);
+            updateStreamDiagnosticsLocked(stream_);
         }
     }
 }
 
 void OboeAudioDriver::stopAndClose() {
     closing_.store(true, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lk(controlMutex_);
+        workerExit_ = true;
+    }
+    controlCv_.notify_all();
+    if (controlThread_.joinable()) {
+        controlThread_.join();
+    }
+
     std::shared_ptr<oboe::AudioStream> toClose;
     {
         std::lock_guard<std::mutex> lock(streamMutex_);
+        toClose = std::move(stream_);
         started_.store(false, std::memory_order_release);
         paused_.store(false, std::memory_order_release);
-        toClose = std::move(stream_);
+        reconnecting_.store(false, std::memory_order_release);
     }
     if (toClose) {
         toClose->requestStop();
         toClose->close();
     }
+}
+
+void OboeAudioDriver::controlLoop() {
+    while (true) {
+        bool doTune = false;
+        bool doReconnect = false;
+        {
+            std::unique_lock<std::mutex> lk(controlMutex_);
+            controlCv_.wait(lk, [&]() {
+                return workerExit_ ||
+                       pendingBufferTune_.load(std::memory_order_acquire) ||
+                       reconnectRequested_.load(std::memory_order_acquire);
+            });
+            if (workerExit_) {
+                return;
+            }
+            doReconnect = reconnectRequested_.exchange(false, std::memory_order_acq_rel);
+            doTune = pendingBufferTune_.exchange(false, std::memory_order_acq_rel);
+        }
+
+        if (doReconnect && !closing_.load(std::memory_order_acquire)) {
+            reconnecting_.store(true, std::memory_order_release);
+            {
+                // Brief settle delay (45ms) so AudioFlinger/Bluetooth route finishes switching
+                std::unique_lock<std::mutex> lk(controlMutex_);
+                controlCv_.wait_for(lk, std::chrono::milliseconds(45), [&]() { return workerExit_; });
+                if (workerExit_) {
+                    reconnecting_.store(false, std::memory_order_release);
+                    return;
+                }
+            }
+
+            std::lock_guard<std::mutex> lock(streamMutex_);
+            if (!closing_.load(std::memory_order_acquire)) {
+                const bool wasPaused = paused_.load(std::memory_order_acquire);
+                stream_.reset();
+                if (openStreamLocked(/*isReconnect=*/true)) {
+                    if (!wasPaused) {
+                        if (stream_->requestStart() == oboe::Result::OK) {
+                            started_.store(true, std::memory_order_release);
+                            paused_.store(false, std::memory_order_release);
+                        }
+                    } else {
+                        started_.store(true, std::memory_order_release);
+                    }
+                }
+            }
+            reconnecting_.store(false, std::memory_order_release);
+        }
+
+        if (doTune && !closing_.load(std::memory_order_acquire)) {
+            std::lock_guard<std::mutex> lock(streamMutex_);
+            if (stream_ && !closing_.load(std::memory_order_acquire)) {
+                const int32_t burst = stream_->getFramesPerBurst();
+                const int32_t curBuf = stream_->getBufferSizeInFrames();
+                const int32_t cap = stream_->getBufferCapacityInFrames();
+                const int32_t maxAllowed = std::min(cap, std::max(burst * 2, burst * 6));
+                if (burst > 0 && curBuf + burst <= maxAllowed) {
+                    const auto res = stream_->setBufferSizeInFrames(curBuf + burst);
+                    if (res) {
+                        diagBufferTuneCount_.fetch_add(1, std::memory_order_relaxed);
+                    }
+                }
+                updateStreamDiagnosticsLocked(stream_);
+            }
+        }
+    }
+}
+
+void OboeAudioDriver::readDiagnostics(EngineDiagnosticsSnapshot& out) const noexcept {
+    const TransportSnapshot t = core_.readTransportSnapshot();
+    out.sampleRate = t.streamSampleRate;
+    out.framesPerBurst = diagFramesPerBurst_.load(std::memory_order_relaxed);
+    out.bufferSizeInFrames = diagBufferSizeFrames_.load(std::memory_order_relaxed);
+    out.bufferCapacityInFrames = diagBufferCapacityFrames_.load(std::memory_order_relaxed);
+    out.xrunCount = t.xrunCount;
+    out.sharingMode = diagSharingMode_.load(std::memory_order_relaxed);
+    out.audioApi = diagAudioApi_.load(std::memory_order_relaxed);
+    if (reconnecting_.load(std::memory_order_relaxed)) {
+        out.streamState = 3;
+    } else if (!started_.load(std::memory_order_relaxed)) {
+        out.streamState = 0;
+    } else if (paused_.load(std::memory_order_relaxed)) {
+        out.streamState = 2;
+    } else {
+        out.streamState = 1;
+    }
+    out.loadedZoneCount = core_.loadedZoneCount();
+    out.activeVoices = t.activeVoices;
+    out.realSamplesActive = core_.isRealSamplesActiveSnapshot() ? 1 : 0;
+    out.bufferTuneCount = diagBufferTuneCount_.load(std::memory_order_relaxed);
 }
 
 oboe::DataCallbackResult OboeAudioDriver::onAudioReady(
@@ -122,18 +254,15 @@ oboe::DataCallbackResult OboeAudioDriver::onAudioReady(
     auto* out = static_cast<float*>(audioData);
     core_.renderInterleavedStereo(out, numFrames);
 
-    // Lightweight adaptive xrun guard without locks or allocations
+    // Strictly lock-free inside RT callback: only record xrun delta & notify control thread
     if (audioStream) {
         const auto xruns = audioStream->getXRunCount();
         if (xruns && xruns.value() > lastXRunCount_) {
+            const int32_t delta = xruns.value() - lastXRunCount_;
             lastXRunCount_ = xruns.value();
-            core_.notifyXrun();
-            const int32_t burst = audioStream->getFramesPerBurst();
-            const int32_t curBuf = audioStream->getBufferSizeInFrames();
-            const int32_t cap = audioStream->getBufferCapacityInFrames();
-            if (burst > 0 && curBuf + burst <= cap) {
-                audioStream->setBufferSizeInFrames(curBuf + burst);
-            }
+            core_.addXruns(delta);
+            pendingBufferTune_.store(true, std::memory_order_release);
+            controlCv_.notify_one();
         }
     }
     return oboe::DataCallbackResult::Continue;
@@ -142,18 +271,8 @@ oboe::DataCallbackResult OboeAudioDriver::onAudioReady(
 void OboeAudioDriver::onErrorAfterClose(oboe::AudioStream* /*audioStream*/, oboe::Result error) {
     if (closing_.load(std::memory_order_acquire)) return;
     if (error == oboe::Result::ErrorDisconnected) {
-        std::thread([this]() {
-            if (closing_.load(std::memory_order_acquire)) return;
-            std::lock_guard<std::mutex> lock(streamMutex_);
-            if (closing_.load(std::memory_order_acquire)) return;
-            stream_.reset();
-            if (openStreamLocked()) {
-                if (stream_->requestStart() == oboe::Result::OK) {
-                    started_.store(true, std::memory_order_release);
-                    paused_.store(false, std::memory_order_release);
-                }
-            }
-        }).detach();
+        reconnectRequested_.store(true, std::memory_order_release);
+        controlCv_.notify_one();
     }
 }
 

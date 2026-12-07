@@ -16,6 +16,8 @@ void WaveguideStringVoice::reset() noexcept {
     hasLegatoJumped_ = false;
     legatoSamplesRem_ = 0;
     fretTapEnv_ = 0.0f;
+    sampleLpState_ = 0.0f;
+    sampleEnvTrack_ = 0.0f;
 }
 
 void WaveguideStringVoice::beginChoke() noexcept {
@@ -284,6 +286,10 @@ void WaveguideStringVoice::noteOn(
     zonePos_ = 0.0;
     hybridSampleAttack_ = false;
     hasLegatoJumped_ = false;
+    sampleLpState_ = 0.0f;
+    sampleEnvTrack_ = 0.0f;
+    const float brightFactor = std::clamp(gain * 2.4f, 0.20f, 1.0f);
+    sampleLpAlpha_ = std::clamp(0.10f + (1.0f - brightFactor) * 0.40f + static_cast<float>(toneWarmth_) * 0.22f, 0.06f, 0.65f);
     if (zone_) {
         const double approxMidi = 69.0 + 12.0 * std::log2(effFreq / 440.0);
         const double fineSemi = static_cast<double>(zone_->fineTuneCents) / 100.0;
@@ -376,19 +382,24 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
             fretTapEnv_ *= 0.94f;
         }
 
-        // Hybrid blend: real sample carries main body, smoothly crossfading into dual-polarization waveguide sustain
+        // Hybrid blend: real sample carries main body with velocity-coupled warmth filter & smooth waveguide sustain handoff
         if (hybridSampleAttack_ && zone_) {
             const int32_t zoneFrames = static_cast<int32_t>(zone_->pcmMono.size());
             if (!hasLegatoJumped_ && zonePos_ < static_cast<double>(zoneFrames - 4)) {
-                const float realSample = readSampleZoneHermite(zonePos_);
+                const float rawSample = readSampleZoneHermite(zonePos_);
+                sampleLpState_ += (1.0f - sampleLpAlpha_) * (rawSample - sampleLpState_);
+                const float realSample = sampleLpState_;
+                sampleEnvTrack_ += 0.0025f * (std::abs(realSample) - sampleEnvTrack_);
+
                 const double ratio = zoneBaseRatio_ * std::pow(2.0, semiShift / 12.0);
                 zonePos_ += ratio;
                 const double remFrames = static_cast<double>(zoneFrames - 4) - zonePos_;
-                const float tailFade = (remFrames < 7200.0)
-                                           ? static_cast<float>(std::clamp(remFrames / 7200.0, 0.0, 1.0))
+                const float tailFade = (remFrames < 9600.0)
+                                           ? static_cast<float>(std::clamp(remFrames / 9600.0, 0.0, 1.0))
                                            : 1.0f;
-                const float sampleWeight = 0.88f * tailFade;
-                bodyMix = realSample * sampleWeight + bodyMix * (1.0f - sampleWeight * 0.84f);
+                const float sampleWeight = 0.97f * tailFade;
+                const float wgScaled = bodyMix * std::clamp(sampleEnvTrack_ * 2.2f, 0.12f, 0.90f);
+                bodyMix = realSample * sampleWeight + wgScaled * (1.0f - sampleWeight);
             } else if (hasLegatoJumped_) {
                 const int32_t legatoDecayLen = std::max<int32_t>(64, (sampleRate_ * 20) / 1000);
                 if (sIdx < legatoDecayLen && zonePos_ < static_cast<double>(zoneFrames - 4)) {
@@ -397,6 +408,9 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
                     const float w = 0.35f * (1.0f - static_cast<float>(sIdx) / legatoDecayLen);
                     bodyMix = realSample * w + bodyMix * (1.0f - w * 0.5f);
                 }
+            } else {
+                // Smoothly taper waveguide tail after real sample finishes
+                bodyMix *= std::clamp(sampleEnvTrack_ * 2.2f, 0.12f, 0.90f);
             }
         }
 

@@ -6,7 +6,64 @@ namespace guitatuna::engine {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
+
+// In-place radix-2 Cooley-Tukey complex FFT on N=1024 (zero heap allocations).
+void fft1024(float* re, float* im, bool inverse) noexcept {
+    constexpr int32_t N = MixingBus::kFftSize;
+
+    // Bit-reversal permutation
+    int32_t j = 0;
+    for (int32_t i = 0; i < N; ++i) {
+        if (i < j) {
+            std::swap(re[i], re[j]);
+            std::swap(im[i], im[j]);
+        }
+        int32_t m = N >> 1;
+        while (m >= 1 && j >= m) {
+            j -= m;
+            m >>= 1;
+        }
+        j += m;
+    }
+
+    const double sign = inverse ? 1.0 : -1.0;
+    for (int32_t len = 2; len <= N; len <<= 1) {
+        const double ang = sign * 2.0 * kPi / static_cast<double>(len);
+        const float wLenRe = static_cast<float>(std::cos(ang));
+        const float wLenIm = static_cast<float>(std::sin(ang));
+        const int32_t half = len >> 1;
+
+        for (int32_t i = 0; i < N; i += len) {
+            float wRe = 1.0f;
+            float wIm = 0.0f;
+            for (int32_t k = 0; k < half; ++k) {
+                const int32_t i0 = i + k;
+                const int32_t i1 = i0 + half;
+                const float uRe = re[i0];
+                const float uIm = im[i0];
+                const float vRe = re[i1] * wRe - im[i1] * wIm;
+                const float vIm = re[i1] * wIm + im[i1] * wRe;
+                re[i0] = uRe + vRe;
+                im[i0] = uIm + vIm;
+                re[i1] = uRe - vRe;
+                im[i1] = uIm - vIm;
+                const float nextWRe = wRe * wLenRe - wIm * wLenIm;
+                wIm = wRe * wLenIm + wIm * wLenRe;
+                wRe = nextWRe;
+            }
+        }
+    }
+
+    if (inverse) {
+        const float invN = 1.0f / static_cast<float>(N);
+        for (int32_t i = 0; i < N; ++i) {
+            re[i] *= invN;
+            im[i] *= invN;
+        }
+    }
 }
+
+} // namespace
 
 void BiquadFilter::setPeakingEq(double freqHz, double q, double gainDb, double sampleRate) noexcept {
     if (freqHz >= sampleRate * 0.45) return;
@@ -35,36 +92,147 @@ void BiquadFilter::setHighPass(double freqHz, double q, double sampleRate) noexc
     a2 = static_cast<float>((1.0 - alpha) / a0);
 }
 
+void MixingBus::prepareBodyIrFft(double sampleRate) noexcept {
+    // Synthesize a 1024-pt zero-latency Dreadnought wooden chamber IR with smooth onset ramp
+    // (pure resonant wood reflections + XY mic decorrelation, zero delta impulse to prevent 512-sample comb slapback).
+    struct TapMode { double freq; double decay; double amp; };
+    static constexpr TapMode kModes[7] = {
+        {118.0, 28.0, 0.14},   // Warm air Helmholtz T(1,1)
+        {215.0, 34.0, 0.20},   // Spruce top plate resonance
+        {392.0, 48.0, 0.18},   // Dipole bridge coupling
+        {540.0, 62.0, 0.14},   // Back-plate sympathetic mode
+        {1420.0, 95.0, 0.12},  // Upper bout wooden sparkle
+        {2850.0, 140.0, 0.09}, // Pick-string presence reflection
+        {4650.0, 185.0, 0.07}  // Satin high-end air
+    };
+
+    const int32_t onsetSamples = std::max<int32_t>(32, static_cast<int32_t>(sampleRate * 0.002));
+    std::array<float, kIrLen> irL{};
+    std::array<float, kIrLen> irR{};
+    for (int32_t i = 0; i < kIrLen; ++i) {
+        const double t = static_cast<double>(i) / sampleRate;
+        const double fadeIn = (i < onsetSamples)
+                                  ? 0.5 * (1.0 - std::cos(kPi * i / onsetSamples))
+                                  : 1.0;
+        const double fadeOut = (i >= kIrLen - 160)
+                                   ? 0.5 * (1.0 + std::cos(kPi * (i - (kIrLen - 160)) / 160.0))
+                                   : 1.0;
+        const double win = fadeIn * fadeOut;
+        double sumL = 0.0;
+        double sumR = 0.0;
+
+        for (size_t m = 0; m < 7; ++m) {
+            const double env = std::exp(-t * kModes[m].decay);
+            const double phL = 2.0 * kPi * kModes[m].freq * t + 0.35 * static_cast<double>(m);
+            const double phR = phL + 0.42 * static_cast<double>(m + 1); // Wide XY mic phase decorrelation
+            sumL += kModes[m].amp * env * std::sin(phL) * 0.11;
+            sumR += kModes[m].amp * env * std::sin(phR) * 0.11;
+        }
+        // Soft diffused chamber early taps around 2.8ms and 5.6ms
+        if (i >= static_cast<int32_t>(sampleRate * 0.0028) && i < static_cast<int32_t>(sampleRate * 0.0028) + 6) {
+            sumL += 0.04;
+            sumR -= 0.03;
+        }
+        if (i >= static_cast<int32_t>(sampleRate * 0.0056) && i < static_cast<int32_t>(sampleRate * 0.0056) + 8) {
+            sumL -= 0.03;
+            sumR += 0.04;
+        }
+
+        irL[i] = static_cast<float>(sumL * win);
+        irR[i] = static_cast<float>(sumR * win);
+    }
+
+    // Energy normalize each channel to preserve consistent loudness
+    auto normalizeIr = [](std::array<float, kIrLen>& ir) {
+        double e = 0.0;
+        for (float v : ir) e += static_cast<double>(v) * static_cast<double>(v);
+        const double s = e > 1e-9 ? (1.0 / std::sqrt(e)) : 1.0;
+        for (float& v : ir) v = static_cast<float>(v * s);
+    };
+    normalizeIr(irL);
+    normalizeIr(irR);
+
+    auto computePartition = [&](const float* halfIr, std::array<float, kFftSize>& outRe, std::array<float, kFftSize>& outIm) {
+        std::fill(outRe.begin(), outRe.end(), 0.0f);
+        std::fill(outIm.begin(), outIm.end(), 0.0f);
+        for (int32_t i = 0; i < kPartLen; ++i) {
+            outRe[i] = halfIr[i];
+        }
+        fft1024(outRe.data(), outIm.data(), false);
+    };
+
+    computePartition(irL.data(), irSpecLRe0_, irSpecLIm0_);
+    computePartition(irL.data() + kPartLen, irSpecLRe1_, irSpecLIm1_);
+    computePartition(irR.data(), irSpecRRe0_, irSpecRIm0_);
+    computePartition(irR.data() + kPartLen, irSpecRRe1_, irSpecRIm1_);
+}
+
 void MixingBus::prepare(int32_t sampleRate) {
     sampleRate_ = sampleRate > 0 ? sampleRate : kDefaultSampleRate;
     const double sr = static_cast<double>(sampleRate_);
 
-    // Guitar bus 95Hz HPF + 8-modal Dreadnought body resonance cascade
-    gtrHpfL_.setHighPass(95.0, 0.707, sr);
-    gtrHpfR_.setHighPass(95.0, 0.707, sr);
+    // Guitar bus: 108Hz HPF (clears low-mid for Bass/Kick) + studio anti-mud strip + 8-modal synthesis body + Body IR
+    gtrHpfL_.setHighPass(108.0, 0.707, sr);
+    gtrHpfR_.setHighPass(108.0, 0.707, sr);
+    gtrBoxCutL_.setPeakingEq(245.0, 1.35, -2.0, sr);
+    gtrBoxCutR_.setPeakingEq(245.0, 1.35, -2.0, sr);
+    gtrPresL_.setPeakingEq(3200.0, 1.15, 1.1, sr);
+    gtrPresR_.setPeakingEq(3200.0, 1.15, 1.1, sr);
     struct ModalSpec { double freq, q, gainDb; };
     static constexpr ModalSpec kBodyModes[8] = {
-        {98.0, 2.4, 3.2},
-        {196.0, 2.2, 2.8},
-        {390.0, 2.6, 1.4},
-        {515.0, 2.8, 1.1},
-        {700.0, 1.6, -2.6},
+        {98.0, 2.4, 1.2},
+        {196.0, 2.2, 1.0},
+        {390.0, 2.6, 1.1},
+        {515.0, 2.8, 0.9},
+        {700.0, 1.6, -2.4},
         {1380.0, 2.0, 1.3},
-        {2750.0, 1.8, 1.6},
-        {4500.0, 1.4, 1.2}
+        {2750.0, 1.8, 1.8},
+        {4800.0, 1.2, 1.6}
     };
     for (size_t m = 0; m < 8; ++m) {
         gtrBodyL_[m].setPeakingEq(kBodyModes[m].freq, kBodyModes[m].q, kBodyModes[m].gainDb, sr);
         gtrBodyR_[m].setPeakingEq(kBodyModes[m].freq, kBodyModes[m].q, kBodyModes[m].gainDb, sr);
     }
 
+    // Lead vocal/melody strip (balanced presence so Lead sits +2..+4.5 dB over accompaniment without harshness)
+    leadHpfL_.setHighPass(115.0, 0.707, sr);
+    leadHpfR_.setHighPass(115.0, 0.707, sr);
+    leadMudCutL_.setPeakingEq(280.0, 1.4, -1.4, sr);
+    leadMudCutR_.setPeakingEq(280.0, 1.4, -1.4, sr);
+    leadPresL_.setPeakingEq(2800.0, 1.1, 1.9, sr);
+    leadPresR_.setPeakingEq(2800.0, 1.1, 1.9, sr);
+    leadAirL_.setPeakingEq(6200.0, 0.9, 1.2, sr);
+    leadAirR_.setPeakingEq(6200.0, 0.9, 1.2, sr);
+
+    // Zero-latency acoustic chamber gentle damping LPF (3.8 kHz warm wood reflections)
+    chamberLpL_.setPeakingEq(3800.0, 0.7, -3.2, sr);
+    chamberLpR_.setPeakingEq(3800.0, 0.7, -3.2, sr);
+
+    // Bass tightener (34Hz sub cleanup + 240Hz boxiness carve + 820Hz finger pluck clarity)
+    bassHpfL_.setHighPass(34.0, 0.707, sr);
+    bassHpfR_.setHighPass(34.0, 0.707, sr);
+    bassMudCutL_.setPeakingEq(240.0, 1.3, -2.4, sr);
+    bassMudCutR_.setPeakingEq(240.0, 1.3, -2.4, sr);
+    bassDefineL_.setPeakingEq(820.0, 1.2, 2.2, sr);
+    bassDefineR_.setPeakingEq(820.0, 1.2, 2.2, sr);
+
+    // Stereo reverb send HPF (220Hz keeps Kick & Bass completely dry and centered) + Speaker clarity shelf
+    revHpfL_.setHighPass(220.0, 0.707, sr);
+    revHpfR_.setHighPass(220.0, 0.707, sr);
+    spkPresL_.setPeakingEq(2200.0, 0.85, 2.3, sr);
+    spkPresR_.setPeakingEq(2200.0, 0.85, 2.3, sr);
+
+    prepareBodyIrFft(sr);
+
     bassLpCoeff_ = static_cast<float>(1.0 - std::exp(-2.0 * kPi * 150.0 / sr));
     excHpCoeff_ = static_cast<float>(1.0 / (1.0 + 2.0 * kPi * 165.0 / sr));
     excLpCoeff_ = static_cast<float>(1.0 - std::exp(-2.0 * kPi * 460.0 / sr));
     spkHpCoeff_ = static_cast<float>(1.0 / (1.0 + 2.0 * kPi * 75.0 / sr));
 
-    compAttack_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.008 * sr)));
-    compRelease_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.120 * sr)));
+    peakAttack_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.0004 * sr)));
+    peakRelease_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.035 * sr)));
+    compAttack_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.010 * sr)));
+    compRelease_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.105 * sr)));
 
     static constexpr int32_t kBasePrimes[4] = {1129, 1487, 1933, 2411};
     for (size_t c = 0; c < 4; ++c) {
@@ -75,15 +243,63 @@ void MixingBus::prepare(int32_t sampleRate) {
     }
 
     resetState();
+    prepared_ = true;
+}
+
+void MixingBus::syncSampleRate(int32_t sampleRate) {
+    const int32_t safeSr = sampleRate > 0 ? sampleRate : kDefaultSampleRate;
+    if (prepared_ && safeSr == sampleRate_) {
+        return;
+    }
+    prepare(safeSr);
 }
 
 void MixingBus::resetState() noexcept {
     gtrHpfL_.reset();
     gtrHpfR_.reset();
+    gtrBoxCutL_.reset();
+    gtrBoxCutR_.reset();
+    gtrPresL_.reset();
+    gtrPresR_.reset();
     for (size_t m = 0; m < 8; ++m) {
         gtrBodyL_[m].reset();
         gtrBodyR_[m].reset();
     }
+    leadHpfL_.reset();
+    leadHpfR_.reset();
+    leadMudCutL_.reset();
+    leadMudCutR_.reset();
+    leadPresL_.reset();
+    leadPresR_.reset();
+    leadAirL_.reset();
+    leadAirR_.reset();
+    bassHpfL_.reset();
+    bassHpfR_.reset();
+    bassMudCutL_.reset();
+    bassMudCutR_.reset();
+    bassDefineL_.reset();
+    bassDefineR_.reset();
+    revHpfL_.reset();
+    revHpfR_.reset();
+    spkPresL_.reset();
+    spkPresR_.reset();
+    chamberLpL_.reset();
+    chamberLpR_.reset();
+    std::fill(chamberBufL_.begin(), chamberBufL_.end(), 0.0f);
+    std::fill(chamberBufR_.begin(), chamberBufR_.end(), 0.0f);
+    chamberPos_ = 0;
+    std::fill(convInL_.begin(), convInL_.end(), 0.0f);
+    std::fill(convInR_.begin(), convInR_.end(), 0.0f);
+    std::fill(convOutQueueL_.begin(), convOutQueueL_.end(), 0.0f);
+    std::fill(convOutQueueR_.begin(), convOutQueueR_.end(), 0.0f);
+    std::fill(convOverlapL_.begin(), convOverlapL_.end(), 0.0f);
+    std::fill(convOverlapR_.begin(), convOverlapR_.end(), 0.0f);
+    std::fill(prevInSpecLRe_.begin(), prevInSpecLRe_.end(), 0.0f);
+    std::fill(prevInSpecLIm_.begin(), prevInSpecLIm_.end(), 0.0f);
+    std::fill(prevInSpecRRe_.begin(), prevInSpecRRe_.end(), 0.0f);
+    std::fill(prevInSpecRIm_.begin(), prevInSpecRIm_.end(), 0.0f);
+    convPos_ = 0;
+
     lp1State_ = lp2State_ = excHpState_ = excHpPrevIn_ = excLpState_ = 0.0f;
     spkHpStateL_ = spkHpPrevL_ = spkHpStateR_ = spkHpPrevR_ = 0.0f;
     for (size_t c = 0; c < 4; ++c) {
@@ -91,6 +307,7 @@ void MixingBus::resetState() noexcept {
         fdnPos_[c] = 0;
         fdnDamp_[c] = 0.0f;
     }
+    peakEnv_ = 0.0f;
     compEnv_ = 0.0f;
 }
 
@@ -102,50 +319,164 @@ bool MixingBus::isTailQuiet() const noexcept {
 
 float MixingBus::smoothMasterLimit(float x) noexcept {
     const float ax = std::abs(x);
-    if (ax <= 0.72f) return x;
-    const float compressed = 0.72f + 0.265f * std::tanh((ax - 0.72f) / 0.265f);
+    if (ax <= 0.80f) return x;
+    const float compressed = 0.80f + 0.165f * std::tanh((ax - 0.80f) / 0.165f);
     return (x >= 0.0f) ? compressed : -compressed;
+}
+
+void MixingBus::processFftPartitionZeroAlloc() noexcept {
+    auto convolveChannel = [&](
+        const std::array<float, kPartLen>& inBuf,
+        std::array<float, kFftSize>& prevRe,
+        std::array<float, kFftSize>& prevIm,
+        const std::array<float, kFftSize>& ir0Re,
+        const std::array<float, kFftSize>& ir0Im,
+        const std::array<float, kFftSize>& ir1Re,
+        const std::array<float, kFftSize>& ir1Im,
+        std::array<float, kPartLen>& outQueue,
+        std::array<float, kPartLen>& overlapTail
+    ) {
+        for (int32_t i = 0; i < kPartLen; ++i) {
+            fftWorkRe_[i] = inBuf[i];
+            fftWorkRe_[i + kPartLen] = 0.0f;
+            fftWorkIm_[i] = 0.0f;
+            fftWorkIm_[i + kPartLen] = 0.0f;
+        }
+        fft1024(fftWorkRe_.data(), fftWorkIm_.data(), false);
+
+        for (int32_t k = 0; k < kFftSize; ++k) {
+            const float curRe = fftWorkRe_[k];
+            const float curIm = fftWorkIm_[k];
+            const float pRe = prevRe[k];
+            const float pIm = prevIm[k];
+
+            fftAccRe_[k] = (curRe * ir0Re[k] - curIm * ir0Im[k]) + (pRe * ir1Re[k] - pIm * ir1Im[k]);
+            fftAccIm_[k] = (curRe * ir0Im[k] + curIm * ir0Re[k]) + (pRe * ir1Im[k] + pIm * ir1Re[k]);
+
+            prevRe[k] = curRe;
+            prevIm[k] = curIm;
+        }
+        fft1024(fftAccRe_.data(), fftAccIm_.data(), true);
+
+        for (int32_t i = 0; i < kPartLen; ++i) {
+            outQueue[i] = fftAccRe_[i] + overlapTail[i];
+            overlapTail[i] = fftAccRe_[i + kPartLen];
+        }
+    };
+
+    convolveChannel(convInL_, prevInSpecLRe_, prevInSpecLIm_,
+                    irSpecLRe0_, irSpecLIm0_, irSpecLRe1_, irSpecLIm1_,
+                    convOutQueueL_, convOverlapL_);
+    convolveChannel(convInR_, prevInSpecRRe_, prevInSpecRIm_,
+                    irSpecRRe0_, irSpecRIm0_, irSpecRRe1_, irSpecRIm1_,
+                    convOutQueueR_, convOverlapR_);
 }
 
 void MixingBus::processGuitarBus(float* gtrL, float* gtrR, int32_t frameCount, bool applyHpf) noexcept {
     if (frameCount <= 0) return;
+    const bool realActive = realGuitarSamplesActive_;
+    // 6 prime early-reflection taps (0.7ms..7.1ms, strictly zero 512-sample block lag -> zero comb slapback)
+    static constexpr int32_t kTapL[6] = {31, 73, 131, 193, 269, 347};
+    static constexpr int32_t kTapR[6] = {43, 97, 151, 223, 293, 373};
+    static constexpr float kTapW[6] = {0.26f, -0.22f, 0.18f, -0.15f, 0.12f, -0.09f};
+
     for (int32_t i = 0; i < frameCount; ++i) {
         const float dryL = applyHpf ? gtrHpfL_.process(gtrL[i]) : gtrL[i];
         const float dryR = applyHpf ? gtrHpfR_.process(gtrR[i]) : gtrR[i];
-        float wetL = dryL;
-        float wetR = dryR;
-        for (size_t m = 0; m < 8; ++m) {
-            wetL = gtrBodyL_[m].process(wetL);
-            wetR = gtrBodyR_[m].process(wetR);
-        }
-        if (realGuitarSamplesActive_) {
-            gtrL[i] = (0.68f * dryL + 0.32f * (wetL * 0.68f));
-            gtrR[i] = (0.68f * dryR + 0.32f * (wetR * 0.68f));
+
+        float baseL = dryL;
+        float baseR = dryR;
+        if (realActive) {
+            baseL = gtrPresL_.process(gtrBoxCutL_.process(dryL));
+            baseR = gtrPresR_.process(gtrBoxCutR_.process(dryR));
         } else {
-            gtrL[i] = wetL * 0.68f;
-            gtrR[i] = wetR * 0.68f;
+            for (size_t m = 0; m < 8; ++m) {
+                baseL = gtrBodyL_[m].process(baseL);
+                baseR = gtrBodyR_[m].process(baseR);
+            }
+            baseL *= 0.76f;
+            baseR *= 0.76f;
+        }
+
+        chamberBufL_[chamberPos_] = chamberLpL_.process(baseL);
+        chamberBufR_[chamberPos_] = chamberLpR_.process(baseR);
+
+        float earlyL = 0.0f;
+        float earlyR = 0.0f;
+        for (size_t k = 0; k < 6; ++k) {
+            const float vL = chamberBufL_[(chamberPos_ - kTapL[k]) & (kChamberLen - 1)];
+            const float vR = chamberBufR_[(chamberPos_ - kTapR[k]) & (kChamberLen - 1)];
+            earlyL += (vL * 0.72f - vR * 0.28f) * kTapW[k];
+            earlyR += (vR * 0.72f - vL * 0.28f) * kTapW[k];
+        }
+        chamberPos_ = (chamberPos_ + 1) & (kChamberLen - 1);
+
+        if (realActive) {
+            gtrL[i] = 0.94f * baseL + 0.13f * earlyL;
+            gtrR[i] = 0.94f * baseR + 0.13f * earlyR;
+        } else {
+            gtrL[i] = 0.84f * baseL + 0.24f * earlyL;
+            gtrR[i] = 0.84f * baseR + 0.24f * earlyR;
         }
     }
 }
 
-void MixingBus::processMasterBus(float* mixL, float* mixR, int32_t frameCount) noexcept {
+void MixingBus::processLeadBus(float* leadL, float* leadR, int32_t frameCount) noexcept {
     if (frameCount <= 0) return;
+    for (int32_t i = 0; i < frameCount; ++i) {
+        float l = leadHpfL_.process(leadL[i]);
+        float r = leadHpfR_.process(leadR[i]);
+        l = leadMudCutL_.process(l);
+        r = leadMudCutR_.process(r);
+        l = leadPresL_.process(l);
+        r = leadPresR_.process(r);
+        leadL[i] = leadAirL_.process(l);
+        leadR[i] = leadAirR_.process(r);
+    }
+}
+
+void MixingBus::processBassBus(float* bassL, float* bassR, int32_t frameCount) noexcept {
+    if (frameCount <= 0) return;
+    for (int32_t i = 0; i < frameCount; ++i) {
+        float l = bassHpfL_.process(bassL[i]);
+        float r = bassHpfR_.process(bassR[i]);
+        l = bassMudCutL_.process(l);
+        r = bassMudCutR_.process(r);
+        bassL[i] = bassDefineL_.process(l);
+        bassR[i] = bassDefineR_.process(r);
+    }
+}
+
+void MixingBus::processMasterBus(float* mixL, float* mixR, int32_t frameCount) noexcept {
+    processMasterBus(mixL, mixR, mixL, mixR, frameCount);
+}
+
+void MixingBus::processMasterBus(
+    float* mixL,
+    float* mixR,
+    const float* revSendL,
+    const float* revSendR,
+    int32_t frameCount
+) noexcept {
+    if (frameCount <= 0 || !revSendL || !revSendR) return;
     const bool spkMode = speakerOptEnabled_;
-    constexpr float headroom = 0.68f;
-    constexpr float fdnFeedback = 0.34f;
-    constexpr float dampAlpha = 0.30f;
-    const float wetGain = spkMode ? 0.14f : 0.18f;
+    constexpr float headroom = 1.54f;
+    constexpr float fdnFeedback = 0.36f;
+    constexpr float dampAlpha = 0.34f;
+    const float wetGain = spkMode ? 0.16f : 0.22f;
 
     for (int32_t i = 0; i < frameCount; ++i) {
         float dryL = mixL[i] * headroom;
         float dryR = mixR[i] * headroom;
+        const float sendL = revHpfL_.process(revSendL[i] * headroom);
+        const float sendR = revHpfR_.process(revSendR[i] * headroom);
 
         if (spkMode) {
             const float mono = 0.5f * (dryL + dryR);
             lp1State_ += bassLpCoeff_ * (mono - lp1State_);
             lp2State_ += bassLpCoeff_ * (lp1State_ - lp2State_);
 
-            const float driven = std::tanh(lp2State_ * 2.4f) + 0.35f * lp2State_ * lp2State_;
+            const float driven = std::tanh(lp2State_ * 2.5f) + 0.32f * lp2State_ * lp2State_;
             const float hp = excHpCoeff_ * (excHpState_ + driven - excHpPrevIn_);
             excHpPrevIn_ = driven;
             excHpState_ = hp;
@@ -159,9 +490,9 @@ void MixingBus::processMasterBus(float* mixL, float* mixR, int32_t frameCount) n
             spkHpPrevR_ = dryR;
             spkHpStateR_ = spkR;
 
-            const float harmonicLift = excLpState_ * 0.28f;
-            dryL = spkL + harmonicLift;
-            dryR = spkR + harmonicLift;
+            const float harmonicLift = excLpState_ * 0.40f;
+            dryL = spkPresL_.process(spkL + harmonicLift);
+            dryR = spkPresR_.process(spkR + harmonicLift);
         }
 
         const float d0 = fdnBuffers_[0][fdnPos_[0]];
@@ -180,10 +511,10 @@ void MixingBus::processMasterBus(float* mixL, float* mixR, int32_t frameCount) n
         const float h2 = 0.5f * (x0 + x1 - x2 - x3);
         const float h3 = 0.5f * (x0 - x1 - x2 + x3);
 
-        fdnBuffers_[0][fdnPos_[0]] = dryL * 0.65f + dryR * 0.35f + h0 * fdnFeedback;
-        fdnBuffers_[1][fdnPos_[1]] = dryR * 0.65f + dryL * 0.35f + h1 * fdnFeedback;
-        fdnBuffers_[2][fdnPos_[2]] = dryL * 0.50f - dryR * 0.25f + h2 * fdnFeedback;
-        fdnBuffers_[3][fdnPos_[3]] = dryR * 0.50f - dryL * 0.25f + h3 * fdnFeedback;
+        fdnBuffers_[0][fdnPos_[0]] = sendL * 0.72f + sendR * 0.28f + h0 * fdnFeedback;
+        fdnBuffers_[1][fdnPos_[1]] = sendR * 0.72f + sendL * 0.28f + h1 * fdnFeedback;
+        fdnBuffers_[2][fdnPos_[2]] = sendL * 0.55f - sendR * 0.30f + h2 * fdnFeedback;
+        fdnBuffers_[3][fdnPos_[3]] = sendR * 0.55f - sendL * 0.30f + h3 * fdnFeedback;
 
         for (size_t c = 0; c < 4; ++c) {
             int32_t p = fdnPos_[c] + 1;
@@ -197,13 +528,26 @@ void MixingBus::processMasterBus(float* mixL, float* mixR, int32_t frameCount) n
         float sumL = dryL + wetL;
         float sumR = dryR + wetR;
 
-        const float peak = std::max(std::abs(sumL), std::abs(sumR));
-        const float coeff = (peak > compEnv_) ? compAttack_ : compRelease_;
-        compEnv_ += coeff * (peak - compEnv_);
+        // Stage 1: Fast transparent transient catcher (0.4ms attack / 35ms release)
+        const float absPeak = std::max(std::abs(sumL), std::abs(sumR));
+        const float pCoeff = (absPeak > peakEnv_) ? peakAttack_ : peakRelease_;
+        peakEnv_ += pCoeff * (absPeak - peakEnv_);
+        if (peakEnv_ > 0.44f) {
+            const float fastGain = (0.44f + (peakEnv_ - 0.44f) / 4.2f) / peakEnv_;
+            sumL *= fastGain;
+            sumR *= fastGain;
+        }
 
-        const float compGain = (compEnv_ > 0.52f)
-                                   ? ((0.52f + (compEnv_ - 0.52f) / 2.5f) / compEnv_) * 1.12f
-                                   : 1.12f;
+        // Stage 2: Musical glue compressor (10ms attack / 105ms release, 2.8:1)
+        const float postPeak = std::max(std::abs(sumL), std::abs(sumR));
+        const float coeff = (postPeak > compEnv_) ? compAttack_ : compRelease_;
+        compEnv_ += coeff * (postPeak - compEnv_);
+
+        const float makeup = spkMode ? 1.98f : 1.90f;
+        const float thresh = 0.24f;
+        const float compGain = (compEnv_ > thresh)
+                                   ? ((thresh + (compEnv_ - thresh) / 2.8f) / compEnv_) * makeup
+                                   : makeup;
 
         sumL *= compGain;
         sumR *= compGain;

@@ -46,8 +46,27 @@ enum class DrumPieceId : uint8_t {
     ACCENT = 5,
     CLICK = 6,
     CHUCK = 7,
-    CHIME = 8
+    CHIME = 8,
+    OPEN_HIHAT = 9,
+    CRASH = 10,
+    RIDE = 11
 };
+constexpr uint8_t kMaxDrumPieceId = 11;
+
+enum InstrumentId : uint8_t {
+    INSTR_NYLON_GUITAR = 0,
+    INSTR_FINGER_BASS = 1,
+    INSTR_PERCUSSION = 2,
+    INSTR_STEEL_GUITAR = 3
+};
+
+enum GuitarTimbreMode : uint8_t {
+    TIMBRE_AUTO = 0,
+    TIMBRE_NYLON = 1,
+    TIMBRE_STEEL = 2
+};
+
+constexpr uint8_t EVENT_FLAG_PREFER_NYLON = 1u << 0;
 
 enum class CmdType : uint16_t {
     NONE = 0,
@@ -62,19 +81,23 @@ enum class CmdType : uint16_t {
     ACTIVATE_PLAN = 9,
     UPDATE_PLAYBACK_PARAMS = 10,
     STOP_PLAYBACK = 11,
-    SET_SPEAKER_OPT = 12
+    SET_SPEAKER_OPT = 12,
+    SET_REAL_SAMPLES_ACTIVE = 13,
+    SET_GUITAR_TIMBRE = 14
 };
 
 enum CmdFlags : uint8_t {
     CMD_FLAG_IS_BASS = 1u << 0,
     CMD_FLAG_EXACT_PITCH = 1u << 1,
     CMD_FLAG_UPSTROKE = 1u << 2,
-    CMD_FLAG_ENABLED = 1u << 3
+    CMD_FLAG_ENABLED = 1u << 3,
+    CMD_FLAG_PREFER_NYLON = 1u << 4
 };
 
 enum GbankCodec : uint16_t {
     GBANK_CODEC_PCM16_LE = 0,
-    GBANK_CODEC_OGG_VORBIS = 1
+    GBANK_CODEC_OGG_VORBIS = 1,
+    GBANK_CODEC_IMA_ADPCM = 2
 };
 
 struct Gpl1Header {
@@ -173,6 +196,21 @@ struct TransportSnapshot {
     int64_t xrunCount;
     int64_t tailQuiet;
     int64_t streamSampleRate;
+};
+
+struct EngineDiagnosticsSnapshot {
+    int64_t sampleRate;
+    int64_t framesPerBurst;
+    int64_t bufferSizeInFrames;
+    int64_t bufferCapacityInFrames;
+    int64_t xrunCount;
+    int64_t sharingMode;     // 0=Exclusive, 1=Shared, -1=Unknown
+    int64_t audioApi;        // 0=Unspecified, 1=OpenSLES, 2=AAudio
+    int64_t streamState;     // 0=Closed, 1=Started, 2=Paused, 3=Reconnecting
+    int64_t loadedZoneCount;
+    int64_t activeVoices;
+    int64_t realSamplesActive;
+    int64_t bufferTuneCount;
 };
 
 } // namespace guitatuna::engine

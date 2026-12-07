@@ -7,9 +7,10 @@
 
 using guitatuna::engine::CmdFlags;
 using guitatuna::engine::CmdType;
-using guitatuna::engine::DrumPieceId;
 using guitatuna::engine::EngineCommand;
+using guitatuna::engine::EngineDiagnosticsSnapshot;
 using guitatuna::engine::TransportSnapshot;
+using guitatuna::engine::kMaxDrumPieceId;
 using guitatuna::engine::android::OboeAudioDriver;
 
 namespace {
@@ -97,7 +98,7 @@ Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativePlayDrum(
     auto* driver = fromHandle(handle);
     if (!driver) return;
     EngineCommand cmd = EngineCommand::makeEmpty(CmdType::PLAY_DRUM);
-    cmd.drumPiece = static_cast<uint8_t>(std::clamp(drumId, 0, 8));
+    cmd.drumPiece = static_cast<uint8_t>(std::clamp<jint>(drumId, 0, kMaxDrumPieceId));
     cmd.f2 = gain;
     driver->core().enqueueCommand(cmd);
 }
@@ -205,6 +206,15 @@ Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeSetSpeakerOptimizatio
     }
 }
 
+JNIEXPORT void JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeSetGuitarTimbre(
+    JNIEnv*, jobject, jlong handle, jint mode
+) {
+    if (auto* driver = fromHandle(handle)) {
+        driver->core().setGuitarTimbreMode(static_cast<uint8_t>(std::clamp(mode, 0, 2)));
+    }
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeRegisterWavZone(
     JNIEnv* env, jobject, jlong handle,
@@ -220,6 +230,37 @@ Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeRegisterWavZone(
     );
     env->ReleaseFloatArrayElements(pcmMono, ptr, JNI_ABORT);
     return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeBeginWavBatch(JNIEnv*, jobject, jlong handle) {
+    if (auto* driver = fromHandle(handle)) {
+        driver->core().beginWavBatch();
+    }
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeAddWavZoneBatch(
+    JNIEnv* env, jobject, jlong handle,
+    jint midiNote, jfloatArray pcmMono, jint frames, jint sampleRate
+) {
+    auto* driver = fromHandle(handle);
+    if (!driver || !pcmMono || frames <= 0) return JNI_FALSE;
+    jfloat* ptr = env->GetFloatArrayElements(pcmMono, nullptr);
+    if (!ptr) return JNI_FALSE;
+    const bool ok = driver->core().addWavZoneBatch(
+        static_cast<uint8_t>(std::clamp(midiNote, 0, 127)),
+        ptr, frames, sampleRate
+    );
+    env->ReleaseFloatArrayElements(pcmMono, ptr, JNI_ABORT);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeCommitWavBatch(JNIEnv*, jobject, jlong handle) {
+    if (auto* driver = fromHandle(handle)) {
+        driver->core().commitWavBatch();
+    }
 }
 
 JNIEXPORT jboolean JNICALL
@@ -258,6 +299,31 @@ Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeReadTransport(
         snap.streamSampleRate
     };
     env->SetLongArrayRegion(outStats8, 0, 8, vals);
+}
+
+JNIEXPORT void JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeReadDiagnostics(
+    JNIEnv* env, jobject, jlong handle, jlongArray outDiag12
+) {
+    auto* driver = fromHandle(handle);
+    if (!driver || !outDiag12 || env->GetArrayLength(outDiag12) < 12) return;
+    EngineDiagnosticsSnapshot d{};
+    driver->readDiagnostics(d);
+    jlong vals[12] = {
+        d.sampleRate,
+        d.framesPerBurst,
+        d.bufferSizeInFrames,
+        d.bufferCapacityInFrames,
+        d.xrunCount,
+        d.sharingMode,
+        d.audioApi,
+        d.streamState,
+        d.loadedZoneCount,
+        d.activeVoices,
+        d.realSamplesActive,
+        d.bufferTuneCount
+    };
+    env->SetLongArrayRegion(outDiag12, 0, 12, vals);
 }
 
 } // extern "C"

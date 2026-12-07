@@ -19,6 +19,7 @@ public:
     AudioEngineCore();
 
     void prepare(int32_t sampleRate);
+    void syncSampleRateIfNeeded(int32_t sampleRate);
 
     // Non-RT thread-safe control methods
     bool enqueueCommand(const EngineCommand& cmd) noexcept;
@@ -33,11 +34,32 @@ public:
     );
     bool loadGbankV1(const uint8_t* data, size_t len);
     bool registerWavZone(uint8_t midiNote, const float* pcmMono, int32_t frames, int32_t sampleRate);
+    void beginWavBatch();
+    bool addWavZoneBatch(
+        uint8_t midiNote,
+        const float* pcmMono,
+        int32_t frames,
+        int32_t sampleRate,
+        uint8_t instrumentId = 0,
+        uint8_t velMin = 0,
+        uint8_t velMax = 127,
+        uint8_t rrIndex = 0,
+        uint8_t articulation = 0
+    );
+    void commitWavBatch();
     void clearSampleBank();
 
     void setSpeakerOptimization(bool enabled) noexcept;
+    void setGuitarTimbreMode(uint8_t mode) noexcept;
+
     void notifyXrun() noexcept { xrunCount_.fetch_add(1, std::memory_order_relaxed); }
+    void addXruns(int64_t delta) noexcept {
+        if (delta > 0) xrunCount_.fetch_add(delta, std::memory_order_relaxed);
+    }
+
     TransportSnapshot readTransportSnapshot() const noexcept;
+    int32_t loadedZoneCount() const noexcept { return snapLoadedZones_.load(std::memory_order_relaxed); }
+    bool isRealSamplesActiveSnapshot() const noexcept { return snapRealSamplesActive_.load(std::memory_order_relaxed) != 0; }
 
     // Real-time audio callback entry: zero locks, zero heap allocations.
     void renderInterleavedStereo(float* outInterleavedLR, int32_t numFrames) noexcept;
@@ -46,6 +68,8 @@ private:
     void renderSubBlock(float* outInterleavedLR, int32_t numFrames) noexcept;
     void processPendingCommands() noexcept;
     void handleCommand(const EngineCommand& cmd) noexcept;
+    void pushSampleStatusCommandLocked() noexcept;
+    uint8_t resolveGuitarInstrumentLockedOrRt(bool preferNylon) const noexcept;
     void triggerNote(
         double freqHz,
         double durationSec,
@@ -57,18 +81,23 @@ private:
         ArticulationId articulation,
         bool isBass,
         bool exactPitch,
+        uint8_t velocity,
+        bool preferNylon,
         int32_t startOffsetInBlock
     ) noexcept;
-    void triggerStrum(const uint8_t* midis, int32_t count, float gain, bool upstroke, int32_t startOffsetInBlock) noexcept;
+    void triggerStrum(const uint8_t* midis, int32_t count, float gain, bool upstroke, bool preferNylon, int32_t startOffsetInBlock) noexcept;
     void triggerDrum(DrumPieceId piece, float gain, float pan, int32_t startOffsetInBlock) noexcept;
     WaveguideStringVoice* allocateStringVoice(int32_t stringChannel, ArticulationId articulation, bool* outReuseLegato) noexcept;
 
+    bool prepared_{false};
     int32_t sampleRate_{kDefaultSampleRate};
     std::mutex nonRtMutex_;
 
     SpscRingBuffer<EngineCommand, 1024> cmdQueue_;
     std::array<PlanSlot, kPlanSlotCount> planSlots_;
     int32_t nextWritePlanSlot_{0};
+    int32_t pendingPlanSlot_{-1};
+    std::atomic<int32_t> activePlanSlot_{-1};
 
     SampleClock clock_;
     EventScheduler scheduler_;
@@ -80,13 +109,22 @@ private:
     std::array<DrumPlaybackVoice, kMaxDrumVoices> drumVoices_;
     uint64_t voiceTriggerSeq_{1};
     uint32_t rrSeedCounter_{0};
+    GuitarTimbreMode timbreMode_{TIMBRE_AUTO};
 
     // Pre-allocated scratch buffers for sub-block rendering (size = kSubBlockFrames)
     std::array<TriggeredEventItem, EventScheduler::kMaxTriggeredPerBlock> triggeredScratch_{};
+    std::array<float, kSubBlockFrames> leadBusL_{};
+    std::array<float, kSubBlockFrames> leadBusR_{};
     std::array<float, kSubBlockFrames> gtrBusL_{};
     std::array<float, kSubBlockFrames> gtrBusR_{};
+    std::array<float, kSubBlockFrames> bassBusL_{};
+    std::array<float, kSubBlockFrames> bassBusR_{};
     std::array<float, kSubBlockFrames> exactBusL_{};
     std::array<float, kSubBlockFrames> exactBusR_{};
+    std::array<float, kSubBlockFrames> drumRevL_{};
+    std::array<float, kSubBlockFrames> drumRevR_{};
+    std::array<float, kSubBlockFrames> revSendL_{};
+    std::array<float, kSubBlockFrames> revSendR_{};
     std::array<float, kSubBlockFrames> masterBusL_{};
     std::array<float, kSubBlockFrames> masterBusR_{};
 
@@ -99,6 +137,8 @@ private:
     std::atomic<int64_t> xrunCount_{0};
     std::atomic<int64_t> snapTailQuiet_{1};
     std::atomic<int64_t> snapSampleRate_{kDefaultSampleRate};
+    std::atomic<int32_t> snapLoadedZones_{0};
+    std::atomic<int32_t> snapRealSamplesActive_{0};
 };
 
 } // namespace guitatuna::engine

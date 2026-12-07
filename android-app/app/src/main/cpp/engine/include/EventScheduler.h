@@ -36,6 +36,9 @@ public:
 
     bool isRunning() const noexcept { return running_; }
     int32_t transpose() const noexcept { return transpose_; }
+    double speed() const noexcept { return speed_; }
+    uint16_t activeBpm() const noexcept { return activeSlot_ ? activeSlot_->header.bpm : 80; }
+    uint16_t activePpq() const noexcept { return (activeSlot_ && activeSlot_->header.ppq > 0) ? activeSlot_->header.ppq : kDefaultPpq; }
     int64_t currentTick() const noexcept { return static_cast<int64_t>(tickCursor_); }
     int32_t currentBar() const noexcept;
     int32_t currentBeat() const noexcept;

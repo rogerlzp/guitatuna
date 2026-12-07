@@ -28,6 +28,14 @@ target_link_libraries(guitar_engine_bench PRIVATE guitar_engine_core)
 target_compile_definitions(guitar_engine_bench PRIVATE GUITAR_ENGINE_TEST_ALLOC_GUARD=1)
 target_compile_options(guitar_engine_bench PRIVATE -O3 -Wall -Wextra)
 
+add_executable(guitar_song_renderer
+    RealtimeAllocHook.cpp
+    SongRendererCli.cpp
+)
+target_link_libraries(guitar_song_renderer PRIVATE guitar_engine_core)
+target_compile_definitions(guitar_song_renderer PRIVATE GUITAR_ENGINE_TEST_ALLOC_GUARD=1)
+target_compile_options(guitar_song_renderer PRIVATE -O3 -Wall -Wextra)
+
 enable_testing()
 add_test(
     NAME GuitarEngineOfflineSuite

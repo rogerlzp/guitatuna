@@ -417,13 +417,21 @@ void testRealBundledGbankAssetIfPresent(const std::string& gbankPath) {
     engine.prepare(48000);
     assert(engine.loadGbankV1(bytes.data(), bytes.size()));
 
-    // Trigger guitar chord strum + bass + all 4 real drum pieces
+    // Trigger Steel Guitar chord strum (timbre Steel) + Nylon pluck + bass + acoustic drums (including OpenHat/Crash/Ride)
+    engine.setGuitarTimbreMode(static_cast<uint8_t>(TIMBRE_STEEL));
     EngineCommand strum = EngineCommand::makeEmpty(CmdType::STRUM_CHORD);
     const uint8_t cNotes[5] = {48, 52, 55, 60, 64};
     strum.noteCount = 5;
     std::memcpy(strum.notes, cNotes, 5);
-    strum.f2 = 0.35f;
+    strum.f2 = 0.40f;
     assert(engine.enqueueCommand(strum));
+
+    EngineCommand nylonPluck = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
+    nylonPluck.f0 = 329.63f; // E4
+    nylonPluck.f1 = 0.8f;
+    nylonPluck.f2 = 0.35f;
+    nylonPluck.flags = CMD_FLAG_PREFER_NYLON;
+    assert(engine.enqueueCommand(nylonPluck));
 
     EngineCommand bass = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
     bass.f0 = 65.41f; // C2
@@ -433,10 +441,11 @@ void testRealBundledGbankAssetIfPresent(const std::string& gbankPath) {
     bass.flags = CMD_FLAG_IS_BASS;
     assert(engine.enqueueCommand(bass));
 
-    for (uint8_t d = 1; d <= 4; ++d) {
+    const uint8_t drumPieces[7] = {1, 2, 3, 4, 9, 10, 11};
+    for (uint8_t d : drumPieces) {
         EngineCommand drm = EngineCommand::makeEmpty(CmdType::PLAY_DRUM);
         drm.drumPiece = d;
-        drm.f2 = 0.9f;
+        drm.f2 = 0.85f;
         assert(engine.enqueueCommand(drm));
     }
 
@@ -453,7 +462,32 @@ void testRealBundledGbankAssetIfPresent(const std::string& gbankPath) {
         peak = std::max(peak, std::abs(s));
     }
     assert(peak > 0.05f && peak <= 0.99f);
-    std::printf("[PASS] Real CC0 guitar_v1.gbank (%ld bytes) rendered cleanly: allocs=0 peak=%.4f\n", sz, peak);
+    std::printf("[PASS] Real CC0 V1.1 guitar_v1.gbank (%ld bytes, %d zones) rendered cleanly: allocs=0 peak=%.4f\n",
+                sz, engine.loadedZoneCount(), peak);
+
+    // Hot-reload & same-SR reconnect & rapid plan-switch stress test (Wave A stabilization verification)
+    for (int iter = 0; iter < 12; ++iter) {
+        assert(engine.loadGbankV1(bytes.data(), bytes.size()));
+        engine.syncSampleRateIfNeeded(48000);
+        engine.renderInterleavedStereo(buf.data(), 512);
+    }
+    std::vector<EventRecord> fastPlanEvents(2);
+    fastPlanEvents[0].tick = 0;
+    fastPlanEvents[0].durationTicks = 480;
+    fastPlanEvents[0].stem = static_cast<uint8_t>(StemId::GUITAR);
+    fastPlanEvents[0].midiNote = 60;
+    fastPlanEvents[0].velocity = 95;
+    fastPlanEvents[1].tick = 480;
+    fastPlanEvents[1].durationTicks = 480;
+    fastPlanEvents[1].stem = static_cast<uint8_t>(StemId::DRUMS);
+    fastPlanEvents[1].drumType = static_cast<uint8_t>(DrumPieceId::CRASH);
+    fastPlanEvents[1].velocity = 110;
+    const auto fastGpl = buildGpl1Plan(120, 4, 1, fastPlanEvents);
+    for (int p = 0; p < 10; ++p) {
+        assert(engine.loadPlaybackPlanGpl1(fastGpl.data(), fastGpl.size(), 1, 1, 1.0, 0, 0));
+        engine.renderInterleavedStereo(buf.data(), 256);
+    }
+    std::printf("[PASS] Wave A hot-reload, same-SR sync, and rapid PlanSlot rotation stress test\n");
 }
 
 } // namespace

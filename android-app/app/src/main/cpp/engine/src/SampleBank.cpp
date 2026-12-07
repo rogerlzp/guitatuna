@@ -1,9 +1,86 @@
 #include "SampleBank.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 
 namespace guitatuna::engine {
+
+namespace {
+
+constexpr int32_t kImaIndexTable[16] = {
+    -1, -1, -1, -1, 2, 4, 6, 8,
+    -1, -1, -1, -1, 2, 4, 6, 8
+};
+
+constexpr int32_t kImaStepTable[89] = {
+    7, 8, 9, 10, 11, 12, 13, 14, 16, 17,
+    19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
+    50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
+    130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
+    337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
+    876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
+    2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
+    5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
+    15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767
+};
+
+uint32_t computeCrc32(const uint8_t* data, size_t len) noexcept {
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = 0; i < len; ++i) {
+        crc ^= static_cast<uint32_t>(data[i]);
+        for (int b = 0; b < 8; ++b) {
+            const uint32_t mask = static_cast<uint32_t>(-(static_cast<int32_t>(crc & 1u)));
+            crc = (crc >> 1) ^ (0xEDB88320u & mask);
+        }
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+
+inline int16_t decodeImaNibble(uint8_t nibble, int32_t& predictor, int32_t& stepIdx) noexcept {
+    const int32_t step = kImaStepTable[stepIdx];
+    int32_t diff = step >> 3;
+    if (nibble & 1u) diff += (step >> 2);
+    if (nibble & 2u) diff += (step >> 1);
+    if (nibble & 4u) diff += step;
+    if (nibble & 8u) {
+        predictor -= diff;
+    } else {
+        predictor += diff;
+    }
+    predictor = std::clamp<int32_t>(predictor, -32768, 32767);
+    stepIdx = std::clamp<int32_t>(stepIdx + kImaIndexTable[nibble & 0x0Fu], 0, 88);
+    return static_cast<int16_t>(predictor);
+}
+
+bool decodeImaAdpcmBlock(const uint8_t* src, size_t srcBytes, uint32_t frameCount, std::vector<float>& outPcm) {
+    if (frameCount < 1 || srcBytes < 4) return false;
+    const uint32_t remFrames = frameCount - 1;
+    const size_t neededBytes = 4 + (static_cast<size_t>(remFrames) + 1) / 2;
+    if (srcBytes < neededBytes) return false;
+
+    int32_t predictor = static_cast<int16_t>((src[0] & 0xFF) | ((src[1] & 0xFF) << 8));
+    int32_t stepIdx = std::clamp<int32_t>(src[2], 0, 88);
+
+    outPcm.resize(frameCount);
+    outPcm[0] = static_cast<float>(predictor) / 32768.0f;
+
+    uint32_t outIdx = 1;
+    const uint8_t* nibPtr = src + 4;
+    const size_t pairBytes = srcBytes - 4;
+    for (size_t b = 0; b < pairBytes && outIdx < frameCount; ++b) {
+        const uint8_t packed = nibPtr[b];
+        const int16_t s0 = decodeImaNibble(packed & 0x0Fu, predictor, stepIdx);
+        outPcm[outIdx++] = static_cast<float>(s0) / 32768.0f;
+        if (outIdx < frameCount) {
+            const int16_t s1 = decodeImaNibble((packed >> 4) & 0x0Fu, predictor, stepIdx);
+            outPcm[outIdx++] = static_cast<float>(s1) / 32768.0f;
+        }
+    }
+    return outIdx == frameCount;
+}
+
+} // namespace
 
 SampleBank::SampleBank() {
     auto* empty = new SampleBankStorage();
@@ -19,28 +96,98 @@ SampleBank::~SampleBank() {
     retiredStorages_.clear();
 }
 
-void SampleBank::publishBuilder() {
-    auto* next = new SampleBankStorage();
-    next->zones = builderZones_;
-    const SampleBankStorage* prev = activeStorage_.exchange(next, std::memory_order_acq_rel);
-    if (prev) {
-        retiredStorages_.push_back(const_cast<SampleBankStorage*>(prev));
-        // Retain recent retired snapshot(s) to avoid racing with a concurrent audio callback;
-        // older ones beyond 4 swaps can be safely reclaimed on the non-RT thread.
-        if (retiredStorages_.size() > 4) {
-            delete retiredStorages_.front();
-            retiredStorages_.erase(retiredStorages_.begin());
+void SampleBank::reclaimRetired(uint64_t currentSampleCounter, int32_t activeVoices, int32_t sampleRate) noexcept {
+    if (retiredStorages_.empty()) return;
+    const uint64_t safeHorizon = static_cast<uint64_t>(std::max(8000, sampleRate)) * 3ULL;
+    auto it = retiredStorages_.begin();
+    while (it != retiredStorages_.end()) {
+        SampleBankStorage* old = *it;
+        const bool elapsedEnough =
+            (currentSampleCounter >= old->retiredAtSample) &&
+            ((currentSampleCounter - old->retiredAtSample) >= safeHorizon);
+        if (activeVoices == 0 || elapsedEnough) {
+            delete old;
+            it = retiredStorages_.erase(it);
+        } else {
+            ++it;
         }
     }
 }
 
-void SampleBank::clear() noexcept {
+void SampleBank::publishBuilder(uint64_t currentSampleCounter) {
+    auto* next = new SampleBankStorage();
+    next->zones = builderZones_;
+    const SampleBankStorage* prev = activeStorage_.exchange(next, std::memory_order_acq_rel);
+    if (prev) {
+        auto* mutPrev = const_cast<SampleBankStorage*>(prev);
+        mutPrev->retiredAtSample = currentSampleCounter;
+        retiredStorages_.push_back(mutPrev);
+    }
+    // Never delete proactively if voices could still reference prev; reclaimRetired handles safe deletion.
+    if (retiredStorages_.size() > 32) {
+        delete retiredStorages_.front();
+        retiredStorages_.erase(retiredStorages_.begin());
+    }
+}
+
+void SampleBank::clear(uint64_t currentSampleCounter) noexcept {
     builderZones_.clear();
     auto* empty = new SampleBankStorage();
     const SampleBankStorage* prev = activeStorage_.exchange(empty, std::memory_order_acq_rel);
     if (prev) {
-        retiredStorages_.push_back(const_cast<SampleBankStorage*>(prev));
+        auto* mutPrev = const_cast<SampleBankStorage*>(prev);
+        mutPrev->retiredAtSample = currentSampleCounter;
+        retiredStorages_.push_back(mutPrev);
     }
+}
+
+void SampleBank::beginBatch() {
+    builderZones_.clear();
+}
+
+bool SampleBank::addPcmZoneToBatch(
+    uint8_t midiNote,
+    const float* pcm,
+    int32_t frames,
+    int32_t sampleRate,
+    uint8_t instrumentId,
+    uint8_t velMin,
+    uint8_t velMax,
+    uint8_t rrIndex,
+    uint8_t articulation,
+    int16_t fineTuneCents
+) {
+    if (!pcm || frames < 16 || sampleRate <= 0) return false;
+    SampleZoneData zone;
+    zone.instrumentId = instrumentId;
+    zone.midiNote = midiNote;
+    zone.velMin = std::min(velMin, velMax);
+    zone.velMax = std::max(velMin, velMax);
+    zone.rrIndex = rrIndex;
+    zone.articulation = articulation;
+    zone.sampleRate = sampleRate;
+    zone.attackSamples = static_cast<uint16_t>(std::min<int32_t>(frames, (sampleRate * 35) / 1000));
+    zone.fineTuneCents = fineTuneCents;
+    zone.pcmMono.assign(pcm, pcm + frames);
+
+    auto it = std::find_if(builderZones_.begin(), builderZones_.end(), [&](const SampleZoneData& z) {
+        return z.instrumentId == instrumentId &&
+               z.midiNote == midiNote &&
+               z.velMin == zone.velMin &&
+               z.velMax == zone.velMax &&
+               z.rrIndex == rrIndex &&
+               z.articulation == articulation;
+    });
+    if (it != builderZones_.end()) {
+        *it = std::move(zone);
+    } else {
+        builderZones_.push_back(std::move(zone));
+    }
+    return true;
+}
+
+void SampleBank::commitBatch(uint64_t currentSampleCounter) {
+    publishBuilder(currentSampleCounter);
 }
 
 bool SampleBank::registerPcmZone(
@@ -51,42 +198,23 @@ bool SampleBank::registerPcmZone(
     uint8_t instrumentId,
     uint8_t rrIndex,
     uint8_t articulation,
-    int16_t fineTuneCents
+    int16_t fineTuneCents,
+    uint64_t currentSampleCounter
 ) {
-    if (!pcm || frames < 16 || sampleRate <= 0) return false;
-    SampleZoneData zone;
-    zone.instrumentId = instrumentId;
-    zone.midiNote = midiNote;
-    zone.velMin = 0;
-    zone.velMax = 127;
-    zone.rrIndex = rrIndex;
-    zone.articulation = articulation;
-    zone.sampleRate = sampleRate;
-    zone.attackSamples = static_cast<uint16_t>(std::min<int32_t>(frames, (sampleRate * 35) / 1000));
-    zone.fineTuneCents = fineTuneCents;
-    zone.pcmMono.assign(pcm, pcm + frames);
-
-    // Replace existing zone with matching (instrument, midi, rr, articulation) if present
-    auto it = std::find_if(builderZones_.begin(), builderZones_.end(), [&](const SampleZoneData& z) {
-        return z.instrumentId == instrumentId && z.midiNote == midiNote &&
-               z.rrIndex == rrIndex && z.articulation == articulation;
-    });
-    if (it != builderZones_.end()) {
-        *it = std::move(zone);
-    } else {
-        builderZones_.push_back(std::move(zone));
+    if (!addPcmZoneToBatch(midiNote, pcm, frames, sampleRate, instrumentId, 0, 127, rrIndex, articulation, fineTuneCents)) {
+        return false;
     }
-    publishBuilder();
+    publishBuilder(currentSampleCounter);
     return true;
 }
 
-bool SampleBank::loadGbankV1(const uint8_t* data, size_t len) {
+bool SampleBank::loadGbankV1(const uint8_t* data, size_t len, uint64_t currentSampleCounter) {
     if (!data || len < sizeof(GbankHeader)) return false;
 
     GbankHeader hdr{};
     std::memcpy(&hdr, data, sizeof(GbankHeader));
     if (hdr.magic != kGbankMagic || hdr.version != 1) return false;
-    if (hdr.codec != GBANK_CODEC_PCM16_LE) return false; // Wave 1 supports PCM16_LE; Wave 2 adds Ogg
+    if (hdr.codec != GBANK_CODEC_PCM16_LE && hdr.codec != GBANK_CODEC_IMA_ADPCM) return false;
     if (hdr.entryCount == 0 || hdr.sampleRate == 0) return false;
 
     const size_t tableOffset = sizeof(GbankHeader);
@@ -95,6 +223,13 @@ bool SampleBank::loadGbankV1(const uint8_t* data, size_t len) {
     if (hdr.payloadOffset < tableOffset + tableBytes || hdr.payloadOffset > len) return false;
     if (static_cast<size_t>(hdr.payloadOffset) + hdr.payloadBytes > len) return false;
 
+    if (hdr.crc32 != 0 && hdr.payloadBytes > 0) {
+        const uint32_t actualCrc = computeCrc32(data + hdr.payloadOffset, hdr.payloadBytes);
+        if (actualCrc != hdr.crc32) {
+            return false;
+        }
+    }
+
     std::vector<SampleZoneData> loaded;
     loaded.reserve(hdr.entryCount);
 
@@ -102,42 +237,51 @@ bool SampleBank::loadGbankV1(const uint8_t* data, size_t len) {
         GbankZoneEntry entry{};
         std::memcpy(&entry, data + tableOffset + i * sizeof(GbankZoneEntry), sizeof(GbankZoneEntry));
 
+        if (static_cast<size_t>(entry.dataOffset) + entry.dataBytes > hdr.payloadBytes) return false;
         const size_t dataStart = static_cast<size_t>(hdr.payloadOffset) + entry.dataOffset;
         if (dataStart + entry.dataBytes > len) return false;
-        if (entry.frameCount < 16 || entry.dataBytes < static_cast<size_t>(entry.frameCount) * sizeof(int16_t)) {
-            return false;
-        }
+        if (entry.frameCount < 16) return false;
 
         SampleZoneData zone;
         zone.instrumentId = entry.instrumentId;
         zone.midiNote = entry.midiNote;
-        zone.velMin = entry.velMin;
-        zone.velMax = entry.velMax;
+        zone.velMin = std::min(entry.velMin, entry.velMax);
+        zone.velMax = std::max(entry.velMin, entry.velMax);
         zone.rrIndex = entry.rrIndex;
         zone.articulation = entry.articulation;
         zone.sampleRate = entry.sampleRateOverride > 0 ? entry.sampleRateOverride : static_cast<int32_t>(hdr.sampleRate);
         zone.attackSamples = entry.attackSamples;
         zone.fineTuneCents = entry.fineTuneCents;
-        zone.pcmMono.resize(entry.frameCount);
 
-        const uint8_t* pcmPtr = data + dataStart;
-        for (uint32_t f = 0; f < entry.frameCount; ++f) {
-            const int16_t lo = pcmPtr[f * 2];
-            const int16_t hi = pcmPtr[f * 2 + 1];
-            const int16_t s = static_cast<int16_t>((lo & 0xFF) | ((hi & 0xFF) << 8));
-            zone.pcmMono[f] = static_cast<float>(s) / 32768.0f;
+        const uint8_t* zonePtr = data + dataStart;
+        if (hdr.codec == GBANK_CODEC_PCM16_LE) {
+            if (entry.dataBytes < static_cast<size_t>(entry.frameCount) * sizeof(int16_t)) {
+                return false;
+            }
+            zone.pcmMono.resize(entry.frameCount);
+            for (uint32_t f = 0; f < entry.frameCount; ++f) {
+                const int16_t lo = zonePtr[f * 2];
+                const int16_t hi = zonePtr[f * 2 + 1];
+                const int16_t s = static_cast<int16_t>((lo & 0xFF) | ((hi & 0xFF) << 8));
+                zone.pcmMono[f] = static_cast<float>(s) / 32768.0f;
+            }
+        } else {
+            if (!decodeImaAdpcmBlock(zonePtr, entry.dataBytes, entry.frameCount, zone.pcmMono)) {
+                return false;
+            }
         }
         loaded.push_back(std::move(zone));
     }
 
     builderZones_ = std::move(loaded);
-    publishBuilder();
+    publishBuilder(currentSampleCounter);
     return true;
 }
 
 const SampleZoneData* SampleBank::findZone(
     double targetMidi,
     uint8_t instrumentId,
+    uint8_t velocity,
     uint8_t rrSeed,
     uint8_t articulation,
     double maxDistSemitones
@@ -147,21 +291,38 @@ const SampleZoneData* SampleBank::findZone(
 
     const SampleZoneData* best = nullptr;
     double bestScore = 1e9;
+    const uint8_t desiredRr2 = static_cast<uint8_t>(rrSeed & 1u);
 
     for (const auto& z : storage->zones) {
         if (z.instrumentId != instrumentId) continue;
         const double dist = std::abs(static_cast<double>(z.midiNote) - targetMidi);
         if (dist > maxDistSemitones) continue;
 
-        double score = dist;
+        double velPenalty = 0.0;
+        if (velocity < z.velMin) {
+            velPenalty = static_cast<double>(z.velMin - velocity) * 0.06;
+        } else if (velocity > z.velMax) {
+            velPenalty = static_cast<double>(velocity - z.velMax) * 0.06;
+        }
+
+        double score = dist + velPenalty;
         if (z.articulation != articulation) score += 0.25;
-        if (z.rrIndex != (rrSeed & 3u)) score += 0.05;
+        if ((z.rrIndex & 1u) != desiredRr2) score += 0.12;
         if (score < bestScore) {
             bestScore = score;
             best = &z;
         }
     }
     return best;
+}
+
+bool SampleBank::hasInstrument(uint8_t instrumentId) const noexcept {
+    const SampleBankStorage* storage = activeStorage_.load(std::memory_order_acquire);
+    if (!storage) return false;
+    for (const auto& z : storage->zones) {
+        if (z.instrumentId == instrumentId) return true;
+    }
+    return false;
 }
 
 int32_t SampleBank::zoneCount() const noexcept {
