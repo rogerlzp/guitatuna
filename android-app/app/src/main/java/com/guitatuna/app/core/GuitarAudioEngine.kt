@@ -75,6 +75,16 @@ interface GuitarAudioEngine {
         brightness: Double = 0.995
     )
     fun pluckMidi(midi: Int, durationSec: Double = 1.55, gain: Double = 0.38)
+    fun pluckString(
+        stringNum: Int,
+        midi: Int,
+        durationSec: Double = 1.65,
+        gain: Double = 0.42,
+        warmth: Double = 0.22,
+        isBass: Boolean = false
+    ) {
+        if (isBass) playBassMidi(midi, durationSec, gain) else pluckMidi(midi, durationSec, gain)
+    }
     fun pluckLeadMidi(midi: Int, durationSec: Double = 1.15, gain: Double = 0.36)
     fun playBassMidi(midi: Int, durationSec: Double = 1.25, gain: Double = 0.36)
     fun strumMidiNotes(midis: List<Int>, gain: Double = 0.28, upstroke: Boolean = false)
@@ -184,6 +194,14 @@ class SwitchableGuitarAudioEngine(
     override fun pluckFrequency(freqHz: Double, durationSec: Double, gain: Double, brightness: Double) =
         activeImpl.pluckFrequency(freqHz, durationSec, gain, brightness)
     override fun pluckMidi(midi: Int, durationSec: Double, gain: Double) = activeImpl.pluckMidi(midi, durationSec, gain)
+    override fun pluckString(
+        stringNum: Int,
+        midi: Int,
+        durationSec: Double,
+        gain: Double,
+        warmth: Double,
+        isBass: Boolean
+    ) = activeImpl.pluckString(stringNum, midi, durationSec, gain, warmth, isBass)
     override fun pluckLeadMidi(midi: Int, durationSec: Double, gain: Double) = activeImpl.pluckLeadMidi(midi, durationSec, gain)
     override fun playBassMidi(midi: Int, durationSec: Double, gain: Double) = activeImpl.playBassMidi(midi, durationSec, gain)
     override fun strumMidiNotes(midis: List<Int>, gain: Double, upstroke: Boolean) =

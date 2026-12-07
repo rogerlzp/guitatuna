@@ -16,6 +16,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,13 +30,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,9 +56,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,10 +70,13 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.guitatuna.app.BuildConfig
 import com.guitatuna.app.core.GuitarAudioEngine
+import com.guitatuna.app.core.InstrumentPreset
 import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.core.PitchDspEngine
+import com.guitatuna.app.core.VirtualGuitarEngine
 import com.guitatuna.app.data.SongItem
 import com.guitatuna.app.data.TuningPreset
+import com.guitatuna.app.data.TuningStringItem
 import com.guitatuna.app.learner.LearnerEngine
 import com.guitatuna.app.learner.LearnerState
 import com.guitatuna.app.learner.PracticeLaunchConfig
@@ -75,12 +84,14 @@ import com.guitatuna.app.learner.PracticeMode
 import com.guitatuna.app.learner.RecommendationSlot
 import com.guitatuna.app.learner.SelfLevel
 import com.guitatuna.app.ui.ResponsiveSpec
-import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -95,13 +106,17 @@ fun TunerScreen(
     learnerState: LearnerState,
     onUpdateProfile: (SelfLevel?, Boolean?) -> Unit,
     onRecordPitchSkill: () -> Unit,
-    onOpenSongWithConfig: (SongItem, PracticeLaunchConfig) -> Unit
+    onOpenSongWithConfig: (SongItem, PracticeLaunchConfig) -> Unit,
+    onOpenVirtualGuitar: (InstrumentPreset, String, Int) -> Unit = { _, _, _ -> }
 ) {
     val context = LocalContext.current
     val dspEngine = remember { PitchDspEngine(22050, 2048, 512) }
 
     val currentTuning = tunings.find { it.id == selectedTuningId } ?: tunings.firstOrNull()
-    var menuExpanded by remember { mutableStateOf(false) }
+    var selectedInstrument by remember {
+        mutableStateOf(InstrumentPreset.fromTuning(currentTuning, audioEngine.getGuitarTimbreMode()))
+    }
+    var capo by remember { mutableIntStateOf(0) }
     var a4Hz by remember { mutableIntStateOf(440) }
     var mode by remember { mutableStateOf("auto") }
     var isListening by remember { mutableStateOf(false) }
@@ -114,6 +129,8 @@ fun TunerScreen(
     val latestTuning by rememberUpdatedState(currentTuning)
     val latestMode by rememberUpdatedState(mode)
     val latestActiveString by rememberUpdatedState(activeString)
+    val latestCapo by rememberUpdatedState(capo)
+    val latestA4 by rememberUpdatedState(a4Hz)
 
     var displayNote by remember { mutableStateOf(currentTuning?.strings?.firstOrNull()?.note ?: "--") }
     var cents by remember { mutableIntStateOf(0) }
@@ -122,11 +139,13 @@ fun TunerScreen(
     var inTune by remember { mutableStateOf(false) }
     var isLocked by remember { mutableStateOf(false) }
     var overTension by remember { mutableStateOf(false) }
-    var statusHint by remember { mutableStateOf("点击各弦试听标准参考音，开启拾音自动识别音高") }
+    var statusHint by remember { mutableStateOf("拨动下方琴头琴弦试听标准参考音，开启拾音自动识别音高") }
     var idleGauge by remember { mutableStateOf(true) }
     var stabilityPct by remember { mutableIntStateOf(0) }
     var centHistory by remember { mutableStateOf(FloatArray(0)) }
     val tunedMap = remember { mutableStateMapOf<Int, Boolean>() }
+    val stringPluckTimes = remember { mutableStateMapOf<Int, Long>() }
+    var animNowMs by remember { mutableLongStateOf(0L) }
     var lastChimeMs by remember { mutableLongStateOf(0L) }
 
     val animatedCents by animateFloatAsState(
@@ -135,20 +154,43 @@ fun TunerScreen(
         label = "TunerNeedleSpring"
     )
 
+    // Sync instrument family if external tuning jump changes instrument (guitar <-> ukulele <-> bass)
     LaunchedEffect(selectedTuningId) {
+        val t = tunings.find { it.id == selectedTuningId }
+        if (t != null && t.instrument != selectedInstrument.instrumentKey) {
+            selectedInstrument = InstrumentPreset.fromTuning(t, audioEngine.getGuitarTimbreMode())
+            if (selectedInstrument.timbreMode > 0) {
+                audioEngine.setGuitarTimbreMode(selectedInstrument.timbreMode)
+            }
+        }
         dspEngine.reset()
         tunedMap.clear()
         val first = currentTuning?.strings?.firstOrNull()
         if (first != null) {
+            val shiftedMidi = VirtualGuitarEngine.midiForStringFret(first.midi, 0, capo)
             activeString = first.stringNum
-            displayNote = first.note
-            targetHz = first.hz
+            displayNote = if (capo > 0) VirtualGuitarEngine.midiToNoteName(shiftedMidi) else first.note
+            targetHz = (VirtualGuitarEngine.midiToHz(shiftedMidi, a4Hz.toDouble()) * 100.0).roundToInt() / 100.0
             currentHz = 0.0
             cents = 0
             inTune = false
             isLocked = false
             idleGauge = true
-            statusHint = "当前预设：${currentTuning.description}"
+            statusHint = "${selectedInstrument.labelZh} · ${currentTuning.name}" +
+                if (capo > 0) "（Capo ${capo}品）" else ""
+        }
+    }
+
+    // Drive string vibration animation at ~60fps ONLY while at least one string is actively vibrating
+    val latestPluckRevision = stringPluckTimes.values.maxOrNull() ?: 0L
+    LaunchedEffect(latestPluckRevision) {
+        if (latestPluckRevision <= 0L) return@LaunchedEffect
+        while (true) {
+            val now = System.currentTimeMillis()
+            animNowMs = now
+            val maxAge = now - (stringPluckTimes.values.maxOrNull() ?: 0L)
+            if (maxAge > 1250L) break
+            delay(16L)
         }
     }
 
@@ -204,12 +246,68 @@ fun TunerScreen(
         }
     }
 
+    fun pluckReferenceString(st: TuningStringItem) {
+        val shiftedMidi = VirtualGuitarEngine.midiForStringFret(st.midi, 0, capo)
+        val noteName = if (capo > 0) VirtualGuitarEngine.midiToNoteName(shiftedMidi) else st.note
+        val freq = (VirtualGuitarEngine.midiToHz(shiftedMidi, a4Hz.toDouble()) * 100.0).roundToInt() / 100.0
+        activeString = st.stringNum
+        displayNote = noteName
+        targetHz = freq
+        val now = System.currentTimeMillis()
+        stringPluckTimes[st.stringNum] = now
+        animNowMs = now
+        dspEngine.muteDetectionForMs(1500L)
+        val warmth = when (selectedInstrument) {
+            InstrumentPreset.NYLON_GUITAR -> 0.28
+            InstrumentPreset.UKULELE -> 0.24
+            InstrumentPreset.BASS -> 0.38
+            else -> 0.20
+        }
+        audioEngine.pluckString(
+            stringNum = st.stringNum,
+            midi = shiftedMidi,
+            durationSec = 1.65,
+            gain = 0.46,
+            warmth = warmth,
+            isBass = selectedInstrument.isBass
+        )
+        triggerCompatibleHaptic(context)
+        OpsTelemetryClient.track(
+            "reference_pluck",
+            mapOf(
+                "instrument_id" to selectedInstrument.id,
+                "tuning_id" to selectedTuningId,
+                "capo" to capo,
+                "string_num" to st.stringNum,
+                "note" to noteName
+            )
+        )
+        statusHint = "🔊 ${selectedInstrument.labelZh} · ${st.stringNum}弦 ($noteName · ${freq}Hz)"
+    }
+
     fun startMicCapture() {
         val ok = audioEngine.startMicrophoneStream(22050) { buf, len ->
             val t = latestTuning
             val m = latestMode
             val act = latestActiveString
-            val curTargets = if (m == "chromatic") emptyList() else t?.strings?.map { it.toDspTarget() }.orEmpty()
+            val c = latestCapo
+            val a4 = latestA4.toDouble()
+            val curTargets = if (m == "chromatic") {
+                emptyList()
+            } else {
+                t?.strings?.map { st ->
+                    val mShifted = VirtualGuitarEngine.midiForStringFret(st.midi, 0, c)
+                    val hzShifted = VirtualGuitarEngine.midiToHz(mShifted, a4)
+                    val nName = if (c > 0) VirtualGuitarEngine.midiToNoteName(mShifted) else st.note
+                    PitchDspEngine.TargetString(
+                        st.stringNum,
+                        nName,
+                        nName.replace(Regex("[0-9-]"), ""),
+                        mShifted,
+                        hzShifted
+                    )
+                }.orEmpty()
+            }
             val locked = if (m == "manual") act else null
             val out = dspEngine.pushPcm16(buf, len, curTargets, locked)
             if (out != null && !out.silent) {
@@ -506,53 +604,17 @@ fun TunerScreen(
 
             if (mode != "chromatic" && currentTuning != null) {
                 Spacer(modifier = Modifier.height(12.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    currentTuning.strings.forEach { st ->
-                        val isSel = activeString == st.stringNum
-                        val isDone = tunedMap[st.stringNum] == true
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .width(if (spec.widthDp < 360) 46.dp else 52.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSel) Color(0x283B82F6) else Color(0xFF0D131F))
-                                .border(
-                                    1.dp,
-                                    when {
-                                        isDone -> Color(0xFF10B981)
-                                        isSel -> Color(0xFF3B82F6)
-                                        else -> Color(0xFF263248)
-                                    },
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .clickable {
-                                    activeString = st.stringNum
-                                    displayNote = st.note
-                                    targetHz = st.hz
-                                    dspEngine.muteDetectionForMs(1700L)
-                                    audioEngine.pluckMidi(st.midi, 1.4, 0.42)
-                                    OpsTelemetryClient.track(
-                                        "reference_pluck",
-                                        mapOf("tuning_id" to selectedTuningId, "string_num" to st.stringNum, "note" to st.note)
-                                    )
-                                    statusHint = "🔊 播放 ${st.stringNum}弦 (${st.note} · ${st.hz}Hz) 参考音"
-                                }
-                                .padding(vertical = 6.dp)
-                        ) {
-                            Text("${st.stringNum}弦", fontSize = 10.sp, color = Color(0xFF94A3B8))
-                            Text(st.note, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                            Text(
-                                text = if (isDone) "✓已准" else "${st.hz.toInt()}Hz",
-                                fontSize = 9.sp,
-                                color = if (isDone) Color(0xFF34D399) else Color(0xFF64748B)
-                            )
-                        }
-                    }
-                }
+                InteractiveHeadstockPanel(
+                    instrument = selectedInstrument,
+                    tuning = currentTuning,
+                    capo = capo,
+                    a4Hz = a4Hz,
+                    activeString = activeString,
+                    tunedMap = tunedMap,
+                    stringPluckTimes = stringPluckTimes,
+                    animNowMs = animNowMs,
+                    onPluckString = { st -> pluckReferenceString(st) }
+                )
             }
         }
     }
@@ -815,86 +877,198 @@ fun TunerScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = spec.horizontalPadding, vertical = 12.dp)
     ) {
-        // 顶部调弦选择与 A4 校准栏 (FlowRow 自适应小屏自动换行不挤压)
-        FlowRow(
+        // 顶部乐器选择 + 调弦预设 + Capo + A4 校准栏 (借鉴 GuitarTuna 直观选琴选弦体验)
+        val filteredTunings = remember(tunings, selectedInstrument) {
+            tunings.filter { it.instrument == selectedInstrument.instrumentKey }.ifEmpty { tunings }
+        }
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color(0xFF131A26))
                 .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(11.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable { menuExpanded = true }
-                ) {
-                    Text(
-                        text = currentTuning?.instrumentName ?: "吉他",
-                        color = Color(0xFF34D399),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
+            // Row 1: 4 大乐器直观切换
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                InstrumentPreset.entries.forEach { preset ->
+                    val sel = selectedInstrument == preset
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0x2810B981))
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "${currentTuning?.name ?: "标准调弦"} ▾",
-                        color = Color(0xFFF8FAFC),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
-                ) {
-                    tunings.forEach { preset ->
-                        DropdownMenuItem(
-                            text = { Text("${preset.instrumentName} · ${preset.name}") },
-                            onClick = {
-                                menuExpanded = false
-                                onTuningSelected(preset.id)
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (sel) Color(0x2A10B981) else Color(0xFF0B0F17))
+                            .border(
+                                1.dp,
+                                if (sel) Color(0xFF10B981) else Color(0xFF263248),
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable {
+                                selectedInstrument = preset
+                                if (preset.timbreMode > 0) {
+                                    audioEngine.setGuitarTimbreMode(preset.timbreMode)
+                                }
+                                if (currentTuning?.instrument != preset.instrumentKey) {
+                                    onTuningSelected(preset.defaultTuningId)
+                                } else {
+                                    val first = currentTuning.strings.firstOrNull()
+                                    if (first != null) {
+                                        statusHint = "已切换为 ${preset.labelZh}（${currentTuning.name}）"
+                                    }
+                                }
                             }
+                            .padding(vertical = 6.dp, horizontal = 2.dp)
+                    ) {
+                        Text(preset.icon, fontSize = 14.sp)
+                        Text(
+                            text = preset.labelZh,
+                            fontSize = 10.sp,
+                            fontWeight = if (sel) FontWeight.ExtraBold else FontWeight.Medium,
+                            color = if (sel) Color(0xFF34D399) else Color(0xFFCBD5E1),
+                            maxLines = 1
                         )
                     }
                 }
             }
 
+            // Row 2: 调弦预设横向滑动芯片 + Capo + A4
             Row(
-                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF0B0F17))
-                    .border(1.dp, Color(0xFF263248), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "−",
-                    color = Color(0xFF34D399),
-                    fontWeight = FontWeight.Bold,
+                filteredTunings.forEach { preset ->
+                    val sel = preset.id == selectedTuningId
+                    Text(
+                        text = preset.name.replace("调弦", "").trim(),
+                        fontSize = 11.sp,
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                        color = if (sel) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (sel) Color(0xFF38BDF8) else Color(0xFF0B0F17))
+                            .border(1.dp, if (sel) Color(0xFF38BDF8) else Color(0xFF263248), RoundedCornerShape(8.dp))
+                            .clickable { onTuningSelected(preset.id) }
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Capo 0..7 步进器
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clickable {
-                            a4Hz = (a4Hz - 1).coerceIn(415, 465)
-                            dspEngine.a4Hz = a4Hz.toDouble()
-                        }
-                        .padding(horizontal = 6.dp)
-                )
-                Text(text = "A4=${a4Hz}Hz", color = Color(0xFFCBD5E1), fontSize = 11.sp)
-                Text(
-                    text = "+",
-                    color = Color(0xFF34D399),
-                    fontWeight = FontWeight.Bold,
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF0B0F17))
+                        .border(1.dp, if (capo > 0) Color(0xFFF59E0B) else Color(0xFF263248), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "−",
+                        color = Color(0xFFFBBF24),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable { capo = (capo - 1).coerceIn(0, 7) }
+                            .padding(horizontal = 6.dp)
+                    )
+                    Text(
+                        text = if (capo == 0) "Capo 原调" else "Capo ${capo}品",
+                        color = if (capo > 0) Color(0xFFFDE68A) else Color(0xFFCBD5E1),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "+",
+                        color = Color(0xFFFBBF24),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable { capo = (capo + 1).coerceIn(0, 7) }
+                            .padding(horizontal = 6.dp)
+                    )
+                }
+
+                // A4 基准频校准
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clickable {
-                            a4Hz = (a4Hz + 1).coerceIn(415, 465)
-                            dspEngine.a4Hz = a4Hz.toDouble()
-                        }
-                        .padding(horizontal = 6.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF0B0F17))
+                        .border(1.dp, Color(0xFF263248), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "−",
+                        color = Color(0xFF34D399),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable {
+                                a4Hz = (a4Hz - 1).coerceIn(415, 465)
+                                dspEngine.a4Hz = a4Hz.toDouble()
+                            }
+                            .padding(horizontal = 6.dp)
+                    )
+                    Text(text = "A4=${a4Hz}Hz", color = Color(0xFFCBD5E1), fontSize = 11.sp)
+                    Text(
+                        text = "+",
+                        color = Color(0xFF34D399),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable {
+                                a4Hz = (a4Hz + 1).coerceIn(415, 465)
+                                dspEngine.a4Hz = a4Hz.toDouble()
+                            }
+                            .padding(horizontal = 6.dp)
+                    )
+                }
+            }
+
+            // Row 3: 一键进入全屏拟真吉他演奏台
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0xFF065F46), Color(0xFF1D4ED8))
+                        )
+                    )
+                    .clickable {
+                        onOpenVirtualGuitar(selectedInstrument, selectedTuningId, capo)
+                    }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "🎸 进入全屏拟真吉他演奏台（默认横屏）",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "全屏指板拨弦 · 和弦扫弦 · 高保真录音 · 连续跟弹节奏型",
+                        color = Color(0xFFD1FAE5),
+                        fontSize = 10.sp
+                    )
+                }
+                Text(
+                    text = "立即弹出 →",
+                    color = Color(0xFFFDE68A),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold
                 )
             }
         }
@@ -974,6 +1148,311 @@ fun TunerScreen(
             Spacer(modifier = Modifier.height(12.dp))
             sideToolsColumn(Modifier.fillMaxWidth())
         }
+    }
+}
+
+/**
+ * 阶段 1 · 拟真琴头 + 可横向划拨的振动琴弦组件（借鉴 GuitarTuna 交互手感）
+ */
+@Composable
+private fun InteractiveHeadstockPanel(
+    instrument: InstrumentPreset,
+    tuning: TuningPreset,
+    capo: Int,
+    a4Hz: Int,
+    activeString: Int,
+    tunedMap: Map<Int, Boolean>,
+    stringPluckTimes: Map<Int, Long>,
+    animNowMs: Long,
+    onPluckString: (TuningStringItem) -> Unit
+) {
+    val strings = tuning.strings
+    if (strings.isEmpty()) return
+    val leftStrings = if (strings.size == 6) strings.take(3).reversed() else strings.take(2).reversed()
+    val rightStrings = if (strings.size == 6) strings.drop(3) else strings.drop(2)
+    val latestStrings by rememberUpdatedState(strings)
+    val latestOnPluck by rememberUpdatedState(onPluckString)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF0A0F18))
+            .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${instrument.icon} 拟真琴头试听（点弦钮或横滑琴弦拨响）",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFCBD5E1)
+            )
+            if (capo > 0) {
+                Text(
+                    text = "Capo ${capo}品",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFFDE68A),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0x33F59E0B))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            // 左侧弦钮列
+            Column(
+                modifier = Modifier.width(68.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                leftStrings.forEach { st ->
+                    HeadstockPegButton(
+                        st = st,
+                        capo = capo,
+                        a4Hz = a4Hz,
+                        isSelected = activeString == st.stringNum,
+                        isTuned = tunedMap[st.stringNum] == true,
+                        onClick = { onPluckString(st) }
+                    )
+                }
+            }
+
+            // 中间拟真琴头木纹 + 弦枕 + 振动琴弦画布（支持划过任意琴弦即刻发声）
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(178.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF070B12))
+                    .pointerInput(strings.size) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            var lastStrIdx = -1
+                            val n = latestStrings.size.coerceAtLeast(1)
+                            fun checkCross(x: Float) {
+                                val margin = size.width * 0.14f
+                                val span = (size.width - 2f * margin).coerceAtLeast(1f)
+                                val idx = (((x - margin) / span) * (n - 1)).roundToInt().coerceIn(0, n - 1)
+                                val strX = margin + (if (n == 1) span * 0.5f else idx * (span / (n - 1)))
+                                val hitTol = (span / n) * 0.52f
+                                if (abs(x - strX) <= hitTol && idx != lastStrIdx) {
+                                    lastStrIdx = idx
+                                    latestOnPluck(latestStrings[idx])
+                                }
+                            }
+                            checkCross(down.position.x)
+                            do {
+                                val ev = awaitPointerEvent()
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (ch.pressed) {
+                                    checkCross(ch.position.x)
+                                }
+                            } while (ev.changes.any { it.pressed })
+                        }
+                    }
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val nutY = h * 0.58f
+
+                    // 木质琴头轮廓
+                    val headPath = Path().apply {
+                        moveTo(w * 0.18f, 10f)
+                        lineTo(w * 0.82f, 10f)
+                        lineTo(w * 0.88f, nutY)
+                        lineTo(w * 0.86f, h - 6f)
+                        lineTo(w * 0.14f, h - 6f)
+                        lineTo(w * 0.12f, nutY)
+                        close()
+                    }
+                    drawPath(
+                        path = headPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color(0xFF4A2C18), Color(0xFF2D190D), Color(0xFF1A0F08))
+                        )
+                    )
+                    drawPath(
+                        path = headPath,
+                        color = Color(0x66D97706),
+                        style = Stroke(width = 2f)
+                    )
+
+                    // 琴颈上端品丝提示线
+                    drawLine(
+                        color = Color(0xFFB8C4D4),
+                        start = Offset(w * 0.13f, nutY),
+                        end = Offset(w * 0.87f, nutY),
+                        strokeWidth = 6f,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = Color(0x5594A3B8),
+                        start = Offset(w * 0.14f, nutY + (h - nutY) * 0.52f),
+                        end = Offset(w * 0.86f, nutY + (h - nutY) * 0.52f),
+                        strokeWidth = 2.5f
+                    )
+
+                    val n = strings.size.coerceAtLeast(1)
+                    val margin = w * 0.18f
+                    val span = (w - 2f * margin).coerceAtLeast(1f)
+
+                    strings.forEachIndexed { idx, st ->
+                        val x = margin + if (n == 1) span * 0.5f else idx * (span / (n - 1))
+                        val ageMs = animNowMs - (stringPluckTimes[st.stringNum] ?: 0L)
+                        val vibrating = ageMs in 0..1200
+                        val amp = if (vibrating) {
+                            7.5f * exp(-ageMs / 380.0).toFloat() * sin(ageMs * 0.095).toFloat()
+                        } else 0f
+
+                        // 琴弦锚点位置：按 3+3 或 2+2 分布到琴头左右侧
+                        val isLeftSide = idx < n / 2
+                        val tier = if (isLeftSide) idx else (n - 1 - idx)
+                        val pegY = 26f + tier * ((nutY - 42f) / ((n / 2).coerceAtLeast(1)))
+                        val pegX = if (isLeftSide) w * 0.24f + tier * 6f else w * 0.76f - tier * 6f
+
+                        // 上半段：琴弦绕向弦钮
+                        val isSel = activeString == st.stringNum
+                        val isDone = tunedMap[st.stringNum] == true
+                        val strColor = when {
+                            vibrating -> Color(0xFF34D399)
+                            isDone -> Color(0xFF10B981)
+                            isSel -> Color(0xFF60A5FA)
+                            idx < n / 2 -> Color(0xFFE5B874)
+                            else -> Color(0xFFE2E8F0)
+                        }
+                        val gaugePx = (4.8f - idx * 0.52f).coerceAtLeast(1.8f)
+
+                        drawLine(
+                            color = strColor.copy(alpha = 0.85f),
+                            start = Offset(pegX, pegY),
+                            end = Offset(x, nutY),
+                            strokeWidth = gaugePx
+                        )
+                        drawCircle(
+                            color = Color(0xFFD4D4D8),
+                            radius = 5.5f,
+                            center = Offset(pegX, pegY)
+                        )
+                        drawCircle(
+                            color = if (isSel) Color(0xFF3B82F6) else Color(0xFF475569),
+                            radius = 3f,
+                            center = Offset(pegX, pegY)
+                        )
+
+                        // 下半段：主琴弦（拨响时绘制真实阻尼正弦波形振动）
+                        if (vibrating && abs(amp) > 0.15f) {
+                            val vibPath = Path()
+                            val segs = 16
+                            for (s in 0..segs) {
+                                val frac = s / segs.toFloat()
+                                val yy = nutY + frac * (h - 8f - nutY)
+                                val env = sin(frac * PI).toFloat()
+                                val xx = x + amp * env
+                                if (s == 0) vibPath.moveTo(xx, yy) else vibPath.lineTo(xx, yy)
+                            }
+                            drawPath(
+                                path = vibPath,
+                                color = strColor.copy(alpha = 0.45f),
+                                style = Stroke(width = gaugePx + 3.5f, cap = StrokeCap.Round)
+                            )
+                            drawPath(
+                                path = vibPath,
+                                color = strColor,
+                                style = Stroke(width = gaugePx, cap = StrokeCap.Round)
+                            )
+                        } else {
+                            drawLine(
+                                color = strColor,
+                                start = Offset(x, nutY),
+                                end = Offset(x, h - 8f),
+                                strokeWidth = gaugePx,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 右侧弦钮列
+            Column(
+                modifier = Modifier.width(68.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rightStrings.forEach { st ->
+                    HeadstockPegButton(
+                        st = st,
+                        capo = capo,
+                        a4Hz = a4Hz,
+                        isSelected = activeString == st.stringNum,
+                        isTuned = tunedMap[st.stringNum] == true,
+                        onClick = { onPluckString(st) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeadstockPegButton(
+    st: TuningStringItem,
+    capo: Int,
+    a4Hz: Int,
+    isSelected: Boolean,
+    isTuned: Boolean,
+    onClick: () -> Unit
+) {
+    val shiftedMidi = VirtualGuitarEngine.midiForStringFret(st.midi, 0, capo)
+    val noteLabel = if (capo > 0) VirtualGuitarEngine.midiToNoteName(shiftedMidi) else st.note
+    val hzLabel = VirtualGuitarEngine.midiToHz(shiftedMidi, a4Hz.toDouble()).roundToInt()
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                when {
+                    isTuned -> Color(0x2810B981)
+                    isSelected -> Color(0x283B82F6)
+                    else -> Color(0xFF131A26)
+                }
+            )
+            .border(
+                1.dp,
+                when {
+                    isTuned -> Color(0xFF10B981)
+                    isSelected -> Color(0xFF3B82F6)
+                    else -> Color(0xFF28354A)
+                },
+                RoundedCornerShape(10.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 6.dp)
+    ) {
+        Column {
+            Text("${st.stringNum}弦", fontSize = 9.sp, color = Color(0xFF94A3B8))
+            Text(noteLabel, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+        }
+        Text(
+            text = if (isTuned) "✓" else "${hzLabel}",
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (isTuned) Color(0xFF34D399) else Color(0xFF64748B)
+        )
     }
 }
 

@@ -12,8 +12,8 @@ android {
         applicationId = "com.daishu.tuner"
         minSdk = 24
         targetSdk = (findProperty("targetSdk") as? String)?.toIntOrNull() ?: 34
-        versionCode = 11
-        versionName = "3.5.0-beta1"
+        versionCode = 12
+        versionName = "3.6.0-beta1"
         vectorDrawables {
             useSupportLibrary = true
         }

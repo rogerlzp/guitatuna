@@ -607,6 +607,29 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
         }
     }
 
+    override fun pluckString(
+        stringNum: Int,
+        midi: Int,
+        durationSec: Double,
+        gain: Double,
+        warmth: Double,
+        isBass: Boolean
+    ) {
+        if (!isNativeReady()) return
+        wakeForAudio()
+        val clampedMidi = midi.coerceIn(24, 96)
+        val hz = 440.0 * 2.0.pow((clampedMidi - 69.0) / 12.0)
+        val ch = if (isBass) 7 else stringNum.coerceIn(1, 6)
+        val safeGain = gain.toFloat().coerceIn(0.05f, 0.95f)
+        val safeWarmth = warmth.toFloat().coerceIn(0.08f, 0.55f)
+        withReadHandle(Unit) { h ->
+            NativeGuitarEngineBridge.nativePluckNote(
+                h, hz.toFloat(), durationSec.toFloat(), safeGain, safeWarmth,
+                ch, isBass = isBass, exactPitch = false
+            )
+        }
+    }
+
     override fun pluckLeadMidi(midi: Int, durationSec: Double, gain: Double) {
         if (!isNativeReady()) return
         wakeForAudio()

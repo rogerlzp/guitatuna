@@ -1,6 +1,7 @@
 package com.guitatuna.app
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.ComponentActivity
@@ -29,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.core.GuitarAudioEngineFactory
+import com.guitatuna.app.core.InstrumentPreset
 import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.data.CatalogBundle
 import com.guitatuna.app.data.CatalogRepository
@@ -55,6 +58,7 @@ import com.guitatuna.app.ui.screens.LibraryScreen
 import com.guitatuna.app.ui.screens.SongDetailScreen
 import com.guitatuna.app.ui.screens.ToolkitScreen
 import com.guitatuna.app.ui.screens.TunerScreen
+import com.guitatuna.app.ui.screens.VirtualGuitarScreen
 
 private val GuitaDarkColorScheme = darkColorScheme(
     primary = Color(0xFF10B981),
@@ -107,9 +111,10 @@ class MainActivity : ComponentActivity() {
 
         val navTabs = listOf(
             Triple("tuner", "🎯", "调音台"),
-            Triple("library", "📚", "公版曲库"),
-            Triple("course", "🏆", "成长与课程"),
-            Triple("toolkit", "⏱️", "节拍与和弦")
+            Triple("play", "🎸", "弹吉他"),
+            Triple("library", "📚", "曲库"),
+            Triple("course", "🏆", "课程"),
+            Triple("toolkit", "⏱️", "工具")
         )
 
         setContent {
@@ -118,9 +123,37 @@ class MainActivity : ComponentActivity() {
                 var catalog by remember { mutableStateOf(initialCatalog) }
                 var learnerState by remember { mutableStateOf(initialLearnerState) }
                 var currentTab by remember { mutableStateOf("tuner") }
+                var previousTabBeforePlay by remember { mutableStateOf("tuner") }
                 var selectedTuningId by remember { mutableStateOf("guitar_standard") }
+                var guitarInstrument by remember { mutableStateOf(InstrumentPreset.STEEL_GUITAR) }
+                var guitarCapo by remember { mutableIntStateOf(0) }
+                var guitarInitialSong by remember { mutableStateOf<SongItem?>(null) }
+                var guitarPreferLandscape by remember { mutableStateOf(true) }
                 var activeSong by remember { mutableStateOf<SongItem?>(null) }
                 var activeLaunchConfig by remember { mutableStateOf<PracticeLaunchConfig?>(null) }
+
+                val selectTab: (String) -> Unit = { next ->
+                    if (next != "play") {
+                        previousTabBeforePlay = next
+                    }
+                    if (next == "play" && currentTab != "play") {
+                        val curTuning = catalog.tunings.find { it.id == selectedTuningId }
+                        guitarInstrument = InstrumentPreset.fromTuning(curTuning, audioEngine.getGuitarTimbreMode())
+                    }
+                    currentTab = next
+                }
+
+                LaunchedEffect(currentTab, activeSong, guitarPreferLandscape) {
+                    requestedOrientation = if (currentTab == "play" && activeSong == null) {
+                        if (guitarPreferLandscape) {
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        } else {
+                            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        }
+                    } else {
+                        ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
+                }
 
                 val deepLinkIntent = pendingDeepLinkIntent.value
                 LaunchedEffect(deepLinkIntent, catalog) {
@@ -160,6 +193,9 @@ class MainActivity : ComponentActivity() {
                     activeSong = null
                     activeLaunchConfig = null
                 }
+                BackHandler(enabled = activeSong == null && currentTab == "play") {
+                    currentTab = previousTabBeforePlay
+                }
 
                 Surface(
                     modifier = Modifier
@@ -169,9 +205,10 @@ class MainActivity : ComponentActivity() {
                         .navigationBarsPadding(),
                     color = MaterialTheme.colorScheme.background
                 ) {
+                    val isFullScreenStage = activeSong != null || currentTab == "play"
                     if (spec.useSideRail) {
                         Row(modifier = Modifier.fillMaxSize()) {
-                            if (activeSong == null) {
+                            if (!isFullScreenStage) {
                                 NavigationRail(
                                     containerColor = Color(0xFF0F1522),
                                     modifier = Modifier.fillMaxHeight()
@@ -179,7 +216,7 @@ class MainActivity : ComponentActivity() {
                                     navTabs.forEach { (tabKey, iconTxt, title) ->
                                         NavigationRailItem(
                                             selected = currentTab == tabKey,
-                                            onClick = { currentTab = tabKey },
+                                            onClick = { selectTab(tabKey) },
                                             icon = { Text(iconTxt, fontSize = 17.sp) },
                                             label = {
                                                 Text(
@@ -208,6 +245,10 @@ class MainActivity : ComponentActivity() {
                                     learnerState = learnerState,
                                     learnerRepo = learnerRepo,
                                     selectedTuningId = selectedTuningId,
+                                    guitarInstrument = guitarInstrument,
+                                    guitarCapo = guitarCapo,
+                                    guitarInitialSong = guitarInitialSong,
+                                    guitarPreferLandscape = guitarPreferLandscape,
                                     audioEngine = audioEngine,
                                     onLearnerStateChanged = {
                                         learnerState = it
@@ -224,12 +265,28 @@ class MainActivity : ComponentActivity() {
                                         activeLaunchConfig = null
                                         learnerState = learnerRepo.load()
                                     },
-                                    onSwitchTab = { currentTab = it },
+                                    onSwitchTab = { selectTab(it) },
+                                    onOpenVirtualGuitar = { preset, tId, capoVal, song ->
+                                        if (currentTab != "play") {
+                                            previousTabBeforePlay = currentTab
+                                        }
+                                        guitarInstrument = preset
+                                        selectedTuningId = tId
+                                        guitarCapo = capoVal
+                                        guitarInitialSong = song
+                                        currentTab = "play"
+                                    },
+                                    onToggleGuitarOrientation = {
+                                        guitarPreferLandscape = !guitarPreferLandscape
+                                    },
+                                    onExitVirtualGuitar = {
+                                        currentTab = previousTabBeforePlay
+                                    },
                                     onJumpToTuning = { targetTuning ->
                                         selectedTuningId = targetTuning
                                         activeSong = null
                                         activeLaunchConfig = null
-                                        currentTab = "tuner"
+                                        selectTab("tuner")
                                     }
                                 )
                             }
@@ -238,7 +295,7 @@ class MainActivity : ComponentActivity() {
                         Scaffold(
                             containerColor = Color(0xFF0B0F17),
                             bottomBar = {
-                                if (activeSong == null) {
+                                if (!isFullScreenStage) {
                                     NavigationBar(
                                         containerColor = Color(0xFF0F1522),
                                         tonalElevation = 0.dp
@@ -246,13 +303,14 @@ class MainActivity : ComponentActivity() {
                                         navTabs.forEach { (tabKey, iconTxt, title) ->
                                             NavigationBarItem(
                                                 selected = currentTab == tabKey,
-                                                onClick = { currentTab = tabKey },
+                                                onClick = { selectTab(tabKey) },
                                                 icon = { Text(iconTxt, fontSize = 16.sp) },
                                                 label = {
                                                     Text(
                                                         text = title,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = if (currentTab == tabKey) FontWeight.ExtraBold else FontWeight.Medium
+                                                        fontSize = 10.sp,
+                                                        fontWeight = if (currentTab == tabKey) FontWeight.ExtraBold else FontWeight.Medium,
+                                                        maxLines = 1
                                                     )
                                                 },
                                                 colors = NavigationBarItemDefaults.colors(
@@ -280,6 +338,10 @@ class MainActivity : ComponentActivity() {
                                     learnerState = learnerState,
                                     learnerRepo = learnerRepo,
                                     selectedTuningId = selectedTuningId,
+                                    guitarInstrument = guitarInstrument,
+                                    guitarCapo = guitarCapo,
+                                    guitarInitialSong = guitarInitialSong,
+                                    guitarPreferLandscape = guitarPreferLandscape,
                                     audioEngine = audioEngine,
                                     onLearnerStateChanged = {
                                         learnerState = it
@@ -296,12 +358,28 @@ class MainActivity : ComponentActivity() {
                                         activeLaunchConfig = null
                                         learnerState = learnerRepo.load()
                                     },
-                                    onSwitchTab = { currentTab = it },
+                                    onSwitchTab = { selectTab(it) },
+                                    onOpenVirtualGuitar = { preset, tId, capoVal, song ->
+                                        if (currentTab != "play") {
+                                            previousTabBeforePlay = currentTab
+                                        }
+                                        guitarInstrument = preset
+                                        selectedTuningId = tId
+                                        guitarCapo = capoVal
+                                        guitarInitialSong = song
+                                        currentTab = "play"
+                                    },
+                                    onToggleGuitarOrientation = {
+                                        guitarPreferLandscape = !guitarPreferLandscape
+                                    },
+                                    onExitVirtualGuitar = {
+                                        currentTab = previousTabBeforePlay
+                                    },
                                     onJumpToTuning = { targetTuning ->
                                         selectedTuningId = targetTuning
                                         activeSong = null
                                         activeLaunchConfig = null
-                                        currentTab = "tuner"
+                                        selectTab("tuner")
                                     }
                                 )
                             }
@@ -320,6 +398,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         if (::audioEngine.isInitialized) {
             audioEngine.shutdown()
         }
@@ -337,6 +416,10 @@ private fun MainContentStage(
     learnerState: LearnerState,
     learnerRepo: LearnerRepository,
     selectedTuningId: String,
+    guitarInstrument: InstrumentPreset,
+    guitarCapo: Int,
+    guitarInitialSong: SongItem?,
+    guitarPreferLandscape: Boolean,
     audioEngine: GuitarAudioEngine,
     onLearnerStateChanged: (LearnerState) -> Unit,
     onTuningSelected: (String) -> Unit,
@@ -344,6 +427,9 @@ private fun MainContentStage(
     onOpenSong: (SongItem, PracticeLaunchConfig?) -> Unit,
     onCloseSong: () -> Unit,
     onSwitchTab: (String) -> Unit,
+    onOpenVirtualGuitar: (InstrumentPreset, String, Int, SongItem?) -> Unit,
+    onToggleGuitarOrientation: () -> Unit,
+    onExitVirtualGuitar: () -> Unit,
     onJumpToTuning: (String) -> Unit
 ) {
     if (activeSong != null) {
@@ -389,7 +475,33 @@ private fun MainContentStage(
                         )
                     )
                 },
-                onOpenSongWithConfig = { song, cfg -> onOpenSong(song, cfg) }
+                onOpenSongWithConfig = { song, cfg -> onOpenSong(song, cfg) },
+                onOpenVirtualGuitar = { preset, tId, capoVal ->
+                    onOpenVirtualGuitar(preset, tId, capoVal, null)
+                }
+            )
+
+            "play" -> VirtualGuitarScreen(
+                tunings = catalog.tunings,
+                chords = catalog.chords,
+                songs = catalog.songs,
+                initialInstrument = guitarInstrument,
+                initialTuningId = selectedTuningId,
+                initialCapo = guitarCapo,
+                initialSong = guitarInitialSong,
+                audioEngine = audioEngine,
+                isLandscapePreferred = guitarPreferLandscape,
+                onToggleOrientation = onToggleGuitarOrientation,
+                onExit = onExitVirtualGuitar,
+                onOpenSongInPractice = { song ->
+                    onOpenSong(
+                        song,
+                        PracticeLaunchConfig(
+                            entry = "virtual_guitar_play_along",
+                            initialMode = PracticeMode.WAIT
+                        )
+                    )
+                }
             )
 
             "library" -> LibraryScreen(

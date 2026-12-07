@@ -784,6 +784,30 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
         }
     }
 
+    override fun pluckString(
+        stringNum: Int,
+        midi: Int,
+        durationSec: Double,
+        gain: Double,
+        warmth: Double,
+        isBass: Boolean
+    ) {
+        enqueueAsync {
+            val clampedMidi = midi.coerceIn(24, 96)
+            val hz = 440.0 * 2.0.pow((clampedMidi - 69.0) / 12.0)
+            val ch = if (isBass) 7 else stringNum.coerceIn(1, 6)
+            val pan = if (isBass) 0.0f else (-0.20f + (6 - ch) * 0.07f).coerceIn(-0.25f, 0.22f)
+            val pcm = synthesizeStudioAcousticString(
+                hz,
+                durationSec,
+                gain.coerceIn(0.05, 0.95),
+                warmth.coerceIn(0.10, 0.48),
+                isBass
+            )
+            enqueueVoice(pcm, pan, ch)
+        }
+    }
+
     /**
      * 主旋律独奏吉他声部：声像略偏右侧 (+0.18)，音色清亮歌唱感强，4 通道轮循避免主旋律快速连音截断
      */
