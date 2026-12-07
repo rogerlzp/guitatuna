@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 从 Web 制谱工作台热拉取最新曲库 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 方向 B3: Android 13+ 系统级间隔复习本地通知权限 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="true"
@@ -26,6 +28,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode"
             android:windowSoftInputMode="adjustResize"
             android:keepScreenOn="true">

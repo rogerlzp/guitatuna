@@ -12,8 +12,8 @@ android {
         applicationId = "com.daishu.tuner"
         minSdk = 24
         targetSdk = (findProperty("targetSdk") as? String)?.toIntOrNull() ?: 34
-        versionCode = 10
-        versionName = "3.4.0-beta4"
+        versionCode = 11
+        versionName = "3.5.0-beta1"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -94,6 +94,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("com.google.oboe:oboe:1.9.3")
+    implementation("androidx.work:work-runtime:2.7.0")
+    implementation("androidx.lifecycle:lifecycle-livedata:2.6.2")
+    implementation("androidx.lifecycle:lifecycle-service:2.6.2")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

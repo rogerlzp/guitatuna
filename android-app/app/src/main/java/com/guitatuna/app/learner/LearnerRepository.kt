@@ -52,6 +52,7 @@ class LearnerRepository(context: Context) {
         instrument: String? = null,
         onboardingAnswered: Boolean? = null,
         reminderEnabled: Boolean? = null,
+        reminderHour: Int? = null,
         targetSongId: String? = null
     ): LearnerState {
         synchronized(lock) {
@@ -64,6 +65,7 @@ class LearnerRepository(context: Context) {
                 instrument = instrument ?: cur.profile.instrument,
                 onboardingAnswered = onboardingAnswered ?: cur.profile.onboardingAnswered,
                 reminderEnabled = reminderEnabled ?: cur.profile.reminderEnabled,
+                reminderHour = (reminderHour ?: cur.profile.reminderHour).coerceIn(8, 21),
                 targetSongId = targetSongId ?: cur.profile.targetSongId
             )
 

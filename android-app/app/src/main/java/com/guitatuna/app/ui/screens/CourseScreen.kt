@@ -49,6 +49,7 @@ import com.guitatuna.app.learner.LearnerRepository
 import com.guitatuna.app.learner.LearnerState
 import com.guitatuna.app.learner.PracticeLaunchConfig
 import com.guitatuna.app.learner.PracticeMode
+import com.guitatuna.app.learner.ReviewReminderScheduler
 import com.guitatuna.app.learner.SkillStage
 import com.guitatuna.app.ui.ResponsiveSpec
 import kotlin.math.roundToInt
@@ -312,6 +313,86 @@ fun CourseScreen(
                 }
             }
         }
+        // 系统级 WorkManager 间隔复习提醒卡片 (方向 B3)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF131A26))
+                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val remEnabled = learnerState.profile.reminderEnabled
+            val remHour = learnerState.profile.reminderHour
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("🔔 系统级间隔复习提醒（WorkManager）", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        text = if (remEnabled) {
+                            "已启用 · 偏好 ${remHour}:00（22:00–08:00 免打扰）· 到期 ${dueReviewIds.size} 项"
+                        } else {
+                            "未开启 · 开启后按 1/3/7/14 天遗忘曲线直达断点续练"
+                        },
+                        color = if (remEnabled) Color(0xFF34D399) else Color(0xFF94A3B8),
+                        fontSize = 11.sp
+                    )
+                }
+                Text(
+                    text = if (remEnabled) "已开启 ✓" else "立即开启",
+                    color = if (remEnabled) Color(0xFF042F2E) else Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (remEnabled) Color(0xFF10B981) else Color(0xFF3B82F6))
+                        .clickable {
+                            val next = !remEnabled
+                            val updated = learnerRepo.updateProfile(reminderEnabled = next)
+                            onLearnerStateChanged(updated)
+                            ReviewReminderScheduler.syncSchedule(context, updated)
+                            OpsTelemetryClient.track("reminder_opt_in", mapOf("enabled" to next, "source" to "course_screen"))
+                            Toast.makeText(
+                                context,
+                                if (next) "WorkManager 定时复习提醒已启用" else "WorkManager 复习提醒已取消",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("偏好时段：", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                listOf(19, 20, 21).forEach { hr ->
+                    val sel = remHour == hr
+                    Text(
+                        text = "${hr}:00",
+                        color = if (sel) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (sel) Color(0xFF34D399) else Color(0xFF1E293B))
+                            .clickable {
+                                val updated = learnerRepo.updateProfile(reminderEnabled = true, reminderHour = hr)
+                                onLearnerStateChanged(updated)
+                                ReviewReminderScheduler.syncSchedule(context, updated)
+                                Toast.makeText(context, "已设定每晚 ${hr}:00 间隔复习提醒", Toast.LENGTH_SHORT).show()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
         // 1. 顶部进度看板与战报生成按钮
         Row(
             modifier = Modifier

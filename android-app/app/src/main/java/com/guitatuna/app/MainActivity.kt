@@ -1,6 +1,8 @@
 package com.guitatuna.app
 
+import android.content.Intent
 import android.os.Bundle
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -45,6 +47,7 @@ import com.guitatuna.app.learner.LearnerRepository
 import com.guitatuna.app.learner.LearnerState
 import com.guitatuna.app.learner.PracticeLaunchConfig
 import com.guitatuna.app.learner.PracticeMode
+import com.guitatuna.app.learner.ReviewReminderScheduler
 import com.guitatuna.app.ui.ResponsiveSpec
 import com.guitatuna.app.ui.rememberResponsiveSpec
 import com.guitatuna.app.ui.screens.CourseScreen
@@ -67,6 +70,13 @@ private val GuitaDarkColorScheme = darkColorScheme(
 class MainActivity : ComponentActivity() {
 
     private lateinit var audioEngine: GuitarAudioEngine
+    private val pendingDeepLinkIntent = mutableStateOf<Intent?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingDeepLinkIntent.value = intent
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -79,11 +89,17 @@ class MainActivity : ComponentActivity() {
         audioEngine.loadBundledSamplesAsync(this)
         val learnerRepo = LearnerRepository(this)
         val initialLearnerState = learnerRepo.load()
+        ReviewReminderScheduler.syncSchedule(this, initialLearnerState)
+        pendingDeepLinkIntent.value = intent
         OpsTelemetryClient.track(
             "app_launch",
             mapOf(
                 "cold_start" to true,
-                "launch_source" to "launcher",
+                "launch_source" to if (intent?.getBooleanExtra(ReviewReminderScheduler.EXTRA_DEEP_LINK_FROM_REMINDER, false) == true) {
+                    "reminder_notification"
+                } else {
+                    "launcher"
+                },
                 "learner_id" to initialLearnerState.profile.learnerId
             )
         )
@@ -105,6 +121,40 @@ class MainActivity : ComponentActivity() {
                 var selectedTuningId by remember { mutableStateOf("guitar_standard") }
                 var activeSong by remember { mutableStateOf<SongItem?>(null) }
                 var activeLaunchConfig by remember { mutableStateOf<PracticeLaunchConfig?>(null) }
+
+                val deepLinkIntent = pendingDeepLinkIntent.value
+                LaunchedEffect(deepLinkIntent, catalog) {
+                    val incoming = deepLinkIntent ?: return@LaunchedEffect
+                    val fromReminder = incoming.getBooleanExtra(ReviewReminderScheduler.EXTRA_DEEP_LINK_FROM_REMINDER, false)
+                    val targetSongId = incoming.getStringExtra(ReviewReminderScheduler.EXTRA_DEEP_LINK_SONG_ID)
+                        ?: learnerState.resumePointer?.songId
+                    if (fromReminder && !targetSongId.isNullOrBlank()) {
+                        val matchedSong = catalog.songs.firstOrNull { it.id == targetSongId }
+                        if (matchedSong != null) {
+                            val secId = incoming.getStringExtra(ReviewReminderScheduler.EXTRA_DEEP_LINK_SECTION_ID)
+                                ?: learnerState.resumePointer?.sectionId
+                            val sp = if (incoming.hasExtra(ReviewReminderScheduler.EXTRA_DEEP_LINK_SPEED)) {
+                                incoming.getDoubleExtra(ReviewReminderScheduler.EXTRA_DEEP_LINK_SPEED, 0.75)
+                            } else {
+                                learnerState.resumePointer?.nextSuggestedBpmRatio ?: 0.75
+                            }
+                            activeSong = matchedSong
+                            activeLaunchConfig = PracticeLaunchConfig(
+                                entry = "reminder_deeplink",
+                                initialSectionId = secId,
+                                initialSpeed = sp,
+                                initialTranspose = learnerState.resumePointer?.transposeSemitones ?: 0,
+                                initialSimplify = learnerState.resumePointer?.simplifyBarre ?: false,
+                                initialMode = learnerState.resumePointer?.lastMode ?: PracticeMode.WAIT
+                            )
+                            OpsTelemetryClient.track(
+                                "reminder_deeplink_open",
+                                mapOf("song_id" to matchedSong.id, "section_id" to (secId ?: ""))
+                            )
+                        }
+                    }
+                    pendingDeepLinkIntent.value = null
+                }
 
                 BackHandler(enabled = activeSong != null) {
                     activeSong = null
@@ -159,7 +209,10 @@ class MainActivity : ComponentActivity() {
                                     learnerRepo = learnerRepo,
                                     selectedTuningId = selectedTuningId,
                                     audioEngine = audioEngine,
-                                    onLearnerStateChanged = { learnerState = it },
+                                    onLearnerStateChanged = {
+                                        learnerState = it
+                                        ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
+                                    },
                                     onTuningSelected = { selectedTuningId = it },
                                     onCatalogSynced = { catalog = it },
                                     onOpenSong = { song, cfg ->
@@ -228,7 +281,10 @@ class MainActivity : ComponentActivity() {
                                     learnerRepo = learnerRepo,
                                     selectedTuningId = selectedTuningId,
                                     audioEngine = audioEngine,
-                                    onLearnerStateChanged = { learnerState = it },
+                                    onLearnerStateChanged = {
+                                        learnerState = it
+                                        ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
+                                    },
                                     onTuningSelected = { selectedTuningId = it },
                                     onCatalogSynced = { catalog = it },
                                     onOpenSong = { song, cfg ->

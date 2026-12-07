@@ -265,6 +265,33 @@ fun ToolkitScreen(
                             )
                         }
                     }
+
+                    Text(
+                        text = "📤 上报内测音频诊断快照",
+                        color = Color(0xFF042F2E),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF34D399))
+                            .clickable {
+                                OpsTelemetryClient.track(
+                                    "audio_diagnostics_snapshot",
+                                    mapOf(
+                                        "sample_rate" to diagSnapshot.sampleRateHz,
+                                        "frames_per_burst" to diagSnapshot.framesPerBurst,
+                                        "avg_callback_us" to diagSnapshot.callbackAvgUs,
+                                        "max_callback_us" to diagSnapshot.callbackMaxUs,
+                                        "xrun_count" to diagSnapshot.xrunCount,
+                                        "output_route" to diagSnapshot.outputRoute,
+                                        "loaded_zones" to diagSnapshot.loadedZones
+                                    )
+                                )
+                                Toast.makeText(context, "已上报音频性能快照（零音频数据）", Toast.LENGTH_SHORT).show()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
                 }
 
                 if (BuildConfig.ENABLE_DEV_TOOLS) {
