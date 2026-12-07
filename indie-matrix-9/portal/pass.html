@@ -1,0 +1,1726 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>免安装云端实时协同看板 &amp; 专属核对卡 · Indie Matrix 9</title>
+  <style>
+    :root {
+      --bg-page: #f4f6fb;
+      --surface: #ffffff;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #94a3b8;
+      --border-light: #e2e8f0;
+      --teal: #0d9488;
+      --teal-soft: #f0fdfa;
+      --orange: #ea580c;
+      --orange-soft: #fff7ed;
+      --emerald: #10b981;
+      --emerald-soft: #ecfdf5;
+      --amber: #f59e0b;
+      --amber-soft: #fffbeb;
+      --crimson: #dc2626;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      min-height: 100vh;
+      line-height: 1.5;
+      padding-bottom: 56px;
+    }
+
+    body.theme-paw {
+      background: linear-gradient(180deg, #fff7ed 0%, #fef3c7 35%, #f8fafc 100%);
+    }
+
+    body.theme-ledger {
+      background: linear-gradient(180deg, #f0fdfa 0%, #f1f5f9 45%, #e2e8f0 100%);
+    }
+
+    /* 顶部免装查询与 5 秒实时轮询状态栏 */
+    .top-sync-bar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(15, 23, 42, 0.94);
+      backdrop-filter: blur(10px);
+      color: #f8fafc;
+      padding: 10px 16px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+    }
+
+    .sync-bar-inner {
+      max-width: 720px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .back-portal-link {
+      color: #cbd5e1;
+      text-decoration: none;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .back-portal-link:hover {
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+    }
+
+    .code-search-form {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .code-search-form input {
+      width: 128px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.38);
+      background: #090d16;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      outline: none;
+    }
+
+    .code-search-form input:focus {
+      border-color: #38bdf8;
+    }
+
+    .btn-query {
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: none;
+      background: #6366f1;
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .sync-live-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: #a7f3d0;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    .sync-live-indicator.offline {
+      color: #fde68a;
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.4);
+    }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      animation: blink 1.6s infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    .quick-demo-strip {
+      max-width: 720px;
+      margin: 12px auto 0;
+      padding: 0 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .demo-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .demo-chip {
+      border: 1px solid #cbd5e1;
+      background: rgba(255, 255, 255, 0.85);
+      color: #1e293b;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .demo-chip.active {
+      background: #0f172a;
+      color: #fff;
+      border-color: #0f172a;
+    }
+
+    .page-wrap {
+      max-width: 720px;
+      margin: 14px auto 0;
+      padding: 0 16px;
+    }
+
+    /* ==================== 09 学员专属课时实时核对卡 ==================== */
+    .ledger-pass-card {
+      background: #fffef9;
+      border: 1px solid #d6d3d1;
+      border-radius: 24px;
+      box-shadow: 0 22px 50px rgba(15, 23, 42, 0.1);
+      overflow: hidden;
+      position: relative;
+    }
+
+    .ledger-banner {
+      background: linear-gradient(135deg, #0f766e, #115e59 60%, #134e4a);
+      color: #ffffff;
+      padding: 26px 26px 22px;
+      position: relative;
+    }
+
+    .studio-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      background: rgba(255, 255, 255, 0.16);
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+
+    .studio-title {
+      font-size: 24px;
+      font-weight: 900;
+      letter-spacing: -0.01em;
+    }
+
+    .studio-sub {
+      margin-top: 6px;
+      font-size: 13.5px;
+      color: #ccfbf1;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    /* 防伪印章视觉 */
+    .official-seal {
+      position: absolute;
+      right: 22px;
+      top: 18px;
+      width: 108px;
+      height: 108px;
+      transform: rotate(-14deg);
+      pointer-events: none;
+      opacity: 0.94;
+      filter: drop-shadow(0 4px 10px rgba(220, 38, 38, 0.18));
+    }
+
+    .ledger-student-strip {
+      background: #f0fdfa;
+      border-bottom: 2px dashed #cbd5e1;
+      padding: 14px 26px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .student-badge {
+      font-size: 15px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+
+    .course-pill {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #0f766e;
+      background: #ccfbf1;
+      padding: 4px 12px;
+      border-radius: 999px;
+    }
+
+    /* 总课时 / 已上 / 剩余大字看板 */
+    .lesson-big-board {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      padding: 24px 26px 18px;
+    }
+
+    .lesson-stat-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      padding: 16px 12px;
+      text-align: center;
+    }
+
+    .lesson-stat-box.remain {
+      background: linear-gradient(180deg, #ecfdf5, #d1fae5);
+      border-color: #6ee7b7;
+    }
+
+    .lesson-stat-box.remain.low {
+      background: linear-gradient(180deg, #fffbeb, #fef3c7);
+      border-color: #fcd34d;
+    }
+
+    .stat-lbl {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+    }
+
+    .stat-num {
+      font-size: 36px;
+      font-weight: 900;
+      line-height: 1.05;
+      color: #0f172a;
+    }
+
+    .lesson-stat-box.remain .stat-num {
+      color: #047857;
+    }
+
+    .lesson-stat-box.remain.low .stat-num {
+      color: #d97706;
+    }
+
+    .stat-unit {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* 印章打卡进度格 */
+    .stamp-matrix-wrap {
+      padding: 0 26px 20px;
+    }
+
+    .stamp-matrix-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
+
+    .stamp-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
+      gap: 7px;
+    }
+
+    .stamp-cell {
+      height: 38px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11.5px;
+      font-weight: 800;
+      border: 1px dashed #cbd5e1;
+      color: #94a3b8;
+      background: #fff;
+    }
+
+    .stamp-cell.stamped {
+      border: 1px solid rgba(13, 148, 136, 0.4);
+      background: #ccfbf1;
+      color: #0f766e;
+    }
+
+    .low-balance-alert {
+      margin: 0 26px 18px;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #92400e;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    /* 历次上课消课签字流水 */
+    .records-section {
+      padding: 0 26px 24px;
+    }
+
+    .records-title {
+      font-size: 14.5px;
+      font-weight: 800;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .record-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .record-item {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-left: 4px solid #0d9488;
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .record-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .record-date {
+      font-size: 13px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+
+    .record-deduct {
+      font-size: 12px;
+      font-weight: 800;
+      color: #0f766e;
+      background: #f0fdfa;
+      border: 1px solid #99f6e4;
+      padding: 2px 8px;
+      border-radius: 6px;
+    }
+
+    .record-note {
+      font-size: 13px;
+      color: #334155;
+    }
+
+    .record-sign-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 4px;
+      border-top: 1px dashed #f1f5f9;
+      font-size: 12px;
+    }
+
+    .sig-verified {
+      color: #059669;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .sig-handwriting {
+      font-family: "Snell Roundhand", "STKaiti", "KaiTi", cursive;
+      font-size: 15px;
+      color: #1e293b;
+      background: #f8fafc;
+      padding: 1px 10px;
+      border-radius: 6px;
+      border: 1px solid #e2e8f0;
+    }
+
+    .sig-img {
+      height: 28px;
+      max-width: 110px;
+      object-fit: contain;
+    }
+
+    .pass-footer {
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+      padding: 14px 26px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .pass-btn-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn-outline {
+      padding: 7px 13px;
+      border-radius: 9px;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: #0f172a;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* ==================== 08 多宠家庭实时喂药云看板 ==================== */
+    .paw-board-card {
+      background: #ffffff;
+      border: 1px solid #fed7aa;
+      border-radius: 24px;
+      box-shadow: 0 22px 50px rgba(234, 88, 12, 0.09);
+      overflow: hidden;
+    }
+
+    .paw-header {
+      background: linear-gradient(135deg, #ea580c, #f97316 60%, #fb923c);
+      color: #fff;
+      padding: 24px 24px 20px;
+    }
+
+    .paw-kicker {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      background: rgba(255, 255, 255, 0.2);
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+
+    .paw-header h1 {
+      font-size: 23px;
+      font-weight: 900;
+    }
+
+    .paw-header-sub {
+      margin-top: 6px;
+      font-size: 13px;
+      color: #ffedd5;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    /* 协同打卡人身份选择栏 */
+    .actor-bar {
+      background: #fff7ed;
+      border-bottom: 1px solid #ffedd5;
+      padding: 12px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .actor-label {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #9a3412;
+    }
+
+    .actor-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .actor-chip {
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid #fdba74;
+      background: #fff;
+      color: #9a3412;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .actor-chip.active {
+      background: #ea580c;
+      border-color: #ea580c;
+      color: #fff;
+    }
+
+    /* 毛孩子档案网格 */
+    .pets-section {
+      padding: 20px 24px 10px;
+    }
+
+    .sec-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: #1e293b;
+      margin-bottom: 10px;
+    }
+
+    .pets-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+      gap: 10px;
+    }
+
+    .pet-card {
+      background: #fffaf5;
+      border: 1px solid #fed7aa;
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .pet-avatar {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: #ffedd5;
+      display: grid;
+      place-items: center;
+      font-size: 24px;
+      flex-shrink: 0;
+    }
+
+    .pet-info strong {
+      display: block;
+      font-size: 14.5px;
+      color: #0f172a;
+    }
+
+    .pet-info small {
+      display: block;
+      font-size: 11.5px;
+      color: #c2410c;
+      font-weight: 600;
+    }
+
+    /* 今日喂药防重喂流水 */
+    .med-logs-section {
+      padding: 14px 24px 20px;
+    }
+
+    .med-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .med-item {
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border: 1px solid #e2e8f0;
+    }
+
+    .med-item.done {
+      background: #ecfdf5;
+      border-color: #a7f3d0;
+    }
+
+    .med-item.pending {
+      background: #fffbeb;
+      border-color: #fcd34d;
+      box-shadow: 0 6px 18px rgba(245, 158, 11, 0.1);
+    }
+
+    .med-main {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .med-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 800;
+    }
+
+    .med-pet-tag {
+      background: #0f172a;
+      color: #fff;
+      font-size: 11.5px;
+      padding: 2px 8px;
+      border-radius: 6px;
+    }
+
+    .med-sub {
+      font-size: 12.5px;
+      color: #475569;
+    }
+
+    .safety-lock-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 800;
+      color: #047857;
+      background: #d1fae5;
+      padding: 5px 10px;
+      border-radius: 8px;
+    }
+
+    .btn-checkin {
+      padding: 9px 15px;
+      border-radius: 10px;
+      border: none;
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(16, 185, 129, 0.3);
+    }
+
+    .btn-checkin:hover {
+      transform: translateY(-1px);
+    }
+
+    .btn-undo-mini {
+      background: transparent;
+      border: 1px solid #a7f3d0;
+      color: #047857;
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    /* 宠托师/家人新增临时喂药打卡栏 */
+    .quick-add-box {
+      margin: 0 24px 22px;
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+
+    .quick-add-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #334155;
+      margin-bottom: 8px;
+    }
+
+    .quick-add-form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .quick-add-form select,
+    .quick-add-form input {
+      padding: 8px 11px;
+      border-radius: 9px;
+      border: 1px solid #cbd5e1;
+      font-size: 13px;
+      background: #fff;
+    }
+
+    .quick-add-form input {
+      flex: 1;
+      min-width: 170px;
+    }
+
+    .btn-add-log {
+      padding: 8px 14px;
+      border-radius: 9px;
+      border: none;
+      background: #ea580c;
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .empty-room-card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 20px;
+      padding: 40px 24px;
+      text-align: center;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06);
+    }
+
+    .empty-room-card h2 {
+      font-size: 20px;
+      margin: 10px 0 6px;
+    }
+
+    .empty-room-card p {
+      font-size: 13.5px;
+      color: var(--text-secondary);
+      margin-bottom: 18px;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%) translateY(20px);
+      background: #0f172a;
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 60;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @media (max-width: 600px) {
+      .lesson-big-board {
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+      .official-seal {
+        width: 82px;
+        height: 82px;
+        right: 14px;
+        top: 14px;
+      }
+      .ledger-banner,
+      .ledger-student-strip,
+      .lesson-big-board,
+      .stamp-matrix-wrap,
+      .records-section,
+      .pass-footer {
+        padding-left: 16px;
+        padding-right: 16px;
+      }
+    }
+
+    @media print {
+      .top-sync-bar,
+      .quick-demo-strip,
+      .pass-btn-row {
+        display: none !important;
+      }
+      body {
+        background: #fff !important;
+      }
+      .ledger-pass-card {
+        box-shadow: none;
+        border: 1px solid #94a3b8;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- 顶部房间码查询与 5 秒实时轮询状态栏 -->
+  <header class="top-sync-bar">
+    <div class="sync-bar-inner">
+      <a class="back-portal-link" href="./index.html">← 总控演播中心</a>
+
+      <form class="code-search-form" id="room-search-form">
+        <input
+          type="text"
+          id="room-code-input"
+          maxlength="12"
+          placeholder="输入6位房间码"
+          aria-label="6位云同步房间码"
+          autocomplete="off"
+        />
+        <button class="btn-query" type="submit">🔍 查询核对</button>
+      </form>
+
+      <div class="sync-live-indicator" id="sync-indicator">
+        <span class="pulse-dot"></span>
+        <span id="sync-status-text">每 5 秒云端自动同步中...</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- 快捷示例切换条 -->
+  <div class="quick-demo-strip">
+    <span>免安装跨端实时协同页 · 支持任意 6 位房间码每 5 秒轮询最新状态：</span>
+    <div class="demo-chips">
+      <button class="demo-chip" type="button" data-preset-code="DEMO88">🐾 示例家庭喂药看板 (DEMO88)</button>
+      <button class="demo-chip" type="button" data-preset-code="PASS88">🎟️ 示例学员消课核对卡 (PASS88)</button>
+      <button class="demo-chip" type="button" id="btn-manual-sync">↻ 立即刷新</button>
+    </div>
+  </div>
+
+  <!-- 主渲染容器 -->
+  <main class="page-wrap">
+    <div id="board-root" aria-live="polite"></div>
+
+    <!-- 08 喂药看板专属：独立于轮询重绘的补充打卡表单（防止 5 秒自动轮询打断输入） -->
+    <section id="paw-extra-form-wrap" style="display:none; margin-top: 12px;">
+      <div class="paw-board-card" style="padding-top: 18px;">
+        <div class="quick-add-box" style="margin-bottom: 18px;">
+          <div class="quick-add-title">➕ 宠托师 / 家人补充护理或加餐打卡（实时回写 POST /api/v1/rooms/&lt;code&gt;）</div>
+          <form class="quick-add-form" id="paw-add-form">
+            <select id="paw-pet-select" aria-label="选择宠物"></select>
+            <input
+              type="text"
+              id="paw-med-input"
+              placeholder="输入已完成的喂药/换水/铲屎记录（如：喂化毛膏 3cm）"
+              required
+            />
+            <button class="btn-add-log" type="submit">✅ 打卡并同步云端</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="pass-toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // 内置离线兜底房间数据（与 backend/cloud_api.py 预置 DEMO88 & PASS88 完全一致，保证 file:// 零故障）
+      const FALLBACK_ROOMS = {
+        DEMO88: {
+          ok: true,
+          found: true,
+          room_code: "DEMO88",
+          app_id: "08-pawsync-meds",
+          version: 1,
+          updated_by: "妈妈",
+          updated_at: Math.floor(Date.now() / 1000) - 300,
+          payload: {
+            familyName: "橘座与煤球的温馨小家",
+            pets: [
+              { name: "橘座", icon: "🐱", meta: "公 · 5.8kg · 鸡肉过敏" },
+              { name: "煤球", icon: "🐈‍⬛", meta: "母 · 3.9kg · 胆小怕生" },
+              { name: "豆包", icon: "🐶", meta: "柯基 · 11.5kg" }
+            ],
+            logs: [
+              { pet: "橘座", med: "速诺消炎片 0.5片", by: "👩 妈妈", time: "08:20", status: "done" },
+              { pet: "煤球", med: "耳肤灵左耳 2滴", by: "👨 爸爸", time: "08:35", status: "done" },
+              { pet: "豆包", med: "关节软骨素 1片", by: "待投喂", time: "晚间档", status: "pending" }
+            ]
+          }
+        },
+        PASS88: {
+          ok: true,
+          found: true,
+          room_code: "PASS88",
+          app_id: "09-lesson-ledger",
+          version: 1,
+          updated_by: "李老师",
+          updated_at: Math.floor(Date.now() / 1000) - 600,
+          payload: {
+            studioName: "弦音指弹木吉他工作室",
+            instructor: "李老师",
+            studentName: "林知夏",
+            courseName: "1对1 原声指弹进阶课",
+            totalLessons: 20,
+            usedLessons: 18,
+            remainingLessons: 2,
+            records: [
+              { date: "2026-12-05 19:30", deduct: 1.0, note: "《晴天》前奏滑音与击勾弦连贯度打磨，BPM 68 达标", signed: true },
+              { date: "2026-11-28 19:30", deduct: 1.0, note: "G大调顺阶和弦转换提速 + 右手切音律动", signed: true },
+              { date: "2026-11-21 19:30", deduct: 1.0, note: "大横按 Bm 省力指型纠正与琶音练习", signed: true }
+            ]
+          }
+        }
+      };
+
+      const ACTORS = ["🧑‍⚕️ 宠托师", "👩 妈妈", "👨 爸爸", "👵 家人"];
+
+      const state = {
+        code: "DEMO88",
+        roomData: null,
+        selectedActor: "🧑‍⚕️ 宠托师",
+        selectedStudentIdx: 0,
+        online: false,
+        isSubmitting: false,
+        pollTimer: null
+      };
+
+      function escapeHtml(str) {
+        return String(str == null ? "" : str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = document.getElementById("pass-toast");
+        if (!el) return;
+        el.textContent = msg;
+        el.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          el.classList.remove("show");
+        }, 2500);
+      }
+
+      function nowHHMM() {
+        const d = new Date();
+        return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+      }
+
+      function formatSyncClock(unixSec) {
+        const d = unixSec ? new Date(unixSec * 1000) : new Date();
+        return (
+          String(d.getHours()).padStart(2, "0") +
+          ":" +
+          String(d.getMinutes()).padStart(2, "0") +
+          ":" +
+          String(d.getSeconds()).padStart(2, "0")
+        );
+      }
+
+      async function copyCurrentUrl() {
+        const url = window.location.href;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(url);
+            showToast("📋 专属免装核对链接已复制，可直接发给微信家人/家长！");
+            return;
+          }
+        } catch (_) {}
+        const ta = document.createElement("textarea");
+        ta.value = url;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        showToast("📋 专属免装核对链接已复制！");
+      }
+
+      function getLocalOfflineRoom(code) {
+        const upper = String(code || "").toUpperCase();
+        try {
+          const cached = localStorage.getItem("indie_matrix_offline_room_" + upper);
+          if (cached) return JSON.parse(cached);
+        } catch (_) {}
+        if (FALLBACK_ROOMS[upper]) {
+          return JSON.parse(JSON.stringify(FALLBACK_ROOMS[upper]));
+        }
+        return { ok: true, found: false, room_code: upper };
+      }
+
+      function saveLocalOfflineRoom(roomObj) {
+        try {
+          localStorage.setItem(
+            "indie_matrix_offline_room_" + roomObj.room_code,
+            JSON.stringify(roomObj)
+          );
+        } catch (_) {}
+      }
+
+      async function apiRoomFetch(path, options) {
+        const opts = Object.assign({ cache: "no-store" }, options || {});
+        const isHttp = window.location.protocol === "http:" || window.location.protocol === "https:";
+        const url = isHttp ? path : "http://127.0.0.1:9090" + path;
+
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = controller
+          ? setTimeout(function () {
+              controller.abort();
+            }, isHttp ? 4500 : 900)
+          : null;
+        if (controller) opts.signal = controller.signal;
+
+        try {
+          const res = await fetch(url, opts);
+          if (timer) clearTimeout(timer);
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const data = await res.json();
+          state.online = true;
+          return data;
+        } catch (err) {
+          if (timer) clearTimeout(timer);
+          state.online = false;
+          throw err;
+        }
+      }
+
+      function updateSyncBanner() {
+        const ind = document.getElementById("sync-indicator");
+        const txt = document.getElementById("sync-status-text");
+        if (!ind || !txt) return;
+        ind.classList.toggle("offline", !state.online);
+        const ver = state.roomData && state.roomData.version ? "v" + state.roomData.version : "v1";
+        if (state.online) {
+          txt.textContent = "5s 实时轮询中 · 云端 " + ver + " · " + formatSyncClock();
+        } else {
+          txt.textContent = "本地离线容灾视图 · " + ver + " · " + formatSyncClock();
+        }
+
+        document.querySelectorAll("[data-preset-code]").forEach(function (btn) {
+          btn.classList.toggle("active", btn.getAttribute("data-preset-code") === state.code);
+        });
+      }
+
+      async function loadRoom(code, opts) {
+        if (state.isSubmitting) return;
+        const cleanCode = String(code || "").trim().toUpperCase();
+        if (!cleanCode) return;
+        state.code = cleanCode;
+        document.getElementById("room-code-input").value = cleanCode;
+
+        try {
+          const targetSearch = "?code=" + encodeURIComponent(cleanCode);
+          if (window.location.search !== targetSearch) {
+            history.replaceState(null, "", targetSearch);
+          }
+        } catch (_) {}
+
+        try {
+          const data = await apiRoomFetch("/api/v1/rooms/" + encodeURIComponent(cleanCode));
+          state.roomData = data;
+        } catch (_) {
+          state.roomData = getLocalOfflineRoom(cleanCode);
+        }
+
+        updateSyncBanner();
+        renderBoard();
+
+        if (opts && opts.manual) {
+          showToast(
+            state.online
+              ? "🔄 已从云端刷新房间 " + cleanCode + " 最新状态"
+              : "ℹ️ 离线模式下已加载房间 " + cleanCode + " 本地状态"
+          );
+        }
+      }
+
+      // ==================== 09 学员专属课时实时核对卡渲染 ====================
+      function normalizeLedgerPayload(payload) {
+        const p = payload || {};
+        // 兼容直接单学员结构（PASS88）或老师端整本台账结构（含 students 数组）
+        if (Array.isArray(p.students) && p.students.length > 0) {
+          const idx = Math.min(state.selectedStudentIdx, p.students.length - 1);
+          const stu = p.students[idx] || p.students[0];
+          const total = Number(stu.totalLessons != null ? stu.totalLessons : stu.total || 0);
+          const used = Number(stu.usedLessons != null ? stu.usedLessons : stu.used || 0);
+          const rem = stu.remainingLessons != null ? Number(stu.remainingLessons) : Math.max(0, total - used);
+          return {
+            studioName: p.studioName || p.studio || "独立私教/器乐工作室",
+            instructor: p.instructor || p.teacher || "主讲老师",
+            studentName: stu.studentName || stu.name || "学员",
+            courseName: stu.courseName || stu.course || "专属定制课程",
+            totalLessons: total,
+            usedLessons: used,
+            remainingLessons: rem,
+            records: Array.isArray(stu.records || stu.logs || stu.history) ? stu.records || stu.logs || stu.history : [],
+            multiStudents: p.students
+          };
+        }
+        const total = Number(p.totalLessons != null ? p.totalLessons : p.total || 0);
+        const used = Number(p.usedLessons != null ? p.usedLessons : p.used || 0);
+        const rem = p.remainingLessons != null ? Number(p.remainingLessons) : Math.max(0, total - used);
+        return {
+          studioName: p.studioName || p.studio || "弦音指弹木吉他工作室",
+          instructor: p.instructor || p.teacher || "主讲老师",
+          studentName: p.studentName || p.name || "学员",
+          courseName: p.courseName || p.course || "1对1 进阶私教课",
+          totalLessons: total,
+          usedLessons: used,
+          remainingLessons: rem,
+          records: Array.isArray(p.records || p.logs || p.history) ? p.records || p.logs || p.history : [],
+          multiStudents: null
+        };
+      }
+
+      function renderLedgerCard(room) {
+        document.body.className = "theme-ledger";
+        document.getElementById("paw-extra-form-wrap").style.display = "none";
+
+        const info = normalizeLedgerPayload(room.payload);
+        const isLow = info.remainingLessons <= 3;
+        const stampCount = Math.min(40, Math.max(info.totalLessons, info.usedLessons, 1));
+        let stampsHtml = "";
+        for (let i = 1; i <= stampCount; i++) {
+          const done = i <= info.usedLessons;
+          stampsHtml +=
+            '<div class="stamp-cell ' +
+            (done ? "stamped" : "") +
+            '">' +
+            (done ? "✓" + i : i) +
+            "</div>";
+        }
+
+        const studentTabsHtml =
+          info.multiStudents && info.multiStudents.length > 1
+            ? '<div style="padding:10px 26px 0;display:flex;gap:6px;flex-wrap:wrap;">' +
+              info.multiStudents
+                .map(function (s, idx) {
+                  return (
+                    '<button type="button" class="demo-chip ' +
+                    (idx === state.selectedStudentIdx ? "active" : "") +
+                    '" data-stu-idx="' +
+                    idx +
+                    '">👤 ' +
+                    escapeHtml(s.studentName || s.name || "学员" + (idx + 1)) +
+                    "</button>"
+                  );
+                })
+                .join("") +
+              "</div>"
+            : "";
+
+        const recordsHtml = info.records.length
+          ? info.records
+              .map(function (rec) {
+                const deduct = rec.deduct != null ? rec.deduct : rec.count || 1;
+                const sigImg = rec.signature || rec.signImg || "";
+                const isSigned = Boolean(rec.signed || sigImg);
+                return (
+                  '<article class="record-item">' +
+                  '<div class="record-top">' +
+                  '<span class="record-date">📅 ' +
+                  escapeHtml(rec.date || rec.time || "近期消课") +
+                  "</span>" +
+                  '<span class="record-deduct">消课 -' +
+                  escapeHtml(deduct) +
+                  " 节</span>" +
+                  "</div>" +
+                  '<p class="record-note">' +
+                  escapeHtml(rec.note || rec.remark || "课堂随堂练习达标，正常核销课时") +
+                  "</p>" +
+                  '<div class="record-sign-row">' +
+                  '<span class="sig-verified">' +
+                  (isSigned ? "✅ 学员/家长当面确认核销" : "⏳ 待补签确认") +
+                  "</span>" +
+                  (sigImg && String(sigImg).indexOf("data:image") === 0
+                    ? '<img class="sig-img" src="' + escapeHtml(sigImg) + '" alt="手写签字凭证" />'
+                    : isSigned
+                    ? '<span class="sig-handwriting">✍️ ' + escapeHtml(info.studentName) + " · 已签认</span>"
+                    : "") +
+                  "</div>" +
+                  "</article>"
+                );
+              })
+              .join("")
+          : '<div style="padding:18px;text-align:center;color:#64748b;">暂无消课流水记录</div>';
+
+        const sealStudioShort = String(info.studioName).slice(0, 6);
+
+        const root = document.getElementById("board-root");
+        root.innerHTML =
+          '<section class="ledger-pass-card">' +
+          '<div class="ledger-banner">' +
+          '<div class="studio-kicker">🎟️ OFFICIAL LESSON VERIFICATION PASS · 学员专属课时实时核对卡</div>' +
+          '<h1 class="studio-title">' +
+          escapeHtml(info.studioName) +
+          "</h1>" +
+          '<div class="studio-sub">' +
+          "<span>👨‍🏫 主讲导师：" +
+          escapeHtml(info.instructor) +
+          "</span>" +
+          "<span>🔐 核对码：" +
+          escapeHtml(room.room_code) +
+          " (版本 v" +
+          escapeHtml(room.version || 1) +
+          ")</span>" +
+          "</div>" +
+          // 防伪盖章 SVG
+          '<svg class="official-seal" viewBox="0 0 120 120" aria-label="防伪核验印章">' +
+          '<circle cx="60" cy="60" r="54" fill="rgba(220,38,38,0.08)" stroke="#ef4444" stroke-width="3.5"/>' +
+          '<circle cx="60" cy="60" r="47" fill="none" stroke="#ef4444" stroke-width="1.2" stroke-dasharray="4 2"/>' +
+          '<text x="60" y="36" text-anchor="middle" fill="#fecaca" font-size="11" font-weight="800">' +
+          escapeHtml(sealStudioShort) +
+          "</text>" +
+          '<text x="60" y="59" text-anchor="middle" fill="#fca5a5" font-size="18" font-weight="900">★ 已核验 ★</text>' +
+          '<text x="60" y="77" text-anchor="middle" fill="#fecaca" font-size="10" font-weight="800">课时防篡改专用章</text>' +
+          '<text x="60" y="93" text-anchor="middle" fill="#fca5a5" font-size="8.5" font-family="monospace">' +
+          escapeHtml(room.room_code) +
+          "·V" +
+          escapeHtml(room.version || 1) +
+          "</text>" +
+          "</svg>" +
+          "</div>" +
+          studentTabsHtml +
+          '<div class="ledger-student-strip">' +
+          '<div class="student-badge">🎓 学员姓名：' +
+          escapeHtml(info.studentName) +
+          "</div>" +
+          '<span class="course-pill">📘 ' +
+          escapeHtml(info.courseName) +
+          "</span>" +
+          "</div>" +
+          '<div class="lesson-big-board">' +
+          '<div class="lesson-stat-box">' +
+          '<div class="stat-lbl">购买总课时</div>' +
+          '<div class="stat-num">' +
+          escapeHtml(info.totalLessons) +
+          "</div>" +
+          '<div class="stat-unit">节标准课</div>' +
+          "</div>" +
+          '<div class="lesson-stat-box">' +
+          '<div class="stat-lbl">累计已上课时</div>' +
+          '<div class="stat-num">' +
+          escapeHtml(info.usedLessons) +
+          "</div>" +
+          '<div class="stat-unit">节已签消</div>' +
+          "</div>" +
+          '<div class="lesson-stat-box remain ' +
+          (isLow ? "low" : "") +
+          '">' +
+          '<div class="stat-lbl">当前剩余课时</div>' +
+          '<div class="stat-num">' +
+          escapeHtml(info.remainingLessons) +
+          "</div>" +
+          '<div class="stat-unit">' +
+          (isLow ? "⚠ 余量偏低" : "✓ 课时充足") +
+          "</div>" +
+          "</div>" +
+          "</div>" +
+          (isLow
+            ? '<div class="low-balance-alert">🔔 温馨提示：当前剩余课时仅剩 <strong>' +
+              escapeHtml(info.remainingLessons) +
+              " 节</strong>，可提前联系 " +
+              escapeHtml(info.instructor) +
+              " 预约续课保留固定排课时间段。</div>"
+            : "") +
+          '<div class="stamp-matrix-wrap">' +
+          '<div class="stamp-matrix-head">' +
+          "<span>💮 消课印章进度格（每格代表 1 课时）</span>" +
+          "<span>完成度 " +
+          Math.min(100, Math.round((info.usedLessons / Math.max(1, info.totalLessons)) * 100)) +
+          "%</span>" +
+          "</div>" +
+          '<div class="stamp-grid">' +
+          stampsHtml +
+          "</div>" +
+          "</div>" +
+          '<div class="records-section">' +
+          '<div class="records-title">' +
+          "<span>📝 历次上课消课与手写签字流水</span>" +
+          '<span style="font-size:12px;color:#64748b;font-weight:500;">共 ' +
+          info.records.length +
+          " 条核销记录</span>" +
+          "</div>" +
+          '<div class="record-list">' +
+          recordsHtml +
+          "</div>" +
+          "</div>" +
+          '<div class="pass-footer">' +
+          "<span>最近同步由 <strong>" +
+          escapeHtml(room.updated_by || info.instructor) +
+          "</strong> 更新 · 云端防伪存证</span>" +
+          '<div class="pass-btn-row">' +
+          '<button class="btn-outline" type="button" id="btn-share-pass">📋 复制核对卡链接</button>' +
+          '<button class="btn-outline" type="button" id="btn-print-pass">🖨️ 打印/存PDF凭证</button>' +
+          "</div>" +
+          "</div>" +
+          "</section>";
+
+        root.querySelectorAll("[data-stu-idx]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            state.selectedStudentIdx = Number(btn.getAttribute("data-stu-idx") || 0);
+            renderBoard();
+          });
+        });
+
+        document.getElementById("btn-share-pass").addEventListener("click", copyCurrentUrl);
+        document.getElementById("btn-print-pass").addEventListener("click", function () {
+          window.print();
+        });
+      }
+
+      // ==================== 08 多宠家庭实时喂药云看板渲染 & 回写 ====================
+      function getPawLogArrayRef(payload) {
+        if (!payload || typeof payload !== "object") return [];
+        if (Array.isArray(payload.logs)) return payload.logs;
+        if (Array.isArray(payload.tasks)) return payload.tasks;
+        if (Array.isArray(payload.meds)) return payload.meds;
+        if (Array.isArray(payload.schedules)) return payload.schedules;
+        payload.logs = [];
+        return payload.logs;
+      }
+
+      async function savePawPayload(updatedPayload, actionNote) {
+        state.isSubmitting = true;
+        const code = state.code;
+        const actor = state.selectedActor;
+
+        try {
+          const res = await apiRoomFetch("/api/v1/rooms/" + encodeURIComponent(code), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              room_code: code,
+              app_id: "08-pawsync-meds",
+              payload: updatedPayload,
+              updated_by: actor
+            })
+          });
+          state.roomData.payload = updatedPayload;
+          state.roomData.updated_by = actor;
+          state.roomData.version = (res && res.version) || (state.roomData.version || 1) + 1;
+          state.roomData.updated_at = (res && res.updated_at) || Math.floor(Date.now() / 1000);
+          showToast("🎉 " + actionNote + "（已回写云端房间 v" + state.roomData.version + "）");
+        } catch (_) {
+          state.roomData.payload = updatedPayload;
+          state.roomData.updated_by = actor;
+          state.roomData.version = (state.roomData.version || 1) + 1;
+          state.roomData.updated_at = Math.floor(Date.now() / 1000);
+          saveLocalOfflineRoom(state.roomData);
+          showToast("✅ " + actionNote + "（离线容灾已保存至本地）");
+        } finally {
+          state.isSubmitting = false;
+          updateSyncBanner();
+          renderBoard();
+        }
+      }
+
+      function renderPawBoard(room) {
+        document.body.className = "theme-paw";
+        const payload = room.payload || {};
+        const familyName = payload.familyName || payload.family_name || "多宠温馨家庭协同看板";
+        const pets = Array.isArray(payload.pets) ? payload.pets : [];
+        const rawLogs = getPawLogArrayRef(payload);
+
+        const doneCount = rawLogs.filter(function (item) {
+          return item.status === "done" || item.done === true;
+        }).length;
+
+        const actorChipsHtml = ACTORS.map(function (ac) {
+          return (
+            '<button type="button" class="actor-chip ' +
+            (state.selectedActor === ac ? "active" : "") +
+            '" data-actor="' +
+            escapeHtml(ac) +
+            '">' +
+            escapeHtml(ac) +
+            "</button>"
+          );
+        }).join("");
+
+        const petsHtml = pets.length
+          ? pets
+              .map(function (pet) {
+                return (
+                  '<div class="pet-card">' +
+                  '<div class="pet-avatar">' +
+                  escapeHtml(pet.icon || pet.emoji || "🐾") +
+                  "</div>" +
+                  '<div class="pet-info">' +
+                  "<strong>" +
+                  escapeHtml(pet.name || "毛孩子") +
+                  "</strong>" +
+                  "<small>" +
+                  escapeHtml(pet.meta || pet.breed || "健康护理中") +
+                  "</small>" +
+                  "</div>" +
+                  "</div>"
+                );
+              })
+              .join("")
+          : '<div style="color:#64748b;font-size:13px;">暂未配置宠物档案</div>';
+
+        const logsHtml = rawLogs.length
+          ? rawLogs
+              .map(function (item, idx) {
+                const isDone = item.status === "done" || item.done === true;
+                const petName = item.pet || item.petName || "毛孩子";
+                const medName = item.med || item.medName || item.name || "日常用药";
+                const byWho = item.by || item.fedBy || (isDone ? "家人" : "待投喂");
+                const atTime = item.time || item.fedAt || "今日计划";
+
+                return (
+                  '<article class="med-item ' +
+                  (isDone ? "done" : "pending") +
+                  '">' +
+                  '<div class="med-main">' +
+                  '<div class="med-title-row">' +
+                  '<span class="med-pet-tag">' +
+                  escapeHtml(petName) +
+                  "</span>" +
+                  "<span>" +
+                  escapeHtml(medName) +
+                  "</span>" +
+                  "</div>" +
+                  '<div class="med-sub">' +
+                  (isDone
+                    ? "✅ 已由 <strong>" + escapeHtml(byWho) + "</strong> 于 <strong>" + escapeHtml(atTime) + "</strong> 完成投喂"
+                    : "⏰ 计划时段：<strong>" + escapeHtml(atTime) + "</strong> · 当前状态：<strong>尚未投喂</strong>") +
+                  "</div>" +
+                  "</div>" +
+                  '<div style="display:flex;align-items:center;gap:8px;">' +
+                  (isDone
+                    ? '<span class="safety-lock-pill">🔒 已喂·勿重复投喂</span>' +
+                      '<button type="button" class="btn-undo-mini" data-toggle-idx="' +
+                      idx +
+                      '" data-to-state="pending" title="误触可撤销为待投喂">撤销</button>'
+                    : '<button type="button" class="btn-checkin" data-toggle-idx="' +
+                      idx +
+                      '" data-to-state="done">✅ 我已喂完 · 一键打卡</button>') +
+                  "</div>" +
+                  "</article>"
+                );
+              })
+              .join("")
+          : '<div style="padding:20px;text-align:center;color:#64748b;">今日暂无待喂药任务，可在下方补充护理打卡。</div>';
+
+        const root = document.getElementById("board-root");
+        root.innerHTML =
+          '<section class="paw-board-card">' +
+          '<div class="paw-header">' +
+          '<div class="paw-kicker">🐾 PAWSYNC FAMILY CLOUD BOARD · 防重喂实时云看板</div>' +
+          "<h1>" +
+          escapeHtml(familyName) +
+          "</h1>" +
+          '<div class="paw-header-sub">' +
+          "<span>🏠 房间码：<strong>" +
+          escapeHtml(room.room_code) +
+          "</strong> (v" +
+          escapeHtml(room.version || 1) +
+          ")</span>" +
+          "<span>💊 今日进度：<strong>" +
+          doneCount +
+          " / " +
+          rawLogs.length +
+          " 已完成</strong></span>" +
+          "<span>👤 最近同步：" +
+          escapeHtml(room.updated_by || "家庭成员") +
+          "</span>" +
+          "</div>" +
+          "</div>" +
+          '<div class="actor-bar">' +
+          '<span class="actor-label">👋 选择您的打卡身份（点击下方一键协助打卡立即同步全家人）：</span>' +
+          '<div class="actor-chips">' +
+          actorChipsHtml +
+          "</div>" +
+          "</div>" +
+          '<div class="pets-section">' +
+          '<div class="sec-title">🐱🐶 毛孩子护理档案与忌口提醒</div>' +
+          '<div class="pets-grid">' +
+          petsHtml +
+          "</div>" +
+          "</div>" +
+          '<div class="med-logs-section">' +
+          '<div class="sec-title">📋 今日喂药与护理协同流水（防重复投喂实时锁）</div>' +
+          '<div class="med-list">' +
+          logsHtml +
+          "</div>" +
+          "</div>" +
+          '<div class="pass-footer">' +
+          "<span>宠托师或家人无需下载 App，收藏本页即可每 5 秒同步喂药状态</span>" +
+          '<div class="pass-btn-row">' +
+          '<button class="btn-outline" type="button" id="btn-share-paw">📋 复制家庭看板链接</button>' +
+          "</div>" +
+          "</div>" +
+          "</section>";
+
+        // 同步更新独立补充打卡下拉框选项（仅当宠物列表变化时更新，不打断输入框焦点）
+        const extraWrap = document.getElementById("paw-extra-form-wrap");
+        extraWrap.style.display = "block";
+        const petSelect = document.getElementById("paw-pet-select");
+        const petNames = pets.length
+          ? pets.map(function (p) {
+              return p.name || "毛孩子";
+            })
+          : ["毛孩子"];
+        const sigKey = petNames.join("|");
+        if (petSelect.dataset.sigKey !== sigKey) {
+          petSelect.dataset.sigKey = sigKey;
+          petSelect.innerHTML = petNames
+            .map(function (n) {
+              return '<option value="' + escapeHtml(n) + '">' + escapeHtml(n) + "</option>";
+            })
+            .join("");
+        }
+
+        // 绑定身份切换与一键打卡事件
+        root.querySelectorAll("[data-actor]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            state.selectedActor = btn.getAttribute("data-actor");
+            renderBoard();
+          });
+        });
+
+        root.querySelectorAll("[data-toggle-idx]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const idx = Number(btn.getAttribute("data-toggle-idx"));
+            const targetState = btn.getAttribute("data-to-state");
+            const clonedPayload = JSON.parse(JSON.stringify(room.payload || {}));
+            const list = getPawLogArrayRef(clonedPayload);
+            if (!list[idx]) return;
+
+            if (targetState === "done") {
+              list[idx].status = "done";
+              list[idx].done = true;
+              list[idx].by = state.selectedActor;
+              list[idx].time = nowHHMM();
+              savePawPayload(
+                clonedPayload,
+                state.selectedActor + " 已完成「" + (list[idx].pet || "") + " · " + (list[idx].med || "") + "」打卡"
+              );
+            } else {
+              list[idx].status = "pending";
+              list[idx].done = false;
+              list[idx].by = "待投喂";
+              savePawPayload(clonedPayload, "已将该条喂药状态重置为待投喂");
+            }
+          });
+        });
+
+        document.getElementById("btn-share-paw").addEventListener("click", copyCurrentUrl);
+      }
+
+      function renderNotFound(code) {
+        document.body.className = "";
+        document.getElementById("paw-extra-form-wrap").style.display = "none";
+        const root = document.getElementById("board-root");
+        root.innerHTML =
+          '<section class="empty-room-card">' +
+          '<div style="font-size:44px;">🔍</div>' +
+          "<h2>未找到房间码「" +
+          escapeHtml(code) +
+          "」的云端档案</h2>" +
+          "<p>请确认 6 位房间码拼写无误，或直接点击上方示例按钮查看预置看板（<strong>DEMO88</strong> 家庭喂药 / <strong>PASS88</strong> 学员消课核对卡）。</p>" +
+          '<div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">' +
+          '<button type="button" class="btn-query" data-jump-demo="DEMO88">🐾 查看示例家庭喂药看板 (DEMO88)</button>' +
+          '<button type="button" class="btn-query" style="background:#0d9488;" data-jump-demo="PASS88">🎟️ 查看示例学员消课卡 (PASS88)</button>' +
+          "</div>" +
+          "</section>";
+
+        root.querySelectorAll("[data-jump-demo]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            loadRoom(btn.getAttribute("data-jump-demo"), { manual: true });
+          });
+        });
+      }
+
+      function renderBoard() {
+        const r = state.roomData;
+        if (!r || !r.found) {
+          renderNotFound(state.code);
+          return;
+        }
+        if (r.app_id === "09-lesson-ledger") {
+          renderLedgerCard(r);
+        } else if (r.app_id === "08-pawsync-meds") {
+          renderPawBoard(r);
+        } else {
+          // 通用云同步房间 JSON 检视兜底
+          document.body.className = "";
+          document.getElementById("paw-extra-form-wrap").style.display = "none";
+          document.getElementById("board-root").innerHTML =
+            '<section class="empty-room-card" style="text-align:left;">' +
+            "<h2>☁️ 云同步房间：" +
+            escapeHtml(r.room_code) +
+            " (" +
+            escapeHtml(r.app_id) +
+            ")</h2>" +
+            '<pre style="margin-top:12px;background:#0f172a;color:#a7f3d0;padding:14px;border-radius:12px;overflow:auto;font-size:12px;">' +
+            escapeHtml(JSON.stringify(r.payload, null, 2)) +
+            "</pre>" +
+            "</section>";
+        }
+      }
+
+      function bindGlobalEvents() {
+        document.getElementById("room-search-form").addEventListener("submit", function (e) {
+          e.preventDefault();
+          const val = document.getElementById("room-code-input").value.trim().toUpperCase();
+          if (val) {
+            loadRoom(val, { manual: true });
+          }
+        });
+
+        document.querySelectorAll("[data-preset-code]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            loadRoom(btn.getAttribute("data-preset-code"), { manual: true });
+          });
+        });
+
+        document.getElementById("btn-manual-sync").addEventListener("click", function () {
+          loadRoom(state.code, { manual: true });
+        });
+
+        document.getElementById("paw-add-form").addEventListener("submit", function (e) {
+          e.preventDefault();
+          if (!state.roomData || !state.roomData.found) return;
+          const pet = document.getElementById("paw-pet-select").value || "毛孩子";
+          const medInput = document.getElementById("paw-med-input");
+          const medText = medInput.value.trim();
+          if (!medText) return;
+
+          const clonedPayload = JSON.parse(JSON.stringify(state.roomData.payload || {}));
+          const list = getPawLogArrayRef(clonedPayload);
+          list.unshift({
+            pet: pet,
+            med: medText,
+            by: state.selectedActor,
+            time: nowHHMM(),
+            status: "done"
+          });
+          medInput.value = "";
+          savePawPayload(clonedPayload, state.selectedActor + " 新增打卡：" + pet + " · " + medText);
+        });
+      }
+
+      (function init() {
+        bindGlobalEvents();
+        const params = new URLSearchParams(window.location.search);
+        const initialCode = (params.get("code") || "DEMO88").trim().toUpperCase();
+        loadRoom(initialCode, { manual: false });
+
+        // 每 5 秒自动轮询云端最新状态
+        state.pollTimer = setInterval(function () {
+          loadRoom(state.code, { manual: false });
+        }, 5000);
+      })();
+    })();
+  </script>
+</body>
+</html>

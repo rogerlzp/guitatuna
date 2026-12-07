@@ -1,0 +1,161 @@
+{
+  "project": "Indie Matrix 9 — 爆款工具、超休闲小游戏与社区痛点应用矩阵",
+  "version": "1.0.0",
+  "tracks": [
+    {
+      "id": "market-clones",
+      "badge": "赛道一 · 应用市场爆款微创新",
+      "title": "高 MRR 独立工具 App（短视频视觉裂变 + 订阅/买断）",
+      "description": "对标 App Store / Google Play 月流水 $50K–$2M+ 的现象级单品，聚焦极简高频动作与强视觉反馈。"
+    },
+    {
+      "id": "mini-games",
+      "badge": "赛道二 · 微信/抖音/海外超休闲小游戏",
+      "title": "IAA 激励广告爆款小游戏（3秒上手 + 蔡格尼克卡点）",
+      "description": "对标微信/抖音畅销与飙升榜核心玩法，自带程序化关卡生成、合成音效与广告复活/扩槽商业闭环。"
+    },
+    {
+      "id": "reddit-painpoints",
+      "badge": "赛道三 · Reddit 社区高赞求开发刚需",
+      "title": "反订阅疲劳 · Local-First 垂直痛点工具（口碑自来水）",
+      "description": "提炼自 r/SomebodyMakeThis、r/ADHD、r/AppIdeas 常年高赞吐槽，零账号纯本地优先，直击细分人群日常摩擦。"
+    }
+  ],
+  "apps": [
+    {
+      "id": "01-diet-scanner",
+      "number": "01",
+      "track": "market-clones",
+      "name": "食安秒扫 SafeBite",
+      "subtitle": "痛风/控糖/过敏原配料表与菜单秒级排雷",
+      "icon": "🥗",
+      "accent": "#10b981",
+      "path": "../apps/01-diet-scanner/index.html",
+      "benchmark": "Cal AI ($2M+ MRR) / Yuka",
+      "monetization": "免费体验 3 次 + 订阅制 (¥18/月 或 ¥98/年)",
+      "channel": "小红书 / 抖音 / TikTok 实测超市配料表排雷短视频",
+      "hook": "“原来无糖酸奶和火锅浓汤宝里藏着这3种升尿酸刺客！一拍秒现形”",
+      "tags": ["人群画像排雷", "300+成分词典", "菜单/配料扫描", "平替推荐"]
+    },
+    {
+      "id": "02-focus-brick",
+      "number": "02",
+      "track": "market-clones",
+      "name": "硬核断网锁 BrickLock",
+      "subtitle": "物理信物扫码解锁 + 多巴胺戒断恢复舱",
+      "icon": "🧱",
+      "accent": "#f59e0b",
+      "path": "../apps/02-focus-brick/index.html",
+      "benchmark": "Quittr ($500K+ MRR) / Brick / Opal",
+      "monetization": "硬付费墙免费试用 + 年度订阅 (¥128/年) 或实体 NFC 贴纸套装",
+      "channel": "TikTok / B站 / 小红书 考研考公自律挑战与戒熬夜打卡",
+      "hook": "“把解锁码贴在冰箱上后，我戒掉了凌晨两点躺床上刷手机的毛病”",
+      "tags": ["玄关二维码信物", "摩擦阻力解锁", "大脑恢复里程碑", "冲动急救SOS"]
+    },
+    {
+      "id": "03-swipe-clean",
+      "number": "03",
+      "track": "market-clones",
+      "name": "滑滑清相册 SwipePurge",
+      "subtitle": "探探式左滑删废片 + 端侧相似连拍/模糊照识别",
+      "icon": "🧹",
+      "accent": "#6366f1",
+      "path": "../apps/03-swipe-clean/index.html",
+      "benchmark": "SwipeWipe (工具榜常青爆款)",
+      "monetization": "按月解锁免费 50 张 + 一次性买断 (¥28) 或周卡引流",
+      "channel": "小红书 / Reels 解压清理手机内存前后对比视频",
+      "hook": "“零云端上传！像刷探探一样左滑删照片，10分钟清出 12GB 手机空间”",
+      "tags": ["纯本地dHash指纹", "左滑删右滑留", "模糊/连拍聚类", "释放空间战报"]
+    },
+    {
+      "id": "04-luban-screw",
+      "number": "04",
+      "track": "mini-games",
+      "name": "榫卯打螺丝 Screw Jam",
+      "subtitle": "多层刚体物理拆板 + 5孔极限卡位解谜",
+      "icon": "🔩",
+      "accent": "#ef4444",
+      "path": "../apps/04-luban-screw/index.html",
+      "benchmark": "微信《打螺丝》/ 海外 Screw Jam",
+      "monetization": "纯 IAA 激励视频（+1缓冲孔 / 敲碎木板 / 清空暂存槽）",
+      "channel": "微信小游戏裂变 + 抖音达人“最后一步死局”录屏切片推广",
+      "hook": "“第一关3秒过，第二关据说只有 1% 的理科生能不加孔通关！”",
+      "tags": ["2D刚体悬挂物理", "逆向可解关卡器", "50关渐进卡点", "ASMR金属木音"]
+    },
+    {
+      "id": "05-goose-market",
+      "number": "05",
+      "track": "mini-games",
+      "name": "抓大鹅·童年小卖部",
+      "subtitle": "立体杂物堆物理拨动翻找三消 + 省份战力榜",
+      "icon": "🪿",
+      "accent": "#ec4899",
+      "path": "../apps/05-goose-market/index.html",
+      "benchmark": "微信/抖音霸榜《抓大鹅》/ Goods Sort",
+      "monetization": "纯 IAA 激励视频（移出3格 / 自动凑对 / 颠锅重排 / 满血复活）",
+      "channel": "抖音直播连麦互动 + 微信群“为本省上分”分享助力",
+      "hook": "“在满筐童年零食里把压箱底的大白鹅揪出来！今天必须给本省加1分”",
+      "tags": ["多层遮挡拨动", "颠锅物理晃动", "30种怀旧图鉴", "省份战力排行"]
+    },
+    {
+      "id": "06-desk-backpack",
+      "number": "06",
+      "track": "mini-games",
+      "name": "工位背包保卫战",
+      "subtitle": "强迫症背包格子二合一整理 + 职场肉鸽自动割草",
+      "icon": "🎒",
+      "accent": "#8b5cf6",
+      "path": "../apps/06-desk-backpack/index.html",
+      "benchmark": "《花园特攻》/《背包乱斗》轻量化版",
+      "monetization": "IAA + 混合变现（看广告刷新神装商店 / 额外扩容格子 / 双倍结算）",
+      "channel": "B站 / 抖音 / TapTap 打工人玩梗短视频与高爽感弹幕切片",
+      "hook": "“把冰美式和机械键盘合成为Lv.5神装，一人守住工位怒怼漫天Bug怪！”",
+      "tags": ["异形网格收纳", "二合一升阶羁绊", "多波次弹幕割草", "肉鸽词条三选一"]
+    },
+    {
+      "id": "07-adhd-unfreeze",
+      "number": "07",
+      "track": "reddit-painpoints",
+      "name": "脑雾破冰 Unfreeze",
+      "subtitle": "ADHD 聊天式随手记秒拆微步骤 + 连环夺命提醒链",
+      "icon": "⚡",
+      "accent": "#06b6d4",
+      "path": "../apps/07-adhd-unfreeze/index.html",
+      "benchmark": "r/ADHD 常年高赞需求 + Goblin.tools 进化版",
+      "monetization": "无订阅反割韭菜定位：基础免费 + 一次性买断 Pro ($6.99 / ¥38)",
+      "channel": "Reddit (r/ADHD, r/ProductivityApps) + 小红书 ADHD 互助圈口碑冷启动",
+      "hook": "“专为‘滑掉闹钟就忘光、看到大任务就瘫痪’的大脑设计的破冰器”",
+      "tags": ["聊天流BrainDump", "5级辣椒度拆解", "渐进式连环闹钟", "视觉时间盲区盘"]
+    },
+    {
+      "id": "08-pawsync-meds",
+      "number": "08",
+      "track": "reddit-painpoints",
+      "name": "毛孩子喂药看板 PawSync",
+      "subtitle": "多宠家庭用药/驱虫防重喂协同看板与宠托交接卡",
+      "icon": "🐾",
+      "accent": "#f97316",
+      "path": "../apps/08-pawsync-meds/index.html",
+      "benchmark": "r/SomebodyMakeThis & r/cats 高赞求开发刚需",
+      "monetization": "单宠免费 + 多宠家庭终身买断 ($7.99 / ¥45)",
+      "channel": "Reddit (r/cats, r/dogs) / 小红书养宠生病护理经验帖自然种草",
+      "hook": "“再也不用每天在家庭群问‘早上到底喂没喂老二吃消炎药？’了”",
+      "tags": ["多宠防重喂看板", "复杂疗程排期", "余药库存预警", "一键生成宠托卡"]
+    },
+    {
+      "id": "09-lesson-ledger",
+      "number": "09",
+      "track": "reddit-painpoints",
+      "name": "消课印章本 PunchPass",
+      "subtitle": "独立私教/器乐老师课时台账、当面手写签字消课与凭证单",
+      "icon": "🎟️",
+      "accent": "#14b8a6",
+      "path": "../apps/09-lesson-ledger/index.html",
+      "benchmark": "r/AppIdeas 个体手艺人去中心化口袋台账",
+      "monetization": "5名学员内免费 + 专业版买断 (¥68) 无年费无抽成",
+      "channel": "小红书独立私教/钢琴吉他老师圈 + Reddit r/personaltraining",
+      "hook": "“下课让学员在手机上签个名盖个章，一键发核对卡，告别课时扯皮”",
+      "tags": ["仪式感盖章消课", "压感手写签字板", "低余量续费提醒", "一键导出对账单"]
+    }
+  ]
+}

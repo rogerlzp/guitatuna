@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Indie Matrix 9 v2.0 · 应用工厂总控演播中心 &amp; 9进2 赛马中台</title>
+  <link rel="stylesheet" href="./portal.css" />
+</head>
+<body>
+  <div class="portal-shell">
+    <!-- 左侧总控主工作台（三大顶层视角切换） -->
+    <main class="catalog-pane">
+      <header class="hero-header">
+        <div class="hero-top-row">
+          <div class="hero-kicker">INDIE APP FACTORY v2.0 · BENCHMARKING BENDING SPOONS &amp; 睿琪赛马中台</div>
+          <div class="cloud-status-pill" id="cloud-status-pill" title="云端遥测与实时房间底座连接状态">
+            <span class="status-dot"></span>
+            <span id="cloud-status-text">云端底座检测中...</span>
+          </div>
+        </div>
+
+        <h1>应用工厂总控演播中心 v2.0</h1>
+        <p class="hero-desc">
+          从 <strong>MVP 创意矩阵</strong> 全面进化至 <strong>工业化赛马投放完全体</strong>：内置统一遥测漏斗、A/B 定价实验舱、条码众包云库、6 位房间码多机云同步，同步交付 <strong>Android 系统级签名 APK</strong> 与 <strong>微信/抖音可提审小游戏原生工程</strong>。
+        </p>
+
+        <!-- 三大顶层视角切换导航 -->
+        <nav class="perspective-nav" id="perspective-nav" aria-label="总控中心顶层视角">
+          <button class="persp-tab active" type="button" data-view="studio">
+            <span class="persp-icon">📱</span>
+            <span class="persp-text">
+              <strong>9款产品演播厅</strong>
+              <small>v2.0 工业化完全体 · 真机联动</small>
+            </span>
+          </button>
+          <button class="persp-tab" type="button" data-view="bi">
+            <span class="persp-icon">📊</span>
+            <span class="persp-text">
+              <strong>老板漏斗 BI 与 9进2 赛马大盘</strong>
+              <small>AI 加冕 Top 2 · A/B 胜出 · 实时埋点流</small>
+            </span>
+          </button>
+          <button class="persp-tab" type="button" data-view="delivery">
+            <span class="persp-icon">📦</span>
+            <span class="persp-text">
+              <strong>原生 APK 与微信小游戏交付仓</strong>
+              <small>2 款签名 APK · 3 款微信包 · 免装云看板</small>
+            </span>
+          </button>
+        </nav>
+      </header>
+
+      <!-- ==================== 视角一：📱 9款产品演播厅（升级版） ==================== -->
+      <div id="view-studio" class="perspective-view active">
+        <div class="metrics-bar">
+          <div class="metric-chip">
+            <span class="metric-num">9 款 v2.0</span>
+            <span class="metric-label">工业化完全体独立产品</span>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-num">4 大云引擎</span>
+            <span class="metric-label">遥测BI / 条码库 / 云房间 / 战力榜</span>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-num">2 APK + 3 WX</span>
+            <span class="metric-label">原生系统权限包与小游戏提审包</span>
+          </div>
+          <div class="metric-chip">
+            <span class="metric-num">100% 双栖</span>
+            <span class="metric-label">HTTP 云联动 &amp; file:// 离线优雅降级</span>
+          </div>
+        </div>
+
+        <div class="filter-toolbar studio-filter-bar">
+          <div class="track-tabs" id="track-tabs">
+            <button class="tab-btn active" type="button" data-track="all">全部矩阵 (9)</button>
+            <button class="tab-btn" type="button" data-track="market-clones">🔥 应用市场爆款 (3)</button>
+            <button class="tab-btn" type="button" data-track="mini-games">🎮 超休闲小游戏 (3)</button>
+            <button class="tab-btn" type="button" data-track="reddit-painpoints">💬 Reddit 痛点刚需 (3)</button>
+          </div>
+          <input
+            type="search"
+            id="search-input"
+            class="search-box"
+            placeholder="搜索应用名、v2.0新特性、对标竞品、变现模型..."
+          />
+        </div>
+
+        <section id="tracks-container" class="tracks-container" aria-live="polite"></section>
+      </div>
+
+      <!-- ==================== 视角二：📊 老板漏斗 BI 与 9进2 赛马大盘 ==================== -->
+      <div id="view-bi" class="perspective-view" hidden>
+        <section class="bi-command-bar">
+          <div class="bi-command-info">
+            <div class="section-eyebrow">EXECUTIVE TELEMETRY &amp; HORSE-RACING ENGINE</div>
+            <h2>全矩阵漏斗归因与「9进2」赛马投流决策舱</h2>
+            <p>对标 Bending Spoons 自动化买量模型与 Voodoo <strong>D7 留存 15% 生死线</strong>，实时聚合 Onboarding 完成率、核心 Aha 达成率与 A/B 变现效率。</p>
+          </div>
+          <div class="bi-command-actions">
+            <button class="bi-action-btn refresh" id="btn-bi-refresh" type="button">
+              🔄 刷新实时埋点
+            </button>
+            <button class="bi-action-btn burst" id="btn-bi-burst" type="button">
+              ⚡ 模拟一波买量投放压测 (+50 激活)
+            </button>
+          </div>
+        </section>
+
+        <!-- 工厂全局核心指标卡 -->
+        <div class="bi-kpi-strip" id="bi-kpi-strip"></div>
+
+        <!-- 🏆 AI 赛马决策引擎自动加冕 Top 2 -->
+        <section class="bi-panel champions-panel">
+          <div class="panel-head">
+            <div>
+              <span class="panel-badge gold">🏆 AI HORSE-RACING VERDICT</span>
+              <h3>AI 赛马决策引擎自动加冕 ·「Top 2 建议重点投流冠军单品」</h3>
+            </div>
+            <span class="formula-hint">综合指数 horse_score = 融合 D1/D7 留存权重 + 核心 Aha 穿透 + 最优变现组转化效率</span>
+          </div>
+          <div class="champions-grid" id="bi-champions-grid"></div>
+        </section>
+
+        <!-- 全矩阵 9 款漏斗横向对比表 / 可视化进度条 -->
+        <section class="bi-panel funnel-panel">
+          <div class="panel-head">
+            <div>
+              <span class="panel-badge indigo">📈 FULL-MATRIX FUNNEL &amp; A/B MONETIZATION</span>
+              <h3>全矩阵 9 款转化漏斗横向对比 &amp; 定价实验胜出榜</h3>
+            </div>
+            <div class="bi-sort-group" id="bi-sort-group">
+              <button class="sort-chip active" type="button" data-sort="score">按赛马得分</button>
+              <button class="sort-chip" type="button" data-sort="installs">按激活规模</button>
+              <button class="sort-chip" type="button" data-sort="id">按产品编号</button>
+            </div>
+          </div>
+          <div class="funnel-legend">
+            <span><i class="dot green"></i> D7 ≥ 15% 跨过 Voodoo 投流生死线</span>
+            <span><i class="dot red"></i> D7 &lt; 15% 跌破生死线需改留存</span>
+            <span><i class="dot blue"></i> A组：3天免费试用转年卡</span>
+            <span><i class="dot purple"></i> B组：反订阅疲劳终身买断</span>
+          </div>
+          <div class="funnel-table-wrap" id="bi-funnel-table-wrap"></div>
+        </section>
+
+        <!-- 实时埋点事件流监控台 (Live Event Stream) -->
+        <section class="bi-panel stream-panel">
+          <div class="panel-head">
+            <div class="stream-title-row">
+              <span class="live-pulse"></span>
+              <div>
+                <span class="panel-badge emerald">📡 LIVE TELEMETRY STREAM</span>
+                <h3>实时埋点事件流监控台（右侧 iPhone 真机交互实时上屏）</h3>
+              </div>
+            </div>
+            <div class="stream-actions">
+              <button class="mini-probe-btn" id="btn-probe-event" type="button" title="模拟当前右侧真机运行中的应用上报一次核心 Aha 埋点">
+                🎯 上报当前真机 Aha 埋点
+              </button>
+              <span class="stream-meta" id="bi-stream-meta">最近 25 条实时流水</span>
+            </div>
+          </div>
+          <div class="event-stream-box" id="bi-event-stream" aria-live="polite"></div>
+        </section>
+      </div>
+
+      <!-- ==================== 视角三：📦 原生 APK 与微信小游戏交付仓 ==================== -->
+      <div id="view-delivery" class="perspective-view" hidden>
+        <!-- 模块 1：Android 原生签名安装包 -->
+        <section class="delivery-section">
+          <div class="delivery-head">
+            <span class="panel-badge amber">🤖 ANDROID NATIVE RELEASE APKS · V2 签名正式包</span>
+            <h2>Android 系统底层权限原生签名安装包（2 款）</h2>
+            <p>突破纯 Web 沙盒边界，针对必须调用操作系统敏感权限的两款工具单品，已完成原生 Android 工程打包与 Release 签名交付。</p>
+          </div>
+
+          <div class="delivery-grid two-col">
+            <!-- APK 1: SwipePurge -->
+            <article class="delivery-card apk-card" style="--deliv-accent: #6366f1">
+              <div class="deliv-card-top">
+                <div class="deliv-icon">🧹</div>
+                <div class="deliv-title-wrap">
+                  <span class="deliv-tag">NO.03 · Android API 34 Release Signed</span>
+                  <h3>SwipePurge-Native-v2.0.0-release.apk</h3>
+                  <p>滑滑清相册 · 真机相册扫描与物理级空间清理原生客户端</p>
+                </div>
+              </div>
+
+              <ul class="perm-list">
+                <li><strong>MediaStore 真机相册直连：</strong>已打通 <code>READ_MEDIA_IMAGES</code> / <code>READ_EXTERNAL_STORAGE</code> 权限，毫秒级检索本机真实相册大图、截图与连拍簇。</li>
+                <li><strong>系统级物理删除授权：</strong>接入 <code>MediaStore.createDeleteRequest</code> 原生回收站/物理删除确认流，真实释放手机闪存空间而非前端模拟。</li>
+                <li><strong>零云端隐私承诺：</strong>全量端侧感知哈希比对，零网络上传权限开销，安装包精简极速启动。</li>
+              </ul>
+
+              <div class="cmd-box">
+                <div class="cmd-label">ADB 真机一键覆盖安装命令：</div>
+                <div class="cmd-row">
+                  <code id="cmd-apk-swipe">adb install -r releases/SwipePurge-Native-v2.0.0-release.apk</code>
+                  <button class="copy-chip" type="button" data-copy-text="adb install -r releases/SwipePurge-Native-v2.0.0-release.apk">📋 复制命令</button>
+                </div>
+              </div>
+
+              <div class="deliv-actions">
+                <a class="btn-deliv-primary" href="../releases/SwipePurge-Native-v2.0.0-release.apk" download="SwipePurge-Native-v2.0.0-release.apk">
+                  ⬇ 直接下载签名 APK
+                </a>
+                <button class="btn-deliv-ghost" type="button" data-preview-app="03-swipe-clean">
+                  📱 右侧真机预览 H5 版
+                </button>
+              </div>
+            </article>
+
+            <!-- APK 2: BrickLock -->
+            <article class="delivery-card apk-card" style="--deliv-accent: #f59e0b">
+              <div class="deliv-card-top">
+                <div class="deliv-icon">🧱</div>
+                <div class="deliv-title-wrap">
+                  <span class="deliv-tag">NO.02 · Android System-Level Blocker Signed</span>
+                  <h3>BrickLock-Native-v2.0.0-release.apk</h3>
+                  <p>硬核断网锁 · 系统底层应用拦截 + NFC 硬件信物一碰解锁</p>
+                </div>
+              </div>
+
+              <ul class="perm-list">
+                <li><strong>真实应用前台拦截锁死：</strong>已打通 <code>UsageStatsManager</code> 前台包名实时嗅探 + <code>AccessibilityService</code> 无障碍全局拦截罩，抖音/小红书一打开秒弹戒断锁屏。</li>
+                <li><strong>NFC 硬件标签一碰解锁：</strong>集成 <code>NfcAdapter</code> NDEF 物理标签读写校验，必须走到客厅冰箱/玄关触碰实体贴纸方可解除专注锁。</li>
+                <li><strong>Android 桌面小组件：</strong>内置 <code>AppWidgetProvider</code> 桌面常驻组件，实时展示今日专注时长与多巴胺恢复里程碑。</li>
+              </ul>
+
+              <div class="cmd-box">
+                <div class="cmd-label">ADB 真机一键覆盖安装命令：</div>
+                <div class="cmd-row">
+                  <code id="cmd-apk-brick">adb install -r releases/BrickLock-Native-v2.0.0-release.apk</code>
+                  <button class="copy-chip" type="button" data-copy-text="adb install -r releases/BrickLock-Native-v2.0.0-release.apk">📋 复制命令</button>
+                </div>
+              </div>
+
+              <div class="deliv-actions">
+                <a class="btn-deliv-primary amber" href="../releases/BrickLock-Native-v2.0.0-release.apk" download="BrickLock-Native-v2.0.0-release.apk">
+                  ⬇ 直接下载签名 APK
+                </a>
+                <button class="btn-deliv-ghost" type="button" data-preview-app="02-focus-brick">
+                  📱 右侧真机预览 H5 版
+                </button>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- 模块 2：微信/抖音小游戏原生可提审工程 -->
+        <section class="delivery-section">
+          <div class="delivery-head">
+            <span class="panel-badge emerald">🎮 WECHAT &amp; DOUYIN MINIGAME PACKAGES</span>
+            <h2>微信 / 抖音小游戏原生可提审工程（3 款）</h2>
+            <p>脱离 DOM/HTML 依赖，基于小游戏原生 <code>game.js</code> + <code>game.json</code> + Canvas 2D 渲染管线重构，并补齐商业化长线留存局外养成系统。</p>
+          </div>
+
+          <div class="delivery-grid three-col">
+            <!-- WX 1 -->
+            <article class="delivery-card wx-card" style="--deliv-accent: #ef4444">
+              <div class="wx-card-header">
+                <span class="wx-icon">🔩</span>
+                <div>
+                  <span class="wx-dir-pill">wechat-minigames/04-luban-screw-wx</span>
+                  <h3>榫卯打螺丝 · 鲁班工坊版</h3>
+                </div>
+              </div>
+              <p class="wx-desc">
+                保留多层刚体物理悬挂拆板 + 5 孔卡位核心爽感，新增<strong>「鲁班古建工坊局外养成」</strong>：通关掉落紫檀/楠木构件，逐步修缮飞檐亭台、解锁国风螺母皮肤，大幅拉升 D7 长线留存。
+              </p>
+              <div class="cmd-box compact">
+                <div class="cmd-label">微信开发者工具导入目录：</div>
+                <div class="cmd-row">
+                  <code>wechat-minigames/04-luban-screw-wx</code>
+                  <button class="copy-chip" type="button" data-copy-text="/Users/zhengpingli/work/guitatuna/indie-matrix-9/wechat-minigames/04-luban-screw-wx">📋 复制绝对路径</button>
+                </div>
+              </div>
+              <button class="btn-deliv-ghost full-w" type="button" data-preview-app="04-luban-screw">📱 在右侧模拟器试玩核心玩法</button>
+            </article>
+
+            <!-- WX 2 -->
+            <article class="delivery-card wx-card" style="--deliv-accent: #ec4899">
+              <div class="wx-card-header">
+                <span class="wx-icon">🪿</span>
+                <div>
+                  <span class="wx-dir-pill">wechat-minigames/05-goose-market-wx</span>
+                  <h3>抓大鹅 · 童年小卖部经营版</h3>
+                </div>
+              </div>
+              <p class="wx-desc">
+                立体杂物堆物理拨动三消 + 颠锅晃动，新增<strong>「小卖部进货经营」</strong>与<strong>「微信群战力分享卡」</strong>：调用 <code>wx.shareAppMessage</code> 动态生成本省荣耀海报，驱动社群裂变上分。
+              </p>
+              <div class="cmd-box compact">
+                <div class="cmd-label">微信开发者工具导入目录：</div>
+                <div class="cmd-row">
+                  <code>wechat-minigames/05-goose-market-wx</code>
+                  <button class="copy-chip" type="button" data-copy-text="/Users/zhengpingli/work/guitatuna/indie-matrix-9/wechat-minigames/05-goose-market-wx">📋 复制绝对路径</button>
+                </div>
+              </div>
+              <button class="btn-deliv-ghost full-w" type="button" data-preview-app="05-goose-market">📱 在右侧模拟器试玩核心玩法</button>
+            </article>
+
+            <!-- WX 3 -->
+            <article class="delivery-card wx-card" style="--deliv-accent: #8b5cf6">
+              <div class="wx-card-header">
+                <span class="wx-icon">🎒</span>
+                <div>
+                  <span class="wx-dir-pill">wechat-minigames/06-desk-backpack-wx</span>
+                  <h3>工位背包保卫战 · 晋升天赋版</h3>
+                </div>
+              </div>
+              <p class="wx-desc">
+                强迫症异形背包二合一合成 + 肉鸽弹幕割草，新增<strong>「职级晋升天赋树」</strong>：局外消耗加班津贴从 P4 实习生一路晋升至合伙人，永久强化初始格子与暴击词条倍率。
+              </p>
+              <div class="cmd-box compact">
+                <div class="cmd-label">微信开发者工具导入目录：</div>
+                <div class="cmd-row">
+                  <code>wechat-minigames/06-desk-backpack-wx</code>
+                  <button class="copy-chip" type="button" data-copy-text="/Users/zhengpingli/work/guitatuna/indie-matrix-9/wechat-minigames/06-desk-backpack-wx">📋 复制绝对路径</button>
+                </div>
+              </div>
+              <button class="btn-deliv-ghost full-w" type="button" data-preview-app="06-desk-backpack">📱 在右侧模拟器试玩核心玩法</button>
+            </article>
+          </div>
+
+          <!-- 微信开发者工具导入 & 流量主激励视频替换指引 -->
+          <div class="wx-guide-banner">
+            <div class="wx-guide-col">
+              <h4>🛠 微信开发者工具一键导入提审步骤</h4>
+              <ol>
+                <li>打开<strong>微信开发者工具</strong>（或抖音开发者工具），选择<strong>「小游戏 -> 导入项目」</strong>。</li>
+                <li>点击上方任意卡片<strong>「📋 复制绝对路径」</strong>粘贴至项目目录，AppID 可先选「测试号」直跑真机预览，提审时替换为认证小游戏主体 AppID。</li>
+                <li>工程已预配置 <code>game.json</code> 竖屏锁定与分包规范，零外部 npm 包依赖，可直接点击右上角「上传」提交微信审核。</li>
+              </ol>
+            </div>
+            <div class="wx-guide-col code-col">
+              <div class="code-head">
+                <h4>💰 <code>wx.createRewardedVideoAd</code> 流量主变现替换指引</h4>
+                <button class="copy-chip" id="btn-copy-wx-ad" type="button">📋 复制接入模板</button>
+              </div>
+              <p class="code-sub">累计独立访客满 1000 UV 开通流量主后，新建激励视频广告位并将工程内 <code>AD_UNIT_ID</code> 替换为真实单元 ID 即可闭环变现：</p>
+              <pre class="code-snippet" id="wx-ad-snippet">const videoAd = wx.createRewardedVideoAd({ adUnitId: 'adunit-替换为流量主真实ID' });
+videoAd.onError((err) =&gt; console.warn('激励广告拉取降级:', err));
+videoAd.onClose((res) =&gt; {
+  if (res &amp;&amp; res.isEnded) {
+    grantReviveOrSlotReward(); // 发放复活 / +1缓冲孔 / 背包扩容奖励
+  }
+});</pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- 模块 3：云端免安装协同页面快捷入口 -->
+        <section class="delivery-section">
+          <div class="delivery-head">
+            <span class="panel-badge cyan">☁️ ZERO-INSTALL CLOUD COLLABORATION H5</span>
+            <h2>云端免安装协同页面快捷入口（<code>pass.html</code> 实时云看板）</h2>
+            <p>针对「多宠家庭/宠托师协助喂药」与「教培学员家长核对课时」两大天然跨端协同场景，接收方<strong>无需下载安装 App</strong>，点开链接即可每 5 秒同步最新云端状态。</p>
+          </div>
+
+          <div class="delivery-grid two-col">
+            <!-- DEMO88 -->
+            <article class="delivery-card pass-card" style="--deliv-accent: #f97316">
+              <div class="deliv-card-top">
+                <div class="deliv-icon">🐾</div>
+                <div class="deliv-title-wrap">
+                  <span class="deliv-tag">ROOM CODE: DEMO88 · 08-pawsync-meds</span>
+                  <h3>示例多宠家庭实时喂药云看板</h3>
+                  <p>展示「橘座与煤球的温馨小家」今日喂药流水，支持宠托师/家人在网页端直接一键协助打卡并回写云端 SQLite！</p>
+                </div>
+              </div>
+              <div class="deliv-actions">
+                <a class="btn-deliv-primary orange" href="./pass.html?code=DEMO88" target="_blank" rel="noopener">
+                  ↗ 打开家庭喂药实时看板 (DEMO88)
+                </a>
+                <button class="btn-deliv-ghost" type="button" data-preview-pass="./pass.html?code=DEMO88" data-pass-title="🐾 家庭喂药云看板 (DEMO88)">
+                  📱 右侧模拟器内预览
+                </button>
+              </div>
+            </article>
+
+            <!-- PASS88 -->
+            <article class="delivery-card pass-card" style="--deliv-accent: #14b8a6">
+              <div class="deliv-card-top">
+                <div class="deliv-icon">🎟️</div>
+                <div class="deliv-title-wrap">
+                  <span class="deliv-tag">ROOM CODE: PASS88 · 09-lesson-ledger</span>
+                  <h3>示例学员专属消课实时核对卡</h3>
+                  <p>展示「弦音指弹木吉他工作室 · 林知夏」总课时/已消/剩余大字看板、随堂评语签字流水与防伪印章凭证。</p>
+                </div>
+              </div>
+              <div class="deliv-actions">
+                <a class="btn-deliv-primary teal" href="./pass.html?code=PASS88" target="_blank" rel="noopener">
+                  ↗ 打开学员消课核对卡 (PASS88)
+                </a>
+                <button class="btn-deliv-ghost" type="button" data-preview-pass="./pass.html?code=PASS88" data-pass-title="🎟️ 学员消课核对卡 (PASS88)">
+                  📱 右侧模拟器内预览
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <!-- 自定义 6 位房间码直达栏 -->
+          <div class="custom-room-launcher">
+            <div class="launcher-label">
+              <strong>🔑 输入任意 6 位云同步房间码直达核对页：</strong>
+              <span>在右侧 08 喂药看板或 09 消课印章本中生成的任意房间号均可在此秒开验证</span>
+            </div>
+            <form class="launcher-form" id="custom-room-form">
+              <input
+                type="text"
+                id="custom-room-input"
+                maxlength="12"
+                placeholder="例如：DEMO88 / PASS88"
+                autocomplete="off"
+              />
+              <button class="btn-deliv-primary" type="submit">↗ 打开云端核对页</button>
+            </form>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- 右侧常驻 iPhone 真机模拟器与商业拆解舱 -->
+    <aside class="simulator-pane" id="simulator-pane">
+      <div class="sim-topbar">
+        <div class="sim-active-title">
+          <span class="sim-icon" id="sim-app-icon">🥗</span>
+          <div class="sim-title-meta">
+            <strong id="sim-app-name">加载中...</strong>
+            <small id="sim-app-sub">选择任意应用开始真机交互</small>
+          </div>
+          <span class="sim-v2-pill" id="sim-v2-pill">v2.0 真机舱</span>
+        </div>
+        <div class="sim-controls">
+          <button class="icon-btn" id="btn-prev" type="button" title="上一款">◀</button>
+          <button class="icon-btn" id="btn-next" type="button" title="下一款">▶</button>
+          <button class="icon-btn" id="btn-reload" type="button" title="重新加载当前应用">↻</button>
+          <button class="icon-btn" id="btn-viewport" type="button" title="切换屏幕比例">📱 标准</button>
+          <button class="icon-btn accent" id="btn-strategy" type="button" title="展开/收起商业变现拆解卡">💡 商业卡</button>
+          <a class="icon-btn primary-link" id="btn-open-new" href="#" target="_blank" rel="noopener">↗ 独立全屏</a>
+        </div>
+      </div>
+
+      <!-- 商业拆解抽屉 -->
+      <div class="strategy-drawer collapsed" id="strategy-drawer">
+        <div class="strategy-grid">
+          <div class="strategy-item">
+            <span class="s-label">对标标杆 / 需求来源</span>
+            <span class="s-val" id="strat-benchmark">—</span>
+          </div>
+          <div class="strategy-item">
+            <span class="s-label">变现与 A/B 定价模型</span>
+            <span class="s-val" id="strat-monetization">—</span>
+          </div>
+          <div class="strategy-item">
+            <span class="s-label">核心冷启动渠道</span>
+            <span class="s-val" id="strat-channel">—</span>
+          </div>
+          <div class="strategy-item">
+            <span class="s-label">v2.0 工业化新增核武器</span>
+            <span class="s-val highlight" id="strat-v2-upgrade">—</span>
+          </div>
+          <div class="strategy-item full">
+            <span class="s-label">爆款短视频 / 社区发帖黄金钩子（点击复制）</span>
+            <button class="hook-copy-btn" id="strat-hook" type="button" title="点击复制钩子文案">—</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 手机真机外壳 -->
+      <div class="phone-stage" id="phone-stage">
+        <div class="phone-bezel" id="phone-bezel">
+          <div class="phone-notch">
+            <span class="notch-speaker"></span>
+            <span class="notch-cam"></span>
+          </div>
+          <iframe
+            id="sim-iframe"
+            title="应用真机预览"
+            src="about:blank"
+            allow="microphone; camera; clipboard-write; vibrate"
+          ></iframe>
+          <div class="phone-home-bar"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 移动端悬浮打开模拟器按钮 -->
+  <button class="mobile-sim-fab" id="mobile-sim-fab" type="button">📱 查看预览舱</button>
+
+  <!-- 全局轻提示 Toast -->
+  <div class="portal-toast" id="portal-toast" role="status" aria-live="polite"></div>
+
+  <script src="./portal.js"></script>
+</body>
+</html>

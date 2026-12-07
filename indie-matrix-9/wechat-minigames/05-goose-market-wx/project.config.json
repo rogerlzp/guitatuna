@@ -1,0 +1,21 @@
+{
+  "description": "05 抓大鹅·童年小卖部 — 微信/抖音原生小游戏工程（零外部依赖直出）",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": false,
+    "minified": true,
+    "newFeature": true,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
+  },
+  "compileType": "game",
+  "libVersion": "3.3.4",
+  "appid": "touristappid",
+  "projectname": "05-goose-market-wx",
+  "condition": {}
+}

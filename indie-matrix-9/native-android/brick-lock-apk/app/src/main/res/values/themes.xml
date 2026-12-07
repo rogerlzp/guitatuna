@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.BrickLock" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#090A0D</item>
+        <item name="android:navigationBarColor">#0D0F14</item>
+        <item name="android:windowBackground">#090A0D</item>
+    </style>
+</resources>

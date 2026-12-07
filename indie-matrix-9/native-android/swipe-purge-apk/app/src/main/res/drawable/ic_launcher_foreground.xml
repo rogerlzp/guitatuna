@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left tilted rose purge card -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-12">
+        <path
+            android:pathData="M30,28 L60,28 A6,6 0 0,1 66,34 L66,72 A6,6 0 0,1 60,78 L30,78 A6,6 0 0,1 24,72 L24,34 A6,6 0 0,1 30,28 Z"
+            android:fillAlpha="0.85">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="24"
+                    android:startY="28"
+                    android:endX="66"
+                    android:endY="78"
+                    android:type="linear">
+                    <item android:offset="0.0" android:color="#FB7185" />
+                    <item android:offset="1.0" android:color="#E11D48" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+    <!-- Front electric violet keep/AI card -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="5">
+        <path
+            android:strokeWidth="2.2"
+            android:strokeColor="#C4B5FD"
+            android:pathData="M44,26 L76,26 A7,7 0 0,1 83,33 L83,73 A7,7 0 0,1 76,80 L44,80 A7,7 0 0,1 37,73 L37,33 A7,7 0 0,1 44,26 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="37"
+                    android:startY="26"
+                    android:endX="83"
+                    android:endY="80"
+                    android:type="linear">
+                    <item android:offset="0.0" android:color="#A855F7" />
+                    <item android:offset="1.0" android:color="#4F46E5" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <!-- Lightning sparkle check -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M62,38 L51,54 L59,54 L56,68 L69,50 L60,50 Z" />
+    </group>
+</vector>

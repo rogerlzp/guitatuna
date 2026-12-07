@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>工位背包保卫战 Desk Backpack Merge</title>
+  <link rel="stylesheet" href="../../sdk/matrix-factory-sdk.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- 顶部 42% 实时职场割草战场 -->
+    <section id="battle-section" aria-label="工位防线战场">
+      <canvas id="battle-canvas"></canvas>
+
+      <!-- 战场顶部 HUD -->
+      <div class="battle-hud-top">
+        <div class="hud-left">
+          <div class="wave-badge" id="wave-badge">第 1/10 波</div>
+          <button class="rank-hud-pill" id="rank-hud-btn" type="button" title="点击打开职级晋升与盲盒养成舱">
+            🌱 实习生
+          </button>
+          <div class="enemy-counter" id="enemy-counter">👾 待命</div>
+        </div>
+        <div class="hud-right">
+          <div class="gold-pill" id="gold-pill" title="当前局内加班经费">
+            <span class="coin-ico">💰</span>
+            <span id="gold-val">40</span>
+          </div>
+          <button class="icon-btn speed-btn" id="speed-btn" type="button" title="战斗倍速">1x</button>
+          <button class="icon-btn trophy-btn" id="leaderboard-hud-btn" type="button" title="全服最高坚守波次排行榜">🏆</button>
+          <button class="icon-btn" id="codex-btn" type="button" title="神装与羁绊图鉴">📘</button>
+          <button class="icon-btn" id="sound-btn" type="button" title="音效开关">🔊</button>
+        </div>
+      </div>
+
+      <!-- 局外绩效期权券与摸鱼钻石快捷胶囊栏 -->
+      <div class="meta-currency-strip" id="meta-currency-strip" title="点击进入职级晋升与茶水间盲盒">
+        <span class="mc-chip">📄 期权券 <strong id="hud-voucher-val">35</strong></span>
+        <span class="mc-sep">·</span>
+        <span class="mc-chip diamond">💎 钻石 <strong id="hud-diamond-val">600</strong></span>
+        <span class="mc-sep">·</span>
+        <span class="mc-chip power">⚡ 战力 <strong id="hud-power-val">100</strong></span>
+      </div>
+
+      <!-- Boss 血条与警报 -->
+      <div class="boss-bar-wrap hidden" id="boss-bar-wrap">
+        <div class="boss-title" id="boss-title">👹 周五晚八点紧急需求王</div>
+        <div class="boss-hp-track">
+          <div class="boss-hp-fill" id="boss-hp-fill"></div>
+        </div>
+      </div>
+
+      <!-- 波次横幅提示 -->
+      <div class="battle-banner hidden" id="battle-banner"></div>
+
+      <!-- 工位防线 SAN 值与护盾条 -->
+      <div class="desk-defense-bar">
+        <div class="hp-label">
+          <span>🖥️ 工位防线</span>
+          <span id="hp-text">100 / 100</span>
+        </div>
+        <div class="hp-track">
+          <div class="hp-fill" id="hp-fill"></div>
+          <div class="shield-fill" id="shield-fill"></div>
+        </div>
+        <div class="shield-pill" id="shield-pill">🛡️ 0</div>
+      </div>
+    </section>
+
+    <!-- 下半屏 58% 工位背包网格与备战商店 -->
+    <section id="backpack-section" aria-label="工位背包收纳与商店">
+      <!-- 背包顶栏：格子数 + 扩容拼图块 + IAA扩容 + 智能理包 -->
+      <div class="grid-toolbar">
+        <div class="grid-status-group">
+          <span class="grid-title">🎒 工位格 <strong id="slot-count">9/25</strong></span>
+          <button class="expand-token-pill hidden" id="expand-token-btn" type="button" title="点击任意发光灰格或点此一键扩容">
+            🧩 扩容块 ×<span id="expand-token-val">0</span>
+          </button>
+        </div>
+        <div class="grid-actions-group">
+          <button class="mini-action-btn meta-accent" id="open-meta-btn" type="button">
+            💼 晋升&amp;盲盒<span class="red-dot hidden" id="meta-red-dot"></span>
+          </button>
+          <button class="mini-action-btn ad-accent" id="ad-expand-btn" type="button">
+            🎁 扩容2格
+          </button>
+          <button class="mini-action-btn hint-accent" id="smart-hint-btn" type="button">
+            💡 理包
+          </button>
+        </div>
+      </div>
+
+      <!-- 中部核心工作台：左侧/居中 5x5 背包网格 + 右侧 选中装备属性/旋转/回收箱 -->
+      <div class="workspace-row">
+        <div class="grid-stage" id="grid-stage">
+          <div class="backpack-grid" id="backpack-grid">
+            <!-- 25 个底层格子由 JS 渲染 -->
+          </div>
+          <div class="items-layer" id="items-layer">
+            <!-- 已放置的异形神装多联骨牌由 JS 渲染 -->
+          </div>
+          <div class="preview-layer" id="preview-layer">
+            <!-- 拖拽放置/合成预览与羁绊范围高亮 -->
+          </div>
+        </div>
+
+        <!-- 右侧辅助栏：装备详情/旋转 + 回收折算区 -->
+        <div class="side-panel">
+          <div class="inspector-card" id="inspector-card">
+            <div class="insp-header" id="insp-name">👆 点击/拖拽神装</div>
+            <div class="insp-desc" id="insp-desc">同种同阶拖到一起二合一升阶；点击异形装备可 90° 旋转！</div>
+            <div class="insp-buffs" id="insp-buffs"></div>
+            <button class="rotate-btn hidden" id="rotate-selected-btn" type="button">↻ 旋转 90°</button>
+          </div>
+
+          <div class="recycle-zone" id="recycle-zone">
+            <div class="recycle-ico">♻️</div>
+            <div class="recycle-text" id="recycle-text">拖入回收<br /><span>折算金币</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 底部 3 槽位备战商店 -->
+      <div class="shop-container" id="shop-container">
+        <div class="shop-slots" id="shop-slots">
+          <!-- 3 个商店装备槽位由 JS 生成 -->
+        </div>
+      </div>
+
+      <!-- 底部主控按钮栏：刷新商店 + 必出史诗IAA + 开始迎战 -->
+      <div class="bottom-controls">
+        <button class="ctrl-btn refresh-btn" id="refresh-shop-btn" type="button">
+          <span class="btn-main">🔄 刷新</span>
+          <span class="btn-sub" id="refresh-cost-text">💰5</span>
+        </button>
+        <button class="ctrl-btn epic-ad-btn" id="ad-epic-shop-btn" type="button">
+          <span class="btn-main">🎬 必出史诗</span>
+          <span class="btn-sub">免费领神装</span>
+        </button>
+        <button class="ctrl-btn start-wave-btn" id="start-wave-btn" type="button">
+          <span class="btn-main" id="start-wave-label">⚔️ 开始本波迎战</span>
+          <span class="btn-sub" id="start-wave-sub">第 1 波 · 1x 倍速</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 拖拽中的悬浮幽灵层 -->
+    <div id="drag-ghost" class="drag-ghost hidden"></div>
+
+    <!-- 顶部轻提示 Toast -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- 弹窗 1：肉鸽词条三选一 -->
+    <div class="modal-backdrop hidden" id="perk-modal">
+      <div class="modal-card perk-modal-card">
+        <div class="modal-badge">✨ 职场进化 · 肉鸽词条三选一</div>
+        <h2 class="modal-title">选择一项部门特批 Buff</h2>
+        <p class="modal-subtitle">加成永久生效，可与工位背包羁绊叠加！</p>
+        <div class="perk-list" id="perk-list"></div>
+      </div>
+    </div>
+
+    <!-- 弹窗 2：3 秒模拟激励视频广告（IAA 变现闭环） -->
+    <div class="modal-backdrop hidden" id="ad-modal">
+      <div class="modal-card ad-modal-card">
+        <div class="ad-top-bar">
+          <span class="ad-tag">📺 职场赞助商激励广告</span>
+          <span class="ad-timer-pill" id="ad-timer-pill">3s 后发奖</span>
+        </div>
+        <div class="ad-screen">
+          <div class="ad-visual" id="ad-visual-icon">🪑</div>
+          <div class="ad-slogan" id="ad-slogan">「护腰人体工学椅 Pro」久坐加班不腰酸！</div>
+          <div class="ad-reward-preview" id="ad-reward-preview">即将解锁奖励：🎁 免费扩容 2 格</div>
+          <div class="ad-progress-track">
+            <div class="ad-progress-fill" id="ad-progress-fill"></div>
+          </div>
+        </div>
+        <div class="ad-footer">
+          <button class="ctrl-btn ad-claim-btn" id="ad-claim-btn" type="button" disabled>
+            ⏳ 正在播放赞助短片 (3s)...
+          </button>
+          <button class="text-close-btn" id="ad-cancel-btn" type="button">放弃奖励</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 弹窗 3：战败复活 / 结算弹窗 -->
+    <div class="modal-backdrop hidden" id="gameover-modal">
+      <div class="modal-card">
+        <div class="modal-badge danger-badge">🚨 工位防线失守！</div>
+        <h2 class="modal-title">需求堆满桌面，SAN值归零</h2>
+        <p class="modal-subtitle" id="gameover-desc">你在第 1 波被临时需求淹没了工位…</p>
+        <div class="settlement-meta-box" id="gameover-meta-box">
+          🎁 本局打卡补贴已入账：<strong>📄 绩效期权券 +8 · 💎 摸鱼钻石 +15</strong>
+        </div>
+        <div class="modal-btn-stack">
+          <button class="ctrl-btn revive-ad-btn" id="ad-revive-btn" type="button">
+            ⚡ 满血复活并全屏清怪一次 (3秒广告)
+          </button>
+          <button class="ctrl-btn meta-jump-btn" id="gameover-meta-btn" type="button">
+            💼 去职级晋升 / 抽盲盒神装变强再战
+          </button>
+          <button class="ctrl-btn secondary-btn" id="restart-btn" type="button">
+            🔄 整理心情，重新开局
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 弹窗 4：第 10 波通关庆典 + 无尽模式入口 -->
+    <div class="modal-backdrop hidden" id="victory-modal">
+      <div class="modal-card">
+        <div class="modal-badge gold-badge">🏆 准点下班传奇！</div>
+        <h2 class="modal-title">成功击退第 10 波周五需求王！</h2>
+        <p class="modal-subtitle" id="victory-desc">你的强迫症工位固若金汤！是否挑战无尽加班狂潮？</p>
+        <div class="settlement-meta-box gold" id="victory-meta-box">
+          🎊 章节通关大奖：<strong>📄 绩效期权券 +80 · 💎 摸鱼钻石 +180</strong>
+        </div>
+        <div class="modal-btn-stack">
+          <button class="ctrl-btn start-wave-btn" id="endless-btn" type="button">
+            🔥 进入无尽模式（第 11 波+ 极限割草）
+          </button>
+          <button class="ctrl-btn meta-jump-btn" id="victory-meta-btn" type="button">
+            🎁 立即去茶水间十连抽 &amp; 晋升职级
+          </button>
+          <button class="ctrl-btn secondary-btn" id="victory-restart-btn" type="button">
+            🔄 重新开局体验新流派
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 弹窗 5：8 大打工人神装与羁绊图鉴 -->
+    <div class="modal-backdrop hidden" id="codex-modal">
+      <div class="modal-card codex-modal-card">
+        <div class="codex-header">
+          <h2 class="modal-title">📘 打工人神装与羁绊手册</h2>
+          <button class="icon-btn" id="codex-close-btn" type="button">✕</button>
+        </div>
+        <div class="codex-tips">
+          <span>✨ 同种同阶拖到一起 <strong>二合一升阶</strong> (Lv.1→Lv.5 传说金)</span>
+          <span>↻ 点击异形神装 (背包或商店内) <strong>90° 旋转</strong></span>
+        </div>
+        <div class="codex-grid" id="codex-grid"></div>
+        <div class="codex-footer">
+          <span id="best-record-text">最高纪录：第 1 波</span>
+          <button class="mini-action-btn danger-outline" id="hard-reset-btn" type="button">重置本局</button>
+        </div>
+      </div>
+    </div>
+    <!-- 弹窗 6：海彼式「💼 职级晋升 & 🎁 茶水间盲盒养成舱 & 🏆 全服坚守排行榜」 -->
+    <div class="modal-backdrop hidden" id="meta-modal">
+      <div class="modal-card meta-modal-card">
+        <div class="meta-header">
+          <div>
+            <h2 class="modal-title">💼 职级晋升 &amp; 盲盒养成舱</h2>
+            <p class="meta-sub-hint">局外养成永久加成局内割草伤害与开局资源！</p>
+          </div>
+          <button class="icon-btn" id="meta-close-btn" type="button">✕</button>
+        </div>
+
+        <div class="meta-wallet-bar">
+          <div class="wallet-pill voucher">📄 期权券 <strong id="meta-voucher-val">35</strong></div>
+          <div class="wallet-pill diamond">💎 摸鱼钻 <strong id="meta-diamond-val">600</strong></div>
+          <div class="wallet-pill power">⚡ 总战力 <strong id="meta-power-val">100</strong></div>
+        </div>
+
+        <div class="meta-tabs" id="meta-tabs">
+          <button class="meta-tab active" data-tab="talent" type="button">💼 职级天赋</button>
+          <button class="meta-tab" data-tab="gacha" type="button">🎁 茶水间盲盒</button>
+          <button class="meta-tab" data-tab="leaderboard" type="button">🏆 全服排行</button>
+        </div>
+
+        <!-- 面板 1：打工人职级晋升路线 + 6 大永久天赋 -->
+        <div class="meta-pane" id="meta-pane-talent">
+          <div class="rank-roadmap-card">
+            <div class="rank-stepper" id="rank-stepper"></div>
+            <div class="rank-status-row">
+              <span id="rank-cur-label">当前职级：🌱 实习生（全局伤害 +0%）</span>
+              <span id="rank-next-label">再升 3 级天赋晋升【专员】</span>
+            </div>
+            <div class="rank-prog-track">
+              <div class="rank-prog-fill" id="rank-prog-fill"></div>
+            </div>
+          </div>
+          <div class="talent-list" id="talent-list"></div>
+        </div>
+
+        <!-- 面板 2：茶水间装备盲盒抽卡 + 8大神装碎片专精 -->
+        <div class="meta-pane hidden" id="meta-pane-gacha">
+          <div class="gacha-banner-card">
+            <div class="gacha-top-row">
+              <div class="gacha-box-ico">🎁</div>
+              <div class="gacha-copy">
+                <div class="gacha-title">茶水间限定 · 打工人神装盲盒</div>
+                <div class="gacha-desc">抽取 8 大神装碎片，永久提升武器基础面板阶位（每阶伤害/收益 +22%）！</div>
+              </div>
+            </div>
+            <div class="gacha-result-tray hidden" id="gacha-result-tray"></div>
+            <div class="gacha-btn-row">
+              <button class="gacha-act-btn ad" id="gacha-ad-btn" type="button">
+                <span class="g-main">🎬 免费单抽</span>
+                <span class="g-sub">看3s短片领盲盒</span>
+              </button>
+              <button class="gacha-act-btn one" id="gacha-one-btn" type="button">
+                <span class="g-main">🎁 单抽一盒</span>
+                <span class="g-sub">💎 60</span>
+              </button>
+              <button class="gacha-act-btn ten" id="gacha-ten-btn" type="button">
+                <span class="g-main">🎊 豪华十连</span>
+                <span class="g-sub">💎 540 (九折必暴击)</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="mastery-section-head">
+            <span>🛠️ 8大神装专精图鉴（局外永久增伤）</span>
+            <button class="mini-action-btn upgrade-all-btn" id="upgrade-all-weapons-btn" type="button">
+              ✨ 一键全部升阶
+            </button>
+          </div>
+          <div class="weapon-mastery-grid" id="weapon-mastery-grid"></div>
+        </div>
+
+        <!-- 面板 3：全服最高坚守波次云排行榜 -->
+        <div class="meta-pane hidden" id="meta-pane-leaderboard">
+          <div class="lb-profile-bar">
+            <input
+              class="lb-nick-input"
+              id="lb-nickname-input"
+              type="text"
+              maxlength="12"
+              placeholder="输入工位花名..."
+            />
+            <button class="mini-action-btn lb-sync-btn" id="lb-sync-btn" type="button">
+              ☁️ 同步最高波次
+            </button>
+          </div>
+          <div class="lb-my-banner" id="lb-my-banner">
+            我的最高防线：第 1 波 · 🌱 实习生
+          </div>
+          <div class="lb-list" id="lb-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="../../sdk/matrix-factory-sdk.js"></script>
+  <script src="weapons.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

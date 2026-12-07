@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>消课印章本 PunchPass — 零抽成私教课时台账与签字盖章对账</title>
+  <link rel="stylesheet" href="../../sdk/matrix-factory-sdk.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <!-- 顶部工作室抬头与工具栏 -->
+    <header class="studio-header">
+      <div class="studio-brand-row">
+        <button class="studio-identity-btn" id="btnOpenStudioModal" title="点击修改工作室抬头与行业模板">
+          <span class="industry-icon" id="headerIndustryIcon">🎸</span>
+          <div class="studio-titles">
+            <div class="studio-name-line">
+              <h1 id="headerStudioName">木光原声指弹工作室</h1>
+              <span class="edit-pill">改抬头</span>
+            </div>
+            <p class="studio-sub" id="headerStudioSub">林老师 · 指弹木吉他私教课 · 零抽成手写存证台账</p>
+          </div>
+        </button>
+
+        <div class="header-actions">
+          <button class="icon-pill-btn" id="btnToggleSound" title="开启/关闭盖章与落笔音效" aria-label="切换音效">
+            <span id="soundIcon">🔊</span>
+          </button>
+          <button class="pro-badge-btn" id="btnOpenProModal" title="独立老师终身买断版">
+            <span id="proBadgeText">💎 ¥68买断</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 行业模板快捷切换条 -->
+      <div class="template-scroller" id="templateBar" aria-label="行业快捷模板">
+        <!-- JS 动态渲染 4 大行业模板胶囊 -->
+      </div>
+    </header>
+
+    <!-- 营收与预收负债仪表盘 -->
+    <section class="dashboard-card" aria-label="课时与课消营收统计">
+      <div class="dash-grid">
+        <div class="dash-metric">
+          <span class="dash-label">本月累计消课</span>
+          <div class="dash-value-row">
+            <strong class="dash-num teal" id="statMonthLessons">0.0</strong>
+            <span class="dash-unit">节</span>
+          </div>
+          <span class="dash-sub" id="statMonthRevenue">确认收入 ¥0</span>
+        </div>
+
+        <div class="dash-divider"></div>
+
+        <div class="dash-metric">
+          <span class="dash-label">待消预收总池</span>
+          <div class="dash-value-row">
+            <strong class="dash-num slate" id="statPoolLessons">0.0</strong>
+            <span class="dash-unit">节</span>
+          </div>
+          <span class="dash-sub" id="statPoolLiability">预收余值 ¥0</span>
+        </div>
+
+        <div class="dash-divider"></div>
+
+        <button class="dash-metric dash-alert-btn" id="btnQuickLowFilter" title="点击筛选余量 ≤ 3 节待续费学员">
+          <span class="dash-label">余量≤3节待续</span>
+          <div class="dash-value-row">
+            <strong class="dash-num cinnabar" id="statLowCount">0</strong>
+            <span class="dash-unit">人</span>
+          </div>
+          <span class="dash-sub link-hint" id="statLowHint">一键筛选催续 →</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 筛选栏与操作工具条 -->
+    <section class="toolbar-section">
+      <div class="filter-tabs" role="tablist">
+        <button class="filter-tab active" data-filter="all" id="tabFilterAll">
+          全部学员 <span class="tab-count" id="countAll">0</span>
+        </button>
+        <button class="filter-tab alert-tab" data-filter="low" id="tabFilterLow">
+          🔴 待续费 ≤3节 <span class="tab-count" id="countLow">0</span>
+        </button>
+        <button class="filter-tab" data-filter="normal" id="tabFilterNormal">
+          正常在读 <span class="tab-count" id="countNormal">0</span>
+        </button>
+      </div>
+
+      <div class="search-action-row">
+        <div class="search-box">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="studentSearchInput" placeholder="搜学员姓名 / 课程备注..." autocomplete="off" />
+          <button class="clear-search-btn hidden" id="btnClearSearch" aria-label="清除搜索">✕</button>
+        </div>
+        <button class="btn-primary-teal btn-new-student" id="btnOpenNewStudent">
+          <span>＋ 新建学员</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 学员课时台账列表 -->
+    <main class="student-list" id="studentListContainer">
+      <!-- JS 动态渲染学员卡片 -->
+    </main>
+
+    <!-- 底部防丢备份与反抽成理念栏 -->
+    <footer class="app-footer">
+      <div class="footer-btn-row">
+        <button class="footer-ghost-btn" id="btnOpenBackupModal">🛡️ 账本导出/恢复备份</button>
+        <span class="footer-dot">·</span>
+        <button class="footer-ghost-btn" id="btnResetDemoData">🔄 恢复预置演示台账</button>
+      </div>
+      <p class="footer-caption">
+        PunchPass 消课印章本 · 数据 100% 存于本机浏览器 · 免小程序免抽成
+      </p>
+    </footer>
+  </div>
+
+  <!-- =========================================================
+       Modal 1: 当面手写签字 + 盖红章消课工作流
+       ========================================================= -->
+  <div class="modal-backdrop hidden" id="checkinModal">
+    <div class="modal-sheet checkin-sheet" role="dialog" aria-modal="true" aria-labelledby="checkinModalTitle">
+      <div class="modal-header">
+        <div>
+          <span class="modal-eyebrow">IN-PERSON SIGN &amp; STAMP</span>
+          <h2 id="checkinModalTitle">🖋️ 下课当面签字消课</h2>
+        </div>
+        <button class="modal-close-btn" data-close="checkinModal" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- 学员余量实时预览条 -->
+        <div class="checkin-student-banner" id="checkinStudentBanner">
+          <div class="csb-left">
+            <strong class="csb-name" id="checkinStudentName">林知夏</strong>
+            <span class="csb-course" id="checkinStudentCourse">指弹进阶 20节标准包</span>
+          </div>
+          <div class="csb-right">
+            <span class="csb-label">消课后余量</span>
+            <div class="csb-balance-calc">
+              <span id="checkinBeforeBal">2.0</span>
+              <span class="csb-arrow">→</span>
+              <strong id="checkinAfterBal">1.0 节</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- 步骤1：选择扣除课时 -->
+        <div class="form-group">
+          <label class="form-label">1. 本次扣除课时</label>
+          <div class="deduct-options" id="deductOptionsGroup">
+            <button type="button" class="deduct-pill active" data-deduct="1">
+              <strong>1.0 节</strong>
+              <span>标准正课</span>
+            </button>
+            <button type="button" class="deduct-pill" data-deduct="1.5">
+              <strong>1.5 节</strong>
+              <span>90分钟加长</span>
+            </button>
+            <button type="button" class="deduct-pill" data-deduct="2">
+              <strong>2.0 节</strong>
+              <span>两节连上</span>
+            </button>
+            <button type="button" class="deduct-pill leave-pill" data-deduct="0">
+              <strong>0 节</strong>
+              <span>请假顺延不扣课</span>
+            </button>
+          </div>
+          <p class="balance-warn-tip hidden" id="checkinInsufficientTip">
+            ⚠️ 当前剩余课时不足扣除所选节数，请先为学员续充课时包或调整扣课节数。
+          </p>
+        </div>
+
+        <!-- 步骤2：今日授课重点 & 课后作业 -->
+        <div class="form-group">
+          <div class="label-row">
+            <label class="form-label" for="checkinNoteInput">2. 今日授课重点 &amp; 课后练习作业</label>
+            <span class="label-hint">点选快捷词条一键填入</span>
+          </div>
+          <div class="quick-tags-wrap" id="quickTagsContainer">
+            <!-- JS 渲染当前行业快捷词条 -->
+          </div>
+          <textarea
+            id="checkinNoteInput"
+            class="form-textarea"
+            rows="2"
+            placeholder="例如：G调扫弦切音练习 BPM 76，注意右手手腕放松..."
+          ></textarea>
+        </div>
+
+        <!-- 步骤3：真·Canvas 压感贝塞尔手写签名板 -->
+        <div class="form-group sig-group">
+          <div class="label-row">
+            <label class="form-label">3. 递交学员/家长当面手写签字</label>
+            <div class="sig-tools">
+              <button type="button" class="sig-tool-btn" id="btnUndoSig">↩ 撤销一笔</button>
+              <button type="button" class="sig-tool-btn danger" id="btnClearSig">🔄 重写清空</button>
+            </div>
+          </div>
+
+          <div class="signature-pad-wrapper" id="sigPadWrapper">
+            <!-- 米字/基准线纯装饰层（不参与导出图片） -->
+            <div class="sig-guide-overlay" aria-hidden="true">
+              <div class="sig-baseline"></div>
+              <span class="sig-placeholder" id="sigPlaceholder">请学员或家长在此处手写签名确认</span>
+            </div>
+            <canvas id="signatureCanvas"></canvas>
+
+            <!-- 盖红章仪式感动画层 -->
+            <div class="ceremony-stamp-overlay hidden" id="ceremonyStampOverlay" aria-hidden="true">
+              <div class="red-seal-graphic" id="ceremonySealGraphic">
+                <div class="seal-outer-ring">
+                  <div class="seal-inner-ring">
+                    <span class="seal-top-arc" id="sealStudioArc">★ 消课印章本存证 ★</span>
+                    <strong class="seal-main-text" id="sealMainText">已消课确认</strong>
+                    <span class="seal-date-text" id="sealDateText">2026.12.06</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="sig-footnote">支持手指/触控笔压感笔锋 · 签字将连同精确到分的时间戳永久存入对账单</p>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn-ghost" data-close="checkinModal">取消</button>
+        <button type="button" class="btn-stamp-confirm" id="btnConfirmStamp">
+          <span>💮 确认签字并盖红章消课</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       Modal 2: 学员详情 · 直观集章卡视图 & 历史签字流水
+       ========================================================= -->
+  <div class="modal-backdrop hidden" id="detailModal">
+    <div class="modal-sheet detail-sheet" role="dialog" aria-modal="true" aria-labelledby="detailStudentName">
+      <div class="modal-header detail-header">
+        <div class="detail-title-wrap">
+          <div class="detail-name-row">
+            <h2 id="detailStudentName">林知夏</h2>
+            <span class="status-pill" id="detailStatusBadge">余量紧张</span>
+          </div>
+          <p class="detail-sub" id="detailCourseMeta">指弹进阶 20节标准包 · 有效期至 2027-05-20</p>
+        </div>
+        <button class="modal-close-btn" data-close="detailModal" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="modal-body detail-body">
+        <!-- 核心课时三栏小计 -->
+        <div class="detail-summary-strip">
+          <div class="dss-item">
+            <span>累计购课</span>
+            <strong id="detailTotalLessons">20.0 节</strong>
+          </div>
+          <div class="dss-item">
+            <span>已盖章消课</span>
+            <strong class="cinnabar" id="detailUsedLessons">18.0 节</strong>
+          </div>
+          <div class="dss-item">
+            <span>剩余可用</span>
+            <strong class="teal" id="detailRemLessons">2.0 节</strong>
+          </div>
+        </div>
+
+        <!-- 快捷动作组 -->
+        <div class="detail-quick-actions">
+          <button type="button" class="btn-primary-teal" id="btnDetailCheckin">🖋️ 签到消课</button>
+          <button type="button" class="btn-voucher-cinnabar" id="btnDetailExportVoucher">📤 生成发微信核对凭证图</button>
+          <button type="button" class="btn-outline-teal" id="btnDetailRenew">➕ 续充课包</button>
+        </div>
+
+        <!-- 消课后自动上云提示条 + 一键发布免安装实时云核对链接按钮 -->
+        <div class="cloud-pass-detail-box">
+          <div class="post-checkin-cloud-banner hidden" id="postCheckinCloudBanner">
+            <span id="postCheckinCloudText">✅ 最新消课已实时同步至云端核对页！</span>
+          </div>
+          <button type="button" class="btn-cloud-pass-wide" id="btnDetailCloudPass">
+            <span>☁️ 生成学员免安装云端实时核对链接</span>
+            <span class="cloud-pass-code-mini" id="detailCloudCodeTag">PASS88</span>
+          </button>
+        </div>
+
+        <!-- 精品咖啡集点卡风格：可视化课时印章网格 -->
+        <div class="stamp-card-container">
+          <div class="stamp-card-head">
+            <div>
+              <h3>💮 可视化课时集章卡</h3>
+              <p>每格代表 1 节课时 · 点击红章可查看当次手写签名与评语</p>
+            </div>
+            <span class="stamp-card-ratio" id="stampCardRatio">18 / 20 格</span>
+          </div>
+
+          <!-- 点击某个印章格子时展示的单节快照浮条 -->
+          <div class="stamp-inspect-bar hidden" id="stampInspectBar">
+            <!-- JS 动态展示选中格子的详情 -->
+          </div>
+
+          <div class="stamp-grid" id="stampGridContainer">
+            <!-- JS 渲染集章卡网格（红章含日期+微缩签名 / 半章 / 空白待上格） -->
+          </div>
+        </div>
+
+        <!-- 历史签字消课流水 -->
+        <div class="history-section">
+          <div class="section-head-row">
+            <h3>📜 历史签字消课流水</h3>
+            <span class="record-count-tag" id="detailRecordCount">共 0 条记录</span>
+          </div>
+          <div class="checkin-timeline" id="detailTimelineContainer">
+            <!-- JS 渲染每次上课的时间戳、扣课、点评、亲笔签名缩略图 -->
+          </div>
+        </div>
+
+        <!-- 购课与续费台账记录 -->
+        <div class="history-section">
+          <div class="section-head-row">
+            <h3>💳 购课与续充包明细</h3>
+            <button type="button" class="text-danger-btn" id="btnDeleteStudent">删除该学员档案</button>
+          </div>
+          <div class="package-history-list" id="detailPackageList">
+            <!-- JS 渲染购课实收金额、正课+赠课、有效期 -->
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       Modal 3: 一键导出免下载《学员课时核对凭证长图 PNG》预览与保存
+       ========================================================= -->
+  <div class="modal-backdrop hidden" id="voucherModal">
+    <div class="modal-sheet voucher-sheet" role="dialog" aria-modal="true" aria-labelledby="voucherModalTitle">
+      <div class="modal-header">
+        <div>
+          <span class="modal-eyebrow">WECHAT READY RECONCILIATION CARD</span>
+          <h2 id="voucherModalTitle">📤 学员课时核对凭证长图</h2>
+        </div>
+        <button class="modal-close-btn" data-close="voucherModal" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="modal-body voucher-preview-body">
+        <p class="voucher-tip">
+          ✅ 已自动排版工作室抬头、防伪流水号、集章进度与最近 8 次亲笔签名，免小程序直接发微信群或家长私聊核对：
+        </p>
+        <div class="voucher-img-frame" id="voucherImgFrame">
+          <img id="voucherPreviewImg" alt="学员课时核对凭证长图预览" />
+        </div>
+        <p class="voucher-mobile-hint">💡 手机端亦可直接长按上方图片保存或转发给微信好友</p>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn-ghost" data-close="voucherModal">返回</button>
+        <button type="button" class="btn-primary-teal" id="btnDownloadVoucherPng">
+          <span>💾 一键保存高清 PNG 对账单</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       Modal 4: 新建学员 / 购买续充课时包
+       ========================================================= -->
+  <div class="modal-backdrop hidden" id="packageModal">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="packageModalTitle">
+      <div class="modal-header">
+        <div>
+          <span class="modal-eyebrow" id="packageModalEyebrow">NEW STUDENT &amp; PACKAGE</span>
+          <h2 id="packageModalTitle">＋ 新建学员与首购课时包</h2>
+        </div>
+        <button class="modal-close-btn" data-close="packageModal" aria-label="关闭">✕</button>
+      </div>
+
+      <form id="packageForm" class="modal-body">
+        <!-- 仅新建学员时显示的个人资料字段 -->
+        <div id="newStudentFields">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label class="form-label" for="inputStudentName">学员姓名 *</label>
+              <input type="text" id="inputStudentName" class="form-input" placeholder="如：张明远 / 朵朵(妈妈代签)" maxlength="24" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="inputStudentPhone">微信备注 / 电话</label>
+              <input type="text" id="inputStudentPhone" class="form-input" placeholder="选填，方便检索" maxlength="24" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 续充模式下展示当前学员信息 -->
+        <div class="renew-target-banner hidden" id="renewTargetBanner">
+          <span>正在为学员 <strong id="renewStudentNameDisplay">-</strong> 续充新课时包</span>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="inputCourseTitle">课时包 / 课程名称 *</label>
+          <input type="text" id="inputCourseTitle" class="form-input" placeholder="如：指弹木吉他 12节标准包" maxlength="36" required />
+        </div>
+
+        <div class="form-row-3">
+          <div class="form-group">
+            <label class="form-label" for="inputPaidAmount">实收金额 (¥) *</label>
+            <input type="number" id="inputPaidAmount" class="form-input" min="0" step="1" value="3600" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inputRegularLessons">正课节数 *</label>
+            <input type="number" id="inputRegularLessons" class="form-input" min="0.5" step="0.5" value="12" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inputBonusLessons">赠送节数</label>
+            <input type="number" id="inputBonusLessons" class="form-input" min="0" step="0.5" value="1" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <div class="label-row">
+            <label class="form-label" for="inputExpiryDate">课程有效期至</label>
+            <div class="expiry-quick-btns">
+              <button type="button" class="mini-pill" data-months="3">+3个月</button>
+              <button type="button" class="mini-pill" data-months="6">+6个月</button>
+              <button type="button" class="mini-pill" data-months="12">+1年</button>
+            </div>
+          </div>
+          <input type="date" id="inputExpiryDate" class="form-input" required />
+        </div>
+
+        <!-- 自动折算预览卡 -->
+        <div class="calc-preview-box">
+          <div class="cpb-col">
+            <span>入账总课时</span>
+            <strong id="previewTotalAdded">13.0 节</strong>
+          </div>
+          <div class="cpb-col">
+            <span>折合课消单价</span>
+            <strong id="previewUnitPrice">¥276.9 / 节</strong>
+          </div>
+        </div>
+
+        <div class="modal-footer flush-footer">
+          <button type="button" class="btn-ghost" data-close="packageModal">取消</button>
+          <button type="submit" class="btn-primary-teal" id="btnSubmitPackage">确认入账建档</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       Modal 5: 多行业工作室抬头与快捷评语自定义
+       ========================================================= -->
+  <div class="modal-backdrop hidden" id="studioModal">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="studioModalTitle">
+      <div class="modal-header">
+        <div>
+          <span class="modal-eyebrow">STUDIO BRANDING &amp; TEMPLATES</span>
+          <h2 id="studioModalTitle">⚙️ 工作室抬头与行业模板设置</h2>
+        </div>
+        <button class="modal-close-btn" data-close="studioModal" aria-label="关闭">✕</button>
+      </div>
+
+      <form id="studioForm" class="modal-body">
+        <div class="form-group">
+          <label class="form-label">选择行业预设模板（自动匹配常用作业快捷词条）</label>
+          <div class="studio-template-grid" id="modalTemplateGrid">
+            <!-- JS 渲染 4 个行业大卡片 -->
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="inputStudioName">工作室 / 机构抬头 *</label>
+            <input type="text" id="inputStudioName" class="form-input" maxlength="22" required placeholder="如：木光原声指弹工作室" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inputCoachName">主理老师 / 教练称呼 *</label>
+            <input type="text" id="inputCoachName" class="form-input" maxlength="14" required placeholder="如：林老师 / 陈教练" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="inputSealText">专属红章顶部环绕字样</label>
+          <input type="text" id="inputSealText" class="form-input" maxlength="16" placeholder="如：木光指弹消课存证" />
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="inputCustomTags">自定义消课快捷评语（每行一条，下课一键点选）</label>
+          <textarea id="inputCustomTags" class="form-textarea" rows="4" placeholder="每行输入一条常用授课重点或课后作业..."></textarea>
+        </div>
+
+        <div class="modal-footer flush-footer">
+          <button type="button" class="btn-ghost" data-close="studioModal">取消</button>
+          <button type="submit" class="btn-primary-teal">保存抬头与词条</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       Modal 6: JSON 全量防丢备份 & 导入恢复
+       ========================================================= -->
+  <div class="modal-backdrop hidden" id="backupModal">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="backupModalTitle">
+      <div class="modal-header">
+        <div>
+          <span class="modal-eyebrow">LOCAL-FIRST DATA SAFETY</span>
+          <h2 id="backupModalTitle">🛡️ 本地全量账本防丢备份</h2>
+        </div>
+        <button class="modal-close-btn" data-close="backupModal" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="backup-card">
+          <h3>📤 导出 JSON 全量账本文件</h3>
+          <p>包含工作室设置、全部学员课包余额、历史消课流水及全部亲笔手写签名图像。建议每周或换手机前保存一份到微信文件传输助手。</p>
+          <button type="button" class="btn-primary-teal full-width" id="btnExportJson">
+            ⬇️ 下载全量备份 (.json)
+          </button>
+        </div>
+
+        <div class="backup-card">
+          <h3>📥 从备份文件恢复账本</h3>
+          <p>选择之前导出的 <code>.json</code> 账本文件即可完整还原所有学员课时与签字记录。</p>
+          <label class="file-upload-btn" for="inputImportJson">
+            📂 选择 JSON 备份文件导入恢复
+          </label>
+          <input type="file" id="inputImportJson" accept=".json,application/json" class="hidden" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       Modal 7: 独立手艺人反 SaaS 抽成买断版（¥68 终身专业版）
+       ========================================================= -->
+  <div class="modal-backdrop hidden" id="proModal">
+    <div class="modal-sheet pro-sheet" role="dialog" aria-modal="true" aria-labelledby="proModalTitle">
+      <div class="modal-header pro-header">
+        <div>
+          <span class="pro-eyebrow">ANTI-SAAS · INDIE TUTOR EDITION</span>
+          <h2 id="proModalTitle">💎 独立手艺人买断版 · 拒绝抽成</h2>
+        </div>
+        <button class="modal-close-btn light" data-close="proModal" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="compare-grid">
+          <div class="compare-box bad">
+            <h4>❌ 传统教培 SaaS 系统</h4>
+            <ul>
+              <li>每年 ¥1,980 ~ ¥3,980 订阅费</li>
+              <li>强制走平台收款抽成 0.6%~3%</li>
+              <li>逼家长下载注册小程序看广告</li>
+              <li>厂商停服跑路导致数年账本清零</li>
+            </ul>
+          </div>
+          <div class="compare-box good">
+            <h4>✅ 消课印章本 买断版</h4>
+            <ul>
+              <li><strong>¥68 一次买断，终身免费更新</strong></li>
+              <li><strong>0% 抽成</strong>，微信/支付宝直接收款</li>
+              <li>免下载发高清签字对账图给家长</li>
+              <li>纯本地加密存储 + JSON 永久自持</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="pro-price-banner">
+          <div>
+            <span class="price-strike">SaaS 年费 ¥2,980/年</span>
+            <div class="price-now">
+              <strong>¥68</strong>
+              <span>终身买断 · 无内购无续费</span>
+            </div>
+          </div>
+          <span class="pro-seal-tag">独立私教专属</span>
+        </div>
+
+        <button type="button" class="btn-stamp-confirm full-width" id="btnActivatePro">
+          <span id="proCtaLabel">✨ 立即体验解锁终身专业版 (¥68)</span>
+        </button>
+        <p class="pro-footnote">解锁无上限学员建档 · 专属工作室篆刻红章环绕字 · 对账单尊享防伪认证标识</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       Modal 8: 🔗 学员免安装实时云核对链接 (pass.html) 预览与分享卡
+       ========================================================= -->
+  <div class="modal-backdrop hidden" id="cloudPassModal">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="cloudPassModalTitle">
+      <div class="modal-header">
+        <div>
+          <span class="modal-eyebrow">LIVE CLOUD RECONCILIATION LINK</span>
+          <h2 id="cloudPassModalTitle">☁️ 学员免安装云端实时核对链接</h2>
+        </div>
+        <button class="modal-close-btn" data-close="cloudPassModal" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="cloud-pass-hero-card">
+          <div class="cph-top-row">
+            <span class="cph-status-pill" id="cloudPassStatusPill">🟢 云端实时核对已就绪</span>
+            <span class="cph-code-pill" id="cloudPassCodeBadge">PASS88</span>
+          </div>
+          <h3 class="cph-stu-title" id="cloudPassStudentTitle">林知夏 · 指弹进阶 20节标准包</h3>
+          <p class="cph-summary" id="cloudPassLessonsSummary">累计购课 20.0 节 · 已消 18.0 节 · 剩余可用 2.0 节</p>
+          <p class="cph-hint">
+            💡 发给学员或家长收藏，<strong>免下载免注册小程序</strong>，每次下课签字盖章后该链接自动同步最新剩余课时与流水！
+          </p>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="cloudPassUrlInput">专属免安装云核对链接</label>
+          <input type="text" id="cloudPassUrlInput" class="form-input cloud-url-input" readonly />
+        </div>
+
+        <div class="cloud-pass-actions">
+          <button type="button" class="btn-primary-teal full-width" id="btnCopyCloudPass">
+            📋 一键复制微信核对链接与话术
+          </button>
+          <a
+            id="btnOpenCloudPassPreview"
+            class="btn-cloud-open-preview full-width"
+            href="../../portal/pass.html?code=PASS88"
+            target="_blank"
+            rel="noopener"
+          >
+            🔗 直接点开预览免安装云核对页 (pass.html) ↗
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 全局轻提示 Toast -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="../../sdk/matrix-factory-sdk.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

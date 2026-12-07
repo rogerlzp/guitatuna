@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>脑雾破冰 Unfreeze — ADHD 零负担微步拆解 &amp; 渐进提醒圆盘</title>
+  <link rel="stylesheet" href="../../sdk/matrix-factory-sdk.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="appShell" class="mobile-shell">
+    <!-- 渐进式连环夺命提醒链顶部实时监控条（含随时一键静音停止防扰民开关） -->
+    <div id="cascadeStatusBar" class="cascade-status-bar hidden" role="status" aria-live="polite">
+      <div class="cascade-info">
+        <div id="cascadeTitleLine" class="cascade-title-line">🔔 Lv.1 温和预告运行中</div>
+        <div id="cascadeSubLine" class="cascade-sub-line">正在守护死线 · 4秒后进入下一级提醒</div>
+      </div>
+      <button id="btnStopAllCascade" type="button" class="btn-stop-cascade" title="立即关闭所有提醒闹钟">
+        ⏹ 一键停闹钟
+      </button>
+    </div>
+
+    <!-- 顶部应用头栏 -->
+    <header class="app-header">
+      <div class="brand-group">
+        <div class="brand-logo" aria-hidden="true">🧊</div>
+        <div>
+          <h1 class="brand-title">脑雾破冰 <span style="color:var(--primary);font-weight:900;">Unfreeze</span></h1>
+          <p class="brand-sub">r/ADHD 瘫痪急救 · 零表单倾倒秒拆</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div id="dopamineBadge" class="dopamine-pill" title="完成微步骤积累多巴胺星星与连击">
+          ✨ <span id="starCount">0</span> · x<span id="comboCount">0</span>
+        </div>
+        <button id="btnThemeToggle" type="button" class="btn-icon-round" title="切换青蓝护眼深色 / 暖白纸感主题" aria-label="切换主题">
+          🌙
+        </button>
+      </div>
+    </header>
+
+    <!-- Reddit 最爱 No-Subscription 反订阅买断徽章条 -->
+    <div id="noSubBanner" class="nosub-banner" role="button" tabindex="0">
+      <span id="noSubText">🛡️ <span class="nosub-tag">No-Subscription 反订阅承诺</span>：基础永久免费 · $6.99 买断无暗扣</span>
+      <span style="font-size:11.5px;color:var(--text-secondary);">详情 &rsaquo;</span>
+    </div>
+
+    <!-- 三大模块切换标签栏 -->
+    <nav class="nav-tabs" aria-label="主功能切换">
+      <button type="button" class="nav-tab active" data-tab="unfreeze">
+        🧊 倾倒破冰 <span id="activeTaskCount" class="tab-count">0</span>
+      </button>
+      <button type="button" class="nav-tab" data-tab="tone">
+        💬 语气判官
+      </button>
+      <button type="button" class="nav-tab" data-tab="settings">
+        💎 买断 &amp; AI
+      </button>
+    </nav>
+
+    <!-- ==================== 视图 1：Brain Dump 破冰行动主页 ==================== -->
+    <main id="viewUnfreeze" class="tab-view active">
+      <!-- 选择困难症急救双按钮 -->
+      <div class="rescue-strip">
+        <button id="btnBlindPick" type="button" class="btn-rescue-primary">
+          🎲 帮我盲抽最简单一步先做
+        </button>
+        <button id="btnOpenTunnel" type="button" class="btn-rescue-secondary">
+          🙈 隧道单步模式
+        </button>
+      </div>
+
+      <!-- 像发微信一样的倾倒回显流 -->
+      <section id="chatStreamBox" class="chat-stream-box" aria-label="倾倒对话流">
+        <div class="chat-row bot">
+          <div class="chat-avatar">🧊</div>
+          <div id="botGreetingBubble" class="chat-bubble">
+            别填分类表单啦！直接在最底下像给自己发微信一样乱打一通焦虑大白话，我秒拆成 <strong>30 秒就能破冰</strong> 的微步骤 👇
+          </div>
+        </div>
+        <div id="lastUserDumpRow" class="chat-row user" style="display:none;">
+          <div id="lastUserDumpBubble" class="chat-bubble"></div>
+        </div>
+      </section>
+
+      <!-- 行动卡片列表容器 -->
+      <section id="cardsList" class="cards-list" aria-label="微步骤行动卡列表"></section>
+    </main>
+
+    <!-- ==================== 视图 2：Goblin.tools 社恐语气判官 ==================== -->
+    <section id="viewTone" class="tab-view" aria-label="社恐语气判官与高情商回复">
+      <div class="panel-card">
+        <h2 class="panel-title">💬 社恐语气判官 &amp; 高情商回复器</h2>
+        <p class="panel-sub">
+          专治高敏感人群 / ADHD 拒绝敏感性焦虑（RSD）：收到冷淡短消息心惊肉跳？粘进来客观验毒，一键生成不卑不亢的回复草稿！
+        </p>
+
+        <div style="margin-bottom:8px;font-size:11.5px;color:var(--text-secondary);">⚡ 点选常见窒息工作消息秒测：</div>
+        <div id="tonePresetChips" class="preset-chips-scroll" style="margin-bottom:10px;"></div>
+
+        <div style="margin-bottom:6px;font-size:11.5px;color:var(--text-secondary);">对方身份关系：</div>
+        <div id="relationPills" class="relation-pills">
+          <button type="button" class="rel-pill active" data-rel="boss">👔 上级 / 老板</button>
+          <button type="button" class="rel-pill" data-rel="colleague">🤝 平级同事</button>
+          <button type="button" class="rel-pill" data-rel="client">💼 甲方 / 客户</button>
+          <button type="button" class="rel-pill" data-rel="friend">🌱 朋友 / 熟人</button>
+        </div>
+
+        <textarea
+          id="toneInput"
+          class="tone-textarea"
+          placeholder="把别人发来的那句让你心里发毛的话粘贴在这里（例如：好的。 / 这事你看着办吧，尽快。）"
+        ></textarea>
+
+        <button id="btnAnalyzeTone" type="button" class="btn-full-primary">
+          🔍 客观判官验毒 &amp; 生成高情商回复
+        </button>
+      </div>
+
+      <!-- 判官分析输出区 -->
+      <div id="toneResultBox"></div>
+    </section>
+
+    <!-- ==================== 视图 3：反订阅买断徽章 & 自定义 AI ==================== -->
+    <section id="viewSettings" class="tab-view" aria-label="买断支持与自定义AI设置">
+      <div class="panel-card">
+        <h2 class="panel-title">🛡️ 拒绝收割「ADHD 税」反订阅宣言</h2>
+        <p class="panel-sub">
+          r/ADHD 社区最痛恨“免费试用 3 天趁你忘取消扣年费 $69”的流氓套路。Unfreeze 坚持良心独立开发模式：
+        </p>
+
+        <div class="pricing-grid">
+          <div class="tier-box">
+            <div style="font-size:12px;font-weight:800;">🌱 核心永久免费版</div>
+            <div class="tier-price">$0 <span style="font-size:11px;font-weight:500;">永久</span></div>
+            <ul class="tier-list">
+              <li>✓ 无限 Brain Dump 秒拆</li>
+              <li>✓ 1~5级辣椒微步调节</li>
+              <li>✓ 隧道模式+红色时间圆盘</li>
+              <li>✓ 4级渐进夺命提醒链</li>
+              <li>✓ 社恐语气判官全功能</li>
+            </ul>
+          </div>
+          <div class="tier-box pro">
+            <div style="font-size:12px;font-weight:800;color:var(--primary);">💎 Indie 买断支持版</div>
+            <div class="tier-price">$6.99 <span style="font-size:11px;font-weight:600;">买断制</span></div>
+            <ul class="tier-list">
+              <li>✓ 一次付费 · 终身拥有</li>
+              <li>✓ 零自动续费 · 零暗扣</li>
+              <li>✓ 专属 Supporter 闪耀徽章</li>
+              <li>✓ 自定义云端大模型槽位</li>
+              <li>✓ 请独立开发者喝杯冰美式</li>
+            </ul>
+          </div>
+        </div>
+
+        <button id="btnBuyLifetime" type="button" class="btn-full-primary">
+          ☕ $6.99 一次性买断支持独立开发者（模拟解锁徽章）
+        </button>
+      </div>
+
+      <div class="panel-card">
+        <h2 class="panel-title">🤖 可选：挂载自定义 LLM API 引擎</h2>
+        <p class="panel-sub">
+          本应用内置零延迟离线中文语义引擎，100% 本地开箱即用。如你有 OpenAI / DeepSeek 等兼容接口，也可挂载增强拆解（密钥仅保存在本机浏览器）：
+        </p>
+
+        <div class="form-field" style="display:flex;align-items:center;gap:8px;">
+          <input id="chkEnableLlm" type="checkbox" style="width:17px;height:17px;accent-color:var(--primary);" />
+          <label for="chkEnableLlm" style="margin:0;color:var(--text-primary);cursor:pointer;">启用自定义大模型优先拆解（超时自动无缝回退本地引擎）</label>
+        </div>
+
+        <div class="form-field">
+          <label for="inputLlmBaseUrl">API Base URL（OpenAI 兼容格式）</label>
+          <input id="inputLlmBaseUrl" type="text" class="text-input" placeholder="https://api.openai.com/v1 或 https://api.deepseek.com/v1" />
+        </div>
+        <div class="form-field">
+          <label for="inputLlmModel">Model 模型名称</label>
+          <input id="inputLlmModel" type="text" class="text-input" placeholder="gpt-4o-mini / deepseek-chat" />
+        </div>
+        <div class="form-field">
+          <label for="inputLlmKey">API Key（仅存本地 im9_07_llm_config）</label>
+          <input id="inputLlmKey" type="password" class="text-input" placeholder="sk-..." />
+        </div>
+        <button id="btnSaveLlm" type="button" class="btn-rescue-secondary" style="width:100%;">
+          💾 保存本地 AI 接口配置
+        </button>
+      </div>
+
+      <div class="panel-card">
+        <h2 class="panel-title">🔊 WebAudio 合成音效试听 &amp; 数据管理</h2>
+        <p class="panel-sub">零外部音频文件，纯本地合成三级神经反馈声效：</p>
+        <div class="sound-test-row" style="margin-bottom:12px;">
+          <button type="button" class="btn-card-action" data-sound="gentle">🎵 温和木琴预告音</button>
+          <button type="button" class="btn-card-action" data-sound="urgent">🚨 紧迫双频蜂鸣</button>
+          <button type="button" class="btn-card-action" data-sound="dopamine">✨ 多巴胺撒花和弦</button>
+        </div>
+        <button id="btnResetDemo" type="button" class="btn-card-action" style="width:100%;">
+          🔄 恢复初始示例任务卡片
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== 底部固定微信聊天流 Brain Dump 输入框 ==================== -->
+    <footer id="brainDumpDock" class="brain-dump-dock">
+      <div class="preset-header-row">
+        <span>💡 脑子卡壳？点选 6 大经典瘫痪场景一键填入：</span>
+        <button id="btnTogglePresets" type="button" class="btn-toggle-presets">收起 ▲</button>
+      </div>
+      <div id="presetChipsRow" class="preset-chips-scroll"></div>
+      <div class="chat-input-row">
+        <textarea
+          id="brainDumpInput"
+          class="dump-textarea"
+          rows="1"
+          placeholder="像给自己发微信一样乱打一通要做的事…（回车或点右侧秒拆）"
+        ></textarea>
+        <button id="btnSendDump" type="button" class="btn-send-dump">秒拆 ⚡</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ==================== 全屏遮罩 1：🙈 隧道聚焦单步模式 + Time Timer 圆盘 ==================== -->
+  <div id="tunnelOverlay" class="fullscreen-overlay hidden" role="dialog" aria-modal="true" aria-label="隧道聚焦单步模式">
+    <div class="tunnel-dialog">
+      <div class="tunnel-top">
+        <span class="tunnel-tag">🙈 隧道聚焦 · 只看眼前这一步</span>
+        <button id="btnCloseTunnel" type="button" class="btn-close-overlay">返回列表 ✕</button>
+      </div>
+
+      <div class="tunnel-step-card">
+        <div id="tunnelParentHint" class="tunnel-parent-hint">当前聚焦卡片</div>
+        <span id="tunnelIceBadge" class="ice-pill">🧊 零阻力破冰微动作</span>
+        <div id="tunnelStepText" class="tunnel-step-focus">正在加载最简单的一步…</div>
+      </div>
+
+      <!-- Time Timer 红色扇形可视化消逝倒计时圆盘（专治 ADHD 时间盲区） -->
+      <div class="time-timer-section">
+        <div style="font-size:12px;font-weight:700;color:var(--text-secondary);">
+          🎯 视觉时间盲区圆盘（看着红色扇形慢慢变小，不焦虑）
+        </div>
+        <svg id="timeTimerSvg" class="time-timer-svg" viewBox="0 0 220 220" aria-label="Time Timer 红色扇形倒计时圆盘">
+          <!-- 表盘底圆 -->
+          <circle cx="110" cy="110" r="96" fill="var(--timer-dial-bg)" stroke="var(--timer-dial-ring)" stroke-width="3" />
+          <!-- 刻度线由 JS 初始化绘制 -->
+          <g id="timerTicksGroup"></g>
+          <!-- 动态消逝红色扇形主体 -->
+          <path id="timeTimerSector" d="" fill="#f43f5e" fill-opacity="0.86" />
+          <!-- 中心旋钮盖帽 -->
+          <circle cx="110" cy="110" r="14" fill="var(--bg-surface-elevated)" stroke="var(--border-strong)" stroke-width="2.5" />
+          <circle cx="110" cy="110" r="4.5" fill="#06b6d4" />
+        </svg>
+
+        <div class="timer-readout">
+          剩余可视化时间：<strong id="tunnelTimeText">02:00</strong>
+        </div>
+
+        <div id="timerPresets" class="timer-presets">
+          <button type="button" class="btn-timer-preset active" data-min="2">2分钟破冰</button>
+          <button type="button" class="btn-timer-preset" data-min="5">5分钟微冲</button>
+          <button type="button" class="btn-timer-preset" data-min="10">10分钟专注</button>
+          <button type="button" class="btn-timer-preset" data-min="15">15分钟巡航</button>
+        </div>
+
+        <div class="timer-controls">
+          <button id="btnTimerToggle" type="button" class="btn-rescue-secondary" style="padding:6px 16px;">⏸ 暂停计时</button>
+          <button id="btnTimerReset" type="button" class="btn-card-action" style="min-width:auto;padding:6px 14px;">↺ 重置扇形</button>
+        </div>
+      </div>
+
+      <div>
+        <button id="btnTunnelCompleteStep" type="button" class="btn-tunnel-done">
+          ✨ 搞定这一步！(+1 颗多巴胺星)
+        </button>
+        <div class="tunnel-sub-actions">
+          <button id="btnTunnelReroll" type="button" class="btn-card-action">🎲 盲抽换个更简单的</button>
+          <button id="btnTunnelNext" type="button" class="btn-card-action">⏭ 看下一步</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 全屏遮罩 2：🚨 Level 4 夺命锁定 Nag Mode ==================== -->
+  <div id="nagLockOverlay" class="fullscreen-overlay hidden" role="alertdialog" aria-modal="true" aria-label="Level 4 夺命锁定提醒">
+    <div class="nag-dialog">
+      <span class="nag-badge">🚨 Level 4 · 夺命锁定 Nag Mode（每5秒持续响铃闪烁）</span>
+      <h3 id="nagTaskTitle" class="nag-title">下午五点半必须出门拿快递</h3>
+      <p style="font-size:12.5px;color:var(--text-secondary);">
+        专防 ADHD「顺手滑掉通知结果彻底忘光」！现在只需完成下方 30 秒微动作打卡，或手打推迟理由才能解锁闭嘴：
+      </p>
+
+      <div id="nagCurrentStepBox" class="nag-step-box">
+        🧊 眼前唯一微动作：解锁手机把取件码截屏保存
+      </div>
+
+      <button id="btnNagComplete" type="button" class="btn-nag-complete">
+        ✅ 我已做完这一步！打卡解锁闭嘴 (+1✨)
+      </button>
+
+      <div class="nag-snooze-box">
+        <label for="nagReasonInput" style="display:block;font-size:12px;color:var(--text-secondary);margin-bottom:5px;">
+          实在腾不出手？请手动输入推迟理由（至少 4 个字）解锁静音：
+        </label>
+        <input
+          id="nagReasonInput"
+          type="text"
+          class="text-input"
+          placeholder="例如：正在线上开会，十分钟后立刻去拿"
+        />
+        <button id="btnNagSnooze" type="button" class="btn-nag-snooze" disabled>
+          📝 填写满 4 字理由后可推迟闭嘴
+        </button>
+      </div>
+
+      <button id="btnNagEmergencyStop" type="button" class="btn-nag-emergency">
+        🔇 紧急一键停止演示闹钟（防扰民直接静音关闭）
+      </button>
+    </div>
+  </div>
+
+  <!-- 顶部轻提示 Toast -->
+  <div id="toastMsg" class="toast-msg hidden"></div>
+
+  <!-- 标准非模块脚本引入，完美兼容 file:// 与 HTTP -->
+  <script src="../../sdk/matrix-factory-sdk.js"></script>
+  <script src="decomposer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

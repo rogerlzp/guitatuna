@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>食安秒扫 SafeBite — 痛风/控糖/过敏原配料表与菜单秒级排雷</title>
+  <link rel="stylesheet" href="../../sdk/matrix-factory-sdk.css" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <!-- 顶部刘海安全区 + 品牌导航栏 -->
+    <header class="top-header">
+      <div class="brand-group" id="brandHomeBtn" role="button" tabindex="0" title="返回秒扫工作台">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="32" height="32" fill="none">
+            <rect x="2" y="2" width="32" height="32" rx="10" fill="url(#sbGrad)" />
+            <path d="M9 13V10.5C9 9.67 9.67 9 10.5 9H13M23 9H25.5C26.33 9 27 9.67 27 10.5V13M27 23V25.5C27 26.33 26.33 27 25.5 27H23M13 27H10.5C9.67 27 9 26.33 9 25.5V23" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M8 18H28" stroke="#fde047" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M18 12.5C15.2 12.5 13 14.8 13 17.6C13 21.2 18 24.2 18 24.2C18 24.2 23 21.2 23 17.6C23 14.8 20.8 12.5 18 12.5Z" fill="#ffffff" fill-opacity="0.92"/>
+            <path d="M16.1 17.8L17.5 19.2L20.2 16.3" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <defs>
+              <linearGradient id="sbGrad" x1="2" y1="2" x2="34" y2="34" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#10b981"/>
+                <stop offset="1" stop-color="#047857"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="brand-titles">
+          <div class="brand-name-row">
+            <h1 class="brand-title">食安秒扫</h1>
+            <span class="brand-en">SafeBite</span>
+          </div>
+          <p class="brand-sub">配料表 &amp; 外卖菜单秒级排雷引擎</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" class="quota-pro-btn" id="openPaywallBtn" title="查看额度与 SafeBite Pro">
+          <span id="proStatusText">⚡ 免费 5/5</span>
+        </button>
+        <button type="button" class="icon-btn" id="openApiModalBtn" title="配置 AI 视觉识图 API Key">
+          <span class="api-dot" id="apiStatusDot"></span>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+        </button>
+        <button type="button" class="icon-btn" id="toggleSoundBtn" title="开关合成音效">
+          <span id="soundIcon">🔊</span>
+        </button>
+        <button type="button" class="icon-btn" id="toggleThemeBtn" title="切换深浅色主题">
+          <span id="themeIcon">🌙</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 全局常驻：家庭档案切换 + 六维健康忌口画像（切换后当前报告毫秒级实时重算） -->
+    <section class="profile-dock" aria-label="多维健康忌口画像">
+      <div class="family-bar">
+        <div class="family-scroll" id="familyMemberBar">
+          <!-- JS 动态渲染家庭成员胶囊 -->
+        </div>
+      </div>
+
+      <div class="profile-dock-head">
+        <div class="profile-dock-title">
+          <span class="pulse-dot"></span>
+          <span>专属忌口防线（可多选 · 切换实时重算评分）</span>
+        </div>
+        <span class="profile-active-count" id="activeProfileCount">已开启 2 项</span>
+      </div>
+
+      <div class="profile-tags-grid" id="profileTagsGrid">
+        <!-- JS 动态渲染 6 大人群标签 -->
+      </div>
+    </section>
+
+    <!-- 实时重算浮动提示条 -->
+    <div class="toast-banner" id="toastBanner" role="status" aria-live="polite"></div>
+
+    <!-- 主内容视图容器 -->
+    <main class="main-content">
+      <!-- ==================== 视图 1：秒扫工作台 (三大真实输入流) ==================== -->
+      <section class="tab-panel active" id="panelScanner">
+        <!-- 输入流 ①：拍照/传图激光扫描取景舱 -->
+        <div class="card scanner-hero-card">
+          <div class="scanner-card-top">
+            <div>
+              <span class="badge-emerald">AI 视觉 + 端侧光学分析</span>
+              <h2 class="scanner-heading">拍配料表 / 扫外卖菜单</h2>
+            </div>
+            <button type="button" class="link-pill-btn" id="configVisionLink">
+              <span id="visionModeLabel">离线取色模式 · 配API可真图OCR</span>
+            </button>
+          </div>
+
+          <!-- 激光取景视窗 -->
+          <div class="viewfinder" id="viewfinderBox">
+            <div class="vf-corner vf-tl"></div>
+            <div class="vf-corner vf-tr"></div>
+            <div class="vf-corner vf-bl"></div>
+            <div class="vf-corner vf-br"></div>
+
+            <!-- 默认待机态 -->
+            <div class="vf-standby" id="vfStandby">
+              <div class="vf-reticle-icon">
+                <svg viewBox="0 0 64 64" width="48" height="48" fill="none">
+                  <rect x="8" y="14" width="48" height="36" rx="6" stroke="#10b981" stroke-width="2.5" stroke-dasharray="5 4"/>
+                  <line x1="6" y1="32" x2="58" y2="32" stroke="#34d399" stroke-width="2.5"/>
+                  <circle cx="32" cy="32" r="7" stroke="#fde047" stroke-width="2"/>
+                </svg>
+              </div>
+              <p class="vf-standby-title">将包装背面「配料表」或餐厅「菜单」置于框内</p>
+              <p class="vf-standby-sub">支持手机真机相机直拍 · 本地 Canvas 对比度取色 · 秒级毒理比对</p>
+            </div>
+
+            <!-- 上传图片预览层 -->
+            <img id="previewImage" class="vf-preview-img hidden" alt="食品包装配料预览" />
+
+            <!-- 动态框选识别框与激光扫描线 -->
+            <div class="vf-scan-overlay hidden" id="vfScanOverlay">
+              <div class="laser-beam"></div>
+              <div class="detect-bbox bbox-1"><span>配料字符高密区</span></div>
+              <div class="detect-bbox bbox-2"><span>营养特征区</span></div>
+              <div class="vf-hud-status">
+                <span class="hud-spinner"></span>
+                <span id="hudStatusText">正在启动光学畸变矫正与字符分割...</span>
+              </div>
+            </div>
+
+            <canvas id="analyzeCanvas" class="hidden"></canvas>
+          </div>
+
+          <!-- 拍照与相册双按钮 -->
+          <div class="camera-btn-row">
+            <label class="btn-primary-scan" for="cameraFileInput">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/>
+                <circle cx="12" cy="13" r="3"/>
+              </svg>
+              <span>拍照秒扫配料表</span>
+              <input type="file" id="cameraFileInput" accept="image/*" capture="environment" class="sr-only-input" />
+            </label>
+
+            <label class="btn-secondary-scan" for="galleryFileInput">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <polyline points="21 15 16 10 5 21"/>
+              </svg>
+              <span>相册传图</span>
+              <input type="file" id="galleryFileInput" accept="image/*" class="sr-only-input" />
+            </label>
+          </div>
+
+          <!-- 传图后端侧光学诊断 + 离线微调/样张映射面板 -->
+          <div class="photo-assist-drawer hidden" id="photoAssistPanel">
+            <div class="photo-telemetry-row">
+              <div class="telemetry-left">
+                <span class="telemetry-title">端侧图像光学特征：</span>
+                <span id="photoTelemetryMeta">清晰度良好 · 文字对比度 84%</span>
+              </div>
+              <div class="palette-swatches" id="photoSwatches" title="包装主色调取色"></div>
+            </div>
+
+            <div class="photo-assist-tip" id="photoAssistTip">
+              💡 当前未配置云端 Vision Key（零外链离线模式）：您可直接微调下方提取文本，或一键匹配常见实拍包装样张生成报告：
+            </div>
+
+            <div class="photo-quick-presets" id="photoQuickPresets">
+              <!-- JS 渲染快速样张关联按钮 -->
+            </div>
+
+            <div class="photo-ocr-edit">
+              <input type="text" id="photoNameInput" class="input-field input-sm" placeholder="识别食品/菜品名称（可修改）" />
+              <textarea id="photoRawTextarea" class="textarea-field" rows="2" placeholder="识别或补充图中的配料表文字（逗号/顿号分隔）..."></textarea>
+              <div class="photo-ocr-actions">
+                <button type="button" class="btn-ghost-sm" id="clearPhotoBtn">清除重拍</button>
+                <button type="button" class="btn-emerald-sm" id="runPhotoAnalyzeBtn">⚡ 立即深度排雷分析</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 输入流 ★：超市商品条形码 EAN-13 秒扫 + 云端众包补录飞轮 -->
+        <div class="card barcode-cloud-card" id="barcodeCloudCard">
+          <div class="section-head-row">
+            <div>
+              <div class="barcode-badge-row">
+                <span class="badge-emerald">对标 Yuka · SQLite 云端条码飞轮</span>
+                <span class="barcode-live-dot" id="barcodeCloudDot">☁️ 实时共享词库</span>
+              </div>
+              <h3 class="card-title">🔢 条形码秒查 &amp; 云端众包库</h3>
+              <p class="card-desc">输入 13 位商品条形码 0.1s 拉取云端配料秒出红绿灯；未收录新码可众包永久入库</p>
+            </div>
+            <button type="button" class="btn-crowd-open" id="openCrowdsourceModalBtn">🤝 众包补录</button>
+          </div>
+
+          <div class="barcode-search-row">
+            <input
+              type="text"
+              id="barcodeQueryInput"
+              class="input-field barcode-input"
+              maxlength="32"
+              placeholder="输入 EAN-13 条形码（如 6901028075015）..."
+              autocomplete="off"
+            />
+            <button type="button" class="btn-barcode-lookup" id="barcodeLookupBtn">⚡ 秒查排雷</button>
+          </div>
+
+          <div class="barcode-status-strip hidden" id="barcodeCloudStatus"></div>
+
+          <div class="barcode-chips-wrap" id="barcodePresetChips">
+            <span class="hot-label">📊 国民条码实测：</span>
+            <button type="button" class="barcode-chip" data-ean="6901028075015">6901028075015 豚骨拉面</button>
+            <button type="button" class="barcode-chip" data-ean="6928804011142">6928804011142 风味酸奶</button>
+            <button type="button" class="barcode-chip" data-ean="6921168593910">6921168593910 无糖乌龙</button>
+            <button type="button" class="barcode-chip" data-ean="6920459904684">6920459904684 牛油火锅底料</button>
+            <button type="button" class="barcode-chip" data-ean="6937748301129">6937748301129 全麦面包</button>
+            <button type="button" class="barcode-chip" data-ean="6925303721367">6925303721367 白桃气泡水</button>
+            <button type="button" class="barcode-chip" data-ean="6954767410281">6954767410281 儿童奶酪棒</button>
+            <button type="button" class="barcode-chip is-new-test" data-ean="6990001888234">🆕 6990001888234 测未收录众包</button>
+          </div>
+        </div>
+
+        <!-- 输入流 ③：配料表 / 外卖菜名自由粘贴与分词搜索 -->
+        <div class="card paste-search-card">
+          <div class="section-head-row">
+            <div>
+              <h3 class="card-title">✍️ 粘贴配料表 / 搜外卖菜名</h3>
+              <p class="card-desc">粘贴电商详情页配料串，或输入点餐菜名秒查雷区</p>
+            </div>
+            <button type="button" class="text-btn" id="clearPasteBtn">清空</button>
+          </div>
+
+          <div class="custom-input-group">
+            <input type="text" id="customTitleInput" class="input-field" placeholder="选填：食品或套餐名称（如：宵夜外卖单）" />
+            <textarea id="customPasteInput" class="textarea-field" rows="3" placeholder="粘贴任意中文配料表或输入菜名，例如：&#10;猪脑花、蚝油生菜、无糖可乐、螺蛳粉、果葡糖浆、酵母抽提物..."></textarea>
+          </div>
+
+          <div class="hot-chips-wrap">
+            <span class="hot-label">🔥 热搜实测：</span>
+            <button type="button" class="hot-chip" data-title="夜宵点单组合" data-query="猪脑花、蚝油生菜、小龙虾、啤酒">猪脑花+蚝油生菜+啤酒</button>
+            <button type="button" class="hot-chip" data-title="畅销无糖汽水" data-query="无糖可乐、碳酸水、焦糖色、磷酸、阿斯巴甜、安赛蜜、苯甲酸钠、咖啡因">无糖可乐配料</button>
+            <button type="button" class="hot-chip" data-title="网红螺蛳粉加料" data-query="螺蛳粉、腐竹、花生仁、酸笋、猪骨提取物、5'-呈味核苷酸二钠">螺蛳粉全套</button>
+            <button type="button" class="hot-chip" data-title="下午茶点单" data-query="珍珠奶茶、炸鸡、植脂末、果葡糖浆、氢化植物油">珍珠奶茶+炸鸡</button>
+            <button type="button" class="hot-chip" data-title="海鲜减脂餐(两极分化测试)" data-query="基围虾、西兰花、嫩豆腐、特级初榨橄榄油、苏打水">白灼虾减脂餐</button>
+          </div>
+
+          <button type="button" class="btn-analyze-block" id="analyzeTextBtn">
+            <span>🔍 本地引擎毫秒级分词排雷（140+ 毒理词库）</span>
+          </button>
+        </div>
+
+        <!-- 输入流 ②：12 款真实国民食品 / 外卖菜单一键实测样张 -->
+        <div class="card samples-showcase-card">
+          <div class="section-head-row">
+            <div>
+              <h3 class="card-title">🧪 12 款国民食品 &amp; 菜单一键实测</h3>
+              <p class="card-desc">点任意样张瞬间跑完整激光扫描动画并生成深度报告</p>
+            </div>
+            <span class="count-pill">12 款全真配料</span>
+          </div>
+
+          <div class="sample-filter-bar" id="sampleFilterBar">
+            <button type="button" class="filter-chip active" data-filter="all">全部 (12)</button>
+            <button type="button" class="filter-chip" data-filter="gout">痛风重灾</button>
+            <button type="button" class="filter-chip" data-filter="sugar">伪装控糖</button>
+            <button type="button" class="filter-chip" data-filter="menu">外卖茶饮</button>
+            <button type="button" class="filter-chip" data-filter="clean">母婴/标杆</button>
+          </div>
+
+          <div class="samples-grid" id="samplesGrid">
+            <!-- JS 动态渲染 12 款国民食品样张 -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 视图 2：深度排雷报告卡 ==================== -->
+      <section class="tab-panel" id="panelReport">
+        <div id="reportEmptyState" class="card empty-state-card">
+          <div class="empty-emoji">🛡️</div>
+          <h3>尚未生成扫描报告</h3>
+          <p>请先拍照上传配料表、粘贴菜名，或在工作台点击任意一款「国民食品样张」一键实测。</p>
+          <button type="button" class="btn-emerald-sm" id="emptyGoScanBtn">前往秒扫工作台</button>
+        </div>
+
+        <div id="reportContainer" class="report-container hidden">
+          <!-- 顶部返回与来源条 -->
+          <div class="report-nav-bar">
+            <button type="button" class="back-pill-btn" id="backToScannerBtn">← 继续扫下一件</button>
+            <span class="report-source-tag" id="reportSourceTag">实测样张</span>
+          </div>
+
+          <!-- 红/黄/绿灯大字评级 + 0-100 安全分动态圆环 -->
+          <div class="card report-hero-card" id="reportHeroCard">
+            <div class="report-food-header">
+              <span class="report-food-emoji" id="reportEmoji">🥛</span>
+              <div class="report-food-meta">
+                <h2 class="report-food-title" id="reportFoodTitle">食品名称</h2>
+                <p class="report-food-sub" id="reportFoodSub">规格与营养提示</p>
+              </div>
+            </div>
+
+            <div class="score-traffic-row">
+              <!-- SVG 动态圆环 -->
+              <div class="score-ring-box">
+                <svg class="score-ring-svg" viewBox="0 0 120 120" width="114" height="114">
+                  <circle class="ring-track" cx="60" cy="60" r="50" fill="none" stroke-width="10" />
+                  <circle class="ring-progress" id="scoreRingCircle" cx="60" cy="60" r="50" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="314.16" stroke-dashoffset="314.16" />
+                </svg>
+                <div class="score-ring-center">
+                  <span class="score-number" id="scoreNumberVal">0</span>
+                  <span class="score-unit">/ 100 安全分</span>
+                </div>
+              </div>
+
+              <!-- 红黄绿灯大字结论 -->
+              <div class="traffic-verdict-box">
+                <div class="traffic-lamp-pill" id="trafficLampPill">
+                  <span class="lamp-dot" id="trafficLampDot"></span>
+                  <span id="trafficLampText">高危红灯 · 建议放下</span>
+                </div>
+                <p class="verdict-summary" id="verdictSummaryText">正在根据您的健康忌口画像计算风险...</p>
+                <div class="hit-counters-row" id="hitCountersRow">
+                  <!-- 红/黄/绿命中计数胶囊 -->
+                </div>
+              </div>
+            </div>
+
+            <!-- 当前画像专属防线命中提示 -->
+            <div class="crowd-hits-box" id="crowdHitsBox"></div>
+
+            <!-- 四维生理冲击雷达条 -->
+            <div class="biomarker-bars" id="biomarkerBars">
+              <!-- JS 动态渲染：嘌呤尿酸负荷 / 升糖GI负荷 / 过敏不耐受 / 添加剂与反式脂 -->
+            </div>
+          </div>
+
+          <!-- 配料表原文逐词高亮胶囊卡 -->
+          <div class="card ingredients-highlight-card">
+            <div class="section-head-row">
+              <div>
+                <h3 class="card-title">🔬 配料表逐词穿透高亮</h3>
+                <p class="card-desc">👆 点击任意配料胶囊，弹出毒理科普与平替百科抽屉</p>
+              </div>
+              <div class="legend-mini">
+                <span class="lg-dot lg-red">高危</span>
+                <span class="lg-dot lg-amber">中危</span>
+                <span class="lg-dot lg-green">优质</span>
+              </div>
+            </div>
+
+            <div class="capsules-flow" id="ingredientCapsulesFlow">
+              <!-- JS 渲染红/黄/绿/灰可点击配料胶囊 -->
+            </div>
+          </div>
+
+          <!-- 高危/中危重点雷区大白话速览 -->
+          <div class="card key-risks-card" id="keyRisksCard">
+            <h3 class="card-title">⚠️ 重点雷区深度拆解</h3>
+            <div class="risk-explain-list" id="riskExplainList">
+              <!-- JS 渲染前4项核心风险大白话解释 -->
+            </div>
+          </div>
+
+          <!-- 同品类安全平替推荐卡 -->
+          <div class="card swaps-card">
+            <div class="section-head-row">
+              <div>
+                <h3 class="card-title">🌿 同品类安全平替推荐</h3>
+                <p class="card-desc">无需挨饿忌口，换一款清洁配方立享安心绿灯</p>
+              </div>
+              <span class="badge-emerald">智能严选</span>
+            </div>
+            <div class="swaps-list" id="swapsList">
+              <!-- JS 渲染同品类平替卡片 + 一键实测平替按钮 -->
+            </div>
+          </div>
+
+          <!-- 排雷日记记录与报告导出闭环操作栏 -->
+          <div class="card report-actions-card">
+            <h3 class="card-title">📌 记录到今日饮食排雷日记</h3>
+            <p class="card-desc">追踪每日成功避坑次数与饮食风险暴露趋势</p>
+            <div class="diary-action-btns">
+              <button type="button" class="btn-diary-avoid" id="logAvoidedBtn">
+                <span>🛡️ 成功排雷 · 已放下不买</span>
+              </button>
+              <button type="button" class="btn-diary-eaten" id="logEatenBtn">
+                <span>🍽️ 记入已吃 · 统计今日风险</span>
+              </button>
+            </div>
+            <button type="button" class="btn-export-pro" id="exportReportBtn">
+              <span>📤 导出高清体检级排雷分享卡</span>
+              <span class="pro-mini-tag">PRO</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 视图 3：今日排雷日记 & 历史 ==================== -->
+      <section class="tab-panel" id="panelDiary">
+        <!-- 今日统计仪表盘 -->
+        <div class="card diary-stats-card">
+          <div class="section-head-row">
+            <div>
+              <h2 class="card-title">📊 今日饮食排雷战报</h2>
+              <p class="card-desc" id="diaryDateLabel">今日实时统计 · 本地隐私存储</p>
+            </div>
+            <button type="button" class="text-btn danger-text" id="clearDiaryBtn">清空记录</button>
+          </div>
+
+          <div class="stats-grid-4">
+            <div class="stat-tile">
+              <span class="stat-val emerald-val" id="statAvoidedCount">0</span>
+              <span class="stat-lbl">🛡️ 成功避雷(次)</span>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-val coral-val" id="statRiskIngTotal">0</span>
+              <span class="stat-lbl">🚨 累计检出高危项</span>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-val amber-val" id="statEatenRiskCount">0</span>
+              <span class="stat-lbl">🍽️ 今日摄入预警</span>
+            </div>
+            <div class="stat-tile">
+              <span class="stat-val" id="statAvgScore">--</span>
+              <span class="stat-lbl">📈 平均安全分</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 今日排雷日记时间轴 -->
+        <div class="card diary-list-card">
+          <div class="section-head-row">
+            <h3 class="card-title">📓 今日排雷日记明细</h3>
+            <span class="count-pill" id="diaryTotalPill">0 条</span>
+          </div>
+          <div id="diaryTimelineList" class="diary-timeline">
+            <!-- JS 动态渲染 -->
+          </div>
+        </div>
+
+        <!-- 最近扫描历史记录 -->
+        <div class="card history-list-card">
+          <div class="section-head-row">
+            <h3 class="card-title">🕘 最近扫描足迹（点按重看报告）</h3>
+            <button type="button" class="text-btn" id="clearHistoryBtn">清除足迹</button>
+          </div>
+          <div id="scanHistoryList" class="history-list">
+            <!-- JS 动态渲染 -->
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 底部真机悬浮导航栏 -->
+    <nav class="bottom-tab-bar" aria-label="主导航">
+      <button type="button" class="tab-nav-btn active" data-tab="panelScanner">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>
+          <line x1="7" y1="12" x2="17" y2="12"/>
+        </svg>
+        <span>秒扫排雷</span>
+      </button>
+
+      <button type="button" class="tab-nav-btn" data-tab="panelReport" id="navReportTabBtn">
+        <div class="tab-icon-wrap">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="16" y1="13" x2="8" y2="13"/>
+            <line x1="16" y1="17" x2="8" y2="17"/>
+          </svg>
+          <span class="tab-badge hidden" id="reportReadyBadge">!</span>
+        </div>
+        <span>排雷报告</span>
+      </button>
+
+      <button type="button" class="tab-nav-btn" data-tab="panelDiary">
+        <div class="tab-icon-wrap">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+          </svg>
+          <span class="tab-count-dot hidden" id="diaryCountBadge">0</span>
+        </div>
+        <span>排雷日记</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== 抽屉 1：单个配料毒理与营养百科抽屉 ==================== -->
+  <div class="modal-backdrop hidden" id="ingredientDrawerBackdrop">
+    <div class="bottom-drawer" role="dialog" aria-modal="true" aria-labelledby="drawerIngName">
+      <div class="drawer-handle"></div>
+      <div class="drawer-header">
+        <div>
+          <div class="drawer-title-row">
+            <h3 id="drawerIngName" class="drawer-title">成分名称</h3>
+            <span id="drawerRiskBadge" class="drawer-risk-pill">高危排雷</span>
+          </div>
+          <p id="drawerIngAliases" class="drawer-sub">常见别名：--</p>
+        </div>
+        <button type="button" class="close-circle-btn" id="closeIngDrawerBtn" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="drawer-metrics-grid">
+        <div class="d-metric-card">
+          <span class="d-metric-label">🦀 嘌呤/尿酸估算</span>
+          <strong class="d-metric-val" id="drawerPurineVal">-- mg/100g</strong>
+        </div>
+        <div class="d-metric-card">
+          <span class="d-metric-label">🩸 升糖 GI 影响</span>
+          <strong class="d-metric-val" id="drawerGiVal">--</strong>
+        </div>
+        <div class="d-metric-card">
+          <span class="d-metric-label">🥜 过敏原/属性</span>
+          <strong class="d-metric-val" id="drawerAllergenVal">--</strong>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <h4 class="drawer-sec-title">🎯 六大人群风险矩阵</h4>
+        <div class="drawer-crowd-matrix" id="drawerCrowdMatrix"></div>
+      </div>
+
+      <div class="drawer-section">
+        <h4 class="drawer-sec-title">📖 食安大白话科普</h4>
+        <p class="drawer-explain-box" id="drawerExplainText"></p>
+      </div>
+
+      <div class="drawer-section">
+        <h4 class="drawer-sec-title">🌿 健康平替建议</h4>
+        <p class="drawer-swap-box" id="drawerSwapText"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 模态框 2：商业化订阅付费墙演示 (SafeBite Pro Paywall) ==================== -->
+  <div class="modal-backdrop hidden" id="paywallModalBackdrop">
+    <div class="bottom-drawer paywall-drawer" role="dialog" aria-modal="true" aria-labelledby="paywallTitle">
+      <div class="drawer-handle"></div>
+      <button type="button" class="close-circle-btn paywall-close" id="closePaywallBtn" aria-label="关闭">✕</button>
+
+      <div class="paywall-hero">
+        <span class="pro-crown-badge">👑 SAFEBITE PRO 家庭护盾</span>
+        <h3 id="paywallTitle" class="paywall-title">守住全家人入口的每一道防线</h3>
+        <p class="paywall-subtitle" id="paywallTriggerReason">解锁无限次实拍秒扫、全家多成员忌口档案与高清体检报告导出</p>
+      </div>
+
+      <div class="paywall-quota-bar" id="paywallQuotaBar">
+        <span>今日免费版深度扫描剩余额度：</span>
+        <strong id="paywallQuotaNum">5 / 5 次</strong>
+      </div>
+
+      <ul class="pro-perks-list">
+        <li>
+          <span class="perk-icon">👨‍👩‍👧‍👦</span>
+          <div>
+            <strong>家庭多成员独立档案秒切换</strong>
+            <p>一键切换「老爸痛风严控」「准妈孕期零添加」「敏宝坚果海鲜防护」</p>
+          </div>
+        </li>
+        <li>
+          <span class="perk-icon">📸</span>
+          <div>
+            <strong>无限次 AI 实拍配料与菜单秒扫</strong>
+            <p>突破每日 5 次免费限额，商超采购与外卖点单随时随地排雷</p>
+          </div>
+        </li>
+        <li>
+          <span class="perk-icon">🖼️</span>
+          <div>
+            <strong>导出体检级高清排雷分享长图</strong>
+            <p>一键生成红黄绿灯报告海报，发进相亲相爱一家人群科学辟谣</p>
+          </div>
+        </li>
+      </ul>
+
+      <div class="pricing-tiers" id="pricingTiers">
+        <div class="price-card" data-plan="monthly">
+          <span class="plan-name">连续包月</span>
+          <strong class="plan-price">¥12<small>/月</small></strong>
+          <span class="plan-note">随时取消</span>
+        </div>
+        <div class="price-card selected" data-plan="yearly">
+          <span class="plan-recommend">立省53% · 最受欢迎</span>
+          <span class="plan-name">年度家庭卡</span>
+          <strong class="plan-price">¥68<small>/年</small></strong>
+          <span class="plan-note">折合仅 ¥0.18/天</span>
+        </div>
+        <div class="price-card" data-plan="lifetime">
+          <span class="plan-name">终身买断</span>
+          <strong class="plan-price">¥128<small>/永久</small></strong>
+          <span class="plan-note">一次付费永久Pro</span>
+        </div>
+      </div>
+
+      <button type="button" class="btn-unlock-pro" id="simulateUnlockProBtn">
+        ✨ 模拟一键解锁 SafeBite Pro（演示变现闭环）
+      </button>
+
+      <div class="paywall-footer-links">
+        <button type="button" class="text-btn" id="bonusFreeQuotaBtn">🎁 暂不订阅，免费领取 +3 次体验额度</button>
+        <button type="button" class="text-btn hidden" id="resetFreeModeBtn">🔄 恢复免费版状态（重新测试转化漏斗）</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 模态框 3：可选 OpenAI / Gemini Vision API 设置 ==================== -->
+  <div class="modal-backdrop hidden" id="apiModalBackdrop">
+    <div class="bottom-drawer" role="dialog" aria-modal="true" aria-labelledby="apiModalTitle">
+      <div class="drawer-handle"></div>
+      <div class="drawer-header">
+        <div>
+          <h3 id="apiModalTitle" class="drawer-title">👁️ 真图 AI 视觉识别配置（可选）</h3>
+          <p class="drawer-sub">无 Key 时默认启用端侧离线取色+微调引擎；填入 Key 可直连多模态大模型真图识字</p>
+        </div>
+        <button type="button" class="close-circle-btn" id="closeApiModalBtn" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="form-stack">
+        <label class="form-label">
+          <span>接口协议类型</span>
+          <select id="apiProviderSelect" class="input-field">
+            <option value="openai">OpenAI 兼容接口 (GPT-4o-mini / Qwen-VL / OneAPI)</option>
+            <option value="gemini">Google Gemini 官方接口 (gemini-2.0-flash)</option>
+          </select>
+        </label>
+
+        <label class="form-label" id="apiEndpointWrap">
+          <span>API Endpoint 地址</span>
+          <input type="url" id="apiEndpointInput" class="input-field" placeholder="https://api.openai.com/v1/chat/completions" />
+        </label>
+
+        <label class="form-label">
+          <span>模型名称 (Model)</span>
+          <input type="text" id="apiModelInput" class="input-field" placeholder="gpt-4o-mini 或 gemini-2.0-flash" />
+        </label>
+
+        <label class="form-label">
+          <span>API Key（仅存本机 LocalStorage `im9_01_api_config`）</span>
+          <input type="password" id="apiKeyInput" class="input-field" placeholder="sk-... 或 AIza..." autocomplete="off" />
+        </label>
+
+        <div class="modal-btn-row">
+          <button type="button" class="btn-ghost-sm" id="clearApiConfigBtn">清除密钥回退离线</button>
+          <button type="button" class="btn-emerald-sm" id="saveApiConfigBtn">保存配置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 模态框 4：Pro 高清排雷报告长图导出预览 ==================== -->
+  <div class="modal-backdrop hidden" id="exportModalBackdrop">
+    <div class="bottom-drawer export-drawer" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
+      <div class="drawer-handle"></div>
+      <div class="drawer-header">
+        <div>
+          <h3 id="exportModalTitle" class="drawer-title">🖼️ 体检级排雷报告分享卡</h3>
+          <p class="drawer-sub">SafeBite Pro 专属本地合成海报 · 可保存转发家人提醒</p>
+        </div>
+        <button type="button" class="close-circle-btn" id="closeExportModalBtn" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="export-canvas-wrap">
+        <canvas id="exportPosterCanvas" width="720" height="980"></canvas>
+      </div>
+
+      <div class="modal-btn-row">
+        <button type="button" class="btn-ghost-sm" id="copyReportTextBtn">📋 复制文字摘要</button>
+        <button type="button" class="btn-emerald-sm" id="downloadPosterBtn">💾 下载 PNG 报告图</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 模态框 5：未收录条形码 · 云端众包补录共建词库 ==================== -->
+  <div class="modal-backdrop hidden" id="crowdsourceModalBackdrop">
+    <div class="bottom-drawer" role="dialog" aria-modal="true" aria-labelledby="crowdModalTitle">
+      <div class="drawer-handle"></div>
+      <div class="drawer-header">
+        <div>
+          <h3 id="crowdModalTitle" class="drawer-title">🤝 未收录商品 · 众包补录共建词库</h3>
+          <p class="drawer-sub" id="crowdModalSub">提交后永久写入云端 SQLite 共享条码库，下次任何人再扫该条码直接 0.1 秒秒出结果！</p>
+        </div>
+        <button type="button" class="close-circle-btn" id="closeCrowdModalBtn" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="crowd-demo-strip">
+        <span>💡 快速演示飞轮：</span>
+        <button type="button" class="preset-mini-btn" id="fillDemoCrowdBtn">⚡ 一键填入示例新品「厚椰乳咖啡饮料」</button>
+      </div>
+
+      <div class="form-stack">
+        <label class="form-label">
+          <span>商品条形码 (EAN-13 / EAN-8) *</span>
+          <input type="text" id="csEanInput" class="input-field" maxlength="24" placeholder="例如：6990001888234" />
+        </label>
+
+        <div class="crowd-two-col">
+          <label class="form-label">
+            <span>商品名称 *</span>
+            <input type="text" id="csNameInput" class="input-field" maxlength="40" placeholder="例如：生椰拿铁风味含乳饮料" />
+          </label>
+          <label class="form-label">
+            <span>品牌名称（选填）</span>
+            <input type="text" id="csBrandInput" class="input-field" maxlength="24" placeholder="例如：椰岛工坊" />
+          </label>
+        </div>
+
+        <label class="form-label">
+          <span>完整配料表（顿号或逗号分隔）*</span>
+          <textarea id="csIngredientsInput" class="textarea-field" rows="3" placeholder="例如：水、椰浆、生牛乳、果葡糖浆、植脂末、速溶咖啡粉、三聚磷酸钠、食用香精"></textarea>
+        </label>
+
+        <div class="modal-btn-row">
+          <button type="button" class="btn-ghost-sm" id="cancelCrowdModalBtn">取消</button>
+          <button type="button" class="btn-emerald-sm" id="submitCrowdsourceBtn">☁️ 写入云端库并立即排雷</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 标准非模块脚本引入，完美兼容 file:// 与 HTTP -->
+  <script src="../../sdk/matrix-factory-sdk.js"></script>
+  <script src="./ingredients-db.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>抓大鹅·童年小卖部</title>
+  <link rel="stylesheet" href="../../sdk/matrix-factory-sdk.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- ==================== 首页视图 ==================== -->
+    <section id="homeScreen" class="screen active">
+      <div class="home-top-bar">
+        <button id="btnProvincePick" class="pill-btn province-pill" type="button">
+          <span>🚩</span>
+          <span id="homeProvinceName">广东队</span>
+          <span class="pill-sub" id="homeProvinceRank">全国 #2</span>
+          <span class="pill-arrow">▾</span>
+        </button>
+        <div class="home-top-actions">
+          <button id="btnHomeCoinPill" class="pill-btn coin-pill" type="button" title="打开小卖部">
+            <span>🪙</span>
+            <span id="homeCoinCount">60</span>
+          </button>
+          <button id="btnHomeSound" class="icon-circle-btn" type="button" aria-label="音效开关">🔊</button>
+        </div>
+      </div>
+
+      <!-- 标题与镇店大白鹅互动舞台 -->
+      <div class="hero-card">
+        <div class="hero-badge">🔥 物理拨动翻找 · 怀旧三消冲榜</div>
+        <h1 class="game-title">抓大鹅<span class="title-dot">·</span>童年小卖部</h1>
+        <div class="hero-stage">
+          <canvas id="mascotCanvas" width="220" height="145"></canvas>
+          <div class="mascot-speech" id="mascotSpeech">点我嘎嘎叫！压箱底等你来抓~</div>
+        </div>
+
+        <!-- 主题关卡切换 -->
+        <div class="theme-selector" id="homeThemeList"></div>
+      </div>
+
+      <!-- 全国省份抓鹅战力云端总榜 -->
+      <div class="rank-card">
+        <div class="rank-header">
+          <div class="rank-title-wrap">
+            <span class="rank-trophy">🏆</span>
+            <div>
+              <div class="rank-title-line">
+                <span class="rank-title">全国省份抓鹅战力云端总榜</span>
+                <span id="cloudStatusBadge" class="cloud-badge">☁️ 实时云榜</span>
+              </div>
+              <div class="rank-subtitle" id="rankOvertakeHint">再抓 1 只大鹅即可反超第 1 名！</div>
+            </div>
+          </div>
+          <button id="btnChangeProvince2" class="mini-link-btn" type="button">切换省份</button>
+        </div>
+        <div id="homeRankList" class="rank-list"></div>
+      </div>
+
+      <!-- 底部主操作区 -->
+      <div class="home-footer">
+        <button id="btnOpenShopHome" class="shop-entry-banner" type="button">
+          <div class="shop-entry-left">
+            <span class="shop-entry-icon">🏪</span>
+            <div class="shop-entry-texts">
+              <div class="shop-entry-title">
+                <span>经营我的小卖部</span>
+                <span id="homePassBadge" class="pass-mini-tag">🎟️ 通行证 Lv.0</span>
+              </div>
+              <div class="shop-entry-sub" id="homeShopSub">进货装修解锁局内特权 · 自动产币 +0/分</div>
+            </div>
+          </div>
+          <div class="shop-entry-right">
+            <span id="homeShopActionTag" class="shop-entry-cta">进店装修 ▸</span>
+            <span id="homeShopRedDot" class="red-dot hidden"></span>
+          </div>
+        </button>
+
+        <div class="sub-nav-row">
+          <button id="btnOpenDex" class="secondary-btn" type="button">
+            <span>📖 童年图鉴</span>
+            <strong id="homeDexCount">1/30</strong>
+          </button>
+          <button id="btnOpenSkins" class="secondary-btn" type="button">
+            <span>🎀 大鹅装扮</span>
+            <strong id="homeSkinCount">1/8</strong>
+          </button>
+        </div>
+        <div class="start-btn-group">
+          <button id="btnStartGame" class="primary-start-btn" type="button">
+            <span class="start-main">🪿 开始抓大鹅</span>
+            <span class="start-sub" id="startBtnSub">第 1 关 · 热身爽关 (18件)</span>
+          </button>
+          <button id="btnReplayLv1" class="lv1-quick-btn hidden" type="button" title="重温第1关热身爽关">热身关</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 游戏主视图 ==================== -->
+    <section id="gameScreen" class="screen">
+      <!-- 顶部栏 -->
+      <header class="game-hud">
+        <div class="hud-left">
+          <button id="btnBackHome" class="icon-circle-btn" type="button" aria-label="返回首页">🏠</button>
+          <button id="btnGameTheme" class="pill-btn theme-hud-pill" type="button">
+            <span id="hudThemeText">🍬 校门口小卖部</span>
+            <span class="pill-arrow">▾</span>
+          </button>
+        </div>
+        <div class="hud-center">
+          <div class="hud-level" id="hudLevelText">第 1 关</div>
+          <div class="hud-remain">剩 <strong id="hudRemainCount">18</strong> 件</div>
+        </div>
+        <div class="hud-right">
+          <button id="btnHudShop" class="pill-btn hud-coin-pill" type="button" title="小卖部经营">
+            <span>🪙</span>
+            <span id="hudCoinCount">60</span>
+          </button>
+          <button id="btnGameDex" class="icon-circle-btn" type="button" aria-label="图鉴">📖</button>
+          <button id="btnGameSound" class="icon-circle-btn" type="button" aria-label="音效">🔊</button>
+        </div>
+      </header>
+
+      <!-- 杂物大竹筐/搪瓷盆主画布区 -->
+      <div class="basket-stage" id="basketStage">
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- 左上角家乡战力小挂件 -->
+        <div class="floating-province-tag" id="hudProvinceTag">
+          🚩 广东队 · 冲榜中
+        </div>
+
+        <!-- 连击横幅 -->
+        <div id="comboBanner" class="combo-banner hidden">COMBO x2!</div>
+
+        <!-- 底部操作提示 + 免费轻颠筐按钮 -->
+        <div class="basket-tip-bar">
+          <span class="swipe-hint">👆 按住划拉拨开上层杂物，寻找压箱底大白鹅</span>
+          <button id="btnQuickShake" class="quick-shake-btn" type="button">
+            <span>👋 颠筐</span>
+            <small id="shakeCdText">摇一摇</small>
+          </button>
+        </div>
+      </div>
+
+      <!-- 移出三格临时暂存托盘 -->
+      <div class="staging-bar" id="stagingBar">
+        <div class="staging-placeholder" id="stagingPlaceholder">
+          📤 临时暂存区（使用「移出三格」可腾空槽位）
+        </div>
+        <div class="staging-items" id="stagingItems"></div>
+      </div>
+
+      <!-- 7 槽位消除栏 -->
+      <div class="slot-tray-wrap" id="slotTrayWrap">
+        <canvas id="slotCanvas"></canvas>
+      </div>
+
+      <!-- 四大 IAA 激励视频道具栏 -->
+      <footer class="booster-bar">
+        <button class="booster-btn" data-booster="moveOut" id="boosterMoveOut" type="button">
+          <span class="ad-corner">🎬免费</span>
+          <span class="booster-icon">📤</span>
+          <span class="booster-name">移出三格</span>
+        </button>
+        <button class="booster-btn" data-booster="autoMatch" id="boosterAutoMatch" type="button">
+          <span class="ad-corner">🎬免费</span>
+          <span class="booster-icon">🪄</span>
+          <span class="booster-name">自动凑三</span>
+        </button>
+        <button class="booster-btn" data-booster="superToss" id="boosterSuperToss" type="button">
+          <span class="ad-corner">🎬免费</span>
+          <span class="booster-icon">🍳</span>
+          <span class="booster-name">强力颠锅</span>
+        </button>
+        <button class="booster-btn" data-booster="reviveShield" id="boosterRevive" type="button">
+          <span class="ad-corner">🎬救命</span>
+          <span class="booster-icon">💖</span>
+          <span class="booster-name">满槽复活</span>
+        </button>
+      </footer>
+    </section>
+
+    <!-- ==================== 弹窗：省份战队选择 ==================== -->
+    <div id="provinceModal" class="modal-mask hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>🚩 选择你的家乡抓鹅战队</h3>
+          <button class="modal-close" data-close="provinceModal" type="button">✕</button>
+        </div>
+        <p class="modal-desc">每次通关抓出大白鹅，实时为本省今日总战力 +1！</p>
+        <div id="provinceGrid" class="province-grid"></div>
+      </div>
+    </div>
+
+    <!-- ==================== 弹窗：主题关卡切换 ==================== -->
+    <div id="themeModal" class="modal-mask hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>🏮 切换杂物堆主题场景</h3>
+          <button class="modal-close" data-close="themeModal" type="button">✕</button>
+        </div>
+        <p class="modal-desc">不同年代场景拥有专属盛具与高概率怀旧好物！</p>
+        <div id="modalThemeList" class="modal-theme-list"></div>
+      </div>
+    </div>
+
+    <!-- ==================== 弹窗：30种童年图鉴 & 大鹅装扮 ==================== -->
+    <div id="dexModal" class="modal-mask hidden">
+      <div class="modal-card modal-large">
+        <div class="modal-header">
+          <div class="tab-switch">
+            <button id="tabBtnDex" class="tab-btn active" type="button">📖 童年图鉴</button>
+            <button id="tabBtnSkins" class="tab-btn" type="button">🎀 大鹅装扮</button>
+          </div>
+          <button class="modal-close" data-close="dexModal" type="button">✕</button>
+        </div>
+        <div id="dexTabPanel" class="dex-panel">
+          <div id="dexDetailBox" class="dex-detail-box"></div>
+          <div id="dexGrid" class="dex-grid"></div>
+        </div>
+        <div id="skinsTabPanel" class="dex-panel hidden">
+          <div id="skinsGrid" class="skins-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 弹窗：满槽失败 & 激励视频复活 ==================== -->
+    <div id="reviveModal" class="modal-mask hidden">
+      <div class="modal-card revive-card">
+        <div class="revive-badge">😱 7 个收集槽位已满！</div>
+        <h3>差一点就抓到压箱底大白鹅啦！</h3>
+        <p class="modal-desc" id="reviveRemainDesc">筐里仅剩 24 件杂物，别让大白鹅溜走！</p>
+        <div class="revive-preview">
+          <div class="revive-goose-emoji">🪿💨</div>
+          <div class="revive-tip">观看 3 秒小卖部怀旧短片，立即退回 3 格至暂存区继续挑战！</div>
+        </div>
+        <button id="btnWatchReviveAd" class="primary-start-btn ad-revive-btn" type="button">
+          <span class="start-main">🎬 免费复活（退回 3 格）</span>
+          <span class="start-sub">3秒怀旧电视小剧场 · 立马接着抓</span>
+        </button>
+        <div class="modal-sub-actions">
+          <button id="btnGiveUpRetry" class="text-btn" type="button">重新开始本关</button>
+          <button id="btnGiveUpHome" class="text-btn" type="button">返回首页</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 弹窗：超炫全屏抓鹅庆典（通关结算） ==================== -->
+    <div id="winModal" class="modal-mask hidden">
+      <canvas id="confettiCanvas" class="confetti-canvas"></canvas>
+      <div class="modal-card win-card">
+        <div class="win-ribbon">🎉 成功抓出王牌大白鹅！🎉</div>
+        <div class="win-goose-stage">
+          <div class="win-sunburst"></div>
+          <canvas id="winGooseCanvas" width="180" height="140"></canvas>
+        </div>
+
+        <!-- 新解锁图鉴 / 大鹅装扮展示 -->
+        <div id="winUnlockBox" class="win-unlock-box"></div>
+
+        <!-- 本局小卖部进货与怀旧币收益播报 -->
+        <div id="winShopLootBox" class="win-shop-loot-box">
+          <span>🏪 本局小卖部进货 +6 组</span>
+          <strong>🪙 +95 怀旧币</strong>
+        </div>
+
+        <!-- 省份战力 +1 与超车播报 -->
+        <div class="win-rank-box">
+          <div class="win-power-plus">
+            <span id="winProvinceLabel">🚩 广东队战力</span>
+            <div class="win-power-badges">
+              <span id="winCloudSyncTag" class="cloud-sync-tag">☁️ 云端同步中</span>
+              <strong class="plus-one-badge">+1 🪿</strong>
+            </div>
+          </div>
+          <div id="winOvertakeBanner" class="win-overtake-banner"></div>
+          <div id="winMiniRankList" class="rank-list compact"></div>
+        </div>
+
+        <div class="win-actions">
+          <button id="btnNextLevel" class="primary-start-btn" type="button">
+            <span class="start-main" id="nextLevelMainText">🔥 挑战第 2 关（上头大筐！）</span>
+            <span class="start-sub" id="nextLevelSubText">84 件多层杂物 · 难度飙升超解压</span>
+          </button>
+          <button id="btnWinOpenShop" class="shop-win-btn" type="button">
+            <span>🏪 经营我的小卖部（升级设施 / 领通行证）</span>
+            <strong id="winShopCoinBadge">🪙 60</strong>
+          </button>
+          <button id="btnWinHome" class="secondary-btn full-width-btn" type="button">返回小卖部首页</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 弹窗：90年代校门口小卖部 · 经营装修 & 抓鹅赛季通行证 ==================== -->
+    <div id="shopModal" class="modal-mask hidden">
+      <div class="modal-card modal-shop">
+        <div class="modal-header">
+          <div class="tab-switch">
+            <button id="tabBtnShop" class="tab-btn active" type="button">🏪 经营我的小卖部</button>
+            <button id="tabBtnPass" class="tab-btn" type="button">
+              🎟️ 抓鹅通行证
+              <span id="passTabDot" class="inline-dot hidden"></span>
+            </button>
+          </div>
+          <button class="modal-close" data-close="shopModal" type="button">✕</button>
+        </div>
+
+        <!-- 顶部资产通栏 -->
+        <div class="shop-wallet-bar">
+          <div class="wallet-chip">🪙 怀旧币 <strong id="shopCoinVal">60</strong></div>
+          <div class="wallet-chip">⚡ 自动产币 <strong id="shopRateVal">+0/分</strong></div>
+          <div class="wallet-chip">🎟️ 免广券 <strong id="shopVoucherVal">0</strong></div>
+        </div>
+
+        <!-- 面板1：6大店铺设施进货装修 -->
+        <div id="shopTabPanel" class="shop-panel">
+          <div class="shop-scene-wrap">
+            <canvas id="shopSceneCanvas" width="390" height="122"></canvas>
+            <div class="offline-claim-bar" id="offlineClaimBar">
+              <div class="offline-info">
+                <span>💰 营业存钱罐：</span>
+                <strong id="offlinePendingVal">0 🪙</strong>
+              </div>
+              <div class="offline-btns">
+                <button id="btnClaimOffline" class="mini-claim-btn" type="button">领取</button>
+                <button id="btnClaimOffline2x" class="mini-claim-btn ad-2x" type="button">🎬双倍领</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="shop-stock-strip" id="shopStockStrip">
+            📦 累计消除进货 0 组 · 每消除一组自动入库转化为怀旧游戏币！
+          </div>
+
+          <div id="shopFacilitiesList" class="shop-facilities-list"></div>
+        </div>
+
+        <!-- 面板2：童年抓鹅通行证 Season Pass (Lv.1 ~ Lv.15) -->
+        <div id="passTabPanel" class="shop-panel hidden">
+          <div class="pass-hero-card">
+            <div class="pass-hero-top">
+              <div>
+                <div class="pass-lv-badge">🎟️ 童年抓鹅赛季 · <span id="passCurrentLv">Lv.0</span> / 15</div>
+                <div class="pass-exp-sub" id="passExpSub">累计消除 0 组 · 再消 3 组升至 Lv.1</div>
+              </div>
+              <button id="btnUnlockGoldPass" class="gold-unlock-btn" type="button">
+                🎬 免费解锁黄金轨
+              </button>
+            </div>
+            <div class="pass-progress-track">
+              <div id="passExpFill" class="pass-progress-fill" style="width: 0%"></div>
+            </div>
+            <div class="pass-hero-foot">
+              <span>消除怀旧好物推进等级，免费轨与黄金轨双倍爽领！</span>
+              <button id="btnClaimAllPass" class="mini-claim-all-btn" type="button">一键全领</button>
+            </div>
+          </div>
+
+          <div class="pass-track-headers">
+            <span class="pth-lv">等级</span>
+            <span class="pth-free">🎁 免费通行证轨</span>
+            <span class="pth-gold">👑 黄金特权轨 (看视频开)</span>
+          </div>
+          <div id="passTiersList" class="pass-tiers-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 弹窗：3 秒模拟激励视频广告 ==================== -->
+    <div id="adModal" class="modal-mask ad-mask hidden">
+      <div class="ad-tv-box">
+        <div class="ad-top-bar">
+          <span class="ad-tag">📺 童年小卖部剧场</span>
+          <span id="adCountdownBadge" class="ad-countdown">3秒后发放奖励</span>
+        </div>
+        <div class="ad-screen">
+          <div class="ad-retro-icon" id="adRetroIcon">🍜</div>
+          <h4 id="adTitle">小浣熊干脆面 · 集水浒卡啦！</h4>
+          <p id="adDesc">先捏碎，再撒粉，摇一摇香脆一整天~</p>
+          <div class="ad-progress-track">
+            <div id="adProgressBar" class="ad-progress-bar"></div>
+          </div>
+        </div>
+        <div class="ad-reward-tip" id="adRewardTip">正在准备道具：【自动凑三】...</div>
+      </div>
+    </div>
+
+    <!-- 轻提示 Toast -->
+    <div id="toastBox" class="toast-box hidden"></div>
+  </div>
+
+  <script src="../../sdk/matrix-factory-sdk.js"></script>
+  <script src="items.js"></script>
+  <script src="audio.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

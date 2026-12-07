@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 1. 真实屏幕使用时长读取权限 (AppOps / Settings.ACTION_USAGE_ACCESS_SETTINGS 授权) -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
+    <!-- 2. 物理 NFC 信物(公交卡/门禁卡/NFC贴纸) UID 读取权限 -->
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature
+        android:name="android.hardware.nfc"
+        android:required="false" />
+
+    <!-- 3. 常驻锁机守护前台服务与通知权限 (兼容 Android 14 / API 34 SpecialUse) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- 4. 重型机械落锁与违禁拦截线性马达震动反馈 -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Android 11+ (API 30+) 包可见性声明：扫描本机所有桌面可启动应用与系统默认桌面 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="true"
+        android:icon="@drawable/ic_brick_launcher"
+        android:roundIcon="@drawable/ic_brick_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:resizeableActivity="true"
+        android:theme="@style/Theme.BrickLock">
+
+        <meta-data
+            android:name="android.max_aspect"
+            android:value="2.6" />
+
+        <!-- 主控台 Activity：支持 NFC 前台直读与配对/解锁 -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.nfc.action.TAG_DISCOVERED" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- 全屏黑金工业风硬核拦截盾 Activity (由无障碍服务毫秒级拉起) -->
+        <activity
+            android:name=".LockInterceptActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.indiematrix.bricklock.intercept"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 系统级无障碍前台应用拦截盾服务 -->
+        <service
+            android:name=".service.BrickAccessibilityService"
+            android:label="@string/accessibility_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <!-- 硬核锁机常驻前台通知守护服务 -->
+        <service
+            android:name=".service.BrickForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="hardcore_focus_app_blocker_guardian" />
+        </service>
+
+        <!-- 原生 Android 主屏幕桌面小组件：戒断连胜天数 & 锁机状态 -->
+        <receiver
+            android:name=".widget.BrickAppWidgetProvider"
+            android:label="@string/widget_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.indiematrix.bricklock.ACTION_REFRESH_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/brick_widget_info" />
+        </receiver>
+
+    </application>
+
+</manifest>

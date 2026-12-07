@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.SwipePurge" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#090714</item>
+        <item name="android:navigationBarColor">#0D0A1C</item>
+        <item name="android:windowBackground">#090714</item>
+    </style>
+</resources>

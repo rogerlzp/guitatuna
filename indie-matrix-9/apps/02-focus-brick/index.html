@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f17" />
+  <title>BrickLock 硬核断网锁 — 物理信物解锁与多巴胺戒断恢复舱</title>
+  <link rel="stylesheet" href="../../sdk/matrix-factory-sdk.css" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="device-shell" id="appShell">
+    <!-- Top Hardware Status Bar -->
+    <header class="top-bar">
+      <div class="brand-cluster">
+        <div class="led-dot" id="headerLed"></div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <span class="brand-name">BRICKLOCK</span>
+            <span class="brand-tag" id="headerStatusTag">STANDBY</span>
+          </div>
+          <span class="brand-sub">物理断网锁 · 多巴胺恢复舱</span>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button class="icon-chip" id="btnSoundToggle" type="button" title="音效开关" aria-label="音效开关">
+          <svg id="iconSoundOn" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg id="iconSoundOff" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+        <button class="sos-mini-btn" id="btnHeaderSos" type="button">
+          <span class="sos-pulse"></span>
+          <span>SOS</span>
+        </button>
+        <button class="pro-badge-btn" id="btnOpenPaywall" type="button">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor">
+            <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"></path>
+          </svg>
+          <span id="proBadgeText">实体砖 PRO</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Views Container -->
+    <main class="main-stage">
+
+      <!-- ==================== TAB 1: BRICK MODE (硬核锁舱) ==================== -->
+      <section class="tab-view active" id="viewBrick">
+
+        <!-- UNLOCKED CONFIG PANEL -->
+        <div id="brickConfigPanel">
+          <!-- Hardware Hero Card -->
+          <div class="metal-card hero-brick-card">
+            <span class="screw screw-tl"></span>
+            <span class="screw screw-tr"></span>
+            <span class="screw screw-bl"></span>
+            <span class="screw screw-br"></span>
+
+            <div class="card-top-meta">
+              <span class="mono-label">MODULE // 01 · PHYSICAL LOCK</span>
+              <button class="link-pill" id="btnOpenTokenFromHero" type="button">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="3" width="7" height="7"></rect>
+                  <rect x="14" y="3" width="7" height="7"></rect>
+                  <rect x="3" y="14" width="7" height="7"></rect>
+                  <path d="M14 14h3v3h-3zM18 18h3v3h-3zM18 14h3M14 18v3"></path>
+                </svg>
+                <span>玄关解锁码</span>
+              </button>
+            </div>
+
+            <div class="brick-status-banner">
+              <div class="brick-emblem-box">
+                <div class="mech-ring">
+                  <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+                    <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+                    <circle cx="12" cy="16" r="1.5" fill="currentColor"></circle>
+                  </svg>
+                </div>
+              </div>
+              <div class="brick-banner-info">
+                <h2>物理信物硬核锁机舱</h2>
+                <p>落锁后无“忽略15分钟”后门，唯有起身扫玄关信物码或完成高摩擦校验方可解锁。</p>
+              </div>
+            </div>
+
+            <div class="bound-token-strip" id="boundTokenStrip">
+              <div class="token-strip-left">
+                <span class="token-dot"></span>
+                <span>绑定信物：<strong id="boundTokenLocation">玄关防盗门内侧</strong></span>
+              </div>
+              <span class="mono-code" id="boundTokenCodePreview">BRK-••••</span>
+            </div>
+          </div>
+
+          <!-- App Blacklist Selector -->
+          <div class="metal-card section-card">
+            <div class="section-head">
+              <div>
+                <h3 class="section-title">1. 勾选封锁黑洞应用组</h3>
+                <p class="section-desc">已选 <strong class="amber-text" id="selectedAppCount">5</strong> 个多巴胺黑洞 · 预计日均夺回 <strong class="emerald-text" id="estimatedSavedHours">2.4h</strong></p>
+              </div>
+              <button class="mini-ghost-btn" id="btnToggleAllApps" type="button">全选</button>
+            </div>
+
+            <div class="app-grid" id="blacklistAppGrid">
+              <!-- Populated by app.js -->
+            </div>
+          </div>
+
+          <!-- Target Duration Selector -->
+          <div class="metal-card section-card">
+            <div class="section-head">
+              <div>
+                <h3 class="section-title">2. 设定专注封锁时长</h3>
+                <p class="section-desc" id="durationHelperText">深度心流 60 分钟，切断算法推送干扰</p>
+              </div>
+            </div>
+
+            <div class="duration-grid" id="durationSelector">
+              <button class="duration-pill" data-mode="25m" type="button">
+                <span class="dur-main">25m</span>
+                <span class="dur-sub">番茄冲刺</span>
+              </button>
+              <button class="duration-pill active" data-mode="60m" type="button">
+                <span class="dur-main">60m</span>
+                <span class="dur-sub">深度心流</span>
+              </button>
+              <button class="duration-pill" data-mode="morning7" type="button">
+                <span class="dur-main">明早 07:00</span>
+                <span class="dur-sub" id="morning7Sub">戒熬夜睡眠舱</span>
+              </button>
+              <button class="duration-pill" data-mode="free" type="button">
+                <span class="dur-main">自由计时</span>
+                <span class="dur-sub">唯扫信物解锁</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Heavy Mechanical Switch -->
+          <div class="lock-trigger-wrap">
+            <div class="hazard-bar"></div>
+            <button class="heavy-lock-btn" id="btnEngageLock" type="button">
+              <span class="btn-bevel-shine"></span>
+              <span class="lock-switch-icon">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4">
+                  <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+                  <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+                </svg>
+              </span>
+              <span class="lock-btn-texts">
+                <span class="lock-btn-main">咔哒落锁 · 启动硬核断网舱</span>
+                <span class="lock-btn-sub">ENGAGE MECHANICAL DEADBOLT</span>
+              </span>
+              <span class="bolt-arrow">⚡</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- HARDCORE LOCKED ACTIVE CABIN -->
+        <div id="brickLockedPanel" class="hidden">
+          <div class="metal-card locked-vault-card">
+            <span class="screw screw-tl"></span>
+            <span class="screw screw-tr"></span>
+            <span class="screw screw-bl"></span>
+            <span class="screw screw-br"></span>
+
+            <div class="vault-header">
+              <div class="vault-live-badge">
+                <span class="crimson-blink"></span>
+                <span>HARDCORE LOCKED · 硬核封锁中</span>
+              </div>
+              <span class="mono-code" id="lockedModeLabel">60m 深度心流</span>
+            </div>
+
+            <!-- Rotating Mechanical Vault Dial -->
+            <div class="vault-dial-wrap">
+              <svg class="vault-ring-svg" viewBox="0 0 220 220">
+                <circle cx="110" cy="110" r="96" class="vault-track" />
+                <circle cx="110" cy="110" r="86" class="vault-ticks" />
+                <circle cx="110" cy="110" r="96" class="vault-progress" id="vaultProgressCircle" />
+              </svg>
+              <div class="vault-center-readout">
+                <span class="vault-caption" id="vaultTimerCaption">剩余封锁倒计时</span>
+                <div class="vault-digits" id="vaultMainTimer">00:59:59</div>
+                <span class="vault-sub-elapsed" id="vaultSubReadout">已专注 00分00秒</span>
+              </div>
+            </div>
+
+            <!-- Blocked Apps Strip -->
+            <div class="locked-apps-box">
+              <div class="locked-apps-head">
+                <span>🚫 已物理切断以下多巴胺入口</span>
+                <span id="lockedAppsCountBadge">5 项封锁</span>
+              </div>
+              <div class="locked-app-chips" id="lockedAppChips"></div>
+            </div>
+
+            <!-- Cabin Controls: White Noise & Distraction Shield -->
+            <div class="cabin-utility-row">
+              <button class="cabin-tool-btn" id="btnCabinRain" type="button">
+                <span class="tool-emoji">🌧️</span>
+                <div class="tool-copy">
+                  <strong>粉红雨声白噪音</strong>
+                  <span id="cabinRainState">点击开启沉浸护盾</span>
+                </div>
+              </button>
+
+              <button class="cabin-tool-btn" id="btnDeflectImpulse" type="button">
+                <span class="tool-emoji">🛡️</span>
+                <div class="tool-copy">
+                  <strong>拦截手痒摸手机</strong>
+                  <span>已弹开 <b id="deflectCount">0</b> 次诱惑</span>
+                </div>
+              </button>
+            </div>
+
+            <div class="no-bypass-notice">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+              <span>本应用已移除“忽略15分钟”软弱按钮 · 提前解锁需通过高摩擦校验</span>
+            </div>
+
+            <button class="high-friction-unlock-btn" id="btnOpenUnlockModal" type="button">
+              🔓 申请解除硬核封锁（需玄关信物 / 高摩擦校验）
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: TOKEN STUDIO (玄关信物卡) ==================== -->
+      <section class="tab-view" id="viewToken">
+        <div class="metal-card section-card">
+          <span class="screw screw-tl"></span>
+          <span class="screw screw-tr"></span>
+          <div class="section-head">
+            <div>
+              <span class="mono-label">PHYSICAL KEY // GENERATOR</span>
+              <h2 class="section-title-lg">专属物理玄关解锁码</h2>
+              <p class="section-desc">下载高清信物卡打印贴在冰箱或玄关墙上。把解锁动作变成“必须起身走15步”的物理门槛。</p>
+            </div>
+          </div>
+
+          <!-- Location Preset Picker -->
+          <div class="field-group">
+            <label class="field-label">选择实体信物张贴位置</label>
+            <div class="location-chips" id="locationPresetGroup">
+              <button class="loc-chip active" data-loc="玄关防盗门内侧" type="button">🚪 玄关门后</button>
+              <button class="loc-chip" data-loc="厨房冰箱侧面" type="button">🧊 冰箱侧面</button>
+              <button class="loc-chip" data-loc="客厅弱电箱旁" type="button">⚡ 弱电箱旁</button>
+              <button class="loc-chip" data-loc="洗手间镜柜内" type="button">🪞 洗手间镜柜</button>
+            </div>
+          </div>
+
+          <!-- Canvas Physical QR Card Preview -->
+          <div class="qr-canvas-stage">
+            <canvas id="tokenCardCanvas" width="720" height="960"></canvas>
+          </div>
+
+          <div class="token-meta-bar">
+            <div>
+              <span class="meta-k">唯一校验口令</span>
+              <strong class="meta-v mono-code" id="tokenPlainCode">BRK-8492-X7</strong>
+            </div>
+            <div class="text-right">
+              <span class="meta-k">安全等级</span>
+              <strong class="meta-v amber-text">SHA-MATRIX 动态绑卡</strong>
+            </div>
+          </div>
+
+          <div class="token-action-row">
+            <button class="primary-amber-btn" id="btnDownloadTokenPng" type="button">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span>一键下载 PNG 打印贴墙</span>
+            </button>
+            <button class="secondary-metal-btn" id="btnRegenerateToken" type="button" title="重置生成新口令">
+              🔄 换新码
+            </button>
+          </div>
+
+          <p class="tiny-hint" id="tokenLockFreezeHint">
+            💡 提示：建议打印或保存在另一台旧设备上并贴于玄关；锁定期间禁止重制新码以防书桌作弊。
+          </p>
+        </div>
+
+        <!-- Physical Brick Upsell Strip -->
+        <div class="metal-card nfc-promo-strip" id="btnPromoNfcStrip">
+          <div class="nfc-icon-box">🧱</div>
+          <div class="nfc-promo-copy">
+            <strong>嫌打印贴纸不够酷？升级实体 NFC 磁吸断网砖</strong>
+            <span>航空铝CNC精雕 · 贴在冰箱“咔哒”一碰物理锁机</span>
+          </div>
+          <span class="chevron-arrow">›</span>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: DOPAMINE DETOX (戒断重塑) ==================== -->
+      <section class="tab-view" id="viewDetox">
+        <!-- Track Switcher Header -->
+        <div class="detox-top-bar">
+          <div class="track-pills-scroll" id="detoxTrackTabs">
+            <!-- Populated by app.js -->
+          </div>
+          <button class="add-track-btn" id="btnOpenNewTrack" type="button">+ 新建</button>
+        </div>
+
+        <!-- Active Streak Recovery Cabin -->
+        <div class="metal-card detox-hero-card">
+          <span class="screw screw-tl"></span>
+          <span class="screw screw-tr"></span>
+          <span class="screw screw-bl"></span>
+          <span class="screw screw-br"></span>
+
+          <div class="detox-badge-row">
+            <span class="rank-pill" id="detoxRankBadge">🧬 神经突触修复期</span>
+            <span class="mono-code" id="detoxBestStreak">最高连胜 14天</span>
+          </div>
+
+          <h2 class="detox-track-title" id="detoxActiveTitle">📱 戒深夜刷短视频</h2>
+          <p class="detox-why-quote" id="detoxActiveWhy">“初心：不想再凌晨两点带着干涩红血丝后悔，把清晨还给自己。”</p>
+
+          <!-- Second-Precision Live Counter -->
+          <div class="streak-clock-box">
+            <div class="streak-days-block">
+              <span class="streak-days-num" id="streakDaysNum">04</span>
+              <span class="streak-days-unit">天连胜</span>
+            </div>
+            <div class="streak-hms-divider"></div>
+            <div class="streak-hms-block">
+              <span class="streak-hms-label">精确到秒 · 持续重塑前额叶</span>
+              <div class="streak-hms-digits" id="streakHmsDigits">16 : 42 : 09</div>
+            </div>
+          </div>
+
+          <!-- Overall 90-day Brain Rewiring Bar -->
+          <div class="rewire-master-bar-wrap">
+            <div class="rewire-master-labels">
+              <span>大脑 90 天神经回路重塑总进度</span>
+              <strong class="amber-text" id="rewireMasterPct">18.42%</strong>
+            </div>
+            <div class="progress-rail">
+              <div class="progress-fill-gold" id="rewireMasterFill" style="width: 18.42%"></div>
+            </div>
+          </div>
+
+          <!-- Reclaimed Life Hours & Money Saved -->
+          <div class="reclaimed-metrics-grid">
+            <div class="metric-tile">
+              <span class="metric-label">⏳ 累计夺回生命</span>
+              <div class="metric-val emerald-text"><span id="reclaimedHoursVal">8.4</span> <small>小时</small></div>
+              <span class="metric-sub" id="reclaimedHoursRate">日均夺回 1.8h 清醒时间</span>
+            </div>
+            <div class="metric-tile">
+              <span class="metric-label">💰 累计省下金额</span>
+              <div class="metric-val amber-text">¥<span id="reclaimedMoneyVal">117.00</span></div>
+              <span class="metric-sub" id="reclaimedMoneyRate">日均减少冲动消费 ¥25</span>
+            </div>
+          </div>
+
+          <!-- SOS Emergency & Relapse Buttons -->
+          <div class="detox-crisis-actions">
+            <button class="sos-giant-btn" id="btnSosMain" type="button">
+              <span class="sos-siren">🚨</span>
+              <span class="sos-btn-copy">
+                <strong>我快忍不住了 (SOS)</strong>
+                <small>60秒多巴胺危机干预 · 颂钵雨声急救</small>
+              </span>
+            </button>
+            <button class="relapse-btn" id="btnOpenRelapse" type="button">
+              💔 破戒复盘
+            </button>
+          </div>
+        </div>
+
+        <!-- Neuroscience Recovery Milestones -->
+        <div class="metal-card section-card">
+          <div class="section-head">
+            <div>
+              <h3 class="section-title">🧠 神经科学恢复里程碑</h3>
+              <p class="section-desc">基于多巴胺受体脱敏逆转与前额叶髓鞘化周期</p>
+            </div>
+          </div>
+
+          <div class="milestone-list" id="neuroMilestoneList">
+            <!-- Populated dynamically by app.js -->
+          </div>
+        </div>
+
+        <!-- Relapse Reflection Log (if any) -->
+        <div class="metal-card section-card" id="relapseLogSection">
+          <div class="section-head">
+            <div>
+              <h3 class="section-title">📋 破戒复盘与战胜冲动记录</h3>
+              <p class="section-desc">每一次觉察触发源，都是在削弱旧成瘾回路</p>
+            </div>
+          </div>
+          <div class="relapse-list" id="relapseLogList"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: STATS & COMMERCIAL (自律看板) ==================== -->
+      <section class="tab-view" id="viewStats">
+        <!-- Top KPI Summary -->
+        <div class="stats-kpi-row">
+          <div class="metal-card kpi-box">
+            <span class="kpi-k">累计硬核锁机</span>
+            <strong class="kpi-v amber-text" id="statTotalFocusHours">38.5h</strong>
+            <span class="kpi-s">共 <b id="statTotalSessions">29</b> 次落锁</span>
+          </div>
+          <div class="metal-card kpi-box">
+            <span class="kpi-k">拦截分心/心魔</span>
+            <strong class="kpi-v emerald-text" id="statImpulsesBlocked">64次</strong>
+            <span class="kpi-s">含 SOS 急救成功</span>
+          </div>
+          <div class="metal-card kpi-box">
+            <span class="kpi-k">自律活跃率</span>
+            <strong class="kpi-v" id="statActiveDaysPct">89%</strong>
+            <span class="kpi-s">近 28 天热力</span>
+          </div>
+        </div>
+
+        <!-- 28-Day GitHub Green Heatmap -->
+        <div class="metal-card section-card">
+          <div class="section-head">
+            <div>
+              <h3 class="section-title">🟩 近 28 天自律热力图</h3>
+              <p class="section-desc">点击任意方格查看当日锁机时长与拦截明细</p>
+            </div>
+            <div class="heatmap-legend">
+              <span>少</span>
+              <i class="hm-lv0"></i>
+              <i class="hm-lv1"></i>
+              <i class="hm-lv2"></i>
+              <i class="hm-lv3"></i>
+              <i class="hm-lv4"></i>
+              <span>多</span>
+            </div>
+          </div>
+
+          <div class="heatmap-weekdays" id="heatmapWeekdays"></div>
+          <div class="heatmap-grid" id="heatmapGrid"></div>
+          <div class="heatmap-inspector" id="heatmapInspector">
+            点击上方绿格查看对应日期自律详情
+          </div>
+        </div>
+
+        <!-- Commercial Pro / NFC Brick Showcase Card -->
+        <div class="metal-card pro-banner-card" id="btnStatsOpenPaywall">
+          <div class="pro-banner-glow"></div>
+          <div class="pro-banner-top">
+            <span class="pro-pill-gold">BRICKLOCK HARDWARE + PRO</span>
+            <span class="pro-price-hint">早鸟立减 ¥199</span>
+          </div>
+          <h3>实体 NFC 磁吸断网砖套装</h3>
+          <p>将手机轻触冰箱上的金属磁吸砖，“咔哒”一声物理切断娱乐 App。含终身 Pro 无限戒断舱。</p>
+          <div class="pro-banner-cta">
+            <span id="statsProCtaLabel">查看实体磁吸砖与会员方案 →</span>
+          </div>
+        </div>
+
+        <!-- Lock History Stream -->
+        <div class="metal-card section-card">
+          <div class="section-head">
+            <div>
+              <h3 class="section-title">⛓️ 锁机记录流水</h3>
+              <p class="section-desc">真实记录每一次机械落锁与解锁路径</p>
+            </div>
+          </div>
+          <div class="history-stream" id="lockHistoryList"></div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Bottom Machined Metal Navigation Dock -->
+    <nav class="bottom-nav" aria-label="主导航">
+      <button class="nav-item active" data-tab="viewBrick" type="button">
+        <span class="nav-led"></span>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+          <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+        </svg>
+        <span>硬核锁舱</span>
+      </button>
+
+      <button class="nav-item" data-tab="viewToken" type="button">
+        <span class="nav-led"></span>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="7" height="7"></rect>
+          <rect x="14" y="3" width="7" height="7"></rect>
+          <rect x="3" y="14" width="7" height="7"></rect>
+          <path d="M14 14h3v3h-3zM18 18h3v3h-3zM18 14h3M14 18v3"></path>
+        </svg>
+        <span>玄关信物</span>
+      </button>
+
+      <button class="nav-item" data-tab="viewDetox" type="button">
+        <span class="nav-led"></span>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2a7 7 0 0 0-7 7c0 2.38 1.19 4.47 3 5.74V17a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2v-2.26c1.81-1.27 3-3.36 3-5.74a7 7 0 0 0-7-7z"></path>
+          <line x1="9" y1="21" x2="15" y2="21"></line>
+        </svg>
+        <span>戒断重塑</span>
+      </button>
+
+      <button class="nav-item" data-tab="viewStats" type="button">
+        <span class="nav-led"></span>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="12" width="4" height="9" rx="1"></rect>
+          <rect x="10" y="7" width="4" height="14" rx="1"></rect>
+          <rect x="17" y="3" width="4" height="18" rx="1"></rect>
+        </svg>
+        <span>自律看板</span>
+      </button>
+    </nav>
+
+    <!-- ==================== MODAL 1: 3 HIGH-FRICTION UNLOCK MECHANISMS ==================== -->
+    <div class="modal-backdrop hidden" id="unlockModal">
+      <div class="modal-sheet">
+        <div class="modal-head">
+          <div>
+            <span class="mono-label crimson-text">HIGH-FRICTION SECURITY GATE</span>
+            <h3>防手贱硬核解锁校验</h3>
+          </div>
+          <button class="modal-close" id="btnCloseUnlockModal" type="button" aria-label="关闭">✕</button>
+        </div>
+
+        <p class="modal-lead">任选以下一种高摩擦方式验证你并非无意识“顺手刷手机”：</p>
+
+        <!-- 3 Friction Mode Tabs -->
+        <div class="friction-tabs">
+          <button class="f-tab active" data-ftab="fScan" type="button">① 玄关信物码</button>
+          <button class="f-tab" data-ftab="fOath" type="button">② 45字誓言锁</button>
+          <button class="f-tab" data-ftab="fBreath" type="button">③ 60秒呼吸锁</button>
+        </div>
+
+        <!-- Mechanism 1: Scan QR / Pairing String -->
+        <div class="f-pane active" id="fScan">
+          <div class="camera-box" id="cameraViewportBox">
+            <video id="qrVideo" playsinline muted></video>
+            <div class="camera-placeholder" id="cameraPlaceholder">
+              <div class="scan-reticle-mini"></div>
+              <p>请起身前往 <strong id="scanTargetLoc">玄关防盗门内侧</strong> 扫描实体信物卡</p>
+              <div class="cam-btn-row">
+                <button class="secondary-metal-btn btn-sm" id="btnStartCamera" type="button">📷 开启摄像头取景框</button>
+                <label class="secondary-metal-btn btn-sm file-label-btn">
+                  🖼️ 识别信物卡PNG
+                  <input type="file" id="inputTokenFile" accept="image/png,image/*" class="hidden" />
+                </label>
+              </div>
+            </div>
+            <div class="camera-hud hidden" id="cameraHud">
+              <div class="laser-line"></div>
+              <button class="primary-amber-btn btn-sm cam-snap-btn" id="btnOpticalScan" type="button">🎯 对准玄关信物卡 · 点击光学核验</button>
+            </div>
+          </div>
+
+          <div class="divider-or"><span>或输入玄关墙贴动态校验串</span></div>
+
+          <div class="pairing-input-group">
+            <input
+              type="text"
+              id="inputPairingCode"
+              class="industrial-input mono-input"
+              placeholder="输入如 BRK-XXXX-XX"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button class="primary-amber-btn" id="btnVerifyPairingCode" type="button">核验解锁</button>
+          </div>
+          <p class="input-feedback" id="pairingFeedback"></p>
+
+          <!-- Walk-to-entryway simulation helper for realistic desktop/mobile testing -->
+          <div class="walk-sim-box">
+            <button class="walk-hold-btn" id="btnWalkHold" type="button">
+              <span class="walk-fill" id="walkHoldFill"></span>
+              <span class="walk-text" id="walkHoldText">🚶 按住 2.5 秒模拟起身走到玄关查看墙贴口令</span>
+            </button>
+            <div class="wall-sticker-peek hidden" id="wallStickerPeek">
+              <span>🏠 [玄关墙贴实景] 绑定校验串：</span>
+              <strong class="mono-code amber-text" id="peekStickerCode">BRK-8492-X7</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Mechanism 2: 45-Char Manifesto Oath -->
+        <div class="f-pane" id="fOath">
+          <div class="oath-header-row">
+            <span>一字不差手打以下 <strong>45 字</strong> 清醒宣言（严禁粘贴）</span>
+            <button class="tiny-link-btn" id="btnSwitchOath" type="button">换一段</button>
+          </div>
+
+          <div class="oath-char-board" id="oathCharBoard"></div>
+
+          <textarea
+            id="oathTextarea"
+            class="industrial-textarea"
+            rows="3"
+            placeholder="请在此亲手逐字敲击上方 45 字反多巴胺宣言（禁止复制粘贴）..."
+            autocomplete="off"
+            spellcheck="false"
+          ></textarea>
+
+          <div class="oath-status-row">
+            <span id="oathProgressText">进度：0 / 45 字</span>
+            <span id="oathErrorBadge" class="oath-ok">零错字</span>
+          </div>
+
+          <button class="primary-amber-btn full-btn" id="btnOathUnlock" type="button" disabled>
+            🔒 需一字不差手打完成 45 字
+          </button>
+        </div>
+
+        <!-- Mechanism 3: 60s Deep Breathing Lock (5 rounds of 4-4-6) -->
+        <div class="f-pane" id="fBreath">
+          <p class="breath-intro">按住下方光环不放，跟随节律完成 <strong>吸气4秒 - 屏息4秒 - 呼气6秒</strong> 满 5 轮（共约60-70秒），激活迷走神经后再决定是否解锁。</p>
+
+          <div class="breath-rounds-bar" id="breathRoundsBar">
+            <span class="b-dot" data-r="1">1</span>
+            <span class="b-dot" data-r="2">2</span>
+            <span class="b-dot" data-r="3">3</span>
+            <span class="b-dot" data-r="4">4</span>
+            <span class="b-dot" data-r="5">5</span>
+          </div>
+
+          <div class="breath-stage">
+            <div class="breath-halo-outer" id="breathHaloOuter"></div>
+            <button class="breath-core-pad" id="btnBreathHoldPad" type="button">
+              <span class="breath-phase-title" id="breathPhaseTitle">按住吸气</span>
+              <span class="breath-phase-sec" id="breathPhaseSec">第 1 / 5 轮</span>
+            </button>
+          </div>
+
+          <p class="breath-hint" id="breathStatusHint">手指按住圆环开始本轮 4-4-6 呼吸循环</p>
+
+          <div class="breath-unlock-zone hidden" id="breathUnlockZone">
+            <button class="secondary-metal-btn full-btn mb-8" id="btnStayLockedAfterBreath" type="button">
+              🛡️ 我已恢复冷静 · 继续保持硬核锁机
+            </button>
+            <button class="danger-outline-btn full-btn" id="btnEmergencyBreathUnlock" type="button">
+              🔓 满 5 轮冷静完毕 · 确认紧急解锁
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL 2: SOS 60s IMPULSE CRISIS INTERVENTION ==================== -->
+    <div class="modal-backdrop hidden" id="sosModal">
+      <div class="modal-sheet sos-sheet">
+        <div class="modal-head">
+          <div>
+            <span class="mono-label crimson-text">SOS // DOPAMINE URGE INTERVENTION</span>
+            <h3>🚨 60 秒冲动危机干预舱</h3>
+          </div>
+          <button class="modal-close" id="btnCloseSosModal" type="button" aria-label="关闭">✕</button>
+        </div>
+
+        <!-- 60s Urge Surfing Countdown + Sound Switch -->
+        <div class="sos-timer-banner">
+          <div class="sos-countdown-circle">
+            <span id="sosCountdownNum">60</span>
+            <small>秒峰值退潮</small>
+          </div>
+          <div class="sos-timer-copy">
+            <strong>神经科学事实：多巴胺渴求浪潮仅持续 60 秒</strong>
+            <p>此刻的烦躁是大脑受体正在修复的证明！先听着雨声撑过这60秒。</p>
+            <div class="sos-audio-pills">
+              <button class="audio-pill active" data-sosaudio="rain" type="button">🌧️ 粉红雨声</button>
+              <button class="audio-pill" data-sosaudio="bowl" type="button">🔔 敲击颂钵</button>
+              <button class="audio-pill" data-sosaudio="mute" type="button">🔇 静音</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3D Perspective Flip Card (直面初心) -->
+        <div class="flip-section-label">1. 点击卡片翻转视角 · 识破多巴胺谎言</div>
+        <div class="flip-card-container" id="sosFlipCard">
+          <div class="flip-card-inner" id="sosFlipInner">
+            <div class="flip-face flip-front">
+              <span class="flip-badge">😈 成瘾回路的谎言</span>
+              <h4>“今天这么累，就刷 5 分钟放松一下，看完马上睡，绝对不超！”</h4>
+              <span class="flip-tap-hint">👆 点击翻转直面真相与初心 ↻</span>
+            </div>
+            <div class="flip-face flip-back">
+              <span class="flip-badge emerald">🛡️ 清醒前额叶与初心</span>
+              <h4 id="sosFlipWhyText">“不想再凌晨两点带着干涩红血丝后悔，把清晨还给自己。”</h4>
+              <p id="sosFlipStreakRemind">你已坚持了 4 天 16 小时，5分钟妥协会换来2小时麻木与清零懊悔！</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Random 3-Min Healthy Dopamine Micro-Action Card -->
+        <div class="flip-section-label">
+          <span>2. 抽取一张 3 分钟健康多巴胺替代微行动</span>
+          <button class="tiny-link-btn" id="btnRerollMicroCard" type="button">🎲 换一张</button>
+        </div>
+        <div class="micro-action-card" id="microActionCard">
+          <div class="micro-emoji" id="microCardEmoji">🧊</div>
+          <div class="micro-body">
+            <strong id="microCardTitle">立刻起身大口喝下 200ml 温水或冰水</strong>
+            <p id="microCardDesc">吞咽动作与温度变化会直接刺激迷走神经，15秒内切断前额叶的焦虑抓挠感。</p>
+          </div>
+        </div>
+
+        <button class="primary-emerald-btn full-btn mt-12" id="btnDefeatUrgeSuccess" type="button">
+          ✅ 我挺过冲动了！（记录一次战胜心魔 + 颂钵嘉奖）
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL 3: NEW DETOX TRACK & RELAPSE REVIEW ==================== -->
+    <div class="modal-backdrop hidden" id="newTrackModal">
+      <div class="modal-sheet">
+        <div class="modal-head">
+          <div>
+            <span class="mono-label">NEW DETOX PROTOCOL</span>
+            <h3>新建多巴胺戒断专项</h3>
+          </div>
+          <button class="modal-close" id="btnCloseNewTrack" type="button">✕</button>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label">选择专项图标</label>
+          <div class="emoji-picker-row" id="newTrackEmojiRow">
+            <button type="button" class="emoji-opt active" data-emoji="📱">📱</button>
+            <button type="button" class="emoji-opt" data-emoji="🌙">🌙</button>
+            <button type="button" class="emoji-opt" data-emoji="🧋">🧋</button>
+            <button type="button" class="emoji-opt" data-emoji="🎮">🎮</button>
+            <button type="button" class="emoji-opt" data-emoji="🛍️">🛍️</button>
+            <button type="button" class="emoji-opt" data-emoji="🚬">🚬</button>
+            <button type="button" class="emoji-opt" data-emoji="🍰">🍰</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label">戒断目标名称</label>
+          <input type="text" id="inputTrackName" class="industrial-input" maxlength="20" placeholder="例如：戒睡前刷短视频 / 戒高糖夜宵" />
+        </div>
+
+        <div class="field-group">
+          <label class="field-label">你的戒断初心（SOS 急救时展示给你看）</label>
+          <input type="text" id="inputTrackWhy" class="industrial-input" maxlength="60" placeholder="写下你最痛的代价或最渴望的改变..." />
+        </div>
+
+        <div class="two-col-fields">
+          <div class="field-group">
+            <label class="field-label">日均夺回时间 (小时)</label>
+            <input type="number" id="inputTrackHours" class="industrial-input" min="0.2" max="12" step="0.1" value="1.5" />
+          </div>
+          <div class="field-group">
+            <label class="field-label">日均省下金额 (¥)</label>
+            <input type="number" id="inputTrackMoney" class="industrial-input" min="0" max="2000" step="1" value="25" />
+          </div>
+        </div>
+
+        <button class="primary-amber-btn full-btn mt-12" id="btnCreateTrackConfirm" type="button">
+          ⚡ 启动 90 天神经重塑计时
+        </button>
+      </div>
+    </div>
+
+    <div class="modal-backdrop hidden" id="relapseModal">
+      <div class="modal-sheet">
+        <div class="modal-head">
+          <div>
+            <span class="mono-label">RELAPSE RETROSPECTIVE</span>
+            <h3>💔 诚实破戒复盘（非自责模式）</h3>
+          </div>
+          <button class="modal-close" id="btnCloseRelapseModal" type="button">✕</button>
+        </div>
+
+        <p class="modal-lead">神经重塑并非直线。记录刚才诱发破戒的真实情境，把“挫败”转化为下一次的防御补丁：</p>
+
+        <div class="field-group">
+          <label class="field-label">本次破戒的主要触发源</label>
+          <div class="trigger-chips" id="relapseTriggerChips">
+            <button type="button" class="trig-chip active" data-trig="深夜疲惫空虚">🌙 深夜疲惫空虚</button>
+            <button type="button" class="trig-chip" data-trig="逃避困难工作">💻 逃避困难工作</button>
+            <button type="button" class="trig-chip" data-trig="顺手无意识解锁">🤳 顺手无意识解锁</button>
+            <button type="button" class="trig-chip" data-trig="焦虑情绪波动">🌊 焦虑情绪波动</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label">一句复盘对策（下次如何提前物理阻断？）</label>
+          <input type="text" id="inputRelapseNote" class="industrial-input" maxlength="60" placeholder="例如：今晚22:30直接把手机锁进Brick模式放客厅" />
+        </div>
+
+        <button class="danger-outline-btn full-btn mt-12" id="btnConfirmRelapseReset" type="button">
+          保存复盘并清零重新出发
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL 4: BRICKLOCK PRO & PHYSICAL NFC BRICK PAYWALL ==================== -->
+    <div class="modal-backdrop hidden" id="paywallModal">
+      <div class="modal-sheet paywall-sheet">
+        <button class="modal-close floating-close" id="btnClosePaywall" type="button">✕</button>
+
+        <!-- Hardware Visual Showcase -->
+        <div class="paywall-hero">
+          <div class="nfc-brick-3d">
+            <div class="brick-hardware-face">
+              <span class="hw-led"></span>
+              <span class="hw-logo">BRICKLOCK™</span>
+              <span class="hw-nfc-waves">((( NFC )))</span>
+              <span class="hw-sub">CNC ANODIZED ALUMINUM</span>
+            </div>
+          </div>
+          <span class="paywall-kicker">物理断网终极形态 · 对标 Brick ($59) + Quittr Pro</span>
+          <h3>夺回每年 1,000 小时清醒生命</h3>
+          <p>把自律交给物理距离与硬件仪式感，而不再消耗脆弱的意志力。</p>
+        </div>
+
+        <!-- Perks List -->
+        <div class="paywall-perks">
+          <div class="perk-row"><span>✓</span> <strong>实体航空铝 NFC 磁吸砖</strong>（内置永磁体，直接吸附冰箱/防盗门）</div>
+          <div class="perk-row"><span>✓</span> <strong>无限多巴胺戒断专项</strong> & 90天神经重塑深度周报</div>
+          <div class="perk-row"><span>✓</span> <strong>多点位玄关信物卡绑定</strong>（公司工位 + 家里玄关独立口令）</div>
+          <div class="perk-row"><span>✓</span> <strong>全套母带级专注声景舱</strong> & 防卸载高摩擦守护模式</div>
+        </div>
+
+        <!-- Pricing Tiers -->
+        <div class="plan-cards" id="paywallPlanCards">
+          <div class="plan-card selected" data-plan="hardware_lifetime">
+            <span class="plan-ribbon">🔥 82% 硬核玩家首选</span>
+            <div class="plan-main-row">
+              <div>
+                <strong>实体 NFC 磁吸砖 + 终身 Pro 买断</strong>
+                <span class="plan-desc">含 1 块太空灰磁吸砖顺丰包邮 + 永久会员</span>
+              </div>
+              <div class="plan-price">
+                <b>¥199</b>
+                <s>¥398</s>
+              </div>
+            </div>
+          </div>
+
+          <div class="plan-card" data-plan="pro_annual">
+            <div class="plan-main-row">
+              <div>
+                <strong>BrickLock Pro 年度大脑重塑计划</strong>
+                <span class="plan-desc">含 7 天免费试用 · 折合每天仅 ¥0.26</span>
+              </div>
+              <div class="plan-price">
+                <b>¥98</b>
+                <small>/年</small>
+              </div>
+            </div>
+          </div>
+
+          <div class="plan-card" data-plan="pro_monthly">
+            <div class="plan-main-row">
+              <div>
+                <strong>Pro 月度冲刺卡</strong>
+                <span class="plan-desc">适合考研/赶项目短期高强度闭关</span>
+              </div>
+              <div class="plan-price">
+                <b>¥18</b>
+                <small>/月</small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button class="primary-amber-btn full-btn paywall-cta-btn" id="btnActivateProPlan" type="button">
+          ⚡ 立即锁定早鸟特权 · 激活终身 PRO
+        </button>
+        <p class="paywall-foot-note">支持 30 天无感退换 · 本地隐私零上传 · 已激活状态实时同步</p>
+      </div>
+    </div>
+
+    <!-- Global Toast Notification -->
+    <div class="toast-banner hidden" id="globalToast"></div>
+  </div>
+
+  <script src="../../sdk/matrix-factory-sdk.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

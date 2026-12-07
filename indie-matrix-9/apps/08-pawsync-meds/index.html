@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>毛孩子喂药看板 PawSync — 多宠防重喂共享看板 &amp; 宠托交接卡</title>
+  <link rel="stylesheet" href="../../sdk/matrix-factory-sdk.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <!-- 顶部品牌与快捷工具栏 -->
+    <header class="top-header">
+      <div class="brand-row">
+        <div class="brand-title-wrap">
+          <div class="brand-logo" aria-hidden="true">🐾</div>
+          <div>
+            <div class="brand-title-line">
+              <h1 class="brand-title">毛孩子喂药看板</h1>
+              <span class="brand-pro-badge" id="proBadge" hidden>PRO 终身版</span>
+            </div>
+            <p class="brand-subtitle" id="headerDateText">PawSync · 多宠家庭防重喂安心看板</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="icon-btn" id="soundToggleBtn" title="切换安心音效" aria-label="切换安心音效">
+            🔊
+          </button>
+          <button type="button" class="handover-quick-btn" id="topHandoverBtn">
+            📋 交接卡
+          </button>
+        </div>
+      </div>
+
+      <!-- 当前是谁在喂？一键切换栏 + 家庭云同步胶囊 -->
+      <section class="caregiver-card" aria-label="切换当前喂药人">
+        <div class="caregiver-label-row">
+          <span class="caregiver-title">👆 当前是谁在喂？</span>
+          <div class="caregiver-right-group">
+            <span class="caregiver-current-hint" id="activeCaregiverHint">打卡将记录为【👩 妈妈】</span>
+            <button type="button" class="cloud-sync-pill" id="toggleCloudSyncBtn" title="展开/收起 6 位家庭房间码多机实时云同步">
+              <span class="cloud-dot" id="headerCloudDot"></span>
+              <span id="headerCloudLabel">☁️ 家庭云同步</span>
+            </button>
+          </div>
+        </div>
+        <div class="caregiver-list" id="caregiverList"></div>
+      </section>
+
+      <!-- ☁️ 6位家庭房间码多机实时云同步面板 -->
+      <section class="cloud-room-panel" id="cloudRoomPanel" aria-label="6位家庭房间码实时云同步">
+        <div class="cloud-room-head">
+          <div>
+            <div class="cloud-room-title-row">
+              <span class="cloud-room-title">☁️ 6位家庭房间码 · 多机实时云同步</span>
+              <span class="cloud-status-badge" id="cloudRoomStatusBadge">⚪ 待绑定房间</span>
+            </div>
+            <p class="cloud-room-sub" id="cloudRoomSubText">连接示例房间 DEMO88 或自建专属码，每次喂药打卡自动秒级上云防重喂</p>
+          </div>
+        </div>
+
+        <div class="cloud-room-input-row">
+          <input
+            type="text"
+            id="cloudRoomInput"
+            class="input-control cloud-code-input"
+            maxlength="10"
+            value="DEMO88"
+            placeholder="6位房间码 如 DEMO88"
+            autocomplete="off"
+          />
+          <button type="button" class="cloud-connect-btn" id="bindCloudRoomBtn">☁️ 绑定实时同步</button>
+        </div>
+
+        <div class="cloud-room-quick-row">
+          <button type="button" class="cloud-chip-btn" id="connectDemoRoomBtn">⚡ 一键连示例 DEMO88</button>
+          <button type="button" class="cloud-chip-btn" id="genRandomRoomBtn">🎲 生成专属6位码</button>
+          <button type="button" class="cloud-chip-btn" id="refreshCloudRoomBtn" hidden>🔄 拉取云端最新</button>
+          <button type="button" class="cloud-chip-btn is-danger" id="unlinkCloudRoomBtn" hidden>断开房间</button>
+        </div>
+
+        <div class="cloud-pass-bar" id="cloudPassBar">
+          <a
+            id="openPortalPassBtn"
+            class="cloud-pass-open-btn"
+            href="../../portal/pass.html?code=DEMO88"
+            target="_blank"
+            rel="noopener"
+          >
+            🔗 打开免安装家庭云看板 (pass.html?code=DEMO88) ↗
+          </a>
+          <button type="button" class="cloud-pass-copy-btn" id="copyPortalPassBtn">📋 复制给家人/宠托师</button>
+        </div>
+      </section>
+    </header>
+
+    <!-- 主导航分段栏 -->
+    <nav class="main-tabs" role="tablist" aria-label="功能分区">
+      <button type="button" class="tab-btn active" data-tab="board" role="tab" aria-selected="true">
+        💊 喂药看板
+        <span class="tab-pill" id="pendingCountPill">0</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="logs" role="tab" aria-selected="false">
+        📝 体重/症状记
+      </button>
+      <button type="button" class="tab-btn" data-tab="handover" role="tab" aria-selected="false">
+        📋 宠托交接卡
+      </button>
+    </nav>
+
+    <!-- ==================== TAB 1: 防重喂大字看板 ==================== -->
+    <main id="tab-board" class="tab-panel active">
+      <!-- 宠物档案横向卡片筛选 + 新增 -->
+      <section class="pets-strip-section" aria-label="毛孩子列表">
+        <div class="section-head-compact">
+          <span class="section-head-label">🏠 家里的毛孩子（点选筛选 / 点 ✏️ 编辑）</span>
+          <button type="button" class="text-link-btn" id="addPetBtn">＋ 新增毛孩子</button>
+        </div>
+        <div class="pets-filter-scroll" id="petsFilterBar"></div>
+        <!-- 选中单只宠物时展示详细体征与过敏雷区条 -->
+        <div class="selected-pet-banner" id="selectedPetBanner" hidden></div>
+      </section>
+
+      <!-- 今日概览与库存预警摘要 -->
+      <section class="summary-strip">
+        <div class="summary-metric">
+          <span class="summary-num" id="todayProgressNum">1/5</span>
+          <span class="summary-label">今日打卡进度</span>
+        </div>
+        <div class="summary-divider"></div>
+        <div class="summary-metric clickable" id="lowStockFilterTrigger" title="点击只看余药不足项">
+          <span class="summary-num warn" id="lowStockCountNum">0</span>
+          <span class="summary-label">余药 ≤3次预警</span>
+        </div>
+        <div class="summary-divider"></div>
+        <button type="button" class="add-med-cta" id="openAddMedBtn">
+          ＋ 新增用药
+        </button>
+      </section>
+
+      <!-- 余药库存飘黄提醒横幅 -->
+      <div class="low-stock-banner" id="lowStockBanner" hidden></div>
+
+      <!-- 四大时段分组看板（早间 / 午间 / 晚间 / 周期驱虫疫苗） -->
+      <div class="slots-container" id="slotsContainer"></div>
+
+      <!-- 底部一键生成交接长图 & 协同入口 -->
+      <section class="board-bottom-cta">
+        <button type="button" class="primary-wide-btn" id="boardGenerateCardBtn">
+          📋 生成宠托师 / 家人保姆级交接卡（PNG 长图）
+        </button>
+        <div class="board-sub-actions">
+          <button type="button" class="ghost-action-btn" id="quickLogSymptomBtn">📝 随手记体重/软便异常</button>
+          <button type="button" class="ghost-action-btn" id="quickSyncCodeBtn">🔗 家庭同步口令</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== TAB 2: 体重/症状随手记 ==================== -->
+    <section id="tab-logs" class="tab-panel" hidden>
+      <div class="panel-card">
+        <div class="panel-card-header">
+          <div>
+            <h2 class="panel-title">⚖️ 体重趋势 &amp; 症状随手记</h2>
+            <p class="panel-desc">复诊时直接拿给兽医看，不用临时翻聊天记录回忆</p>
+          </div>
+        </div>
+
+        <!-- 快速记一笔表单 -->
+        <form id="symptomLogForm" class="quick-log-form">
+          <div class="form-row-2col">
+            <label class="field-label">
+              <span>选择毛孩子</span>
+              <select id="logPetSelect" class="input-control" required></select>
+            </label>
+            <label class="field-label">
+              <span>今日体重 kg（选填）</span>
+              <input type="number" id="logWeightInput" class="input-control" step="0.05" min="0.05" max="99" placeholder="如 5.80" />
+            </label>
+          </div>
+
+          <div class="field-label">
+            <span>一键症状/状态标签（可多选）</span>
+            <div class="symptom-chips" id="symptomChips">
+              <button type="button" class="symptom-chip" data-tag="🤮 呕吐毛球/未消化粮">🤮 呕吐</button>
+              <button type="button" class="symptom-chip" data-tag="💩 软便/拉稀">💩 软便拉稀</button>
+              <button type="button" class="symptom-chip" data-tag="💧 尿团变小/频蹲猫砂">💧 频尿/尿团小</button>
+              <button type="button" class="symptom-chip" data-tag="🤧 打喷嚏/流眼泪">🤧 喷嚏流泪</button>
+              <button type="button" class="symptom-chip" data-tag="👂 抓耳朵/甩头">👂 抓耳甩头</button>
+              <button type="button" class="symptom-chip" data-tag="😿 食欲下降/躲藏">😿 食欲差</button>
+              <button type="button" class="symptom-chip" data-tag="🎉 精神超棒便便完美">🎉 状态超棒</button>
+            </div>
+          </div>
+
+          <label class="field-label">
+            <span>补充观察备注</span>
+            <input type="text" id="logNoteInput" class="input-control" maxlength="120" placeholder="如：早上吐了一小撮猫毛，喂化毛膏后正常进食…" />
+          </label>
+
+          <button type="submit" class="primary-wide-btn">＋ 记录体征日志</button>
+        </form>
+      </div>
+
+      <!-- 各宠物体重迷你曲线卡 -->
+      <div class="panel-card">
+        <h3 class="sub-card-title">📈 毛孩子近期体重参考</h3>
+        <div id="weightCardsList" class="weight-cards-list"></div>
+      </div>
+
+      <!-- 历史观察时间轴 -->
+      <div class="panel-card">
+        <div class="section-head-compact">
+          <h3 class="sub-card-title">🕒 家庭观察记录时间轴</h3>
+          <span class="muted-small" id="logTotalCount">0 条记录</span>
+        </div>
+        <div id="logsTimeline" class="logs-timeline"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: 上门宠托交接长图卡 & 家庭同步 ==================== -->
+    <section id="tab-handover" class="tab-panel" hidden>
+      <!-- 宠物医院与紧急联系人配置折叠卡 -->
+      <div class="panel-card">
+        <div class="section-head-compact">
+          <div>
+            <h2 class="panel-title">📋 上门喂猫 / 寄养保姆级交接长图</h2>
+            <p class="panel-desc">自动汇总全屋毛孩子性格雷区、藏身角落、克数、药单与急诊电话</p>
+          </div>
+        </div>
+
+        <details class="emergency-editor" id="emergencyEditorDetails">
+          <summary class="emergency-summary">🏥 编辑家庭标题、常去宠物医院与紧急联系人 ▾</summary>
+          <form id="emergencyForm" class="emergency-form">
+            <label class="field-label">
+              <span>家庭名称标题</span>
+              <input type="text" id="emFamilyName" class="input-control" maxlength="30" required />
+            </label>
+            <div class="form-row-2col">
+              <label class="field-label">
+                <span>常去宠物医院名称</span>
+                <input type="text" id="emVetName" class="input-control" maxlength="40" required />
+              </label>
+              <label class="field-label">
+                <span>宠物医院急诊电话</span>
+                <input type="text" id="emVetPhone" class="input-control" maxlength="25" required />
+              </label>
+            </div>
+            <label class="field-label">
+              <span>医院地址与路线提示</span>
+              <input type="text" id="emVetAddr" class="input-control" maxlength="60" />
+            </label>
+            <div class="form-row-2col">
+              <label class="field-label">
+                <span>紧急联系人 1</span>
+                <input type="text" id="emContact1" class="input-control" maxlength="40" required />
+              </label>
+              <label class="field-label">
+                <span>紧急联系人 2 / 救治授权</span>
+                <input type="text" id="emContact2" class="input-control" maxlength="50" />
+              </label>
+            </div>
+            <label class="field-label">
+              <span>家门锁 / 猫砂盆 / 摄像头交接叮嘱</span>
+              <textarea id="emHouseNote" class="input-control" rows="2" maxlength="140"></textarea>
+            </label>
+            <button type="submit" class="secondary-btn-full">💾 保存交接信息并刷新长图</button>
+          </form>
+        </details>
+
+        <div class="handover-download-bar">
+          <button type="button" class="primary-wide-btn green-cta" id="downloadHandoverPngBtn">
+            ⬇️ 下载高清 PNG 交接长图（发微信给宠托师/家人）
+          </button>
+          <button type="button" class="ghost-action-btn full-width" id="refreshCanvasBtn">
+            🔄 重新渲染高清预览图
+          </button>
+        </div>
+
+        <!-- 高清 Canvas 交接长图实时预览容器 -->
+        <div class="canvas-preview-frame">
+          <canvas id="handoverCanvas" class="handover-canvas"></canvas>
+        </div>
+      </div>
+
+      <!-- 家庭协同 JSON 口令串同步卡 -->
+      <div class="panel-card">
+        <h3 class="sub-card-title">🔗 家庭协同状态同步码（免注册跨手机同步）</h3>
+        <p class="panel-desc">喂完药一键复制同步口令发到「相亲相爱一家人」群，家人粘贴即可同步最新防重喂记录与余药库存。</p>
+
+        <div class="sync-actions-row">
+          <button type="button" class="secondary-btn" id="exportSyncBtn">📤 复制家庭同步口令</button>
+          <button type="button" class="secondary-btn" id="downloadJsonBtn">💾 导出 JSON 备份</button>
+        </div>
+
+        <label class="field-label sync-textarea-wrap">
+          <span>口令串预览 / 粘贴家人发来的口令串导入：</span>
+          <textarea id="syncCodeTextarea" class="input-control mono-textarea" rows="3" placeholder="点击上方「复制家庭同步口令」生成，或在此粘贴家人发来的 PAWSYNC1:... 口令串 / JSON 数据"></textarea>
+        </label>
+
+        <div class="sync-actions-row">
+          <button type="button" class="primary-btn-compact" id="importSyncBtn">📥 导入并同步家庭状态</button>
+          <button type="button" class="danger-ghost-btn" id="resetDemoBtn">↺ 恢复开箱示例数据</button>
+        </div>
+      </div>
+
+      <!-- 无订阅终身家庭版 ¥45 买断商业化演示卡 -->
+      <div class="pro-lifetime-card" id="proPricingCard">
+        <div class="pro-ribbon">拒绝按月订阅割韭菜 · 一次买断全家安心</div>
+        <div class="pro-header-row">
+          <div>
+            <h3 class="pro-title">PawSync 终身家庭版</h3>
+            <p class="pro-sub">一杯咖啡钱，守护多宠家庭十年零重喂零漏喂</p>
+          </div>
+          <div class="pro-price-box">
+            <span class="pro-price-old">¥98</span>
+            <span class="pro-price-now">¥45</span>
+            <span class="pro-price-unit">终身买断</span>
+          </div>
+        </div>
+        <ul class="pro-feature-list">
+          <li>✅ 不限数量毛孩子档案（猫 / 狗 / 兔 / 异宠全支持）</li>
+          <li>✅ 最多 8 位家庭成员 + 临时上门宠托师共享防重喂锁</li>
+          <li>✅ 去除交接长图底部试用标识，解锁 2x 超清打印级画质</li>
+          <li>✅ 本地隐私优先 + 完整体征复诊日志永久留存</li>
+        </ul>
+        <button type="button" class="pro-buy-btn" id="unlockProBtn">
+          ✨ 立即买断终身家庭版（¥45 演示一键激活）
+        </button>
+      </div>
+    </section>
+
+    <footer class="app-footer">
+      <p>PawSync 毛孩子喂药看板 · 本地隐私存储 · 专为多宠家庭防重喂设计</p>
+    </footer>
+  </div>
+
+  <!-- ==================== 强警告弹窗：防重喂拦截！ ==================== -->
+  <div class="modal-backdrop" id="overdoseModal" hidden role="alertdialog" aria-modal="true" aria-labelledby="overdoseTitle">
+    <div class="modal-sheet danger-sheet">
+      <div class="danger-icon-pulse" aria-hidden="true">🚨</div>
+      <h2 class="danger-modal-title" id="overdoseTitle">⚠️ 防重喂拦截！</h2>
+      <p class="danger-modal-message" id="overdoseMessage"></p>
+      <div class="danger-detail-box" id="overdoseDetailBox"></div>
+      <button type="button" class="safe-confirm-btn" id="closeOverdoseModalBtn">
+        🛡️ 我知道了，绝不重复投喂
+      </button>
+      <button type="button" class="undo-mistake-btn" id="undoCheckinBtn">
+        刚才其实点错了没喂成？撤销该次打卡并退回余药
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗：新增 / 编辑毛孩子档案 ==================== -->
+  <div class="modal-backdrop" id="petModal" hidden role="dialog" aria-modal="true" aria-labelledby="petModalTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="petModalTitle">🐾 新增毛孩子档案</h2>
+        <button type="button" class="modal-close-btn" data-close-modal="petModal" aria-label="关闭">✕</button>
+      </div>
+      <form id="petForm" class="modal-form">
+        <input type="hidden" id="petEditId" />
+        <div class="field-label">
+          <span>选择头像徽章</span>
+          <div class="emoji-picker-row" id="petEmojiPicker">
+            <button type="button" class="emoji-opt active" data-emoji="🐱" data-species="cat">🐱</button>
+            <button type="button" class="emoji-opt" data-emoji="🐈‍⬛" data-species="cat">🐈‍⬛</button>
+            <button type="button" class="emoji-opt" data-emoji="🐈" data-species="cat">🐈</button>
+            <button type="button" class="emoji-opt" data-emoji="🐶" data-species="dog">🐶</button>
+            <button type="button" class="emoji-opt" data-emoji="🐕" data-species="dog">🐕</button>
+            <button type="button" class="emoji-opt" data-emoji="🐩" data-species="dog">🐩</button>
+            <button type="button" class="emoji-opt" data-emoji="🐰" data-species="other">🐰</button>
+            <button type="button" class="emoji-opt" data-emoji="🐹" data-species="other">🐹</button>
+            <button type="button" class="emoji-opt" data-emoji="🦜" data-species="other">🦜</button>
+            <button type="button" class="emoji-opt" data-emoji="🐢" data-species="other">🐢</button>
+          </div>
+        </div>
+
+        <div class="form-row-2col">
+          <label class="field-label">
+            <span>昵称 *</span>
+            <input type="text" id="petNameInput" class="input-control" maxlength="16" placeholder="如：奶酪" required />
+          </label>
+          <label class="field-label">
+            <span>物种分类</span>
+            <select id="petSpeciesSelect" class="input-control">
+              <option value="cat">猫咪（呼噜音效）</option>
+              <option value="dog">狗狗（轻快音效）</option>
+              <option value="other">兔兔 / 异宠</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="form-row-3col">
+          <label class="field-label">
+            <span>品种/性别</span>
+            <input type="text" id="petMetaInput" class="input-control" maxlength="20" placeholder="公·绝育" required />
+          </label>
+          <label class="field-label">
+            <span>体重 (kg) *</span>
+            <input type="number" id="petWeightInput" class="input-control" step="0.1" min="0.05" max="99" placeholder="4.5" required />
+          </label>
+          <label class="field-label">
+            <span>过敏/禁忌标签</span>
+            <input type="text" id="petAllergyInput" class="input-control" maxlength="24" placeholder="如：鸡肉过敏" />
+          </label>
+        </div>
+
+        <label class="field-label">
+          <span>🥣 每顿粮克数与喂食说明（同步至宠托交接卡）</span>
+          <input type="text" id="petFoodInput" class="input-control" maxlength="80" placeholder="如：早30g + 晚30g 冻干猫粮，多换温水" required />
+        </label>
+
+        <label class="field-label">
+          <span>⚡ 性格特点与雷区警告（同步至宠托交接卡）</span>
+          <input type="text" id="petQuirkInput" class="input-control" maxlength="90" placeholder="如：胆小慢热，陌生人进门请勿强抱；防钻门缝" required />
+        </label>
+
+        <label class="field-label">
+          <span>🏠 常见藏身角落（找不到它时先看哪）</span>
+          <input type="text" id="petHidingInput" class="input-control" maxlength="70" placeholder="如：主卧床底收纳箱后 / 猫爬架顶层" required />
+        </label>
+
+        <div class="modal-footer-btns">
+          <button type="button" class="danger-ghost-btn" id="deletePetBtn" hidden>删除档案</button>
+          <button type="submit" class="primary-wide-btn">💾 保存毛孩子档案</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗：新增 / 编辑自定义用药计划 ==================== -->
+  <div class="modal-backdrop" id="medModal" hidden role="dialog" aria-modal="true" aria-labelledby="medModalTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="medModalTitle">💊 新增用药 / 驱虫计划</h2>
+        <button type="button" class="modal-close-btn" data-close-modal="medModal" aria-label="关闭">✕</button>
+      </div>
+      <form id="medForm" class="modal-form">
+        <input type="hidden" id="medEditId" />
+
+        <label class="field-label">
+          <span>所属毛孩子 *</span>
+          <select id="medPetSelect" class="input-control" required></select>
+        </label>
+
+        <div class="field-label">
+          <span>药品 / 营养品 / 驱虫名称 *</span>
+          <input type="text" id="medNameInput" class="input-control" maxlength="32" placeholder="如：速诺消炎片 / 耳肤灵滴耳液 / 大宠爱" required />
+          <div class="quick-fill-tags" id="medQuickNameTags">
+            <button type="button" class="mini-tag" data-fill-name="速诺（阿莫西林片）" data-unit="片" data-dose="0.5">速诺片</button>
+            <button type="button" class="mini-tag" data-fill-name="耳肤灵滴耳液" data-unit="滴" data-dose="2">耳肤灵</button>
+            <button type="button" class="mini-tag" data-fill-name="宠物益生菌粉" data-unit="包" data-dose="0.5">益生菌</button>
+            <button type="button" class="mini-tag" data-fill-name="大宠爱体外驱虫" data-unit="支" data-dose="1">大宠爱</button>
+            <button type="button" class="mini-tag" data-fill-name="海乐妙体内驱虫" data-unit="片" data-dose="1">海乐妙</button>
+          </div>
+        </div>
+
+        <div class="form-row-3col">
+          <label class="field-label">
+            <span>单次剂量 *</span>
+            <input type="number" id="medDoseInput" class="input-control" step="0.05" min="0.05" max="999" value="0.5" required />
+          </label>
+          <label class="field-label">
+            <span>剂量单位 *</span>
+            <select id="medUnitSelect" class="input-control">
+              <option value="片">片</option>
+              <option value="粒">粒</option>
+              <option value="ml">ml</option>
+              <option value="滴">滴</option>
+              <option value="支">支</option>
+              <option value="块">块</option>
+              <option value="包">包</option>
+              <option value="cm">cm</option>
+            </select>
+          </label>
+          <label class="field-label">
+            <span>补充部位/说明</span>
+            <input type="text" id="medTargetNote" class="input-control" maxlength="14" placeholder="如：左耳 / 饭后" />
+          </label>
+        </div>
+
+        <!-- 频次模式选择 -->
+        <div class="field-label">
+          <span>投喂频次模式 *</span>
+          <div class="freq-segmented" id="freqTypeGroup">
+            <button type="button" class="freq-btn active" data-freq="daily">每日 N 次</button>
+            <button type="button" class="freq-btn" data-freq="interval">每隔 N 天</button>
+            <button type="button" class="freq-btn" data-freq="monthly">每月固定日</button>
+          </div>
+        </div>
+
+        <!-- 每日时段多选 -->
+        <div class="field-label" id="dailySlotsField">
+          <span>勾选投喂时段（可多选，如早晚各一次）</span>
+          <div class="slot-check-group" id="medSlotsPicker">
+            <label class="slot-checkbox"><input type="checkbox" value="morning" checked /> 🌅 早间档</label>
+            <label class="slot-checkbox"><input type="checkbox" value="noon" /> ☀️ 午间档</label>
+            <label class="slot-checkbox"><input type="checkbox" value="evening" /> 🌙 晚间档</label>
+          </div>
+        </div>
+
+        <!-- 每隔 N 天设置 -->
+        <div class="form-row-2col" id="intervalField" hidden>
+          <label class="field-label">
+            <span>每隔几天喂一次</span>
+            <input type="number" id="medIntervalDays" class="input-control" min="2" max="90" value="2" />
+          </label>
+          <label class="field-label">
+            <span>归属提醒档位</span>
+            <select id="medIntervalSlot" class="input-control">
+              <option value="morning">🌅 早间档</option>
+              <option value="evening">🌙 晚间档</option>
+              <option value="periodic">📅 周期驱虫/疫苗</option>
+            </select>
+          </label>
+        </div>
+
+        <!-- 每月固定日设置 -->
+        <div class="form-row-2col" id="monthlyField" hidden>
+          <label class="field-label">
+            <span>每月几号投喂 (1-31)</span>
+            <input type="number" id="medMonthDay" class="input-control" min="1" max="31" value="10" />
+          </label>
+          <div class="field-hint-box">将展示在「📅 周期驱虫/疫苗」分组</div>
+        </div>
+
+        <!-- 疗程进度与余药库存 -->
+        <div class="form-row-3col">
+          <label class="field-label">
+            <span>当前第几天</span>
+            <input type="number" id="medCourseCurrent" class="input-control" min="1" max="365" value="1" />
+          </label>
+          <label class="field-label">
+            <span>总疗程天数(0=长期)</span>
+            <input type="number" id="medCourseTotal" class="input-control" min="0" max="365" value="7" />
+          </label>
+          <label class="field-label">
+            <span>当前余药总量 *</span>
+            <input type="number" id="medStockInput" class="input-control" step="0.05" min="0" max="9999" value="5" required />
+          </label>
+        </div>
+        <p class="stock-calc-preview" id="stockCalcPreview">预计够喂 10 次剂量（≤ 3 次时将自动飘黄预警）</p>
+
+        <div class="field-label">
+          <span>💡 骗药技巧 / 喂药小贴士</span>
+          <input type="text" id="medTipInput" class="input-control" maxlength="80" placeholder="如：藏在冻干里骗吃 / 滴完揉耳根15秒防甩出" required />
+          <div class="quick-fill-tags" id="medQuickTipTags">
+            <button type="button" class="mini-tag" data-tip="藏在冻干里骗吃，喂完多哄喝水">藏在冻干里骗吃</button>
+            <button type="button" class="mini-tag" data-tip="滴完轻揉耳根15秒防甩出，给猫条奖励">滴完揉耳根15秒</button>
+            <button type="button" class="mini-tag" data-tip="拌入半勺主食罐头里先喂，吃完再给干粮">混主食罐头</button>
+            <button type="button" class="mini-tag" data-tip="拨开后颈毛发滴皮肤上，2小时内防互舔">滴后颈防互舔</button>
+          </div>
+        </div>
+
+        <div class="modal-footer-btns">
+          <button type="button" class="danger-ghost-btn" id="deleteMedBtn" hidden>删除计划</button>
+          <button type="submit" class="primary-wide-btn">💾 保存用药计划</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗：新增喂药人 ==================== -->
+  <div class="modal-backdrop" id="caregiverModal" hidden role="dialog" aria-modal="true" aria-labelledby="cgModalTitle">
+    <div class="modal-sheet compact-sheet">
+      <div class="modal-header">
+        <h2 class="modal-title" id="cgModalTitle">👤 新增家庭喂药人 / 宠托师</h2>
+        <button type="button" class="modal-close-btn" data-close-modal="caregiverModal" aria-label="关闭">✕</button>
+      </div>
+      <form id="caregiverForm" class="modal-form">
+        <div class="field-label">
+          <span>选择头像</span>
+          <div class="emoji-picker-row" id="cgEmojiPicker">
+            <button type="button" class="emoji-opt active" data-emoji="👵">👵</button>
+            <button type="button" class="emoji-opt" data-emoji="👴">👴</button>
+            <button type="button" class="emoji-opt" data-emoji="👧">👧</button>
+            <button type="button" class="emoji-opt" data-emoji="🧑">🧑</button>
+            <button type="button" class="emoji-opt" data-emoji="🎒">🎒</button>
+            <button type="button" class="emoji-opt" data-emoji="🩺">🩺</button>
+          </div>
+        </div>
+        <label class="field-label">
+          <span>称呼 *</span>
+          <input type="text" id="cgNameInput" class="input-control" maxlength="10" placeholder="如：外婆 / 小周宠托" required />
+        </label>
+        <button type="submit" class="primary-wide-btn">＋ 添加并切换为当前喂药人</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 轻提示 Toast -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="../../sdk/matrix-factory-sdk.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
