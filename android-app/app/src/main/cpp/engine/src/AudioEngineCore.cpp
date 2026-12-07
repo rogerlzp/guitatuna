@@ -51,6 +51,9 @@ void AudioEngineCore::prepare(int32_t sampleRate) {
     mixingBus_.prepare(sampleRate_);
     for (auto& v : stringVoices_) v.reset();
     for (auto& d : drumVoices_) d.reset();
+    leadDuckEnv_ = 0.0f;
+    leadDuckAtk_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.012 * sampleRate_)));
+    leadDuckRel_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.140 * sampleRate_)));
     snapSampleRate_.store(sampleRate_, std::memory_order_relaxed);
     prepared_ = true;
 }
@@ -562,7 +565,7 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
                     const int32_t m = std::clamp(static_cast<int32_t>(ev.midiNote) + tr, 28, 96);
                     const int32_t ch = ev.stringChannel > 0 ? ev.stringChannel : 8;
                     const double dur = std::clamp(rawDur, 0.28, 6.0);
-                    triggerNote(midiToHz(m), dur, 0.37f * velGain, 0.16f, pan, ch,
+                    triggerNote(midiToHz(m), dur, 0.425f * velGain, 0.16f, pan, ch,
                                 StemId::LEAD, art, false, false, ev.velocity, preferNylon, off);
                     break;
                 }
@@ -574,7 +577,7 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
                         const int32_t ch = ev.stringChannel > 0 ? ev.stringChannel : inferGuitarStringChannel(m);
                         const float warmth = (art == ArticulationId::UPSTROKE) ? 0.19f : 0.24f;
                         const double dur = std::clamp(rawDur, 0.22, 6.0);
-                        triggerNote(midiToHz(m), dur, 0.25f * velGain, warmth, pan, ch,
+                        triggerNote(midiToHz(m), dur, 0.220f * velGain, warmth, pan, ch,
                                     StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off);
                     }
                     break;
@@ -654,15 +657,6 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
         }
     }
 
-    if (hasAcousticGuitarSignal) {
-        mixingBus_.processGuitarBus(gtrBusL_.data(), gtrBusR_.data(), numFrames, true);
-        for (int32_t i = 0; i < numFrames; ++i) {
-            masterBusL_[i] += gtrBusL_[i];
-            masterBusR_[i] += gtrBusR_[i];
-            revSendL_[i] += gtrBusL_[i] * 0.22f;
-            revSendR_[i] += gtrBusR_[i] * 0.22f;
-        }
-    }
     if (hasLeadSignal) {
         mixingBus_.processLeadBus(leadBusL_.data(), leadBusR_.data(), numFrames);
         for (int32_t i = 0; i < numFrames; ++i) {
@@ -670,6 +664,30 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
             masterBusR_[i] += leadBusR_[i];
             revSendL_[i] += leadBusL_[i] * 0.28f;
             revSendR_[i] += leadBusR_[i] * 0.28f;
+        }
+    }
+    if (hasAcousticGuitarSignal) {
+        mixingBus_.processGuitarBus(gtrBusL_.data(), gtrBusR_.data(), numFrames, true);
+        for (int32_t i = 0; i < numFrames; ++i) {
+            float duckGain = 1.0f;
+            if (hasLeadSignal) {
+                const float leadMag = std::max(std::abs(leadBusL_[i]), std::abs(leadBusR_[i]));
+                const float dc = (leadMag > leadDuckEnv_) ? leadDuckAtk_ : leadDuckRel_;
+                leadDuckEnv_ += dc * (leadMag - leadDuckEnv_);
+                duckGain = 1.0f - std::clamp((leadDuckEnv_ - 0.03f) * 1.4f, 0.0f, 0.16f);
+            } else {
+                leadDuckEnv_ *= (1.0f - leadDuckRel_);
+            }
+            const float gL = gtrBusL_[i] * duckGain;
+            const float gR = gtrBusR_[i] * duckGain;
+            masterBusL_[i] += gL;
+            masterBusR_[i] += gR;
+            revSendL_[i] += gL * 0.22f;
+            revSendR_[i] += gR * 0.22f;
+        }
+    } else if (!hasLeadSignal) {
+        for (int32_t i = 0; i < numFrames; ++i) {
+            leadDuckEnv_ *= (1.0f - leadDuckRel_);
         }
     }
     if (hasBassSignal) {

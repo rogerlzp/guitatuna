@@ -146,6 +146,9 @@ private:
     std::atomic<int32_t> snapRealSamplesActive_{0};
     std::atomic<float> masterTrimDb_{0.0f};
     bool masterTrimAppliedOnce_{false};
+    float leadDuckEnv_{0.0f};
+    float leadDuckAtk_{0.0f};
+    float leadDuckRel_{0.0f};
 };
 
 } // namespace guitatuna::engine

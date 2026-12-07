@@ -207,6 +207,7 @@ void MixingBus::prepare(int32_t sampleRate) {
     gtrBoxCutR_.setPeakingEq(245.0, 1.35, -2.0, sr);
     gtrPresL_.setPeakingEq(3200.0, 1.15, 1.1, sr);
     gtrPresR_.setPeakingEq(3200.0, 1.15, 1.1, sr);
+    gtrSideHpf_.setHighPass(300.0, 0.707, sr);
     struct ModalSpec { double freq, q, gainDb; };
     static constexpr ModalSpec kBodyModes[8] = {
         {98.0, 2.4, 1.2},
@@ -232,6 +233,7 @@ void MixingBus::prepare(int32_t sampleRate) {
     leadPresR_.setPeakingEq(2800.0, 1.1, 1.9, sr);
     leadAirL_.setPeakingEq(6200.0, 0.9, 1.2, sr);
     leadAirR_.setPeakingEq(6200.0, 0.9, 1.2, sr);
+    leadSideHpf_.setHighPass(650.0, 0.707, sr);
 
     // Zero-latency acoustic chamber gentle damping LPF (3.8 kHz warm wood reflections)
     chamberLpL_.setPeakingEq(3800.0, 0.7, -3.2, sr);
@@ -327,6 +329,11 @@ void MixingBus::resetState() noexcept {
     gtrBoxCutR_.reset();
     gtrPresL_.reset();
     gtrPresR_.reset();
+    gtrSideHpf_.reset();
+    gtrAp1Buf_.fill(0.0f);
+    gtrAp2Buf_.fill(0.0f);
+    gtrAp1Pos_ = 0;
+    gtrAp2Pos_ = 0;
     for (size_t m = 0; m < 8; ++m) {
         gtrBodyL_[m].reset();
         gtrBodyR_[m].reset();
@@ -339,6 +346,9 @@ void MixingBus::resetState() noexcept {
     leadPresR_.reset();
     leadAirL_.reset();
     leadAirR_.reset();
+    leadSideHpf_.reset();
+    leadApBuf_.fill(0.0f);
+    leadApPos_ = 0;
     bassHpfL_.reset();
     bassHpfR_.reset();
     bassMudCutL_.reset();
@@ -387,10 +397,15 @@ void MixingBus::resetState() noexcept {
     tpHistPos_ = 0;
     limDelayL_.fill(0.0f);
     limDelayR_.fill(0.0f);
-    limGainWin_.fill(1.0f);
     limTpWin_.fill(0.0f);
     limPos_ = 0;
     limGain_ = 1.0f;
+    limDequeSeq_.fill(0);
+    limDequeVal_.fill(1.0f);
+    limDequeHead_ = 0;
+    limDequeTail_ = 0;
+    limNearPeakHold_ = 0;
+    limSampleSeq_ = 0;
 
     kRef1L_.reset();
     kRef1R_.reset();
@@ -516,13 +531,33 @@ void MixingBus::processGuitarBus(float* gtrL, float* gtrR, int32_t frameCount, b
         }
         chamberPos_ = (chamberPos_ + 1) & (kChamberLen - 1);
 
+        float outGtrL, outGtrR;
         if (realActive) {
-            gtrL[i] = 0.94f * baseL + 0.13f * earlyL;
-            gtrR[i] = 0.94f * baseR + 0.13f * earlyR;
+            outGtrL = 0.94f * baseL + 0.13f * earlyL;
+            outGtrR = 0.94f * baseR + 0.13f * earlyR;
         } else {
-            gtrL[i] = 0.84f * baseL + 0.24f * earlyL;
-            gtrR[i] = 0.84f * baseR + 0.24f * earlyR;
+            outGtrL = 0.84f * baseL + 0.24f * earlyL;
+            outGtrR = 0.84f * baseR + 0.24f * earlyR;
         }
+
+        // Mono-compatible Schroeder allpass acoustic stereo imager (zero comb in mono fold-down)
+        const float gtrMid = 0.5f * (outGtrL + outGtrR);
+        const float hiMid = gtrSideHpf_.process(gtrMid);
+        const float ap1Old = gtrAp1Buf_[gtrAp1Pos_];
+        const float ap1W = hiMid + 0.58f * ap1Old;
+        gtrAp1Buf_[gtrAp1Pos_] = ap1W;
+        gtrAp1Pos_ = (gtrAp1Pos_ + 1 >= kAp1Len) ? 0 : (gtrAp1Pos_ + 1);
+        const float ap1Out = -0.58f * ap1W + ap1Old;
+
+        const float ap2Old = gtrAp2Buf_[gtrAp2Pos_];
+        const float ap2W = ap1Out - 0.52f * ap2Old;
+        gtrAp2Buf_[gtrAp2Pos_] = ap2W;
+        gtrAp2Pos_ = (gtrAp2Pos_ + 1 >= kAp2Len) ? 0 : (gtrAp2Pos_ + 1);
+        const float ap2Out = 0.52f * ap2W + ap2Old;
+
+        const float sideWidth = ap2Out * (realActive ? 0.44f : 0.36f);
+        gtrL[i] = outGtrL + sideWidth;
+        gtrR[i] = outGtrR - sideWidth;
     }
 }
 
@@ -535,8 +570,19 @@ void MixingBus::processLeadBus(float* leadL, float* leadR, int32_t frameCount) n
         r = leadMudCutR_.process(r);
         l = leadPresL_.process(l);
         r = leadPresR_.process(r);
-        leadL[i] = leadAirL_.process(l);
-        leadR[i] = leadAirR_.process(r);
+        l = leadAirL_.process(l);
+        r = leadAirR_.process(r);
+
+        const float leadMid = 0.5f * (l + r);
+        const float leadHi = leadSideHpf_.process(leadMid);
+        const float lapOld = leadApBuf_[leadApPos_];
+        const float lapW = leadHi + 0.50f * lapOld;
+        leadApBuf_[leadApPos_] = lapW;
+        leadApPos_ = (leadApPos_ + 1 >= kLeadApLen) ? 0 : (leadApPos_ + 1);
+        const float lapOut = -0.50f * lapW + lapOld;
+        const float leadAir = lapOut * 0.16f;
+        leadL[i] = l + leadAir;
+        leadR[i] = r - leadAir;
     }
 }
 
@@ -563,12 +609,28 @@ void MixingBus::processMasterBus(
     const float* revSendR,
     int32_t frameCount
 ) noexcept {
+    if (speakerOptEnabled_) {
+        processMasterBusImpl<true>(mixL, mixR, revSendL, revSendR, frameCount);
+    } else {
+        processMasterBusImpl<false>(mixL, mixR, revSendL, revSendR, frameCount);
+    }
+}
+
+template <bool SpkMode>
+void MixingBus::processMasterBusImpl(
+    float* mixL,
+    float* mixR,
+    const float* revSendL,
+    const float* revSendR,
+    int32_t frameCount
+) noexcept {
     if (frameCount <= 0 || !revSendL || !revSendR) return;
-    const bool spkMode = speakerOptEnabled_;
     constexpr float headroom = 1.54f;
     constexpr float fdnFeedback = 0.36f;
     constexpr float dampAlpha = 0.34f;
-    const float wetGain = spkMode ? 0.16f : 0.22f;
+    constexpr float wetGain = SpkMode ? 0.16f : 0.22f;
+    constexpr float tpCeiling = SpkMode ? kSpkTruePeakCeiling : kTruePeakCeiling;
+    const bool bypassDynamics = dynamicsBypassForTest_;
 
     for (int32_t i = 0; i < frameCount; ++i) {
         float dryL = mixL[i] * headroom;
@@ -578,7 +640,7 @@ void MixingBus::processMasterBus(
         const float sendL = revHpfL_.process(revSendL[i] * headroom);
         const float sendR = revHpfR_.process(revSendR[i] * headroom);
 
-        if (spkMode) {
+        if constexpr (SpkMode) {
             const float mono = 0.5f * (dryL + dryR);
             lp1State_ += bassLpCoeff_ * (mono - lp1State_);
             lp2State_ += bassLpCoeff_ * (lp1State_ - lp2State_);
@@ -628,7 +690,7 @@ void MixingBus::processMasterBus(
         float sumL = dryL + wetL;
         float sumR = dryR + wetR;
 
-        if (dynamicsBypassForTest_) {
+        if (bypassDynamics) {
             mixL[i] = sumL;
             mixR[i] = sumR;
             continue;
@@ -642,7 +704,7 @@ void MixingBus::processMasterBus(
         // Parallel HP reference signal for speaker-mode differential K-weighted loudness parity
         float hpRefL = 0.0f;
         float hpRefR = 0.0f;
-        if (spkMode) {
+        if constexpr (SpkMode) {
             hpRefL = (preSpkDryL + (x0 + x2) * 0.22f) * masterTrimCurrentGain_;
             hpRefR = (preSpkDryR + (x1 + x3) * 0.22f) * masterTrimCurrentGain_;
             const float refAbs = std::max(std::abs(hpRefL), std::abs(hpRefR));
@@ -656,9 +718,9 @@ void MixingBus::processMasterBus(
             const float refPost = std::max(std::abs(hpRefL), std::abs(hpRefR));
             const float refCCoeff = (refPost > refCompEnv_) ? compAttack_ : compRelease_;
             refCompEnv_ += refCCoeff * (refPost - refCompEnv_);
-            const float refCompGain = (refCompEnv_ > 0.24f)
-                                          ? ((0.24f + (refCompEnv_ - 0.24f) / 2.8f) / refCompEnv_) * 1.90f
-                                          : 1.90f;
+            const float refCompGain = (refCompEnv_ > 0.31f)
+                                          ? ((0.31f + (refCompEnv_ - 0.31f) / 2.0f) / refCompEnv_) * 1.72f
+                                          : 1.72f;
             hpRefL = std::clamp(hpRefL * refCompGain, -kTruePeakCeiling, kTruePeakCeiling);
             hpRefR = std::clamp(hpRefR * refCompGain, -kTruePeakCeiling, kTruePeakCeiling);
         }
@@ -673,14 +735,14 @@ void MixingBus::processMasterBus(
             sumR *= fastGain;
         }
 
-        // Stage 2: Musical glue compressor (10ms attack / 105ms release, 2.8:1)
+        // Stage 2: Musical glue compressor (10ms attack / 105ms release, 2.0:1, relaxed threshold for LRA breathing)
         const float postPeak = std::max(std::abs(sumL), std::abs(sumR));
         const float coeff = (postPeak > compEnv_) ? compAttack_ : compRelease_;
         compEnv_ += coeff * (postPeak - compEnv_);
 
-        constexpr float thresh = 0.24f;
-        constexpr float ratio = 2.8f;
-        constexpr float makeup = 1.90f;
+        constexpr float thresh = 0.31f;
+        constexpr float ratio = 2.0f;
+        constexpr float makeup = 1.72f;
         const float compGain = (compEnv_ > thresh)
                                    ? ((thresh + (compEnv_ - thresh) / ratio) / compEnv_) * makeup
                                    : makeup;
@@ -688,34 +750,39 @@ void MixingBus::processMasterBus(
         sumL *= compGain;
         sumR *= compGain;
 
-        if (spkMode) {
+        if constexpr (SpkMode) {
             sumL *= spkMatchGain_;
             sumR *= spkMatchGain_;
         }
 
-        // Stage 3: 4x polyphase oversampled lookahead true-peak limiter (-1.10 dBTP ceiling)
-        tpHistL_[tpHistPos_] = sumL;
-        tpHistR_[tpHistPos_] = sumR;
+        // Stage 3: O(1) monotonic-deque 4x polyphase oversampled lookahead true-peak limiter
+        if (std::max(std::abs(sumL), std::abs(sumR)) > 0.68f * tpCeiling) {
+            limNearPeakHold_ = kOsTaps + 4;
+        }
 
-        int32_t centerIdx = tpHistPos_ - 6;
-        if (centerIdx < 0) centerIdx += kOsTaps;
-        const float centerL = tpHistL_[centerIdx];
-        const float centerR = tpHistR_[centerIdx];
+        tpHistL_[tpHistPos_] = sumL;
+        tpHistL_[tpHistPos_ + kOsTaps] = sumL;
+        tpHistR_[tpHistPos_] = sumR;
+        tpHistR_[tpHistPos_ + kOsTaps] = sumR;
+
+        const float centerL = tpHistL_[tpHistPos_ + 6];
+        const float centerR = tpHistR_[tpHistPos_ + 6];
         float tp = std::max(std::abs(centerL), std::abs(centerR));
 
-        for (int32_t p = 0; p < 3; ++p) {
-            float osL = 0.0f;
-            float osR = 0.0f;
-            int32_t idx = tpHistPos_ + 1;
-            if (idx >= kOsTaps) idx = 0;
-            for (int32_t k = 0; k < kOsTaps; ++k) {
-                const float c = tpFir_[p][k];
-                osL += tpHistL_[idx] * c;
-                osR += tpHistR_[idx] * c;
-                ++idx;
-                if (idx >= kOsTaps) idx = 0;
+        if (limNearPeakHold_ > 0) {
+            --limNearPeakHold_;
+            const float* hL = tpHistL_.data() + tpHistPos_ + 1;
+            const float* hR = tpHistR_.data() + tpHistPos_ + 1;
+            for (int32_t p = 0; p < 3; ++p) {
+                const float* c = tpFir_[p].data();
+                float osL = 0.0f;
+                float osR = 0.0f;
+                for (int32_t k = 0; k < kOsTaps; ++k) {
+                    osL += hL[k] * c[k];
+                    osR += hR[k] * c[k];
+                }
+                tp = std::max(tp, std::max(std::abs(osL), std::abs(osR)));
             }
-            tp = std::max(tp, std::max(std::abs(osL), std::abs(osR)));
         }
         ++tpHistPos_;
         if (tpHistPos_ >= kOsTaps) tpHistPos_ = 0;
@@ -724,24 +791,41 @@ void MixingBus::processMasterBus(
         const float outR = limDelayR_[limPos_];
         const float delayedTp = limTpWin_[limPos_];
 
-        const float tpCeiling = spkMode ? kSpkTruePeakCeiling : kTruePeakCeiling;
         limDelayL_[limPos_] = centerL;
         limDelayR_[limPos_] = centerR;
         limTpWin_[limPos_] = tp;
-        limGainWin_[limPos_] = (tp > tpCeiling) ? (tpCeiling / tp) : 1.0f;
         ++limPos_;
         if (limPos_ >= kLimiterLookahead) limPos_ = 0;
 
-        float minWinGain = 1.0f;
-        for (int32_t k = 0; k < kLimiterLookahead; ++k) {
-            if (limGainWin_[k] < minWinGain) {
-                minWinGain = limGainWin_[k];
-            }
+        const int64_t seq = limSampleSeq_++;
+        const int64_t expireBefore = seq - kLimiterLookahead;
+        while (limDequeHead_ != limDequeTail_ && limDequeSeq_[limDequeHead_] <= expireBefore) {
+            limDequeHead_ = (limDequeHead_ + 1) & (kDequeCap - 1);
         }
-        const float limCoeff = (minWinGain < limGain_) ? limAtkCoeff_ : limRelCoeff_;
-        limGain_ += limCoeff * (minWinGain - limGain_);
-        if (delayedTp > tpCeiling && delayedTp * limGain_ > tpCeiling) {
-            limGain_ = tpCeiling / delayedTp;
+        if (tp > tpCeiling) {
+            const float curReqGain = tpCeiling / tp;
+            while (limDequeHead_ != limDequeTail_) {
+                const int32_t back = (limDequeTail_ - 1) & (kDequeCap - 1);
+                if (limDequeVal_[back] >= curReqGain) {
+                    limDequeTail_ = back;
+                } else {
+                    break;
+                }
+            }
+            limDequeSeq_[limDequeTail_] = seq;
+            limDequeVal_[limDequeTail_] = curReqGain;
+            limDequeTail_ = (limDequeTail_ + 1) & (kDequeCap - 1);
+        }
+
+        const float minWinGain = (limDequeHead_ == limDequeTail_) ? 1.0f : limDequeVal_[limDequeHead_];
+        if (minWinGain < 1.0f || limGain_ < 0.99999f) {
+            const float limCoeff = (minWinGain < limGain_) ? limAtkCoeff_ : limRelCoeff_;
+            limGain_ += limCoeff * (minWinGain - limGain_);
+            if (delayedTp > tpCeiling && delayedTp * limGain_ > tpCeiling) {
+                limGain_ = tpCeiling / delayedTp;
+            }
+        } else {
+            limGain_ = 1.0f;
         }
 
         const float finalL = std::clamp(outL * limGain_, -tpCeiling, tpCeiling);
@@ -749,7 +833,7 @@ void MixingBus::processMasterBus(
         mixL[i] = finalL;
         mixR[i] = finalR;
 
-        if (spkMode) {
+        if constexpr (SpkMode) {
             const float krL = kRef2L_.process(kRef1L_.process(hpRefL));
             const float krR = kRef2R_.process(kRef1R_.process(hpRefR));
             const float koL = kOut2L_.process(kOut1L_.process(finalL));

@@ -19,6 +19,9 @@ void WaveguideStringVoice::reset() noexcept {
     sampleLpState_ = 0.0f;
     sampleEnvTrack_ = 0.0f;
     handoffLatched_ = false;
+    realRmsSq_ = 0.0f;
+    wgRmsSq_ = 0.0f;
+    handoffScale_ = 1.0f;
 }
 
 void WaveguideStringVoice::beginChoke() noexcept {
@@ -270,10 +273,11 @@ void WaveguideStringVoice::noteOn(
         adaptiveAlpha = std::min(0.46, adaptiveAlpha * 1.9);
         verticalTau *= 0.28;
     }
+    const double effLoopAlpha = isBass ? (adaptiveAlpha * 0.55) : adaptiveAlpha;
 
-    setupModeParameters(vert_, effFreq, adaptiveAlpha, verticalTau, true, beta, rr, isBass, 0.0);
+    setupModeParameters(vert_, effFreq, effLoopAlpha, verticalTau, true, beta, rr, isBass, 0.0);
     const double horizFreq = exactPitch ? effFreq : effFreq * std::pow(2.0, 0.75 / 1200.0);
-    setupModeParameters(horiz_, horizFreq, std::clamp(adaptiveAlpha * 0.85, 0.05, 0.30),
+    setupModeParameters(horiz_, horizFreq, std::clamp(effLoopAlpha * 0.85, 0.04, 0.30),
                         verticalTau * 1.32, true, beta, rr, isBass, 0.65);
 
     if (articulation == ArticulationId::HARMONIC) {
@@ -290,6 +294,9 @@ void WaveguideStringVoice::noteOn(
     sampleLpState_ = 0.0f;
     sampleEnvTrack_ = 0.0f;
     handoffLatched_ = false;
+    realRmsSq_ = 0.0f;
+    wgRmsSq_ = 0.0f;
+    handoffScale_ = 1.0f;
     const float brightFactor = std::clamp(gain * 2.4f, 0.20f, 1.0f);
     sampleLpAlpha_ = std::clamp(0.10f + (1.0f - brightFactor) * 0.40f + static_cast<float>(toneWarmth_) * 0.22f, 0.06f, 0.65f);
     if (zone_) {
@@ -393,10 +400,10 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
 
         float bodyMix = 0.0f;
         if (hybridSampleAttack_ && zone_) {
-            // Branch A: period-capture real sample directly into waveguide rings, crossfade 175ms..145ms before EOF
-            // (strictly before build_cc0_gbank_v1.py's 135ms tail cosine fadeout)
-            constexpr double kFadeStartRem = 8400.0;
-            constexpr double kFadeEndRem = 6960.0;
+            // Branch A: period-capture real sample directly into waveguide rings with 60ms RMS-matched crossfade
+            // strictly before build_cc0_gbank_v1.py's 125-135ms tail cosine fadeout
+            constexpr double kFadeStartRem = 9600.0;
+            constexpr double kFadeEndRem = 6720.0;
             const int32_t zoneFrames = static_cast<int32_t>(zone_->pcmMono.size());
             const double remFrames = static_cast<double>(zoneFrames - 4) - zonePos_;
 
@@ -404,6 +411,7 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
                 const float rawSample = readSampleZoneHermite(zonePos_);
                 sampleLpState_ += (1.0f - sampleLpAlpha_) * (rawSample - sampleLpState_);
                 const float realSample = sampleLpState_;
+                realRmsSq_ += 0.0025f * (realSample * realSample - realRmsSq_);
                 zonePos_ += zoneBaseRatio_ * std::pow(2.0, semiShift / 12.0);
 
                 vert_.ring[vert_.pos] = realSample;
@@ -415,6 +423,7 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
                 if (!handoffLatched_) {
                     finalizeCapture(vert_);
                     finalizeCapture(horiz_);
+                    wgRmsSq_ = std::max(realRmsSq_, 1e-8f);
                     handoffLatched_ = true;
                 }
                 const float rawSample = readSampleZoneHermite(zonePos_);
@@ -422,11 +431,18 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
                 const float realSample = sampleLpState_;
                 zonePos_ += zoneBaseRatio_ * std::pow(2.0, semiShift / 12.0);
 
-                const float wgOut = 0.62f * stepMode(vert_) + 0.38f * stepMode(horiz_);
-                const float fade = static_cast<float>(
+                const float rawWg = 0.82f * stepMode(vert_) + 0.18f * stepMode(horiz_);
+                wgRmsSq_ += 0.006f * (rawWg * rawWg - wgRmsSq_);
+                const float targetScale = std::clamp(
+                    std::sqrt((realRmsSq_ + 1e-8f) / (wgRmsSq_ + 1e-8f)), 0.72f, 1.65f
+                );
+                handoffScale_ += 0.015f * (targetScale - handoffScale_);
+
+                const float u = static_cast<float>(
                     std::clamp((remFrames - kFadeEndRem) / (kFadeStartRem - kFadeEndRem), 0.0, 1.0)
                 );
-                bodyMix = realSample * fade + wgOut * (1.0f - fade);
+                const float fade = static_cast<float>(0.5 * (1.0 - std::cos(kPi * static_cast<double>(u))));
+                bodyMix = realSample * fade + (rawWg * handoffScale_) * (1.0f - fade);
             } else {
                 if (!handoffLatched_) {
                     if (sIdx >= std::max(vert_.intDelay, horiz_.intDelay)) {
@@ -435,7 +451,7 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
                     }
                     handoffLatched_ = true;
                 }
-                bodyMix = 0.62f * stepMode(vert_) + 0.38f * stepMode(horiz_);
+                bodyMix = (0.82f * stepMode(vert_) + 0.18f * stepMode(horiz_)) * handoffScale_;
             }
         } else {
             // Branch B: pure waveguide synthesis (exactPitch or fallback)

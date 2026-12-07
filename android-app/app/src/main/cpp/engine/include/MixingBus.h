@@ -72,6 +72,14 @@ public:
     static float smoothMasterLimit(float x) noexcept;
 
 private:
+    template <bool SpkMode>
+    void processMasterBusImpl(
+        float* mixL,
+        float* mixR,
+        const float* revSendL,
+        const float* revSendR,
+        int32_t frameCount
+    ) noexcept;
     void prepareBodyIrFft(double sampleRate) noexcept;
     void processFftPartitionZeroAlloc() noexcept;
 
@@ -81,18 +89,29 @@ private:
     bool realGuitarSamplesActive_{false};
     bool dynamicsBypassForTest_{false};
 
-    // Guitar stereo body bus filters (8 modal + 105Hz HPF + studio EQ strip)
+    // Guitar stereo body bus filters (8 modal + 105Hz HPF + studio EQ strip + mono-compatible stereo imager)
     BiquadFilter gtrHpfL_, gtrHpfR_;
     BiquadFilter gtrBoxCutL_, gtrBoxCutR_;
     BiquadFilter gtrPresL_, gtrPresR_;
+    BiquadFilter gtrSideHpf_;
+    static constexpr int32_t kAp1Len = 29;
+    static constexpr int32_t kAp2Len = 67;
+    std::array<float, kAp1Len> gtrAp1Buf_{};
+    std::array<float, kAp2Len> gtrAp2Buf_{};
+    int32_t gtrAp1Pos_{0};
+    int32_t gtrAp2Pos_{0};
     std::array<BiquadFilter, 8> gtrBodyL_;
     std::array<BiquadFilter, 8> gtrBodyR_;
 
-    // Lead melody vocal-presence strip (115Hz HPF + 280Hz mud cut + 2.8kHz presence + 6.2kHz air)
+    // Lead melody vocal-presence strip (115Hz HPF + 280Hz mud cut + 2.8kHz presence + 6.2kHz air + stereo shimmer)
     BiquadFilter leadHpfL_, leadHpfR_;
     BiquadFilter leadMudCutL_, leadMudCutR_;
     BiquadFilter leadPresL_, leadPresR_;
     BiquadFilter leadAirL_, leadAirR_;
+    BiquadFilter leadSideHpf_;
+    static constexpr int32_t kLeadApLen = 43;
+    std::array<float, kLeadApLen> leadApBuf_{};
+    int32_t leadApPos_{0};
 
     // Bass bus tightener (34Hz HPF + 240Hz mud cut + 820Hz finger definition)
     BiquadFilter bassHpfL_, bassHpfR_;
@@ -163,19 +182,25 @@ private:
     float masterTrimCurrentGain_{1.0f};
     float masterTrimSmoothCoeff_{0.0f};
 
-    // Zero-alloc 4x oversampled polyphase lookahead true-peak limiter (-1.10 dBTP ceiling)
+    // Zero-alloc 4x oversampled polyphase lookahead true-peak limiter with O(1) monotonic min-deque
+    static constexpr int32_t kDequeCap = 64;
     std::array<std::array<float, kOsTaps>, 3> tpFir_{};
-    std::array<float, kOsTaps> tpHistL_{};
-    std::array<float, kOsTaps> tpHistR_{};
+    std::array<float, kOsTaps * 2> tpHistL_{};
+    std::array<float, kOsTaps * 2> tpHistR_{};
     int32_t tpHistPos_{0};
     std::array<float, kLimiterLookahead> limDelayL_{};
     std::array<float, kLimiterLookahead> limDelayR_{};
-    std::array<float, kLimiterLookahead> limGainWin_{};
     std::array<float, kLimiterLookahead> limTpWin_{};
     int32_t limPos_{0};
     float limGain_{1.0f};
     float limAtkCoeff_{0.0f};
     float limRelCoeff_{0.0f};
+    std::array<int64_t, kDequeCap> limDequeSeq_{};
+    std::array<float, kDequeCap> limDequeVal_{};
+    int32_t limDequeHead_{0};
+    int32_t limDequeTail_{0};
+    int32_t limNearPeakHold_{0};
+    int64_t limSampleSeq_{0};
 
     // Speaker-mode differential BS.1770 K-weighted loudness parity servo (zero-alloc)
     BiquadFilter kRef1L_, kRef1R_, kRef2L_, kRef2R_;

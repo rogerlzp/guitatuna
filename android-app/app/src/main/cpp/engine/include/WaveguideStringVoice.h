@@ -121,6 +121,9 @@ private:
     float sampleLpState_{0.0f};
     float sampleEnvTrack_{0.0f};
     bool handoffLatched_{false};
+    float realRmsSq_{0.0f};
+    float wgRmsSq_{0.0f};
+    float handoffScale_{1.0f};
 
     // Legato glide state
     double legatoStartFreq_{0.0};
