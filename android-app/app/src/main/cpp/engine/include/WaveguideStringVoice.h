@@ -1,0 +1,128 @@
+#pragma once
+
+#include "EngineTypes.h"
+#include "SampleBank.h"
+#include <array>
+
+namespace guitatuna::engine {
+
+/**
+ * Stateful, zero-allocation real-time string synthesizer & sample hybrid voice.
+ * Supports:
+ * - Dual-polarization waveguide with 1st-order Thiran fractional delay + 2-tap FIR damping
+ * - SampleZone playback with 4-point Hermite cubic interpolation (Hybrid attack + waveguide sustain)
+ * - Continuous Legato (Hammer-on/Pull-off), Slide, Bend, Vibrato, Palm Mute, Natural Harmonics
+ * - 14ms click-free voice choke
+ */
+class WaveguideStringVoice {
+public:
+    static constexpr int32_t kMaxDelayLine = 2048;
+    static constexpr int32_t kMaxTransientLen = 1024;
+
+    void reset() noexcept;
+
+    void noteOn(
+        double freqHz,
+        double durationSec,
+        float gain,
+        float toneWarmth,
+        float pan,
+        int32_t stringChannel,
+        StemId stem,
+        ArticulationId articulation,
+        bool isBass,
+        bool exactPitch,
+        int32_t sampleRate,
+        uint32_t rrSeed,
+        int32_t startOffsetInBlock,
+        const SampleZoneData* sampleZone
+    ) noexcept;
+
+    // Smoothly transitions pitch on an already vibrating string (Hammer-on / Pull-off)
+    void legatoTo(double targetFreqHz, float gain, ArticulationId articulation, int32_t startOffsetInBlock) noexcept;
+
+    void beginChoke() noexcept;
+
+    bool isActive() const noexcept { return active_; }
+    bool isChoking() const noexcept { return choking_; }
+    bool isExactPitch() const noexcept { return exactPitch_; }
+    int32_t stringChannel() const noexcept { return stringChannel_; }
+    StemId stem() const noexcept { return stem_; }
+    uint64_t age() const noexcept { return triggerOrder_; }
+    void setTriggerOrder(uint64_t order) noexcept { triggerOrder_ = order; }
+
+    // Renders up to frameCount frames into stem stereo accumulators.
+    // Returns false if voice finished during this block.
+    bool renderBlock(
+        float* outL,
+        float* outR,
+        int32_t frameCount
+    ) noexcept;
+
+private:
+    struct ModeState {
+        std::array<float, kMaxDelayLine> ring{};
+        int32_t intDelay{100};
+        int32_t pos{0};
+        float eta{0.0f};
+        float lpAlpha{0.2f};
+        float loopDecay{0.996f};
+        float lpPrev{0.0f};
+        float apX1{0.0f};
+        float apY1{0.0f};
+    };
+
+    void setupModeParameters(ModeState& mode, double fMode, double lpAlpha, double tauSec, bool initRing,
+                             double pickBeta, int32_t rr, bool isBass, double phaseOffset) noexcept;
+    void updateModePitchOnly(ModeState& mode, double fMode) noexcept;
+    float stepMode(ModeState& mode) noexcept;
+    void buildTransient(double pickBeta, double fActual, bool isBass, int32_t rr) noexcept;
+    float readSampleZoneHermite(double pos) const noexcept;
+
+    bool active_{false};
+    bool choking_{false};
+    float chokeGain_{1.0f};
+    float chokeStep_{1.0f / 672.0f};
+
+    int32_t sampleRate_{kDefaultSampleRate};
+    int32_t stringChannel_{0};
+    StemId stem_{StemId::GUITAR};
+    ArticulationId articulation_{ArticulationId::NONE};
+    bool isBass_{false};
+    bool exactPitch_{false};
+
+    double baseFreqHz_{82.41};
+    double targetFreqHz_{82.41};
+    double currentModFreqHz_{82.41};
+    float gain_{0.38f};
+    float gainL_{0.707f};
+    float gainR_{0.707f};
+    double toneWarmth_{0.24};
+    int32_t totalSamples_{72000};
+    int32_t renderedSamples_{0};
+    int32_t startOffset_{0};
+    int32_t attackSamples_{72};
+    int32_t releaseSamples_{1400};
+    uint64_t triggerOrder_{0};
+
+    // Waveguide modes
+    ModeState vert_;
+    ModeState horiz_;
+    std::array<float, kMaxTransientLen> transient_{};
+    int32_t transientLen_{0};
+
+    // Optional real sample playback state (attack/hybrid or full zone)
+    const SampleZoneData* zone_{nullptr};
+    double zonePos_{0.0};
+    double zoneBaseRatio_{1.0};
+    bool hybridSampleAttack_{false};
+    bool hasLegatoJumped_{false};
+
+    // Legato glide state
+    double legatoStartFreq_{0.0};
+    int32_t legatoSamplesRem_{0};
+    int32_t legatoTotalSamples_{168};
+    float fretTapEnv_{0.0f};
+};
+
+} // namespace guitatuna::engine

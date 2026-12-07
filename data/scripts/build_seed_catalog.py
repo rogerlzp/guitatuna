@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-构建 130+ 首中外知名吉他/尤克里里全形态曲库、调弦预设库与和弦指法字典
+构建纯净公有领域吉他/尤克里里曲库、调弦预设库与和弦指法字典（默认仅输出公版曲目，确保上架合规）
 输出至:
   - data/catalog/{tunings.json, chords.json, songs.json}
   - miniprogram/data/seed-catalog.js (微信小程序离线包)
   - android-app/app/src/main/assets/catalog.json (Android 原生内置离线包)
 """
 
+import argparse
 import json
 import math
+import sys
 from pathlib import Path
 
 from famous_songs_db import EXTRA_COMPACT_HITS, FAMOUS_SONGS_SPECS
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BASE_DIR.parent / "studio-backend"))
+import ai_groove_arranger  # noqa: E402
 CATALOG_DIR = BASE_DIR / "catalog"
 RAW_DIR = BASE_DIR / "raw"
 MINIPROGRAM_DATA_DIR = BASE_DIR.parent / "miniprogram" / "data"
@@ -114,7 +118,7 @@ def build_chords():
         ("B7", "B属七和弦", [-1, 2, 1, 2, 0, 2], [0, 2, 1, 3, 0, 4], False, None, "Em调常用五级属七和弦"),
         ("B", "B大三(横按)", [-1, 2, 4, 4, 4, 2], [0, 1, 2, 3, 4, 1], True, "B7", "高张力横按和弦，弹唱可用 B7 替代"),
         ("Cadd9", "C加九和弦", [-1, 3, 2, 0, 3, 3], [0, 2, 1, 0, 3, 4], False, None, "现代流行神仙和弦（与 G 切换无名指不动）"),
-        ("Em7", "E小七和弦", [0, 2, 2, 0, 3, 3], [0, 1, 2, 0, 3, 4], False, None, "《晴天》《Wonderwall》标志性现代音色"),
+        ("Em7", "E小七和弦", [0, 2, 2, 0, 3, 3], [0, 1, 2, 0, 3, 4], False, None, "现代民谣常用开放色彩和弦"),
         ("G7", "G属七和弦", [3, 2, 0, 0, 0, 1], [3, 2, 0, 0, 0, 1], False, None, "强烈导向 C 和弦的经典属七"),
         ("D7", "D属七和弦", [-1, -1, 0, 2, 1, 2], [0, 0, 0, 2, 1, 3], False, None, "G调五级属七和弦"),
         ("F#m", "升F小三(横按)", [2, 4, 4, 2, 2, 2], [1, 3, 4, 1, 1, 1], True, "F#m7", "A调六级横按和弦"),
@@ -176,51 +180,87 @@ CHORD_BASS_MIDI = {
 SIMP_LOOKUP = {"F": "Fmaj7", "Bm": "Bm7", "B": "B7", "F#m": "F#m7", "C#m": "Am7", "Cm": "Am7", "Bb": "Fmaj7"}
 
 
-def generate_stems_and_sync(tab_measures, bpm, beats_per_bar, tuning_midis):
+UKU_VOICING_MIDIS = {
+    "C": [67, 60, 64, 72],
+    "F": [69, 60, 65, 69],
+    "G": [67, 62, 67, 71],
+    "Am": [69, 60, 64, 69],
+    "Em": [67, 64, 67, 71],
+    "Dm": [69, 62, 65, 69],
+}
+
+
+def generate_stems_and_sync(
+    tab_measures,
+    bpm,
+    beats_per_bar,
+    tuning_midis,
+    measure_roles=None,
+    instrument="guitar",
+    song_seed=42,
+):
     n_strings = len(tuning_midis)
     ms_per_beat = 60000.0 / max(40, int(bpm))
 
     lead_events = []
-    guitar_events = []
-    bass_events = []
-    drum_events = []
+    measures_spec = []
 
     for m_idx, measure in enumerate(tab_measures):
-        bar_start_ms = round(m_idx * beats_per_bar * ms_per_beat)
-        for b in range(1, beats_per_bar + 1):
-            t_ms = round(bar_start_ms + (b - 1) * ms_per_beat)
-            if b == 1:
-                drum_events.append({"ms": t_ms, "type": "kick"})
-            elif beats_per_bar >= 4 and b == 3:
-                drum_events.append({"ms": t_ms, "type": "snare"})
-            else:
-                drum_events.append({"ms": t_ms, "type": "hihat"})
+        bar_start_ms = m_idx * beats_per_bar * ms_per_beat
+        evs = measure.get("events", [])
 
-        for ev in measure["events"]:
-            ev_ms = round(bar_start_ms + (ev["beat"] - 1.0) * ms_per_beat)
+        # 提取本小节主和弦与半小节转和弦
+        ch1 = None
+        ch2 = None
+        for ev in evs:
             ch = ev.get("chord")
-            if ch:
-                root_key = ch[:2] if len(ch) > 1 and ch[1] in ("#", "b") else ch[:1]
-                bass_events.append({"ms": ev_ms, "midi": CHORD_BASS_MIDI.get(root_key, 40)})
-                voicing = CHORD_VOICING_MIDIS.get(ch, [48, 52, 55, 60])
-                guitar_events.append({"ms": ev_ms, "midis": voicing, "chord": ch})
+            if not ch:
+                continue
+            if ch1 is None:
+                ch1 = ch
+            elif ch != ch1 and ch2 is None:
+                ch2 = ch
+        if ch1 is None:
+            ch1 = measures_spec[-1]["ch1"] if measures_spec else "C"
 
+        role_info = measure_roles[m_idx] if measure_roles and m_idx < len(measure_roles) else {}
+        measures_spec.append({
+            "ch1": ch1,
+            "ch2": ch2,
+            "role": role_info.get("role", "verse"),
+            "style": role_info.get("style"),
+        })
+
+        for ev in evs:
+            ev_ms = round(bar_start_ms + (ev["beat"] - 1.0) * ms_per_beat)
             ev_midis = []
             for n in ev.get("notes", []):
                 s_idx = n_strings - n["string"]
                 if 0 <= s_idx < n_strings:
                     ev_midis.append(tuning_midis[s_idx] + n["fret"])
             if ev_midis:
-                lead_events.append({"ms": ev_ms, "midis": ev_midis})
+                vel = 0.88 if role_info.get("role") == "intro" else (0.96 if role_info.get("role") == "chorus" else 0.90)
+                lead_events.append({"ms": ev_ms, "midis": ev_midis, "velocity": vel})
 
-    total_ms = round(len(tab_measures) * beats_per_bar * ms_per_beat)
+    voicing_map = UKU_VOICING_MIDIS if instrument == "ukulele" else CHORD_VOICING_MIDIS
+    arranged = ai_groove_arranger.arrange_structured_song(
+        measures_spec=measures_spec,
+        bpm=int(bpm),
+        beats_per_bar=int(beats_per_bar),
+        instrument=instrument,
+        tuning_midis=tuning_midis,
+        chord_voicing_map=voicing_map,
+        humanize_ms=4.5,
+        seed=song_seed,
+    )
+
     return {
-        "total_ms": total_ms,
+        "total_ms": arranged["total_ms"],
         "stems": {
             "lead": lead_events,
-            "guitar": guitar_events,
-            "bass": bass_events,
-            "drums": drum_events,
+            "guitar": arranged["stems"]["guitar"],
+            "bass": arranged["stems"]["bass"],
+            "drums": arranged["stems"]["drums"],
         },
     }
 
@@ -252,6 +292,18 @@ def compile_spec_to_song(spec):
 
     used_chords = []
     tab_measures = []
+    measure_roles = []
+
+    def choose_section_style(sec_idx: int, total_secs: int) -> tuple[str, str]:
+        if beats_per_bar == 6:
+            return ("verse", "arpeggio_68") if sec_idx == 0 else ("chorus", "strum_68")
+        if beats_per_bar == 3:
+            return ("verse", "arpeggio_34") if sec_idx == 0 else ("chorus", "waltz_34")
+        if sec_idx == 0 and total_secs > 1:
+            return "verse", "fingerstyle_53231323"
+        if "切音" in strumming_tip or "闷音" in strumming_tip or "交替" in strumming_tip:
+            return "chorus", "pop_chuck"
+        return "chorus", "folk_strum"
 
     # 第 1~2 小节由标志性前奏 Riff 生成真实可交互六线谱（附带击勾弦 h/p、滑音 s、揉弦 v 与扫弦箭头 ↓↑）
     if riff_notes and len(riff_notes) >= 4:
@@ -261,6 +313,7 @@ def compile_spec_to_song(spec):
         m2_notes = riff_notes[4:8] if len(riff_notes) >= 8 else riff_notes[:4]
         tech_cycle_1 = ["", "h", "", "s"]
         tech_cycle_2 = ["", "p", "", "v"]
+        intro_style = "arpeggio_68" if beats_per_bar == 6 else ("arpeggio_34" if beats_per_bar == 3 else "fingerstyle_53231323")
         tab_measures.append({
             "events": [
                 {"bar": 1, "beat": idx + 1, "dur": 1,
@@ -271,6 +324,7 @@ def compile_spec_to_song(spec):
                 for idx, (s, f) in enumerate(m1_notes[:beats_per_bar])
             ]
         })
+        measure_roles.append({"role": "intro", "style": intro_style})
         tab_measures.append({
             "events": [
                 {"bar": 2, "beat": idx + 1, "dur": 1,
@@ -281,19 +335,21 @@ def compile_spec_to_song(spec):
                 for idx, (s, f) in enumerate(m2_notes[:beats_per_bar])
             ]
         })
+        measure_roles.append({"role": "intro", "style": intro_style})
 
-    # 展开所有主副歌段落为 ChordPro 与伴奏小节
+    # 展开所有主副歌段落为 ChordPro 与完整伴奏小节
     chord_top_fret = {
         "C": (2, 1), "G": (1, 3), "Am": (2, 1), "Em": (1, 0), "Em7": (2, 3),
         "Cadd9": (2, 3), "F": (2, 1), "Fmaj7": (1, 0), "D": (1, 2), "Dm": (1, 1),
         "E": (3, 1), "E7": (3, 1), "A": (2, 2), "A7": (2, 2), "Bm": (2, 3),
-        "Bm7": (1, 2), "B7": (1, 2),
+        "Bm7": (1, 2), "B7": (1, 2), "D7": (1, 2),
     }
 
-    for sec_name, bars in sections:
+    for sec_idx, (sec_name, bars) in enumerate(sections):
         cpro_lines.append("")
         cpro_lines.append(f"{{section: {sec_name}}}")
-        for ch1, ch2, cue in bars:
+        sec_role, sec_style = choose_section_style(sec_idx, len(sections))
+        for bar_i, (ch1, ch2, cue) in enumerate(bars):
             for c in (ch1, ch2):
                 if c and c not in used_chords:
                     used_chords.append(c)
@@ -303,22 +359,35 @@ def compile_spec_to_song(spec):
             else:
                 cpro_lines.append(f"[{ch1}]{cue}")
 
-            # 同步追加伴奏六线谱小节（限制总小节 <= 10 保持包体积超轻量且完整可循环合奏）
-            if len(tab_measures) < 10:
-                b_num = len(tab_measures) + 1
-                s1, f1 = chord_top_fret.get(ch1, (2, 1))
-                s2, f2 = chord_top_fret.get(ch2 or ch1, (1, 0))
-                mid_beat = 3 if beats_per_bar >= 4 else 2
-                tab_measures.append({
-                    "events": [
-                        {"bar": b_num, "beat": 1, "dur": mid_beat - 1, "notes": [{"string": s1, "fret": f1, "tech": ""}], "chord": ch1, "stroke": "↓", "lyric": cue[:6]},
-                        {"bar": b_num, "beat": mid_beat, "dur": beats_per_bar - mid_beat + 1, "notes": [{"string": s2, "fret": f2, "tech": "v" if f2 > 0 else ""}], "chord": ch2 if ch2 != ch1 else None, "stroke": "↑", "lyric": ""},
-                    ]
-                })
+            b_num = len(tab_measures) + 1
+            s1, f1 = chord_top_fret.get(ch1, (2, 1))
+            s2, f2 = chord_top_fret.get(ch2 or ch1, (1, 0))
+            mid_beat = 3 if beats_per_bar == 4 else (4 if beats_per_bar == 6 else 2)
+            # 交替融入主旋律修饰音与技法，避免纯主和弦机械重复
+            m_note = riff_notes[bar_i % len(riff_notes)] if riff_notes else (s1, f1)
+            tab_measures.append({
+                "events": [
+                    {"bar": b_num, "beat": 1, "dur": mid_beat - 1,
+                     "notes": [{"string": s1, "fret": f1, "tech": "s" if (bar_i % 4 == 2 and f1 > 0) else ""}],
+                     "chord": ch1, "stroke": "↓", "lyric": cue[:14]},
+                    {"bar": b_num, "beat": mid_beat, "dur": beats_per_bar - mid_beat + 1,
+                     "notes": [{"string": m_note[0], "fret": m_note[1], "tech": "v" if m_note[1] > 0 else ""}],
+                     "chord": ch2 if (ch2 and ch2 != ch1) else None, "stroke": "↑", "lyric": ""},
+                ]
+            })
+            measure_roles.append({"role": sec_role, "style": sec_style})
 
     has_barre = any(c in SIMP_LOOKUP for c in used_chords)
     simplified_chords = [SIMP_LOOKUP.get(c, c) for c in used_chords]
-    derived = generate_stems_and_sync(tab_measures, bpm, beats_per_bar, tuning_midis)
+    derived = generate_stems_and_sync(
+        tab_measures,
+        bpm,
+        beats_per_bar,
+        tuning_midis,
+        measure_roles=measure_roles,
+        instrument=inst,
+        song_seed=sum(ord(ch) for ch in sid) + 17,
+    )
 
     license_str = "Public Domain (公有领域经典)" if is_pd else "Practice Harmony Chart (iReal 合规和声伴奏框架)"
     all_tags = [category] + list(tags)
@@ -374,55 +443,65 @@ def expand_compact_hit(row):
     return compile_spec_to_song(spec)
 
 
-def build_songs():
-    songs = [compile_spec_to_song(sp) for sp in FAMOUS_SONGS_SPECS]
-    for row in EXTRA_COMPACT_HITS:
-        songs.append(expand_compact_hit(row))
+def build_songs(include_copyright_charts: bool = False):
+    specs = FAMOUS_SONGS_SPECS if include_copyright_charts else [sp for sp in FAMOUS_SONGS_SPECS if sp[-1]]
+    songs = [compile_spec_to_song(sp) for sp in specs]
+    if include_copyright_charts:
+        for row in EXTRA_COMPACT_HITS:
+            songs.append(expand_compact_hit(row))
 
-    # 直接调用原生二进制 GP5 解析器把 data/raw/guitarpro/canon.gp5 (Canon Rock) 编入曲库！
-    gp5_file = RAW_DIR / "guitarpro" / "canon.gp5"
-    if gp5_file.exists():
-        import sys
-        sys.path.insert(0, str(BASE_DIR.parent / "studio-backend"))
-        import gp_parser
-        gp_data = gp_parser.parse_gp_bytes(gp5_file.read_bytes(), "canon.gp5")
-        derived = generate_stems_and_sync(gp_data["tab_measures"], gp_data["bpm"], gp_data["beats_per_bar"], TUNING_MIDIS_MAP["guitar_standard"])
-        songs.insert(1, {
-            "id": "gp5_canon_rock",
-            "title": "Canon Rock (摇滚卡农 · GP5原谱直解)",
-            "artist": "JerryC / Johann Pachelbel",
-            "category": "古典指弹",
-            "license": "Public Domain Theme / MPL-2.0 GP5 Sample",
-            "instrument": "guitar",
-            "tuning_id": "guitar_standard",
-            "original_key": "D",
-            "arranged_key": "D",
-            "capo": 0,
-            "bpm": gp_data["bpm"],
-            "time_signature": gp_data["time_signature"],
-            "beats_per_bar": gp_data["beats_per_bar"],
-            "difficulty": 3,
-            "difficulty_label": "GP5原版",
-            "has_barre": True,
-            "chords": ["D", "A", "Bm", "F#m", "G"],
-            "simplified_chords": ["D", "A", "Bm7", "F#m7", "G"],
-            "tags": ["GP5二进制直解", "电吉他神曲", "高把位揉弦推弦"],
-            "summary": "由内置 GP5 二进制引擎从 canon.gp5 原文件直接解析生成，包含高把位 19/17 品揉弦(~v)与滑音技法标记！",
-            "chordpro": gp_data["chordpro"],
-            "alphatex": "",
-            "tab_measures": gp_data["tab_measures"],
-            **derived,
-        })
+        # 可选：仅在启用 --include-copyright-charts 时编入 canon.gp5 摇滚改编版
+        gp5_file = RAW_DIR / "guitarpro" / "canon.gp5"
+        if gp5_file.exists():
+            import sys
+            sys.path.insert(0, str(BASE_DIR.parent / "studio-backend"))
+            import gp_parser
+            gp_data = gp_parser.parse_gp_bytes(gp5_file.read_bytes(), "canon.gp5")
+            derived = generate_stems_and_sync(gp_data["tab_measures"], gp_data["bpm"], gp_data["beats_per_bar"], TUNING_MIDIS_MAP["guitar_standard"])
+            songs.insert(1, {
+                "id": "gp5_canon_rock",
+                "title": "Canon Rock (摇滚卡农 · GP5原谱直解)",
+                "artist": "JerryC / Johann Pachelbel",
+                "category": "古典指弹",
+                "license": "Public Domain Theme / MPL-2.0 GP5 Sample",
+                "instrument": "guitar",
+                "tuning_id": "guitar_standard",
+                "original_key": "D",
+                "arranged_key": "D",
+                "capo": 0,
+                "bpm": gp_data["bpm"],
+                "time_signature": gp_data["time_signature"],
+                "beats_per_bar": gp_data["beats_per_bar"],
+                "difficulty": 3,
+                "difficulty_label": "GP5原版",
+                "has_barre": True,
+                "chords": ["D", "A", "Bm", "F#m", "G"],
+                "simplified_chords": ["D", "A", "Bm7", "F#m7", "G"],
+                "tags": ["GP5二进制直解", "电吉他神曲", "高把位揉弦推弦"],
+                "summary": "由内置 GP5 二进制引擎从 canon.gp5 原文件直接解析生成，包含高把位 19/17 品揉弦(~v)与滑音技法标记！",
+                "chordpro": gp_data["chordpro"],
+                "alphatex": "",
+                "tab_measures": gp_data["tab_measures"],
+                **derived,
+            })
     return songs
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Build GuitaTuna seed catalog")
+    parser.add_argument(
+        "--include-copyright-charts",
+        action="store_true",
+        help="Include non-public-domain practice harmony charts (disabled by default for store compliance)",
+    )
+    args = parser.parse_args()
+
     CATALOG_DIR.mkdir(parents=True, exist_ok=True)
     MINIPROGRAM_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     tunings = build_tunings()
     chords = build_chords()
-    songs = build_songs()
+    songs = build_songs(include_copyright_charts=args.include_copyright_charts)
 
     (CATALOG_DIR / "tunings.json").write_text(json.dumps(tunings, ensure_ascii=False, indent=2), encoding="utf-8")
     (CATALOG_DIR / "chords.json").write_text(json.dumps(chords, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -437,7 +516,7 @@ def main():
     compact_json = json.dumps(mp_bundle, ensure_ascii=False, separators=(",", ":"))
     mp_out = MINIPROGRAM_DATA_DIR / "seed-catalog.js"
     mp_out.write_text(
-        "// 自动构建的 115+ 首中外知名必练曲库与调弦/和弦字典\nmodule.exports=" + compact_json + ";\n",
+        "// 自动构建的纯净公有领域曲库与调弦/和弦字典\nmodule.exports=" + compact_json + ";\n",
         encoding="utf-8",
     )
 

@@ -30,9 +30,13 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 sys.path.insert(0, str(DATA_DIR / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import ai_groove_arranger  # noqa: E402
 import ai_transcriber  # noqa: E402
+import audio_stretch  # noqa: E402
+import beat_downbeat_tracker  # noqa: E402
 import build_seed_catalog  # noqa: E402
 import gp_parser  # noqa: E402
+import sample_pack_builder  # noqa: E402
 import score_importer  # noqa: E402
 import stem_separator  # noqa: E402
 
@@ -120,6 +124,75 @@ def serve_studio_ui():
     if not index_file.exists():
         return HTMLResponse("<h1>Studio UI initializing...</h1>")
     return FileResponse(index_file)
+
+
+@app.api_route("/apk", methods=["GET", "HEAD"])
+def download_latest_apk():
+    """同一局域网下手机浏览器访问 http://<MacIP>:8788/apk 直接下载纯净 .apk 安装包（免微信 .apk.1 改名烦恼）"""
+    releases_dir = ROOT_DIR / "releases"
+    candidates = [
+        releases_dir / "GuitaTuna_Pro_v311.apk",
+        releases_dir / "GuitaTuna-v3.1.0-pro-universal.apk",
+    ]
+    for apk_path in candidates:
+        if apk_path.exists():
+            return FileResponse(
+                apk_path,
+                media_type="application/vnd.android.package-archive",
+                filename="GuitaTuna_Pro_v311.apk",
+            )
+    raise HTTPException(status_code=404, detail="未找到本地 APK 安装包")
+
+
+@app.api_route("/apk/{app_slug}", methods=["GET", "HEAD"])
+def download_named_apk(app_slug: str):
+    """局域网手机浏览器一键直下指定 APK（自动输出无多余小数点的纯净 .apk 文件名）"""
+    indie_dir = ROOT_DIR / "indie-matrix-9" / "releases"
+    mapping = {
+        "guitatuna": (ROOT_DIR / "releases" / "GuitaTuna_Pro_v311.apk", "GuitaTuna_Pro_v311.apk"),
+        "bricklock": (indie_dir / "BrickLock-Native-v2.0.0-release.apk", "BrickLock_v200.apk"),
+        "swipepurge": (indie_dir / "SwipePurge-Native-v2.0.0-release.apk", "SwipePurge_v200.apk"),
+    }
+    item = mapping.get(app_slug.lower())
+    if not item or not item[0].exists():
+        raise HTTPException(status_code=404, detail="未找到对应 APK 文件")
+    return FileResponse(
+        item[0],
+        media_type="application/vnd.android.package-archive",
+        filename=item[1],
+    )
+
+
+@app.get("/downloads", response_class=HTMLResponse)
+def mobile_apk_download_hub():
+    """手机浏览器局域网一键安装页"""
+    return HTMLResponse("""<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>手机局域网 APK 直装中心</title>
+<style>
+  body{font-family:-apple-system,sans-serif;background:#0f172a;color:#f8fafc;padding:20px;margin:0}
+  h2{font-size:20px;margin-bottom:6px} p{color:#94a3b8;font-size:13px;margin-top:0}
+  .card{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:16px;margin-top:14px}
+  .name{font-size:16px;font-weight:700;margin-bottom:6px}
+  .btn{display:block;text-align:center;background:#10b981;color:#052e16;font-weight:700;
+       text-decoration:none;padding:12px;border-radius:10px;margin-top:10px;font-size:15px}
+</style></head><body>
+  <h2>📱 小米手机局域网直装中心</h2>
+  <p>点击下方按钮直接下载纯净 .apk 并安装（自动绕过微信 .apk.1 改后缀问题）</p>
+  <div class="card">
+    <div class="name">🎸 GuitaTuna Pro v3.1.1 (调音曲库)</div>
+    <a class="btn" href="/apk/guitatuna">一键下载 GuitaTuna_Pro_v311.apk</a>
+  </div>
+  <div class="card">
+    <div class="name">🧱 BrickLock Native v2.0.0</div>
+    <a class="btn" href="/apk/bricklock">一键下载 BrickLock_v200.apk</a>
+  </div>
+  <div class="card">
+    <div class="name">🧹 SwipePurge Native v2.0.0</div>
+    <a class="btn" href="/apk/swipepurge">一键下载 SwipePurge_v200.apk</a>
+  </div>
+</body></html>""")
 
 
 @app.get("/api/catalog")
@@ -308,6 +381,78 @@ def save_or_update_song(payload: SongSaveRequest):
         "miniprogram_bundle_version": bundle_ver,
         "total_songs": len(songs),
     }
+
+
+class HumanizeGrooveRequest(BaseModel):
+    chords: list[str] = ["C", "G", "Am", "Fmaj7"]
+    bpm: int = 84
+    beats_per_bar: int = 4
+    style: str = "folk_strum"
+    humanize_ms: float = 5.0
+    seed: int = 42
+
+
+@app.get("/api/audio/engine-compliance")
+def get_audio_engine_compliance():
+    """合规开源替代矩阵：确认已零依赖移除 Rubber Band (GPL) 与 madmom (CC BY-NC-SA)"""
+    return {
+        "ok": True,
+        "blocked_dependencies_removed": [
+            {"name": "Rubber Band", "blocked_license": "GPL", "replaced_by": "audio_stretch.py (Phase-Locked PV) / Signalsmith Stretch (MIT)"},
+            {"name": "madmom pretrained", "blocked_license": "CC BY-NC-SA", "replaced_by": "beat_downbeat_tracker.py (SuperFlux + Ellis DP)"},
+        ],
+        "active_engines": {
+            "time_stretch_pitch_shift": {"module": "audio_stretch.py", "license": audio_stretch.ENGINE_LICENSE},
+            "beat_downbeat_tracker": {"module": "beat_downbeat_tracker.py", "license": beat_downbeat_tracker.ENGINE_LICENSE},
+            "groove_arranger": {"module": "ai_groove_arranger.py", "license": "Clean-Room MIT"},
+            "gbank_sample_builder": {"module": "sample_pack_builder.py", "license": "Clean-Room MIT", "format": "GBNK v1"},
+        },
+    }
+
+
+@app.post("/api/audio/stretch-pitch")
+async def api_stretch_pitch(
+    file: UploadFile = File(...),
+    rate: float = Form(1.0),
+    semitones: float = Form(0.0),
+):
+    raw = await file.read()
+    if len(raw) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="音频大小不能超过 25MB")
+    try:
+        out_wav, meta = audio_stretch.process_wav_bytes(raw, rate=rate, semitones=semitones)
+        return {
+            "ok": True,
+            "meta": meta,
+            "wav_base64": base64.b64encode(out_wav).decode("ascii"),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"变速变调处理失败: {exc}") from exc
+
+
+@app.post("/api/audio/analyze-beats")
+async def api_analyze_beats(file: UploadFile = File(...)):
+    raw = await file.read()
+    if len(raw) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="音频大小不能超过 25MB")
+    try:
+        res = beat_downbeat_tracker.analyze_wav_bytes(raw)
+        return {"ok": True, **res}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"节拍与强拍分析失败: {exc}") from exc
+
+
+@app.post("/api/ai/humanize-groove")
+def api_humanize_groove(payload: HumanizeGrooveRequest):
+    res = ai_groove_arranger.generate_humanized_groove(
+        chords=payload.chords,
+        bpm=payload.bpm,
+        beats_per_bar=payload.beats_per_bar,
+        style=payload.style,
+        humanize_ms=payload.humanize_ms,
+        seed=payload.seed,
+    )
+    return {"ok": True, **res}
 
 
 @app.delete("/api/songs/{song_id}")

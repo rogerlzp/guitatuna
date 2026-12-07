@@ -1,0 +1,429 @@
+#include "WaveguideStringVoice.h"
+#include <algorithm>
+#include <cmath>
+
+namespace guitatuna::engine {
+
+namespace {
+constexpr double kPi = 3.14159265358979323846;
+}
+
+void WaveguideStringVoice::reset() noexcept {
+    active_ = false;
+    choking_ = false;
+    chokeGain_ = 1.0f;
+    zone_ = nullptr;
+    hasLegatoJumped_ = false;
+    legatoSamplesRem_ = 0;
+    fretTapEnv_ = 0.0f;
+}
+
+void WaveguideStringVoice::beginChoke() noexcept {
+    if (active_) {
+        choking_ = true;
+    }
+}
+
+void WaveguideStringVoice::buildTransient(double pickBeta, double fActual, bool isBass, int32_t rr) noexcept {
+    transientLen_ = std::min<int32_t>(kMaxTransientLen, std::max<int32_t>(64, (sampleRate_ * 16) / 1000));
+    std::array<float, kMaxTransientLen> noiseBurst{};
+    const int32_t burstSamples = std::min<int32_t>(transientLen_, std::max<int32_t>(32, (sampleRate_ * 8) / 1000));
+
+    uint64_t seed = 0x51A7F321ULL + static_cast<uint64_t>(rr) * 7919ULL;
+    for (int32_t i = 0; i < burstSamples; ++i) {
+        seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+        const double u = (static_cast<double>(seed >> 33) / 2147483647.0) * 2.0 - 1.0;
+        const double env = std::exp(-static_cast<double>(i) / (static_cast<double>(sampleRate_) * 0.0022));
+        noiseBurst[i] = static_cast<float>(u * env);
+    }
+
+    // 2nd-order Bandpass filter in-place
+    const double centerHz = isBass ? 950.0 : 2450.0;
+    const double w0 = 2.0 * kPi * centerHz / static_cast<double>(sampleRate_);
+    const double alpha = std::sin(w0) / (2.0 * 0.9);
+    const double cosw = std::cos(w0);
+    const double a0 = 1.0 + alpha;
+    const float b0 = static_cast<float>(alpha / a0);
+    const float b2 = -b0;
+    const float a1 = static_cast<float>((-2.0 * cosw) / a0);
+    const float a2 = static_cast<float>((1.0 - alpha) / a0);
+    float z1 = 0.0f, z2 = 0.0f;
+    for (int32_t i = 0; i < transientLen_; ++i) {
+        const float x = noiseBurst[i];
+        const float y = b0 * x + z1;
+        z1 = -a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        noiseBurst[i] = y;
+    }
+
+    const int32_t combDelay = std::clamp(
+        static_cast<int32_t>(std::llround((pickBeta * sampleRate_) / std::max(30.0, fActual))),
+        1,
+        transientLen_ / 2
+    );
+    const float combGain = isBass ? 0.08f : 0.16f;
+    const double thumpGain = isBass ? 0.12 : 0.07;
+
+    for (int32_t i = 0; i < transientLen_; ++i) {
+        const float delayed = (i >= combDelay) ? noiseBurst[i - combDelay] : 0.0f;
+        const float comb = (noiseBurst[i] - 0.82f * delayed) * combGain;
+        const double bridgeTap = std::exp(-static_cast<double>(i) / (sampleRate_ * 0.006)) *
+                                 std::sin(2.0 * kPi * 125.0 * i / sampleRate_) * thumpGain;
+        transient_[i] = comb + static_cast<float>(bridgeTap);
+    }
+}
+
+void WaveguideStringVoice::updateModePitchOnly(ModeState& mode, double fMode) noexcept {
+    const double safeF = std::clamp(fMode, 28.0, 2600.0);
+    const double exactPeriod = static_cast<double>(sampleRate_) / safeF;
+    const double targetDelay = std::clamp(exactPeriod - static_cast<double>(mode.lpAlpha), 2.2, static_cast<double>(kMaxDelayLine - 4));
+    const int32_t newIntDelay = std::clamp(static_cast<int32_t>(std::floor(targetDelay - 0.15)), 2, kMaxDelayLine - 4);
+    const double fracDelay = std::clamp(targetDelay - static_cast<double>(newIntDelay), 0.15, 1.15);
+    mode.eta = static_cast<float>((1.0 - fracDelay) / (1.0 + fracDelay));
+
+    if (newIntDelay != mode.intDelay) {
+        if (newIntDelay > mode.intDelay) {
+            for (int32_t i = mode.intDelay; i < newIntDelay; ++i) {
+                mode.ring[i] = mode.ring[mode.intDelay - 1] * 0.5f;
+            }
+        }
+        mode.intDelay = newIntDelay;
+        if (mode.pos >= mode.intDelay) {
+            mode.pos %= mode.intDelay;
+        }
+    }
+}
+
+void WaveguideStringVoice::setupModeParameters(
+    ModeState& mode,
+    double fMode,
+    double lpAlpha,
+    double tauSec,
+    bool initRing,
+    double pickBeta,
+    int32_t rr,
+    bool isBass,
+    double phaseOffset
+) noexcept {
+    const double exactPeriod = static_cast<double>(sampleRate_) / std::clamp(fMode, 28.0, 2600.0);
+    const double targetDelay = std::clamp(exactPeriod - lpAlpha, 2.2, static_cast<double>(kMaxDelayLine - 4));
+    const int32_t intDelay = std::clamp(static_cast<int32_t>(std::floor(targetDelay - 0.15)), 2, kMaxDelayLine - 4);
+    const double fracDelay = std::clamp(targetDelay - static_cast<double>(intDelay), 0.15, 1.15);
+
+    mode.intDelay = intDelay;
+    mode.eta = static_cast<float>((1.0 - fracDelay) / (1.0 + fracDelay));
+    mode.lpAlpha = static_cast<float>(lpAlpha);
+    mode.loopDecay = std::clamp(
+        static_cast<float>(std::exp(-1.0 / std::max(15.0, tauSec * fMode))),
+        0.960f,
+        0.9997f
+    );
+
+    if (!initRing) return;
+
+    mode.pos = 0;
+    mode.lpPrev = 0.0f;
+    mode.apX1 = 0.0f;
+    mode.apY1 = 0.0f;
+    std::fill_n(mode.ring.data(), intDelay, 0.0f);
+
+    const int32_t maxHarmonic = std::min<int32_t>(
+        isBass ? 12 : 28,
+        std::max<int32_t>(1, static_cast<int32_t>((sampleRate_ * 0.42) / fMode))
+    );
+    const double rollPower = isBass ? 2.15 : 1.62;
+    const double fingerSoftness = isBass ? 0.038 : 0.009;
+
+    for (int32_t k = 1; k <= maxHarmonic; ++k) {
+        const double amp = (std::sin(k * kPi * pickBeta) / std::pow(static_cast<double>(k), rollPower)) *
+                           std::exp(-fingerSoftness * k * k);
+        const double dispersionPhase = 0.11 * k * k + rr * 0.37 + phaseOffset;
+        for (int32_t n = 0; n < intDelay; ++n) {
+            mode.ring[n] += static_cast<float>(amp * std::sin((2.0 * kPi * k * n) / exactPeriod + dispersionPhase));
+        }
+    }
+
+    float mean = 0.0f;
+    for (int32_t n = 0; n < intDelay; ++n) mean += mode.ring[n];
+    mean /= static_cast<float>(intDelay);
+
+    float peak = 1e-5f;
+    for (int32_t n = 0; n < intDelay; ++n) {
+        mode.ring[n] -= mean;
+        peak = std::max(peak, std::abs(mode.ring[n]));
+    }
+    const float normScale = 0.90f / peak;
+    for (int32_t n = 0; n < intDelay; ++n) {
+        mode.ring[n] *= normScale;
+    }
+}
+
+float WaveguideStringVoice::stepMode(ModeState& mode) noexcept {
+    const int32_t p = mode.pos;
+    const float delayed = mode.ring[p];
+
+    const float lpOut = (1.0f - mode.lpAlpha) * delayed + mode.lpAlpha * mode.lpPrev;
+    mode.lpPrev = delayed;
+
+    const float apOut = mode.eta * lpOut + mode.apX1 - mode.eta * mode.apY1;
+    mode.apX1 = lpOut;
+    mode.apY1 = apOut;
+
+    mode.ring[p] = mode.loopDecay * apOut;
+    mode.pos = (p + 1 >= mode.intDelay) ? 0 : (p + 1);
+    return delayed;
+}
+
+float WaveguideStringVoice::readSampleZoneHermite(double pos) const noexcept {
+    if (!zone_ || zone_->pcmMono.empty()) return 0.0f;
+    const int32_t sz = static_cast<int32_t>(zone_->pcmMono.size());
+    const int32_t idx = static_cast<int32_t>(std::floor(pos));
+    if (idx >= sz - 1) return 0.0f;
+
+    const float t = static_cast<float>(pos - idx);
+    const float* src = zone_->pcmMono.data();
+    const float p0 = src[std::clamp(idx - 1, 0, sz - 1)];
+    const float p1 = src[std::clamp(idx, 0, sz - 1)];
+    const float p2 = src[std::clamp(idx + 1, 0, sz - 1)];
+    const float p3 = src[std::clamp(idx + 2, 0, sz - 1)];
+
+    const float c0 = p1;
+    const float c1 = 0.5f * (p2 - p0);
+    const float c2 = p0 - 2.5f * p1 + 2.0f * p2 - 0.5f * p3;
+    const float c3 = 0.5f * (p3 - p0) + 1.5f * (p1 - p2);
+    return ((c3 * t + c2) * t + c1) * t + c0;
+}
+
+void WaveguideStringVoice::noteOn(
+    double freqHz,
+    double durationSec,
+    float gain,
+    float toneWarmth,
+    float pan,
+    int32_t stringChannel,
+    StemId stem,
+    ArticulationId articulation,
+    bool isBass,
+    bool exactPitch,
+    int32_t sampleRate,
+    uint32_t rrSeed,
+    int32_t startOffsetInBlock,
+    const SampleZoneData* sampleZone
+) noexcept {
+    sampleRate_ = sampleRate > 0 ? sampleRate : kDefaultSampleRate;
+    stringChannel_ = stringChannel;
+    stem_ = stem;
+    articulation_ = articulation;
+    isBass_ = isBass;
+    exactPitch_ = exactPitch;
+    choking_ = false;
+    chokeGain_ = 1.0f;
+    chokeStep_ = 1.0f / std::max(1.0f, static_cast<float>(sampleRate_) * 0.014f);
+    startOffset_ = std::max(0, startOffsetInBlock);
+    legatoSamplesRem_ = 0;
+    fretTapEnv_ = 0.0f;
+
+    const float clampedPan = std::clamp(pan, -1.0f, 1.0f);
+    const double angle = kPi * 0.25 * (1.0 + static_cast<double>(clampedPan));
+    gainL_ = static_cast<float>(std::cos(angle));
+    gainR_ = static_cast<float>(std::sin(angle));
+
+    const int32_t rr = exactPitch ? 0 : static_cast<int32_t>(rrSeed & 3u);
+    static constexpr double kPickBetas[4] = {0.145, 0.178, 0.210, 0.162};
+    static constexpr double kDetuneCents[4] = {-0.6, 0.5, -0.3, 0.7};
+    static constexpr double kVelHuman[4] = {1.00, 0.96, 1.03, 0.98};
+
+    const double beta = isBass ? 0.24 : kPickBetas[rr];
+    const double centsShift = exactPitch ? 0.0 : kDetuneCents[rr];
+    double effFreq = std::clamp(freqHz, 28.0, 2400.0) * std::pow(2.0, centsShift / 1200.0);
+    double effDuration = std::max(0.12, durationSec);
+    double effWarmth = static_cast<double>(toneWarmth);
+
+    if (articulation == ArticulationId::HARMONIC) {
+        effFreq = std::clamp(effFreq * 2.0, 40.0, 2600.0);
+        effDuration *= 1.15;
+        effWarmth = 0.08;
+    }
+
+    baseFreqHz_ = effFreq;
+    targetFreqHz_ = effFreq;
+    currentModFreqHz_ = effFreq;
+    toneWarmth_ = effWarmth;
+    gain_ = gain * static_cast<float>(exactPitch ? 1.0 : kVelHuman[rr]);
+
+    totalSamples_ = std::max<int32_t>(512, static_cast<int32_t>(sampleRate_ * effDuration));
+    renderedSamples_ = 0;
+
+    attackSamples_ = (articulation == ArticulationId::HARMONIC)
+                         ? std::min<int32_t>(totalSamples_ / 4, (sampleRate_ * 25) / 1000)
+                         : ((articulation == ArticulationId::HAMMER_PULL)
+                                ? std::min<int32_t>(totalSamples_ / 4, (sampleRate_ * 16) / 1000)
+                                : 72);
+    releaseSamples_ = std::min<int32_t>(1400, totalSamples_ / 5);
+
+    double adaptiveAlpha = std::clamp(effWarmth * std::pow(180.0 / effFreq, 0.35), 0.06, 0.34);
+    double verticalTau = isBass ? 1.55 : (1.50 - std::clamp((effFreq - 80.0) / 1100.0, 0.0, 0.50));
+    if (articulation == ArticulationId::PALM_MUTE) {
+        adaptiveAlpha = std::min(0.46, adaptiveAlpha * 1.9);
+        verticalTau *= 0.28;
+    }
+
+    setupModeParameters(vert_, effFreq, adaptiveAlpha, verticalTau, true, beta, rr, isBass, 0.0);
+    const double horizFreq = exactPitch ? effFreq : effFreq * std::pow(2.0, 0.75 / 1200.0);
+    setupModeParameters(horiz_, horizFreq, std::clamp(adaptiveAlpha * 0.85, 0.05, 0.30),
+                        verticalTau * 1.32, true, beta, rr, isBass, 0.65);
+
+    if (articulation == ArticulationId::HARMONIC) {
+        transientLen_ = 0;
+    } else {
+        buildTransient(beta, effFreq, isBass, rr);
+    }
+
+    // Optional real sample hybrid setup (only when sampleZone provided & not exactPitch tuning reference)
+    zone_ = (!exactPitch) ? sampleZone : nullptr;
+    zonePos_ = 0.0;
+    hybridSampleAttack_ = false;
+    hasLegatoJumped_ = false;
+    if (zone_) {
+        const double approxMidi = 69.0 + 12.0 * std::log2(effFreq / 440.0);
+        const double fineSemi = static_cast<double>(zone_->fineTuneCents) / 100.0;
+        zoneBaseRatio_ = (static_cast<double>(zone_->sampleRate) / static_cast<double>(sampleRate_)) *
+                         std::pow(2.0, (approxMidi - (static_cast<double>(zone_->midiNote) + fineSemi)) / 12.0);
+        hybridSampleAttack_ = true;
+    }
+
+    active_ = true;
+}
+
+void WaveguideStringVoice::legatoTo(
+    double targetFreqHz,
+    float gain,
+    ArticulationId articulation,
+    int32_t startOffsetInBlock
+) noexcept {
+    if (!active_ || choking_) return;
+    legatoStartFreq_ = currentModFreqHz_;
+    targetFreqHz_ = std::clamp(targetFreqHz, 28.0, 2400.0);
+    baseFreqHz_ = targetFreqHz_;
+    legatoTotalSamples_ = std::max<int32_t>(64, (sampleRate_ * 4) / 1000);
+    legatoSamplesRem_ = legatoTotalSamples_;
+    hasLegatoJumped_ = true;
+    articulation_ = articulation;
+    fretTapEnv_ = 0.08f;
+    startOffset_ = std::max(0, startOffsetInBlock);
+    gain_ = std::max(gain_ * 0.85f, gain * 0.90f);
+    // Extend sustain slightly so hammer-on/pull-off rings cleanly
+    totalSamples_ = std::max(totalSamples_, renderedSamples_ + static_cast<int32_t>(sampleRate_ * 0.85));
+}
+
+bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCount) noexcept {
+    if (!active_) return false;
+
+    const int32_t startIdx = std::min(startOffset_, frameCount);
+    startOffset_ = 0;
+    const int32_t availInBlock = frameCount - startIdx;
+    const int32_t rem = totalSamples_ - renderedSamples_;
+    const int32_t count = std::min(availInBlock, rem);
+
+    if (count <= 0) {
+        if (rem <= 0) {
+            active_ = false;
+            return false;
+        }
+        return true;
+    }
+
+    const int32_t releaseStart = totalSamples_ - releaseSamples_;
+    const double slideEnd = sampleRate_ * 0.090;
+    const double bendEnd = sampleRate_ * 0.140;
+    const double vibStart = sampleRate_ * 0.120;
+
+    for (int32_t i = 0; i < count; ++i) {
+        const int32_t sIdx = renderedSamples_ + i;
+
+        // Continuous pitch evolution for Legato, Slide, Bend, Vibrato
+        double semiShift = 0.0;
+        if (legatoSamplesRem_ > 0) {
+            const double t = 1.0 - static_cast<double>(legatoSamplesRem_) / static_cast<double>(legatoTotalSamples_);
+            currentModFreqHz_ = legatoStartFreq_ + (targetFreqHz_ - legatoStartFreq_) * t;
+            --legatoSamplesRem_;
+            updateModePitchOnly(vert_, currentModFreqHz_);
+            updateModePitchOnly(horiz_, exactPitch_ ? currentModFreqHz_ : currentModFreqHz_ * std::pow(2.0, 0.75 / 1200.0));
+        } else if (articulation_ == ArticulationId::SLIDE) {
+            semiShift = (sIdx < slideEnd) ? -2.0 * (1.0 - sIdx / slideEnd) : 0.0;
+        } else if (articulation_ == ArticulationId::BEND) {
+            semiShift = (sIdx < bendEnd) ? 1.5 * (sIdx / bendEnd) : 1.5;
+        } else if (articulation_ == ArticulationId::VIBRATO && sIdx > vibStart) {
+            const double tVib = (sIdx - vibStart) / static_cast<double>(sampleRate_);
+            const double ramp = std::min(1.0, tVib / 0.10);
+            semiShift = 0.18 * ramp * std::sin(2.0 * kPi * 5.4 * tVib);
+        }
+
+        if (semiShift != 0.0) {
+            const double fMod = baseFreqHz_ * std::pow(2.0, semiShift / 12.0);
+            currentModFreqHz_ = fMod;
+            updateModePitchOnly(vert_, fMod);
+            updateModePitchOnly(horiz_, exactPitch_ ? fMod : fMod * std::pow(2.0, 0.75 / 1200.0));
+        }
+
+        const float vSample = stepMode(vert_);
+        const float hSample = stepMode(horiz_);
+        const float trans = (sIdx < transientLen_) ? transient_[sIdx] : 0.0f;
+        float bodyMix = 0.62f * vSample + 0.38f * hSample + trans;
+
+        if (fretTapEnv_ > 1e-4f) {
+            bodyMix += fretTapEnv_ * std::sin(static_cast<float>(sIdx) * 0.18f);
+            fretTapEnv_ *= 0.94f;
+        }
+
+        // Hybrid blend: real sample carries main body, smoothly crossfading into dual-polarization waveguide sustain
+        if (hybridSampleAttack_ && zone_) {
+            const int32_t zoneFrames = static_cast<int32_t>(zone_->pcmMono.size());
+            if (!hasLegatoJumped_ && zonePos_ < static_cast<double>(zoneFrames - 4)) {
+                const float realSample = readSampleZoneHermite(zonePos_);
+                const double ratio = zoneBaseRatio_ * std::pow(2.0, semiShift / 12.0);
+                zonePos_ += ratio;
+                const double remFrames = static_cast<double>(zoneFrames - 4) - zonePos_;
+                const float tailFade = (remFrames < 7200.0)
+                                           ? static_cast<float>(std::clamp(remFrames / 7200.0, 0.0, 1.0))
+                                           : 1.0f;
+                const float sampleWeight = 0.88f * tailFade;
+                bodyMix = realSample * sampleWeight + bodyMix * (1.0f - sampleWeight * 0.84f);
+            } else if (hasLegatoJumped_) {
+                const int32_t legatoDecayLen = std::max<int32_t>(64, (sampleRate_ * 20) / 1000);
+                if (sIdx < legatoDecayLen && zonePos_ < static_cast<double>(zoneFrames - 4)) {
+                    const float realSample = readSampleZoneHermite(zonePos_);
+                    zonePos_ += zoneBaseRatio_;
+                    const float w = 0.35f * (1.0f - static_cast<float>(sIdx) / legatoDecayLen);
+                    bodyMix = realSample * w + bodyMix * (1.0f - w * 0.5f);
+                }
+            }
+        }
+
+        float env = 1.0f;
+        if (sIdx < attackSamples_) {
+            env = static_cast<float>(0.5 * (1.0 - std::cos(kPi * sIdx / attackSamples_)));
+        } else if (sIdx >= releaseStart && releaseSamples_ > 0) {
+            const double relPos = static_cast<double>(sIdx - releaseStart) / releaseSamples_;
+            env = static_cast<float>(0.5 * (1.0 + std::cos(kPi * relPos)));
+        }
+
+        float sample = bodyMix * gain_ * env;
+        if (choking_) {
+            chokeGain_ = std::max(0.0f, chokeGain_ - chokeStep_);
+            sample *= chokeGain_;
+        }
+
+        outL[startIdx + i] += sample * gainL_;
+        outR[startIdx + i] += sample * gainR_;
+    }
+
+    renderedSamples_ += count;
+    if (renderedSamples_ >= totalSamples_ || (choking_ && chokeGain_ <= 0.0001f)) {
+        active_ = false;
+        return false;
+    }
+    return true;
+}
+
+} // namespace guitatuna::engine

@@ -5,15 +5,15 @@ plugins {
 
 android {
     namespace = "com.guitatuna.app"
-    compileSdk = 34
+    compileSdk = (findProperty("compileSdk") as? String)?.toIntOrNull() ?: 34
     ndkVersion = "26.3.11579264"
 
     defaultConfig {
-        applicationId = "com.guitatuna.app"
+        applicationId = "com.daishu.tuner"
         minSdk = 24
-        targetSdk = 34
-        versionCode = 5
-        versionName = "3.1.1"
+        targetSdk = (findProperty("targetSdk") as? String)?.toIntOrNull() ?: 34
+        versionCode = 6
+        versionName = "3.3.0-beta1"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -23,6 +23,7 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17 -O3 -ffast-math"
+                arguments += "-DANDROID_STL=c++_shared"
             }
         }
     }
@@ -35,12 +36,20 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("String", "OPS_HUB_URL", "\"http://192.168.124.2:8000\"")
+            buildConfigField("boolean", "ENABLE_DEV_TOOLS", "true")
+        }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            val releaseOpsUrl = (findProperty("opsHubUrl") as? String) ?: ""
+            buildConfigField("String", "OPS_HUB_URL", "\"$releaseOpsUrl\"")
+            buildConfigField("boolean", "ENABLE_DEV_TOOLS", "false")
         }
     }
 
@@ -55,6 +64,8 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
+        prefab = true
     }
 
     composeOptions {
@@ -82,6 +93,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+    implementation("com.google.oboe:oboe:1.9.3")
 
     testImplementation("junit:junit:4.13.2")
 }

@@ -364,7 +364,7 @@ Page({
   },
 
   onShareAppMessage() {
-    const s = this.data.song || { id: "cn_qingtian", title: "晴天" };
+    const s = this.data.song || { id: "pd_canon_full", title: "卡农 Canon in D" };
     return {
       title: `🏅 我在 GuitaTuna 跟弹《${s.title}》获得 ${this.data.gameAccuracy}% 准确率！一起来练琴`,
       path: `/pages/song/song?id=${s.id}`,

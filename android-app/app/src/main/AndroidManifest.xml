@@ -17,7 +17,7 @@
         android:supportsRtl="true"
         android:extractNativeLibs="true"
         android:resizeableActivity="true"
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="false"
         android:theme="@style/Theme.GuitaTuna">
 
         <!-- 声明支持折叠屏展开/合上、分屏多窗口及超宽/紧凑屏幕比例 (Android 7.0 ~ Android 15) -->

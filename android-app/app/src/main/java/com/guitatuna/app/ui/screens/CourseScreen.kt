@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -37,12 +38,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.guitatuna.app.core.AndroidGuitarAudioEngine
+import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.core.HomeworkAssignment
+import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.core.PosterAndHomeworkHelper
 import com.guitatuna.app.data.ChordVoicing
 import com.guitatuna.app.data.SongItem
+import com.guitatuna.app.learner.LearnerEngine
+import com.guitatuna.app.learner.LearnerRepository
+import com.guitatuna.app.learner.LearnerState
+import com.guitatuna.app.learner.PracticeLaunchConfig
+import com.guitatuna.app.learner.PracticeMode
+import com.guitatuna.app.learner.SkillStage
 import com.guitatuna.app.ui.ResponsiveSpec
+import kotlin.math.roundToInt
 
 private data class CourseDaySpec(
     val day: Int,
@@ -81,20 +90,20 @@ private val SEVEN_DAY_CURRICULUM = listOf(
     CourseDaySpec(
         5, "Day 5 · 民谣黄金四拍扫弦律动『下-下上-上下上』",
         "手腕像甩水珠一样松弛摆动，建立稳定的强弱节拍律动感",
-        "口念『下 - 下上 - 空上 - 下上』（第 3 拍前半拍手往下挥但不碰弦制造切分律动）！",
-        listOf("Em", "C", "G", "D"), "cn_tongnian"
+        "口念『下 - 下上 - 空上 - 下上』（第 3 拍前半拍手往下挥但不碰弦制造切分律动），用《绿袖子》巩固转换！",
+        listOf("Am", "G", "C", "Em"), "pd_greensleeves"
     ),
     CourseDaySpec(
         6, "Day 6 · 右手 53231323 经典抒情分解和弦",
         "大拇指负责 6/5/4 低音根音，食指/中指/无名指各管 3/2/1 弦",
-        "右手各司其职不要低头找弦，配合 0.75x 慢速伴奏把《成都》主歌弹出颗粒感！",
-        listOf("C", "Em", "Fmaj7", "G"), "cn_chengdu"
+        "右手各司其职不要低头找弦，配合 0.75x 慢速伴奏把《斯卡布罗集市》弹出颗粒感！",
+        listOf("Am", "C", "G", "Em"), "pd_scarborough_fair"
     ),
     CourseDaySpec(
-        7, "Day 7 · 毕业公演：完整跟弹通关《平凡之路》",
-        "变调夹夹 2 品，用 Em-C-G-D 四和弦配合四轨伴奏拿下人生第一首代表作！",
-        "进入跟弹室开启『静音吉他伴奏轨』，由你担任乐队主吉他手完成全曲演出并生成毕业战报！",
-        listOf("Em", "C", "G", "D"), "cn_pingfanzhilu"
+        7, "Day 7 · 毕业公演：完整跟弹通关《卡农 Canon in D》",
+        "变调夹夹 2 品，用开放和弦与分解律动配合四轨伴奏拿下古典名曲！",
+        "进入跟弹室开启『静音吉他伴奏轨』，由你担任主吉他手完成全曲演出并生成毕业战报！",
+        listOf("C", "G", "Am", "Em", "Fmaj7"), "pd_canon_full"
     )
 )
 
@@ -104,12 +113,26 @@ fun CourseScreen(
     spec: ResponsiveSpec,
     songs: List<SongItem>,
     chords: List<ChordVoicing>,
-    audioEngine: AndroidGuitarAudioEngine,
+    audioEngine: GuitarAudioEngine,
+    learnerState: LearnerState,
+    learnerRepo: LearnerRepository,
+    onLearnerStateChanged: (LearnerState) -> Unit,
     onJumpToTuner: () -> Unit,
-    onOpenSongWithHomework: (SongItem, HomeworkAssignment?) -> Unit
+    onOpenSongWithConfig: (SongItem, PracticeLaunchConfig) -> Unit
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("gt_course_v3", Context.MODE_PRIVATE) }
+    val weeklyReport = remember(learnerState) { LearnerEngine.generateWeeklyReport(learnerState, System.currentTimeMillis()) }
+    val dueReviewIds = remember(learnerState.skills) {
+        learnerState.dueReviewSkills(System.currentTimeMillis()).map { it.skillId }.toSet()
+    }
+
+    LaunchedEffect(Unit) {
+        OpsTelemetryClient.track(
+            "weekly_report_view",
+            mapOf("total_minutes" to weeklyReport.totalMinutes, "active_days" to weeklyReport.activeDays)
+        )
+    }
 
     val completedDays = remember {
         mutableStateListOf<Int>().apply {
@@ -133,6 +156,11 @@ fun CourseScreen(
             completedDays.add(day)
             prefs.edit().putBoolean("day_done_$day", true).apply()
             audioEngine.playSuccessChime()
+            val daySpec = SEVEN_DAY_CURRICULUM.find { it.day == day }
+            if (daySpec != null) {
+                val sids = daySpec.practiceChords.map { LearnerEngine.chordSymbolToSkillId(it) }
+                onLearnerStateChanged(learnerRepo.recordQuickDrillOrPitch(sids, result = 0.85, minutes = 5, entry = "course"))
+            }
         }
     }
 
@@ -143,6 +171,147 @@ fun CourseScreen(
             .padding(horizontal = spec.horizontalPadding, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // S7. 本周练琴成长周报卡片
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF10212D))
+                .border(1.dp, Color(0x7338BDF8), RoundedCornerShape(16.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("📊 本周练琴成长周报", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("周期 ${weeklyReport.periodLabel}", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                }
+                Text(
+                    text = "🏅 生成周报海报",
+                    color = Color(0xFF042F2E),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF38BDF8))
+                        .clickable {
+                            OpsTelemetryClient.track("weekly_report_share", mapOf("total_minutes" to weeklyReport.totalMinutes))
+                            PosterAndHomeworkHelper.generateAndShareWeeklyReportPoster(context, weeklyReport)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF0B0F17))
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("${weeklyReport.totalMinutes}m", color = Color(0xFF34D399), fontSize = 18.sp, fontWeight = FontWeight.Black)
+                    Text("本周练琴", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("${weeklyReport.activeDays}天", color = Color(0xFF38BDF8), fontSize = 18.sp, fontWeight = FontWeight.Black)
+                    Text("活跃天数", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("${weeklyReport.streakDays}天", color = Color(0xFFFBBF24), fontSize = 18.sp, fontWeight = FontWeight.Black)
+                    Text("连续打卡", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                }
+            }
+
+            Text(weeklyReport.narrativeSummary, color = Color(0xFFE2E8F0), fontSize = 12.sp)
+            Text("✨ 最大进步：${weeklyReport.bestImprovementText}", color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            if (weeklyReport.nextWeekPlan.isNotEmpty()) {
+                Text(
+                    text = "🎯 下周建议：${weeklyReport.nextWeekPlan.first()}",
+                    color = Color(0xFF93C5FD),
+                    fontSize = 11.sp
+                )
+            }
+        }
+
+        // 技能掌握度与间隔复习卡片
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF131A26))
+                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("🧠 我的核心技能掌握度", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                Text("已会 ${learnerState.knownChordSymbols().size} 个和弦", color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Text("点按「我会了」可手工补录（弱证据 0.5x 权重）；真实弹奏测试会高置信入账并自动安排 1/3/7/14 天复习。", color = Color(0xFF94A3B8), fontSize = 10.sp)
+
+            val trackedSkills = listOf(
+                "chord:C", "chord:G", "chord:Am", "chord:Em", "chord:Fmaj7",
+                "chord:D", "chord:Dm", "chord:E7", "change:C>G", "pitch:sustain_hold"
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                trackedSkills.forEach { sid ->
+                    val st = learnerState.skills[sid]
+                    val stage = st?.stage ?: SkillStage.UNSEEN
+                    val pct = ((st?.mastery ?: 0.0) * 100).roundToInt()
+                    val isDue = sid in dueReviewIds
+                    val col = when (stage) {
+                        SkillStage.MASTERED -> Color(0xFF10B981)
+                        SkillStage.OK -> Color(0xFF38BDF8)
+                        SkillStage.LEARNING -> Color(0xFFF59E0B)
+                        SkillStage.UNSEEN -> Color(0xFF64748B)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF0B0F17))
+                            .border(1.dp, if (isDue) Color(0xFFF59E0B) else col.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "${LearnerEngine.displaySkillName(sid).removeSuffix(" 和弦")} ${stage.labelZh}($pct%)${if (isDue) " ⏰" else ""}",
+                            color = col,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (stage == SkillStage.UNSEEN || stage == SkillStage.LEARNING) {
+                            Text(
+                                text = "我会了",
+                                color = Color(0xFF042F2E),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFF10B981))
+                                    .clickable {
+                                        onLearnerStateChanged(learnerRepo.markSkillSelfReported(sid))
+                                    }
+                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
         // 1. 顶部进度看板与战报生成按钮
         Row(
             modifier = Modifier
@@ -300,9 +469,15 @@ fun CourseScreen(
                             .clickable {
                                 val s = songs.find { it.id == activeSpec.targetSongId } ?: songs.firstOrNull()
                                 if (s != null) {
-                                    onOpenSongWithHomework(
+                                    onOpenSongWithConfig(
                                         s,
-                                        HomeworkAssignment(s.id, 0.75, true, "${activeSpec.title} 闯关曲目：建议先用 0.75x 慢速跟弹！")
+                                        PracticeLaunchConfig(
+                                            entry = "course",
+                                            initialSpeed = 0.75,
+                                            initialSimplify = true,
+                                            initialMode = PracticeMode.SLOW,
+                                            homework = HomeworkAssignment(s.id, 0.75, true, "${activeSpec.title} 闯关曲目：建议先用 0.75x 慢速跟弹！")
+                                        )
                                     )
                                 }
                             }
@@ -370,7 +545,16 @@ fun CourseScreen(
                             } else {
                                 val target = songs.find { it.id == parsed.songId } ?: songs.firstOrNull()
                                 if (target != null) {
-                                    onOpenSongWithHomework(target, parsed)
+                                    onOpenSongWithConfig(
+                                        target,
+                                        PracticeLaunchConfig(
+                                            entry = "homework",
+                                            initialSpeed = parsed.speed,
+                                            initialSimplify = parsed.simplify,
+                                            initialMode = PracticeMode.SLOW,
+                                            homework = parsed
+                                        )
+                                    )
                                 }
                             }
                         }
@@ -437,7 +621,7 @@ fun CourseScreen(
                                 )
                                 homeworkInput = tokenMsg
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("GuitaTunaHomework", tokenMsg))
+                                cm?.setPrimaryClip(ClipData.newPlainText("DaishuTunerHomework", tokenMsg))
                                 Toast.makeText(context, "已复制微信群作业口令！点『领作业』可立即体验学员视角", Toast.LENGTH_LONG).show()
                             }
                             .padding(horizontal = 12.dp, vertical = 8.dp)

@@ -1,0 +1,182 @@
+package com.guitatuna.app
+
+import com.guitatuna.app.core.AndroidGuitarAudioEngine
+import com.guitatuna.app.core.GuitarAudioEngine
+import com.guitatuna.app.core.NativeGuitarEngineBridge
+import com.guitatuna.app.core.PlaybackPlanCompiler
+import com.guitatuna.app.core.StemKind
+import com.guitatuna.app.data.BassStemEvent
+import com.guitatuna.app.data.DrumStemEvent
+import com.guitatuna.app.data.GuitarStemEvent
+import com.guitatuna.app.data.LeadStemEvent
+import com.guitatuna.app.data.SongItem
+import com.guitatuna.app.data.SongStems
+import com.guitatuna.app.data.TabEvent
+import com.guitatuna.app.data.TabMeasure
+import com.guitatuna.app.data.TabNote
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+class GuitarAudioEngineContractTest {
+
+    private fun buildTestSong(): SongItem {
+        val lead = listOf(
+            LeadStemEvent(0L, listOf(64)),
+            LeadStemEvent(500L, listOf(67)),
+            LeadStemEvent(1000L, listOf(69))
+        )
+        val guitar = listOf(
+            GuitarStemEvent(0L, listOf(48, 52, 55, 60, 64), "C"),
+            GuitarStemEvent(2000L, listOf(43, 47, 50, 55, 59, 67), "G")
+        )
+        val bass = listOf(
+            BassStemEvent(0L, 36),
+            BassStemEvent(2000L, 43)
+        )
+        val drums = (0 until 8).map { i ->
+            DrumStemEvent(i * 500L, if (i % 4 == 0) "kick" else if (i % 4 == 2) "snare" else "hihat")
+        }
+        val measures = listOf(
+            TabMeasure(listOf(TabEvent(1, 1.0, 1.0, listOf(TabNote(1, 0, "s")), "C", "↓", ""))),
+            TabMeasure(listOf(TabEvent(2, 1.0, 1.0, listOf(TabNote(1, 3, "h")), "G", "↑", "")))
+        )
+        return SongItem(
+            id = "contract_test_song",
+            title = "Contract Test",
+            artist = "Test",
+            category = "经典金曲",
+            license = "Public Domain",
+            instrument = "guitar",
+            tuningId = "guitar_standard",
+            arrangedKey = "C",
+            capo = 0,
+            bpm = 120,
+            timeSignature = "4/4",
+            beatsPerBar = 4,
+            difficultyLabel = "新手必练",
+            hasBarre = false,
+            chords = listOf("C", "G"),
+            simplifiedChords = listOf("C", "G"),
+            tags = emptyList(),
+            summary = "",
+            chordPro = "",
+            totalMs = 4000L,
+            tabMeasures = measures,
+            stems = SongStems(lead, guitar, bass, drums)
+        )
+    }
+
+    @Test
+    fun testPlaybackPlanCompilerGpl1BinaryFormatAndOrdering() {
+        val song = buildTestSong()
+        val plan = PlaybackPlanCompiler.compile(song)
+
+        assertEquals(
+            PlaybackPlanCompiler.HEADER_BYTES + plan.eventCount * PlaybackPlanCompiler.RECORD_BYTES,
+            plan.gpl1Bytes.size
+        )
+        assertTrue(plan.eventCount >= 20)
+        assertEquals(listOf("C", "G"), plan.barChords)
+
+        val buf = ByteBuffer.wrap(plan.gpl1Bytes).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(PlaybackPlanCompiler.GPL1_MAGIC, buf.getInt())
+        assertEquals(1.toShort(), buf.getShort()) // version
+        assertEquals(960.toShort(), buf.getShort()) // ppq
+        assertEquals(120.toShort(), buf.getShort()) // bpm
+        assertEquals(4.toShort(), buf.getShort()) // beatsPerBar
+        assertEquals(2, buf.getInt()) // totalBars
+        assertEquals(7680, buf.getInt()) // totalTicks
+        assertEquals(plan.eventCount, buf.getInt())
+        assertEquals(0, buf.getInt()) // loopStartTick
+        assertEquals(7680, buf.getInt()) // loopEndTick
+
+        var prevTick = -1
+        var sawSlideLead = false
+        var sawChuck = false
+        var sawUpstroke = false
+        for (i in 0 until plan.eventCount) {
+            val tick = buf.getInt()
+            buf.getInt() // durationTicks
+            val stem = buf.get().toInt() and 0xFF
+            buf.get() // stringChannel
+            buf.get() // midiNote
+            buf.get() // velocity
+            val articulation = buf.get().toInt() and 0xFF
+            buf.get() // drumType
+            buf.get() // panQ7
+            buf.get() // flags
+
+            assertTrue("Events must be non-decreasing by tick", tick >= prevTick)
+            prevTick = tick
+            if (stem == 0 && articulation == 3) sawSlideLead = true
+            if (stem == 1 && articulation == 2) sawChuck = true
+            if (stem == 1 && articulation == 1) sawUpstroke = true
+        }
+
+        assertTrue("Expected slide technique on lead stem", sawSlideLead)
+        assertTrue("Expected folk chuck enrichment on guitar stem", sawChuck)
+        assertTrue("Expected upstroke enrichment on guitar stem", sawUpstroke)
+    }
+
+    @Test
+    fun testMuteMaskAndInterfaceCompatibility() {
+        assertEquals(0, PlaybackPlanCompiler.muteMaskFromStems(emptySet()))
+        assertEquals(0b1010, PlaybackPlanCompiler.muteMaskFromStems(setOf(StemKind.GUITAR, StemKind.DRUMS)))
+        assertEquals(0b1111, PlaybackPlanCompiler.muteMaskFromStems(StemKind.entries.toSet()))
+
+        // Pure JVM should safely report native library unavailable without crashing
+        assertFalse(NativeGuitarEngineBridge.isNativeLoaded)
+        // Both NativeOboeAudioEngine and legacy AndroidGuitarAudioEngine implement GuitarAudioEngine
+        assertTrue(GuitarAudioEngine::class.java.isAssignableFrom(AndroidGuitarAudioEngine::class.java))
+        assertTrue(
+            GuitarAudioEngine::class.java.isAssignableFrom(
+                com.guitatuna.app.core.NativeOboeAudioEngine::class.java
+            )
+        )
+    }
+
+    @Test
+    fun testPreArrangedArpeggioAndChuckPlanCompilation() {
+        val guitar = listOf(
+            GuitarStemEvent(0L, listOf(48), "C", upstroke = false, isChuck = false, velocity = 0.88),
+            GuitarStemEvent(250L, listOf(55), "C", upstroke = false, isChuck = false, velocity = 0.72),
+            GuitarStemEvent(500L, emptyList(), "C", upstroke = false, isChuck = true, velocity = 0.60),
+            GuitarStemEvent(750L, listOf(55, 60, 64), "C", upstroke = true, isChuck = false, velocity = 0.78)
+        )
+        val song = SongItem(
+            id = "prearranged_test",
+            title = "PreArranged",
+            artist = "Test",
+            category = "经典金曲",
+            license = "Public Domain",
+            instrument = "guitar",
+            tuningId = "guitar_standard",
+            arrangedKey = "C",
+            capo = 0,
+            bpm = 120,
+            timeSignature = "4/4",
+            beatsPerBar = 4,
+            difficultyLabel = "新手必练",
+            hasBarre = false,
+            chords = listOf("C"),
+            simplifiedChords = listOf("C"),
+            tags = emptyList(),
+            summary = "",
+            chordPro = "",
+            totalMs = 2000L,
+            tabMeasures = listOf(TabMeasure(listOf(TabEvent(1, 1.0, 4.0, emptyList(), "C")))),
+            stems = SongStems(
+                lead = emptyList(),
+                guitar = guitar,
+                bass = listOf(BassStemEvent(0L, 36, velocity = 0.90)),
+                drums = listOf(DrumStemEvent(0L, "kick", velocity = 0.92))
+            )
+        )
+        val plan = PlaybackPlanCompiler.compile(song)
+        assertTrue(plan.eventCount >= 7)
+    }
+}

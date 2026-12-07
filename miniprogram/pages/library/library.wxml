@@ -3,7 +3,7 @@
   <view class="search-row">
     <input
       class="search-input"
-      placeholder="搜 150+ 知名歌名/歌手（如：晴天、周杰伦、成都、Beyond）"
+      placeholder="搜公版曲库歌名/和弦（如：卡农、送别、茉莉花）"
       placeholder-style="color:#64748b"
       value="{{keyword}}"
       bindinput="onKeywordInput"
@@ -58,7 +58,7 @@
 
   <!-- 歌曲卡片列表 -->
   <view class="song-count-bar">
-    当前歌单共 <text style="color:#34d399; font-weight:700;">{{filteredSongs.length}}</text> 首知名曲谱（支持一键移调·四轨静音伴奏·跟弹）
+    当前歌单共 <text style="color:#34d399; font-weight:700;">{{filteredSongs.length}}</text> 首公版曲谱（支持一键移调·四轨静音伴奏·跟弹）
   </view>
 
   <view
@@ -99,8 +99,8 @@
     <view class="modal-box card">
       <view class="m-title">📋 一键粘贴外部吉他谱入库</view>
       <view class="m-tip">复制吉他社 / Ultimate Guitar / 贴吧『上一行和弦、下一行歌词』纯文本谱粘贴至下方，自动对齐生成可移调伴奏谱：</view>
-      <input class="m-input" placeholder="歌曲名称（如：晴天 完整词版）" value="{{impTitle}}" bindinput="onImpTitle" />
-      <input class="m-input" placeholder="歌手名称（如：周杰伦）" value="{{impArtist}}" bindinput="onImpArtist" />
+      <input class="m-input" placeholder="歌曲名称（如：送别 练习版）" value="{{impTitle}}" bindinput="onImpTitle" />
+      <input class="m-input" placeholder="编配/作者（如：传统民歌）" value="{{impArtist}}" bindinput="onImpArtist" />
       <textarea class="m-textarea" maxlength="-1" placeholder="粘贴曲谱内容..." value="{{impText}}" bindinput="onImpText"></textarea>
       <view class="m-btns">
         <view class="pill-btn" bindtap="fillSampleWebTab">填入示例网谱</view>

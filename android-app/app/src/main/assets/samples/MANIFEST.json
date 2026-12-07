@@ -1,0 +1,269 @@
+{
+  "pack_name": "guitar_v1.gbank",
+  "license": "CC0-1.0 Universal (Public Domain)",
+  "sample_rate": 48000,
+  "entry_count": 26,
+  "size_bytes": 1354852,
+  "entries": [
+    {
+      "file": "guitar_midi_40.pcm16",
+      "instrument": "acoustic_guitar",
+      "source_repo": "https://github.com/freepats/spanish-classical-guitar",
+      "commit": "6f4eb1b092acc88f5448cea1a0001bd07b971af8",
+      "source_file": "samples/E2.flac",
+      "target_midi": 40,
+      "cents_error": 0.05,
+      "license": "CC0"
+    },
+    {
+      "file": "guitar_midi_43.pcm16",
+      "instrument": "acoustic_guitar",
+      "source_repo": "https://github.com/freepats/spanish-classical-guitar",
+      "commit": "6f4eb1b092acc88f5448cea1a0001bd07b971af8",
+      "source_file": "samples/G2.flac",
+      "target_midi": 43,
+      "cents_error": 0.0,
+      "license": "CC0"
+    },
+    {
+      "file": "guitar_midi_46.pcm16",
+      "instrument": "acoustic_guitar",
+      "source_repo": "https://github.com/freepats/spanish-classical-guitar",
+      "commit": "6f4eb1b092acc88f5448cea1a0001bd07b971af8",
+      "source_file": "samples/A2.flac",
+      "target_midi": 46,
+      "cents_error": -0.0,
+      "license": "CC0"
+    },
+    {
+      "file": "guitar_midi_49.pcm16",
+      "instrument": "acoustic_guitar",
+      "source_repo": "https://github.com/freepats/spanish-classical-guitar",
+      "commit": "6f4eb1b092acc88f5448cea1a0001bd07b971af8",
+      "source_file": "samples/D3.flac",
+      "target_midi": 49,
+      "cents_error": -0.01,
+      "license": "CC0"
+    },
+    {
+      "file": "guitar_midi_52.pcm16",
+      "instrument": "acoustic_guitar",
+      "source_repo": "https://github.com/freepats/spanish-classical-guitar",
+      "commit": "6f4eb1b092acc88f5448cea1a0001bd07b971af8",
+      "source_file": "samples/E3.flac",
+      "target_midi": 52,
+      "cents_error": -0.02,
+      "license": "CC0"
+    },
+    {
+      "file": "guitar_midi_55.pcm16",
+      "instrument": "acoustic_guitar",
+      "source_repo": "https://github.com/freepats/spanish-classical-guitar",
+      "commit": "6f4eb1b092acc88f5448cea1a0001bd07b971af8",
+      "source_file": "samples/G3.flac",
+      "target_midi": 55,
+      "cents_error": -0.13,
+      "license": "CC0"
+    },
+    {
+      "file": "guitar_midi_58.pcm16",
+      "instrument": "acoustic_guitar",
+      "source_repo": "https://github.com/freepats/spanish-classical-guitar",
+      "commit": "6f4eb1b092acc88f5448cea1a0001bd07b971af8",
+      "source_file": "samples/A#3.flac",
+      "target_midi": 58,
+      "cents_error": -0.04,
+      "license": "CC0"
+    },
+    {
+      "file": "guitar_midi_61.pcm16",
+      "instrument": "acoustic_guitar",
+      "source_repo": "https://github.com/freepats/spanish-classical-guitar",
+      "commit": "6f4eb1b092acc88f5448cea1a0001bd07b971af8",
+      "source_file": "samples/C#4.flac",
+      "target_midi": 61,
+      "cents_error": 0.0,
+      "license": "CC0"
+    },
+    {
+      "file": "guitar_midi_64.pcm16",
+      "instrument": "acoustic_guitar",
+      "source_repo": "https://github.com/freepats/spanish-classical-guitar",
+      "commit": "6f4eb1b092acc88f5448cea1a0001bd07b971af8",
+      "source_file": "samples/E4.flac",
+      "target_midi": 64,
+      "cents_error": -0.12,
+      "license": "CC0"
+    },
+    {
+      "file": "guitar_midi_67.pcm16",
+      "instrument": "acoustic_guitar",
+      "source_repo": "https://github.com/freepats/spanish-classical-guitar",
+      "commit": "6f4eb1b092acc88f5448cea1a0001bd07b971af8",
+      "source_file": "samples/G4.flac",
+      "target_midi": 67,
+      "cents_error": 0.01,
+      "license": "CC0"
+    },
+    {
+      "file": "guitar_midi_70.pcm16",
+      "instrument": "acoustic_guitar",
+      "source_repo": "https://github.com/freepats/spanish-classical-guitar",
+      "commit": "6f4eb1b092acc88f5448cea1a0001bd07b971af8",
+      "source_file": "samples/A#4.flac",
+      "target_midi": 70,
+      "cents_error": -0.13,
+      "license": "CC0"
+    },
+    {
+      "file": "guitar_midi_73.pcm16",
+      "instrument": "acoustic_guitar",
+      "source_repo": "https://github.com/freepats/spanish-classical-guitar",
+      "commit": "6f4eb1b092acc88f5448cea1a0001bd07b971af8",
+      "source_file": "samples/C#5.flac",
+      "target_midi": 73,
+      "cents_error": 0.02,
+      "license": "CC0"
+    },
+    {
+      "file": "bass_midi_28.pcm16",
+      "instrument": "finger_bass",
+      "source_repo": "https://github.com/freepats/electric-bass-YR",
+      "commit": "8dcb7ea9116f417273ef8c030d15e7b3aa654301",
+      "source_file": "samples/finger/E.flac",
+      "target_midi": 28,
+      "cents_error": 0.01,
+      "license": "CC0"
+    },
+    {
+      "file": "bass_midi_33.pcm16",
+      "instrument": "finger_bass",
+      "source_repo": "https://github.com/freepats/electric-bass-YR",
+      "commit": "8dcb7ea9116f417273ef8c030d15e7b3aa654301",
+      "source_file": "samples/finger/A.flac",
+      "target_midi": 33,
+      "cents_error": -0.04,
+      "license": "CC0"
+    },
+    {
+      "file": "bass_midi_38.pcm16",
+      "instrument": "finger_bass",
+      "source_repo": "https://github.com/freepats/electric-bass-YR",
+      "commit": "8dcb7ea9116f417273ef8c030d15e7b3aa654301",
+      "source_file": "samples/finger/D.flac",
+      "target_midi": 38,
+      "cents_error": 0.0,
+      "license": "CC0"
+    },
+    {
+      "file": "bass_midi_43.pcm16",
+      "instrument": "finger_bass",
+      "source_repo": "https://github.com/freepats/electric-bass-YR",
+      "commit": "8dcb7ea9116f417273ef8c030d15e7b3aa654301",
+      "source_file": "samples/finger/D#.flac",
+      "target_midi": 43,
+      "cents_error": -0.01,
+      "license": "CC0"
+    },
+    {
+      "file": "bass_midi_48.pcm16",
+      "instrument": "finger_bass",
+      "source_repo": "https://github.com/freepats/electric-bass-YR",
+      "commit": "8dcb7ea9116f417273ef8c030d15e7b3aa654301",
+      "source_file": "samples/finger/D#.flac",
+      "target_midi": 48,
+      "cents_error": -0.01,
+      "license": "CC0"
+    },
+    {
+      "file": "bass_midi_53.pcm16",
+      "instrument": "finger_bass",
+      "source_repo": "https://github.com/freepats/electric-bass-YR",
+      "commit": "8dcb7ea9116f417273ef8c030d15e7b3aa654301",
+      "source_file": "samples/finger/D#.flac",
+      "target_midi": 53,
+      "cents_error": -0.0,
+      "license": "CC0"
+    },
+    {
+      "file": "drum_1_rr0.pcm16",
+      "instrument": "world_percussion",
+      "source_repo": "https://github.com/freepats/world-percussion",
+      "commit": "e54eb2912a0d6d4444ab205d52f778e27da0fc96",
+      "source_file": "samples/CajonFlamenco/107.flac",
+      "target_midi": 1,
+      "cents_error": null,
+      "license": "CC0"
+    },
+    {
+      "file": "drum_1_rr1.pcm16",
+      "instrument": "world_percussion",
+      "source_repo": "https://github.com/freepats/world-percussion",
+      "commit": "e54eb2912a0d6d4444ab205d52f778e27da0fc96",
+      "source_file": "samples/CajonFlamenco/106.flac",
+      "target_midi": 1,
+      "cents_error": null,
+      "license": "CC0"
+    },
+    {
+      "file": "drum_2_rr0.pcm16",
+      "instrument": "world_percussion",
+      "source_repo": "https://github.com/freepats/world-percussion",
+      "commit": "e54eb2912a0d6d4444ab205d52f778e27da0fc96",
+      "source_file": "samples/CajonFlamenco/101.flac",
+      "target_midi": 2,
+      "cents_error": null,
+      "license": "CC0"
+    },
+    {
+      "file": "drum_2_rr1.pcm16",
+      "instrument": "world_percussion",
+      "source_repo": "https://github.com/freepats/world-percussion",
+      "commit": "e54eb2912a0d6d4444ab205d52f778e27da0fc96",
+      "source_file": "samples/CajonFlamenco/102.flac",
+      "target_midi": 2,
+      "cents_error": null,
+      "license": "CC0"
+    },
+    {
+      "file": "drum_3_rr0.pcm16",
+      "instrument": "world_percussion",
+      "source_repo": "https://github.com/freepats/world-percussion",
+      "commit": "e54eb2912a0d6d4444ab205d52f778e27da0fc96",
+      "source_file": "samples/EggShaker/soft_04.wav",
+      "target_midi": 3,
+      "cents_error": null,
+      "license": "CC0"
+    },
+    {
+      "file": "drum_3_rr1.pcm16",
+      "instrument": "world_percussion",
+      "source_repo": "https://github.com/freepats/world-percussion",
+      "commit": "e54eb2912a0d6d4444ab205d52f778e27da0fc96",
+      "source_file": "samples/EggShaker/fast_01.flac",
+      "target_midi": 3,
+      "cents_error": null,
+      "license": "CC0"
+    },
+    {
+      "file": "drum_4_rr0.pcm16",
+      "instrument": "world_percussion",
+      "source_repo": "https://github.com/freepats/world-percussion",
+      "commit": "e54eb2912a0d6d4444ab205d52f778e27da0fc96",
+      "source_file": "samples/CajonFlamenco/217.flac",
+      "target_midi": 4,
+      "cents_error": null,
+      "license": "CC0"
+    },
+    {
+      "file": "drum_4_rr1.pcm16",
+      "instrument": "world_percussion",
+      "source_repo": "https://github.com/freepats/world-percussion",
+      "commit": "e54eb2912a0d6d4444ab205d52f778e27da0fc96",
+      "source_file": "samples/CajonFlamenco/218.flac",
+      "target_midi": 4,
+      "cents_error": null,
+      "license": "CC0"
+    }
+  ]
+}

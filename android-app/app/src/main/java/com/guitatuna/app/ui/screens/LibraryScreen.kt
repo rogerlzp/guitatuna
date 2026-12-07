@@ -36,12 +36,38 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.guitatuna.app.core.AndroidGuitarAudioEngine
+import com.guitatuna.app.BuildConfig
+import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.data.CatalogBundle
 import com.guitatuna.app.data.CatalogRepository
 import com.guitatuna.app.data.ChordVoicing
 import com.guitatuna.app.data.SongItem
+import com.guitatuna.app.learner.LearnerEngine
+import com.guitatuna.app.learner.LearnerState
+import com.guitatuna.app.learner.PracticeLaunchConfig
+import com.guitatuna.app.learner.PracticeMode
 import com.guitatuna.app.ui.ResponsiveSpec
+
+private val SONG_PINYIN_ALIASES = mapOf(
+    "pd_songbie" to "songbie sb changtingwai ctw lishutong lst",
+    "pd_molihua" to "molihua mlh jasmine flower",
+    "pd_kangdingqingge" to "kangdingqingge kdqg sichuan",
+    "pd_honghegu" to "honghegu hhg red river valley",
+    "pd_house_rising_sun" to "rishengzhiwu rszw house of the rising sun",
+    "pd_bella_ciao" to "bellaciao bc apyzh",
+    "pd_korobeiniki_tetris" to "huolangge hlg eluosi tetris",
+    "pd_canon_full" to "kanong kn canon pachelbel",
+    "pd_romance_amor" to "aidedeluomanshi adlms romance de amor",
+    "pd_greensleeves" to "lvxiuzi lxz greensleeves",
+    "pd_scarborough_fair" to "sikabuluojishi skbljs scarborough fair",
+    "pd_ode_to_joy" to "huanlesong hls ode to joy",
+    "pd_fur_elise" to "zhiailisi zals fur elise",
+    "pd_bourree_em" to "buliewuqu blwq bourree bach",
+    "pd_tarrega_adelita" to "adelita adlt tarrega",
+    "pd_amazing_grace" to "qiyindian qyd amazing grace",
+    "pd_auld_lang_syne_dropd" to "youyidijiutianchang yydjtc auld lang syne",
+    "uku_twinkle" to "xiaoxingxing xxx twinkle star"
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -49,9 +75,10 @@ fun LibraryScreen(
     spec: ResponsiveSpec,
     songs: List<SongItem>,
     chords: List<ChordVoicing>,
-    audioEngine: AndroidGuitarAudioEngine,
+    audioEngine: GuitarAudioEngine,
+    learnerState: LearnerState,
     onCatalogSynced: (CatalogBundle) -> Unit,
-    onOpenSong: (SongItem) -> Unit
+    onOpenSongWithConfig: (SongItem, PracticeLaunchConfig) -> Unit
 ) {
     val context = LocalContext.current
     var keyword by remember { mutableStateOf("") }
@@ -69,10 +96,11 @@ fun LibraryScreen(
     var pasteBody by remember { mutableStateOf("") }
 
     val categories = listOf(
-        "全部", "华语流行", "城市民谣", "华语摇滚", "欧美经典",
-        "经典金曲", "动漫影视", "古典指弹", "尤克里里专区", "我的导入"
+        "全部", "经典金曲", "欧美经典", "古典指弹", "尤克里里专区", "我的导入"
     )
     val commonChords = listOf("C", "G", "Am", "Em", "Fmaj7", "D", "Dm", "Cadd9", "Em7")
+
+    val knownChords = remember(learnerState.skills) { learnerState.knownChordSymbols() }
 
     val filtered = songs.mapNotNull { song ->
         if (catFilter != "全部" && song.category != catFilter) return@mapNotNull null
@@ -80,7 +108,8 @@ fun LibraryScreen(
         if (noBarreOnly && song.hasBarre && song.simplifiedChords.isEmpty()) return@mapNotNull null
         val kw = keyword.trim().lowercase()
         if (kw.isNotEmpty()) {
-            val hay = "${song.title} ${song.artist} ${song.category} ${song.tags.joinToString(" ")}".lowercase()
+            val pinyinAlias = SONG_PINYIN_ALIASES[song.id] ?: ""
+            val hay = "${song.title} ${song.artist} ${song.category} ${song.tags.joinToString(" ")} ${song.chords.joinToString(" ")} $pinyinAlias".lowercase()
             if (!hay.contains(kw)) return@mapNotNull null
         }
 
@@ -104,7 +133,7 @@ fun LibraryScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "支持从吉他社 / Ultimate Guitar / 贴吧复制任意『上一行和弦、下一行歌词』纯文本谱，自动对齐生成可升降调四轨伴奏谱！",
+                        "支持粘贴双行文本谱（上一行和弦、下一行歌词）或 ChordPro，自动对齐生成可升降调练习谱。\n⚠️ 合规提示：导入曲谱仅保存在本机个人私有曲库，不提供公开分享或分发。",
                         fontSize = 11.sp
                     )
                     OutlinedTextField(
@@ -130,8 +159,8 @@ fun LibraryScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     TextButton(onClick = {
-                        pasteTitle = "晴天 (自定义完整词导谱示例)"
-                        pasteArtist = "周杰伦"
+                        pasteTitle = "送别 (自定义双行导谱示例)"
+                        pasteArtist = "李叔同 / J.P. Ordway (公版)"
                         pasteBody = "Capo: 0\n选调: G  速度: 68\nEm7      Cadd9      G          D\n把你在网上找到的双行文本吉他谱粘贴进来\nEm7      Cadd9      G          D\n系统自动对齐和弦与歌词并生成四轨伴奏"
                     }) {
                         Text("✨ 点此填入双行网谱示例", fontSize = 12.sp)
@@ -154,7 +183,10 @@ fun LibraryScreen(
                     onCatalogSynced(refreshed)
                     showPasteDialog = false
                     pasteBody = ""
-                    onOpenSong(newSong)
+                    onOpenSongWithConfig(
+                        newSong,
+                        PracticeLaunchConfig(entry = "import", initialSpeed = 0.75, initialMode = PracticeMode.SLOW)
+                    )
                 }) {
                     Text("解析入库并打开")
                 }
@@ -167,7 +199,7 @@ fun LibraryScreen(
         )
     }
 
-    if (showSyncDialog) {
+    if (BuildConfig.ENABLE_DEV_TOOLS && showSyncDialog) {
         AlertDialog(
             onDismissRequest = { showSyncDialog = false },
             title = { Text("热同步后台 Web 制谱工作台") },
@@ -197,7 +229,7 @@ fun LibraryScreen(
                                 onCatalogSynced(merged)
                                 Toast.makeText(context, "已成功热同步 ${merged.songs.size} 首曲谱！", Toast.LENGTH_SHORT).show()
                             }.onFailure { err ->
-                                Toast.makeText(context, "连接失败(${err.message})，当前使用内置 153 首金曲库", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, "连接失败(${err.message})，当前使用内置公版曲库", Toast.LENGTH_LONG).show()
                             }
                         }
                     }.start()
@@ -228,7 +260,7 @@ fun LibraryScreen(
             OutlinedTextField(
                 value = keyword,
                 onValueChange = { keyword = it },
-                placeholder = { Text("搜 150+ 歌名/歌手（如：晴天、周杰伦、Beyond）", fontSize = 12.sp) },
+                placeholder = { Text("搜歌名/拼音首字母/和弦（如：kn、sb、C G Am）", fontSize = 12.sp) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
@@ -244,18 +276,20 @@ fun LibraryScreen(
                     .clickable { showPasteDialog = true }
                     .padding(horizontal = 10.dp, vertical = 14.dp)
             )
-            Text(
-                text = "🔄",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF93C5FD),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0x2E3B82F6))
-                    .border(1.dp, Color(0x733B82F6), RoundedCornerShape(10.dp))
-                    .clickable { showSyncDialog = true }
-                    .padding(horizontal = 10.dp, vertical = 14.dp)
-            )
+            if (BuildConfig.ENABLE_DEV_TOOLS) {
+                Text(
+                    text = "🔄",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF93C5FD),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0x2E3B82F6))
+                        .border(1.dp, Color(0x733B82F6), RoundedCornerShape(10.dp))
+                        .clickable { showSyncDialog = true }
+                        .padding(horizontal = 10.dp, vertical = 14.dp)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -337,16 +371,31 @@ fun LibraryScreen(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("🎸 按「我已学会的和弦」反向筛歌", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                if (selectedChords.isNotEmpty()) {
-                    Text(
-                        text = "清空(${selectedChords.size})",
-                        color = Color(0xFF38BDF8),
-                        fontSize = 11.sp,
-                        modifier = Modifier.clickable { selectedChords.clear() }
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (knownChords.isNotEmpty()) {
+                        Text(
+                            text = "✨ 一键代入已会(${knownChords.size})",
+                            color = Color(0xFF34D399),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable {
+                                selectedChords.clear()
+                                knownChords.filter { it in commonChords }.forEach { selectedChords.add(it) }
+                            }
+                        )
+                    }
+                    if (selectedChords.isNotEmpty()) {
+                        Text(
+                            text = "清空(${selectedChords.size})",
+                            color = Color(0xFF38BDF8),
+                            fontSize = 11.sp,
+                            modifier = Modifier.clickable { selectedChords.clear() }
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
@@ -400,13 +449,27 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.Top
             ) {
                 rowItems.forEach { (song, missing, _) ->
+                    val adapted = remember(song.id, knownChords) {
+                        LearnerEngine.findBestArrangement(song, knownChords, allowCapoSearch = true)
+                    }
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color(0xFF131A26))
                             .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
-                            .clickable { onOpenSong(song) }
+                            .clickable {
+                                onOpenSongWithConfig(
+                                    song,
+                                    PracticeLaunchConfig(
+                                        entry = "library",
+                                        initialSpeed = 0.75,
+                                        initialTranspose = adapted.transposeSemitones,
+                                        initialSimplify = adapted.simplifyBarre,
+                                        initialMode = PracticeMode.SLOW
+                                    )
+                                )
+                            }
                             .padding(14.dp)
                     ) {
                         Row(
@@ -486,6 +549,14 @@ fun LibraryScreen(
                             }
                         }
 
+                        if (adapted.adaptationReason != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "✨ ${adapted.adaptationReason}",
+                                color = Color(0xFF38BDF8),
+                                fontSize = 10.sp
+                            )
+                        }
                         if (selectedChords.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(8.dp))
                             val ready = missing.isEmpty()

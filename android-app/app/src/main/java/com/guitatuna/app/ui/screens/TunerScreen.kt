@@ -9,6 +9,9 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,9 +31,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +46,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,11 +62,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.guitatuna.app.core.AndroidGuitarAudioEngine
+import com.guitatuna.app.BuildConfig
+import com.guitatuna.app.core.GuitarAudioEngine
+import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.core.PitchDspEngine
 import com.guitatuna.app.data.SongItem
 import com.guitatuna.app.data.TuningPreset
+import com.guitatuna.app.learner.LearnerEngine
+import com.guitatuna.app.learner.LearnerState
+import com.guitatuna.app.learner.PracticeLaunchConfig
+import com.guitatuna.app.learner.PracticeMode
+import com.guitatuna.app.learner.RecommendationSlot
+import com.guitatuna.app.learner.SelfLevel
 import com.guitatuna.app.ui.ResponsiveSpec
+import kotlin.math.roundToInt
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -76,8 +91,11 @@ fun TunerScreen(
     songs: List<SongItem>,
     selectedTuningId: String,
     onTuningSelected: (String) -> Unit,
-    audioEngine: AndroidGuitarAudioEngine,
-    onOpenSong: (SongItem) -> Unit
+    audioEngine: GuitarAudioEngine,
+    learnerState: LearnerState,
+    onUpdateProfile: (SelfLevel?, Boolean?) -> Unit,
+    onRecordPitchSkill: () -> Unit,
+    onOpenSongWithConfig: (SongItem, PracticeLaunchConfig) -> Unit
 ) {
     val context = LocalContext.current
     val dspEngine = remember { PitchDspEngine(22050, 2048, 512) }
@@ -87,13 +105,22 @@ fun TunerScreen(
     var a4Hz by remember { mutableIntStateOf(440) }
     var mode by remember { mutableStateOf("auto") }
     var isListening by remember { mutableStateOf(false) }
+    var showMicPrePrompt by remember { mutableStateOf(false) }
+    var pitchTrainMode by remember { mutableStateOf(false) }
+    var pitchDrillRecorded by remember { mutableStateOf(false) }
+    var tunerSessionCompleteSent by remember { mutableStateOf(false) }
 
     var activeString by remember { mutableIntStateOf(currentTuning?.strings?.firstOrNull()?.stringNum ?: 6) }
+    val latestTuning by rememberUpdatedState(currentTuning)
+    val latestMode by rememberUpdatedState(mode)
+    val latestActiveString by rememberUpdatedState(activeString)
+
     var displayNote by remember { mutableStateOf(currentTuning?.strings?.firstOrNull()?.note ?: "--") }
     var cents by remember { mutableIntStateOf(0) }
     var currentHz by remember { mutableDoubleStateOf(0.0) }
     var targetHz by remember { mutableDoubleStateOf(currentTuning?.strings?.firstOrNull()?.hz ?: 0.0) }
     var inTune by remember { mutableStateOf(false) }
+    var isLocked by remember { mutableStateOf(false) }
     var overTension by remember { mutableStateOf(false) }
     var statusHint by remember { mutableStateOf("点击各弦试听标准参考音，开启拾音自动识别音高") }
     var idleGauge by remember { mutableStateOf(true) }
@@ -101,6 +128,12 @@ fun TunerScreen(
     var centHistory by remember { mutableStateOf(FloatArray(0)) }
     val tunedMap = remember { mutableStateMapOf<Int, Boolean>() }
     var lastChimeMs by remember { mutableLongStateOf(0L) }
+
+    val animatedCents by animateFloatAsState(
+        targetValue = cents.coerceIn(-50, 50).toFloat(),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
+        label = "TunerNeedleSpring"
+    )
 
     LaunchedEffect(selectedTuningId) {
         dspEngine.reset()
@@ -113,6 +146,7 @@ fun TunerScreen(
             currentHz = 0.0
             cents = 0
             inTune = false
+            isLocked = false
             idleGauge = true
             statusHint = "当前预设：${currentTuning.description}"
         }
@@ -124,6 +158,7 @@ fun TunerScreen(
         currentHz = res.hz
         targetHz = res.targetHz
         inTune = res.inTune
+        isLocked = res.locked
         overTension = res.overTension
         idleGauge = false
         statusHint = res.hint
@@ -132,21 +167,50 @@ fun TunerScreen(
         if (res.matchedString > 0) {
             activeString = res.matchedString
         }
-        if (res.inTune && res.matchedString > 0) {
+        if (res.locked && res.matchedString > 0) {
+            val firstTimeForString = tunedMap[res.matchedString] != true
             tunedMap[res.matchedString] = true
+            val requiredCount = ((currentTuning?.strings?.size ?: 6).coerceAtMost(4))
+            if (!tunerSessionCompleteSent && tunedMap.size >= requiredCount) {
+                tunerSessionCompleteSent = true
+                OpsTelemetryClient.track(
+                    "tuner_session_complete",
+                    mapOf("tuning_id" to selectedTuningId, "locked_strings" to tunedMap.size)
+                )
+            }
+            if (pitchTrainMode && !pitchDrillRecorded && res.stabilityPercent >= 85) {
+                pitchDrillRecorded = true
+                onRecordPitchSkill()
+            }
             val now = System.currentTimeMillis()
-            if (now - lastChimeMs > 1500L) {
+            if (now - lastChimeMs > 1800L) {
                 lastChimeMs = now
+                dspEngine.muteDetectionForMs(650L)
                 audioEngine.playSuccessChime()
                 triggerCompatibleHaptic(context)
+                if (firstTimeForString) {
+                    OpsTelemetryClient.track(
+                        "tuner_string_locked",
+                        mapOf(
+                            "tuning_id" to selectedTuningId,
+                            "string_num" to res.matchedString,
+                            "note" to res.note,
+                            "time_to_lock_ms" to res.timeToLockMs,
+                            "octave_jump_count" to res.octaveJumpCount
+                        )
+                    )
+                }
             }
         }
     }
 
     fun startMicCapture() {
         val ok = audioEngine.startMicrophoneStream(22050) { buf, len ->
-            val curTargets = if (mode == "chromatic") emptyList() else currentTuning?.strings?.map { it.toDspTarget() }.orEmpty()
-            val locked = if (mode == "manual") activeString else null
+            val t = latestTuning
+            val m = latestMode
+            val act = latestActiveString
+            val curTargets = if (m == "chromatic") emptyList() else t?.strings?.map { it.toDspTarget() }.orEmpty()
+            val locked = if (m == "manual") act else null
             val out = dspEngine.pushPcm16(buf, len, curTargets, locked)
             if (out != null && !out.silent) {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -156,17 +220,18 @@ fun TunerScreen(
         }
         isListening = ok
         statusHint = if (ok) {
-            "🎙️ 正在低延迟拾音 (MPM 抗泛音引擎运行中)"
+            "🎙️ 正在低延迟拾音 (稳态防跳变引擎运行中)"
         } else {
-            "当前设备无可用麦克风，可点击「拨弦信号模拟自测」验证调音引擎"
+            "当前设备无可用麦克风"
         }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        OpsTelemetryClient.track("mic_permission_result", mapOf("granted" to granted))
         if (granted) startMicCapture()
-        else statusHint = "未授予麦克风权限，可使用模拟拨弦按钮体验调音"
+        else statusHint = "未授予麦克风权限，请在系统设置中开启录音权限后调音"
     }
 
     DisposableEffect(Unit) {
@@ -175,7 +240,52 @@ fun TunerScreen(
         }
     }
 
-    val recommendedSong = songs.find { it.tuningId == selectedTuningId } ?: songs.firstOrNull()
+    val recentSongIds = remember(learnerState.sessions) {
+        learnerState.sessions.takeLast(5).flatMap { s -> s.attempts.map { it.songId } }.toSet()
+    }
+    val recommendations = remember(songs, learnerState.profile, learnerState.skills, recentSongIds) {
+        LearnerEngine.recommendTop3(songs, learnerState.profile, learnerState.skills, recentSongIds)
+    }
+    val dueReviews = remember(learnerState.skills) {
+        learnerState.dueReviewSkills(System.currentTimeMillis())
+    }
+    val requiredCompleteCount = (currentTuning?.strings?.size ?: 6).let { if (it >= 6) 4 else it }
+    val isTuningCompleted = tunedMap.size >= requiredCompleteCount
+
+    LaunchedEffect(recommendations.map { it.song.id }) {
+        if (recommendations.isNotEmpty()) {
+            OpsTelemetryClient.track(
+                "recommend_impression",
+                mapOf("song_ids" to recommendations.joinToString(",") { it.song.id })
+            )
+        }
+    }
+
+    if (showMicPrePrompt) {
+        AlertDialog(
+            onDismissRequest = { showMicPrePrompt = false },
+            title = { Text("🎙️ 需要麦克风权限来听琴声") },
+            text = {
+                Text(
+                    "袋鼠调音会在手机本地实时分析琴弦振动频率，绝不录制或上传您的任何音频。请允许录音权限以开启高精度调音与和弦反馈。",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showMicPrePrompt = false
+                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }) {
+                    Text("允许并开启调音")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMicPrePrompt = false }) {
+                    Text("暂不开启")
+                }
+            }
+        )
+    }
 
     // 提取表盘子组件与控制面板子组件，实现手机单列 & 折叠屏/平板/横屏双栏自适应排版！
     val gaugeCard: @Composable (Modifier) -> Unit = { mod ->
@@ -237,11 +347,11 @@ fun TunerScreen(
                 }
 
                 if (!idleGauge) {
-                    val clamped = cents.coerceIn(-50, 50)
+                    val clamped = animatedCents.coerceIn(-50f, 50f)
                     val needleRad = (1.5 * PI) + (clamped / 50.0) * (0.42 * PI)
                     val needleColor = when {
-                        inTune -> Color(0xFF10B981)
-                        abs(clamped) > 15 -> Color(0xFFF59E0B)
+                        isLocked || inTune -> Color(0xFF10B981)
+                        abs(clamped) > 15f -> Color(0xFFF59E0B)
                         else -> Color(0xFF38BDF8)
                     }
                     drawLine(
@@ -311,12 +421,45 @@ fun TunerScreen(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("📈 实时音分滚动轨迹 (-50c ~ +50c)", fontSize = 10.sp, color = Color(0xFF64748B))
-                    if (!idleGauge) {
-                        Text("延音稳定度: $stabilityPct%", fontSize = 10.sp, color = Color(0xFF34D399), fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(false to "📈 音分轨迹", true to "🎯 推弦/延音训练").forEach { (isTrain, lbl) ->
+                            val active = pitchTrainMode == isTrain
+                            Text(
+                                text = lbl,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) Color(0xFF042F2E) else Color(0xFF94A3B8),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (active) Color(0xFF10B981) else Color(0xFF131A26))
+                                    .clickable {
+                                        pitchTrainMode = isTrain
+                                        pitchDrillRecorded = false
+                                    }
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
                     }
+                    if (!idleGauge) {
+                        Text(
+                            text = if (pitchTrainMode && stabilityPct >= 85) "延音稳! $stabilityPct% ✓" else "稳定度: $stabilityPct%",
+                            fontSize = 10.sp,
+                            color = if (stabilityPct >= 85) Color(0xFF34D399) else Color(0xFFFBBF24),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+                if (pitchTrainMode) {
+                    Text(
+                        text = if (pitchDrillRecorded) "✅ 已达成 ±5c 稳定延音训练，技能已记录！"
+                        else "拨响单音或推弦并保持在绿色 ±5c 区间，稳定度 ≥ 85% 即达标",
+                        fontSize = 10.sp,
+                        color = if (pitchDrillRecorded) Color(0xFF34D399) else Color(0xFF93C5FD),
+                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                    )
                 }
                 Canvas(
                     modifier = Modifier
@@ -324,6 +467,14 @@ fun TunerScreen(
                         .height(42.dp)
                 ) {
                     val midY = size.height / 2f
+                    if (pitchTrainMode) {
+                        val bandHalf = (5f / 50f) * (midY - 4f)
+                        drawRect(
+                            color = Color(0x2210B981),
+                            topLeft = Offset(0f, midY - bandHalf),
+                            size = Size(size.width, bandHalf * 2f)
+                        )
+                    }
                     // 0 cent 绿色准音基准线
                     drawLine(
                         color = Color(0x5510B981),
@@ -382,7 +533,12 @@ fun TunerScreen(
                                     activeString = st.stringNum
                                     displayNote = st.note
                                     targetHz = st.hz
+                                    dspEngine.muteDetectionForMs(1700L)
                                     audioEngine.pluckMidi(st.midi, 1.4, 0.42)
+                                    OpsTelemetryClient.track(
+                                        "reference_pluck",
+                                        mapOf("tuning_id" to selectedTuningId, "string_num" to st.stringNum, "note" to st.note)
+                                    )
                                     statusHint = "🔊 播放 ${st.stringNum}弦 (${st.note} · ${st.hz}Hz) 参考音"
                                 }
                                 .padding(vertical = 6.dp)
@@ -403,98 +559,251 @@ fun TunerScreen(
 
     val sideToolsColumn: @Composable (Modifier) -> Unit = { mod ->
         Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF131A26))
-                    .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
-                    .padding(12.dp)
-            ) {
-                Text(
-                    text = "🧪 拨弦信号模拟自测（注入真实含泛音 PCM 流验证 MPM 算法）",
-                    fontSize = 11.sp,
-                    color = Color(0xFF94A3B8)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+            if (BuildConfig.ENABLE_DEV_TOOLS) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF131A26))
+                        .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
+                        .padding(12.dp)
                 ) {
-                    listOf(-24 to "-24c", -7 to "-7c", 0 to "准音 0c", 14 to "+14c").forEach { (offsetCents, lbl) ->
-                        Text(
-                            text = lbl,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (offsetCents == 0) Color(0xFF34D399) else Color(0xFFE2E8F0),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF1C2536))
-                                .border(
-                                    1.dp,
-                                    if (offsetCents == 0) Color(0x8810B981) else Color(0xFF2A364D),
-                                    RoundedCornerShape(8.dp)
-                                )
-                                .clickable {
-                                    val targetStr = currentTuning?.strings?.find { it.stringNum == activeString }
-                                        ?: currentTuning?.strings?.firstOrNull()
-                                    if (targetStr != null) {
-                                        val baseHz = a4Hz * 2.0.pow((targetStr.midi - 69.0) / 12.0)
-                                        val simHz = baseHz * 2.0.pow(offsetCents / 1200.0)
-                                        audioEngine.pluckFrequency(simHz, 1.3, 0.38)
-                                        dspEngine.reset()
-                                        val targets = if (mode == "chromatic") emptyList() else currentTuning?.strings?.map { it.toDspTarget() }.orEmpty()
-                                        val locked = if (mode == "manual") activeString else null
-                                        val pcm = audioEngine.generateSyntheticGuitarFrame(simHz, 22050, 2560)
-                                        var res: PitchDspEngine.PitchResult? = null
-                                        repeat(3) {
-                                            res = dspEngine.pushPcm16(pcm, pcm.size, targets, locked)
+                    Text(
+                        text = "🧪 拨弦信号模拟自测（注入真实含泛音 PCM 流验证 MPM 算法）",
+                        fontSize = 11.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(-24 to "-24c", -7 to "-7c", 0 to "准音 0c", 14 to "+14c").forEach { (offsetCents, lbl) ->
+                            Text(
+                                text = lbl,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (offsetCents == 0) Color(0xFF34D399) else Color(0xFFE2E8F0),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF1C2536))
+                                    .border(
+                                        1.dp,
+                                        if (offsetCents == 0) Color(0x8810B981) else Color(0xFF2A364D),
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable {
+                                        val targetStr = currentTuning?.strings?.find { it.stringNum == activeString }
+                                            ?: currentTuning?.strings?.firstOrNull()
+                                        if (targetStr != null) {
+                                            val baseHz = a4Hz * 2.0.pow((targetStr.midi - 69.0) / 12.0)
+                                            val simHz = baseHz * 2.0.pow(offsetCents / 1200.0)
+                                            dspEngine.muteDetectionForMs(1500L)
+                                            audioEngine.pluckFrequency(simHz, 1.3, 0.38)
+                                            dspEngine.reset()
+                                            val targets = if (mode == "chromatic") emptyList() else currentTuning?.strings?.map { it.toDspTarget() }.orEmpty()
+                                            val locked = if (mode == "manual") activeString else null
+                                            val pcm = audioEngine.generateSyntheticGuitarFrame(simHz, 22050, 2560)
+                                            var res: PitchDspEngine.PitchResult? = null
+                                            repeat(3) {
+                                                res = dspEngine.pushPcm16(pcm, pcm.size, targets, locked)
+                                            }
+                                            res?.let { if (!it.silent) applyPitchResult(it) }
                                         }
-                                        res?.let { if (!it.silent) applyPitchResult(it) }
                                     }
+                                    .padding(vertical = 8.dp),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+
+            // S6 次日续练与今日待复习卡片
+            val rp = learnerState.resumePointer
+            if (rp != null || dueReviews.isNotEmpty()) {
+                val resumeSong = rp?.let { p -> songs.find { it.id == p.songId } }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF10212D))
+                        .border(1.dp, Color(0x7338BDF8), RoundedCornerShape(14.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("🔁 接着练 · 续练闭环", color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                        val streak = learnerState.streakDays(LearnerEngine.formatDateUtc8(System.currentTimeMillis()))
+                        if (streak > 0) {
+                            Text("🔥 连续 $streak 天", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (rp != null && resumeSong != null) {
+                        val lastPct = (rp.lastBpmRatio * 100).roundToInt()
+                        val nextPct = (rp.nextSuggestedBpmRatio * 100).roundToInt()
+                        Text(
+                            text = "继续上次：《${rp.songTitle}》${rp.sectionLabel} · 上次 ${lastPct}% → 今天试 ${nextPct}%",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (dueReviews.isNotEmpty()) {
+                        Text(
+                            text = "⏰ 今日到期复习：${dueReviews.take(3).joinToString("、") { LearnerEngine.displaySkillName(it.skillId) }}",
+                            color = Color(0xFF93C5FD),
+                            fontSize = 11.sp
+                        )
+                    }
+                    if (rp != null && resumeSong != null) {
+                        Text(
+                            text = "▶ 一键续练 (${(rp.nextSuggestedBpmRatio * 100).roundToInt()}% 速度)",
+                            color = Color(0xFF042F2E),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFF38BDF8))
+                                .clickable {
+                                    OpsTelemetryClient.track("resume_click", mapOf("song_id" to rp.songId, "section_id" to rp.sectionId))
+                                    onOpenSongWithConfig(
+                                        resumeSong,
+                                        PracticeLaunchConfig(
+                                            entry = "continue",
+                                            initialSectionId = rp.sectionId,
+                                            initialSpeed = rp.nextSuggestedBpmRatio,
+                                            initialTranspose = rp.transposeSemitones,
+                                            initialSimplify = rp.simplifyBarre,
+                                            initialMode = rp.lastMode
+                                        )
+                                    )
                                 }
-                                .padding(vertical = 8.dp),
-                            textAlign = TextAlign.Center
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
                         )
                     }
                 }
             }
 
-            if (recommendedSong != null) {
-                Row(
+            // S1 调音完成引导 + 1 个可跳过水平冷启动问题
+            if (isTuningCompleted || (learnerState.profile.selfLevel == SelfLevel.UNSET && !learnerState.profile.onboardingAnswered)) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(Color(0xFF112224))
-                        .border(1.dp, Color(0x6610B981), RoundedCornerShape(14.dp))
-                        .clickable { onOpenSong(recommendedSong) }
+                        .border(1.dp, Color(0x8810B981), RoundedCornerShape(14.dp))
                         .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (tunedMap.size >= (currentTuning?.strings?.size ?: 6)) "🎉 全弦已调准！立即开弹" else "🎵 当前调弦推荐练习曲",
-                            color = Color(0xFF34D399),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "《${recommendedSong.title}》",
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                        Text(
-                            text = "${recommendedSong.difficultyLabel} · ${recommendedSong.arrangedKey}调 · 和弦: ${recommendedSong.chords.take(4).joinToString("/")}",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
+                    Text(
+                        text = if (isTuningCompleted) "🎉 琴已调好！想弹点什么？" else "🎸 告诉我你目前的吉他水平（可跳过）",
+                        color = Color(0xFF34D399),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    if (learnerState.profile.selfLevel == SelfLevel.UNSET && !learnerState.profile.onboardingAnswered) {
+                        Text("选一项即可为你精准推荐今天就能弹的 3 首歌：", color = Color(0xFFCBD5E1), fontSize = 11.sp)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                SelfLevel.BEGINNER,
+                                SelfLevel.FEW_CHORDS,
+                                SelfLevel.STRUM_SING,
+                                SelfLevel.ADVANCED
+                            ).forEach { lvl ->
+                                Text(
+                                    text = lvl.labelZh,
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF1C2536))
+                                        .border(1.dp, Color(0xFF10B981), RoundedCornerShape(8.dp))
+                                        .clickable { onUpdateProfile(lvl, true) }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                            Text(
+                                text = "跳过",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF0D131F))
+                                    .clickable { onUpdateProfile(SelfLevel.BEGINNER, true) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
                     }
-                    Text("去弹唱 ›", color = Color(0xFF34D399), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
+            }
+
+            // S2 固定 3 张推荐卡：现在就能弹 / 再学 1 个和弦就能弹 / 偏好或热门
+            if (recommendations.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF131A26))
+                        .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("🎯 为你推荐的 3 首练习曲", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                    recommendations.forEach { card ->
+                        val accentColor = when (card.slotType) {
+                            RecommendationSlot.PLAY_NOW -> Color(0xFF10B981)
+                            RecommendationSlot.LEARN_ONE -> Color(0xFFF59E0B)
+                            RecommendationSlot.PREFERENCE_HOT -> Color(0xFF38BDF8)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(Color(0xFF0B0F17))
+                                .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(11.dp))
+                                .clickable {
+                                    OpsTelemetryClient.track(
+                                        "recommend_click",
+                                        mapOf("slot" to card.slotType.name, "song_id" to card.song.id)
+                                    )
+                                    onOpenSongWithConfig(
+                                        card.song,
+                                        PracticeLaunchConfig(
+                                            entry = "recommend",
+                                            initialSpeed = 0.75,
+                                            initialTranspose = card.arrangement.transposeSemitones,
+                                            initialSimplify = card.arrangement.simplifyBarre,
+                                            initialMode = PracticeMode.SLOW
+                                        )
+                                    )
+                                }
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(card.badge, color = accentColor, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("《${card.song.title}》", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text(card.reason, color = Color(0xFFCBD5E1), fontSize = 11.sp)
+                                Text(
+                                    text = "${card.arrangement.key}调${if (card.arrangement.capo > 0) " · Capo ${card.arrangement.capo}品" else ""} · 和弦: ${card.arrangement.chords.take(4).joinToString("/")}",
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 10.sp
+                                )
+                            }
+                            Text("去弹 ▸", color = accentColor, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                        }
+                    }
                 }
             }
         }
@@ -641,7 +950,7 @@ fun TunerScreen(
                                 Manifest.permission.RECORD_AUDIO
                             ) == PackageManager.PERMISSION_GRANTED
                             if (hasPerm) startMicCapture()
-                            else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            else showMicPrePrompt = true
                         }
                     }
                     .padding(horizontal = 12.dp, vertical = 7.dp)

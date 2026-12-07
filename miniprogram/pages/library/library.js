@@ -8,12 +8,8 @@ Page({
     catFilter: "全部",
     categories: [
       "全部",
-      "华语流行",
-      "城市民谣",
-      "华语摇滚",
-      "欧美经典",
       "经典金曲",
-      "动漫影视",
+      "欧美经典",
       "古典指弹",
       "尤克里里专区",
       "我的导入",
@@ -182,7 +178,7 @@ Page({
       wx.hideLoading();
       if (err) {
         wx.showToast({
-          title: "当前使用内置 153 首知名金曲库",
+          title: "当前使用内置公版曲库",
           icon: "none",
           duration: 2400,
         });

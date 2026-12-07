@@ -44,8 +44,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.guitatuna.app.core.AndroidGuitarAudioEngine
+import com.guitatuna.app.BuildConfig
+import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.core.NativeGuitarFxBridge
+import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.data.ChordVoicing
 import com.guitatuna.app.ui.ResponsiveSpec
 import kotlinx.coroutines.delay
@@ -56,7 +58,7 @@ import kotlin.math.roundToInt
 fun ToolkitScreen(
     spec: ResponsiveSpec,
     chords: List<ChordVoicing>,
-    audioEngine: AndroidGuitarAudioEngine
+    audioEngine: GuitarAudioEngine
 ) {
     val timeSigs = listOf("4/4" to 4, "3/4" to 3, "6/8" to 6)
     var bpm by remember { mutableIntStateOf(90) }
@@ -93,6 +95,7 @@ fun ToolkitScreen(
 
     DisposableEffect(Unit) {
         onDispose {
+            audioEngine.stopMetronome()
             if (isRecordingTake) audioEngine.stopMicrophoneStream()
         }
     }
@@ -107,15 +110,22 @@ fun ToolkitScreen(
         }
     }
 
-    LaunchedEffect(metroPlaying, bpm, sigIdx) {
-        if (!metroPlaying) return@LaunchedEffect
+    LaunchedEffect(metroPlaying) {
         val totalBeats = timeSigs[sigIdx].second
-        var beat = 0
-        while (metroPlaying) {
-            beat = (beat % totalBeats) + 1
-            currentBeat = beat
-            audioEngine.playDrumHit(if (beat == 1) "accent" else "click")
-            delay((60000L / bpm.coerceIn(40, 220)))
+        if (metroPlaying) {
+            OpsTelemetryClient.track("metronome_start", mapOf("bpm" to bpm, "time_sig" to timeSigs[sigIdx].first))
+            audioEngine.startMetronome(bpm, totalBeats) { beat ->
+                currentBeat = beat
+            }
+        } else {
+            audioEngine.stopMetronome()
+            currentBeat = 1
+        }
+    }
+
+    LaunchedEffect(bpm, sigIdx, metroPlaying) {
+        if (metroPlaying) {
+            audioEngine.updateMetronome(bpm, timeSigs[sigIdx].second)
         }
     }
 
@@ -140,8 +150,9 @@ fun ToolkitScreen(
             .padding(horizontal = spec.horizontalPadding, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 0. C++17 NDK 电箱琴效果器与内录台 (对标 Fender Tune / ToneBridge)
-        Column(
+        if (BuildConfig.ENABLE_DEV_TOOLS) {
+            // 0. C++17 NDK 电箱琴效果器与内录台 (仅 Debug 开发版可见)
+            Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
@@ -272,6 +283,7 @@ fun ToolkitScreen(
                     )
                 }
             }
+        }
         }
 
         // 1. 专业节拍器

@@ -35,11 +35,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.guitatuna.app.core.AndroidGuitarAudioEngine
-import com.guitatuna.app.core.HomeworkAssignment
+import com.guitatuna.app.core.GuitarAudioEngine
+import com.guitatuna.app.core.GuitarAudioEngineFactory
+import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.data.CatalogBundle
 import com.guitatuna.app.data.CatalogRepository
 import com.guitatuna.app.data.SongItem
+import com.guitatuna.app.learner.LearnerRepository
+import com.guitatuna.app.learner.LearnerState
+import com.guitatuna.app.learner.PracticeLaunchConfig
+import com.guitatuna.app.learner.PracticeMode
 import com.guitatuna.app.ui.ResponsiveSpec
 import com.guitatuna.app.ui.rememberResponsiveSpec
 import com.guitatuna.app.ui.screens.CourseScreen
@@ -61,7 +66,7 @@ private val GuitaDarkColorScheme = darkColorScheme(
 
 class MainActivity : ComponentActivity() {
 
-    private lateinit var audioEngine: AndroidGuitarAudioEngine
+    private lateinit var audioEngine: GuitarAudioEngine
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -70,28 +75,40 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
 
-        audioEngine = AndroidGuitarAudioEngine()
+        audioEngine = GuitarAudioEngineFactory.create(this)
+        audioEngine.loadBundledSamplesAsync(this)
+        val learnerRepo = LearnerRepository(this)
+        val initialLearnerState = learnerRepo.load()
+        OpsTelemetryClient.track(
+            "app_launch",
+            mapOf(
+                "cold_start" to true,
+                "launch_source" to "launcher",
+                "learner_id" to initialLearnerState.profile.learnerId
+            )
+        )
         val initialCatalog = CatalogRepository.loadCatalog(this)
 
         val navTabs = listOf(
             Triple("tuner", "🎯", "调音台"),
-            Triple("library", "📚", "百首曲库"),
-            Triple("course", "🏆", "7天闯关"),
-            Triple("toolkit", "🎸", "效果与节拍")
+            Triple("library", "📚", "公版曲库"),
+            Triple("course", "🏆", "成长与课程"),
+            Triple("toolkit", "⏱️", "节拍与和弦")
         )
 
         setContent {
             MaterialTheme(colorScheme = GuitaDarkColorScheme) {
                 val spec = rememberResponsiveSpec()
                 var catalog by remember { mutableStateOf(initialCatalog) }
+                var learnerState by remember { mutableStateOf(initialLearnerState) }
                 var currentTab by remember { mutableStateOf("tuner") }
                 var selectedTuningId by remember { mutableStateOf("guitar_standard") }
                 var activeSong by remember { mutableStateOf<SongItem?>(null) }
-                var activeHomework by remember { mutableStateOf<HomeworkAssignment?>(null) }
+                var activeLaunchConfig by remember { mutableStateOf<PracticeLaunchConfig?>(null) }
 
                 BackHandler(enabled = activeSong != null) {
                     activeSong = null
-                    activeHomework = null
+                    activeLaunchConfig = null
                 }
 
                 Surface(
@@ -135,26 +152,30 @@ class MainActivity : ComponentActivity() {
                                 MainContentStage(
                                     spec = spec,
                                     activeSong = activeSong,
-                                    activeHomework = activeHomework,
+                                    activeLaunchConfig = activeLaunchConfig,
                                     currentTab = currentTab,
                                     catalog = catalog,
+                                    learnerState = learnerState,
+                                    learnerRepo = learnerRepo,
                                     selectedTuningId = selectedTuningId,
                                     audioEngine = audioEngine,
+                                    onLearnerStateChanged = { learnerState = it },
                                     onTuningSelected = { selectedTuningId = it },
                                     onCatalogSynced = { catalog = it },
-                                    onOpenSong = { song, hw ->
+                                    onOpenSong = { song, cfg ->
                                         activeSong = song
-                                        activeHomework = hw
+                                        activeLaunchConfig = cfg
                                     },
                                     onCloseSong = {
                                         activeSong = null
-                                        activeHomework = null
+                                        activeLaunchConfig = null
+                                        learnerState = learnerRepo.load()
                                     },
                                     onSwitchTab = { currentTab = it },
                                     onJumpToTuning = { targetTuning ->
                                         selectedTuningId = targetTuning
                                         activeSong = null
-                                        activeHomework = null
+                                        activeLaunchConfig = null
                                         currentTab = "tuner"
                                     }
                                 )
@@ -200,26 +221,30 @@ class MainActivity : ComponentActivity() {
                                 MainContentStage(
                                     spec = spec,
                                     activeSong = activeSong,
-                                    activeHomework = activeHomework,
+                                    activeLaunchConfig = activeLaunchConfig,
                                     currentTab = currentTab,
                                     catalog = catalog,
+                                    learnerState = learnerState,
+                                    learnerRepo = learnerRepo,
                                     selectedTuningId = selectedTuningId,
                                     audioEngine = audioEngine,
+                                    onLearnerStateChanged = { learnerState = it },
                                     onTuningSelected = { selectedTuningId = it },
                                     onCatalogSynced = { catalog = it },
-                                    onOpenSong = { song, hw ->
+                                    onOpenSong = { song, cfg ->
                                         activeSong = song
-                                        activeHomework = hw
+                                        activeLaunchConfig = cfg
                                     },
                                     onCloseSong = {
                                         activeSong = null
-                                        activeHomework = null
+                                        activeLaunchConfig = null
+                                        learnerState = learnerRepo.load()
                                     },
                                     onSwitchTab = { currentTab = it },
                                     onJumpToTuning = { targetTuning ->
                                         selectedTuningId = targetTuning
                                         activeSong = null
-                                        activeHomework = null
+                                        activeLaunchConfig = null
                                         currentTab = "tuner"
                                     }
                                 )
@@ -243,14 +268,17 @@ class MainActivity : ComponentActivity() {
 private fun MainContentStage(
     spec: ResponsiveSpec,
     activeSong: SongItem?,
-    activeHomework: HomeworkAssignment?,
+    activeLaunchConfig: PracticeLaunchConfig?,
     currentTab: String,
     catalog: CatalogBundle,
+    learnerState: LearnerState,
+    learnerRepo: LearnerRepository,
     selectedTuningId: String,
-    audioEngine: AndroidGuitarAudioEngine,
+    audioEngine: GuitarAudioEngine,
+    onLearnerStateChanged: (LearnerState) -> Unit,
     onTuningSelected: (String) -> Unit,
     onCatalogSynced: (CatalogBundle) -> Unit,
-    onOpenSong: (SongItem, HomeworkAssignment?) -> Unit,
+    onOpenSong: (SongItem, PracticeLaunchConfig?) -> Unit,
     onCloseSong: () -> Unit,
     onSwitchTab: (String) -> Unit,
     onJumpToTuning: (String) -> Unit
@@ -263,7 +291,10 @@ private fun MainContentStage(
             chords = catalog.chords,
             currentTuningId = selectedTuningId,
             audioEngine = audioEngine,
-            homework = activeHomework,
+            learnerState = learnerState,
+            learnerRepo = learnerRepo,
+            onLearnerStateChanged = onLearnerStateChanged,
+            launchConfig = activeLaunchConfig,
             onBack = onCloseSong,
             onJumpToTuning = onJumpToTuning
         )
@@ -276,7 +307,26 @@ private fun MainContentStage(
                 selectedTuningId = selectedTuningId,
                 onTuningSelected = onTuningSelected,
                 audioEngine = audioEngine,
-                onOpenSong = { onOpenSong(it, null) }
+                learnerState = learnerState,
+                onUpdateProfile = { level, answered ->
+                    onLearnerStateChanged(
+                        learnerRepo.updateProfile(
+                            selfLevel = level,
+                            onboardingAnswered = answered
+                        )
+                    )
+                },
+                onRecordPitchSkill = {
+                    onLearnerStateChanged(
+                        learnerRepo.recordQuickDrillOrPitch(
+                            skillIds = listOf("pitch:sustain_hold"),
+                            result = 0.90,
+                            minutes = 1,
+                            entry = "tuner_pitch_drill"
+                        )
+                    )
+                },
+                onOpenSongWithConfig = { song, cfg -> onOpenSong(song, cfg) }
             )
 
             "library" -> LibraryScreen(
@@ -284,8 +334,9 @@ private fun MainContentStage(
                 songs = catalog.songs,
                 chords = catalog.chords,
                 audioEngine = audioEngine,
+                learnerState = learnerState,
                 onCatalogSynced = onCatalogSynced,
-                onOpenSong = { onOpenSong(it, null) }
+                onOpenSongWithConfig = { song, cfg -> onOpenSong(song, cfg) }
             )
 
             "course" -> CourseScreen(
@@ -293,8 +344,11 @@ private fun MainContentStage(
                 songs = catalog.songs,
                 chords = catalog.chords,
                 audioEngine = audioEngine,
+                learnerState = learnerState,
+                learnerRepo = learnerRepo,
+                onLearnerStateChanged = onLearnerStateChanged,
                 onJumpToTuner = { onSwitchTab("tuner") },
-                onOpenSongWithHomework = { s, hw -> onOpenSong(s, hw) }
+                onOpenSongWithConfig = { song, cfg -> onOpenSong(song, cfg) }
             )
 
             "toolkit" -> ToolkitScreen(

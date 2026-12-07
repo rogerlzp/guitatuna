@@ -1,0 +1,83 @@
+package com.guitatuna.app.core
+
+/**
+ * JNI 桥接 C++17 / Oboe 原生吉他音乐引擎 (libguitar_engine.so)
+ */
+object NativeGuitarEngineBridge {
+
+    val isNativeLoaded: Boolean = try {
+        System.loadLibrary("guitar_engine")
+        true
+    } catch (_: Throwable) {
+        false
+    }
+
+    external fun nativeCreate(): Long
+    external fun nativeDestroy(handle: Long)
+    external fun nativeStartStream(handle: Long): Boolean
+    external fun nativePauseStream(handle: Long)
+    external fun nativeResumeStream(handle: Long)
+
+    external fun nativePluckNote(
+        handle: Long,
+        freqHz: Float,
+        durationSec: Float,
+        gain: Float,
+        warmth: Float,
+        stringChannel: Int,
+        isBass: Boolean,
+        exactPitch: Boolean
+    )
+
+    external fun nativeStrumChord(
+        handle: Long,
+        midis: IntArray,
+        len: Int,
+        gain: Float,
+        upstroke: Boolean
+    )
+
+    external fun nativePlayDrum(handle: Long, drumId: Int, gain: Float)
+    external fun nativePlayChime(handle: Long)
+    external fun nativeAllNotesOff(handle: Long)
+
+    external fun nativeStartMetronome(handle: Long, bpm: Int, beatsPerBar: Int)
+    external fun nativeUpdateMetronome(handle: Long, bpm: Int, beatsPerBar: Int)
+    external fun nativeStopMetronome(handle: Long)
+
+    external fun nativeStartSongPlan(
+        handle: Long,
+        gpl1Bytes: ByteArray,
+        loopStartBar: Int,
+        loopEndBar: Int,
+        speed: Double,
+        transpose: Int,
+        muteMask: Int
+    ): Boolean
+
+    external fun nativeUpdateSongParams(
+        handle: Long,
+        loopStartBar: Int,
+        loopEndBar: Int,
+        speed: Double,
+        transpose: Int,
+        muteMask: Int
+    )
+
+    external fun nativeStopSong(handle: Long)
+    external fun nativeSetSpeakerOptimization(handle: Long, enabled: Boolean)
+
+    external fun nativeRegisterWavZone(
+        handle: Long,
+        midiNote: Int,
+        pcmMono: FloatArray,
+        frames: Int,
+        sampleRate: Int
+    ): Boolean
+
+    external fun nativeLoadGbank(handle: Long, gbankBytes: ByteArray): Boolean
+
+    // [0]=sampleCounter, [1]=currentTick, [2]=currentBar, [3]=currentBeat,
+    // [4]=activeVoices, [5]=xrunCount, [6]=tailQuiet, [7]=streamSampleRate
+    external fun nativeReadTransport(handle: Long, outStats8: LongArray)
+}

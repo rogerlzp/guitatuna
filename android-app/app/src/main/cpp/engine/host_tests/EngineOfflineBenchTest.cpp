@@ -1,0 +1,478 @@
+#include "AudioEngineCore.h"
+#include "RealtimeGuard.h"
+#include <algorithm>
+#include <cassert>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+using namespace guitatuna::engine;
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+bool writeWavStereoPcm16(const std::string& path, const std::vector<float>& interleavedLR, int32_t sampleRate) {
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return false;
+    const uint32_t frames = static_cast<uint32_t>(interleavedLR.size() / 2);
+    const uint32_t dataBytes = frames * 4;
+    const uint32_t riffSize = 36 + dataBytes;
+
+    auto writeU32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
+    auto writeU16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
+
+    std::fwrite("RIFF", 1, 4, f);
+    writeU32(riffSize);
+    std::fwrite("WAVE", 1, 4, f);
+    std::fwrite("fmt ", 1, 4, f);
+    writeU32(16);
+    writeU16(1); // PCM
+    writeU16(2); // Stereo
+    writeU32(static_cast<uint32_t>(sampleRate));
+    writeU32(static_cast<uint32_t>(sampleRate) * 4);
+    writeU16(4);
+    writeU16(16);
+    std::fwrite("data", 1, 4, f);
+    writeU32(dataBytes);
+
+    std::vector<int16_t> pcm(interleavedLR.size());
+    for (size_t i = 0; i < interleavedLR.size(); ++i) {
+        const double s = std::clamp(static_cast<double>(interleavedLR[i]), -1.0, 1.0);
+        pcm[i] = static_cast<int16_t>(std::llround(s * 32767.0));
+    }
+    std::fwrite(pcm.data(), sizeof(int16_t), pcm.size(), f);
+    std::fclose(f);
+    return true;
+}
+
+std::vector<uint8_t> buildGpl1Plan(
+    uint16_t bpm,
+    uint16_t beatsPerBar,
+    uint32_t totalBars,
+    const std::vector<EventRecord>& events
+) {
+    Gpl1Header hdr{};
+    hdr.magic = kGpl1Magic;
+    hdr.version = 1;
+    hdr.ppq = kDefaultPpq;
+    hdr.bpm = bpm;
+    hdr.beatsPerBar = beatsPerBar;
+    hdr.totalBars = totalBars;
+    hdr.totalTicks = totalBars * beatsPerBar * kDefaultPpq;
+    hdr.eventCount = static_cast<uint32_t>(events.size());
+    hdr.loopStartTick = 0;
+    hdr.loopEndTick = hdr.totalTicks;
+
+    std::vector<uint8_t> bytes(sizeof(Gpl1Header) + events.size() * sizeof(EventRecord));
+    std::memcpy(bytes.data(), &hdr, sizeof(Gpl1Header));
+    if (!events.empty()) {
+        std::memcpy(bytes.data() + sizeof(Gpl1Header), events.data(), events.size() * sizeof(EventRecord));
+    }
+    return bytes;
+}
+
+double estimateFreqZeroCross(const float* buf, int32_t start, int32_t count, int32_t sampleRate) {
+    int32_t firstCross = -1;
+    int32_t lastCross = -1;
+    int32_t crossings = 0;
+    for (int32_t i = start + 1; i < start + count; ++i) {
+        if (buf[i - 1] <= 0.0f && buf[i] > 0.0f) {
+            if (firstCross < 0) firstCross = i;
+            lastCross = i;
+            ++crossings;
+        }
+    }
+    if (crossings <= 2 || lastCross <= firstCross) return 0.0;
+    const double avgPeriod = static_cast<double>(lastCross - firstCross) / static_cast<double>(crossings - 1);
+    return static_cast<double>(sampleRate) / avgPeriod;
+}
+
+void testSampleAccurateDrumTiming() {
+    AudioEngineCore engine;
+    engine.prepare(48000);
+    engine.setSpeakerOptimization(false);
+
+    // 120 BPM => 1 beat = 0.5s = 24000 samples. 2 bars of 4/4 = 4.0s = 192000 samples.
+    std::vector<EventRecord> events;
+    for (int32_t b = 0; b < 8; ++b) {
+        EventRecord ev{};
+        ev.tick = b * kDefaultPpq;
+        ev.durationTicks = 240;
+        ev.stem = static_cast<uint8_t>(StemId::DRUMS);
+        ev.drumType = static_cast<uint8_t>(DrumPieceId::RIM);
+        ev.velocity = 127;
+        ev.panQ7 = 0;
+        events.push_back(ev);
+    }
+
+    const auto gpl = buildGpl1Plan(120, 4, 2, events);
+    assert(engine.loadPlaybackPlanGpl1(gpl.data(), gpl.size(), 1, 2, 1.0, 0, 0));
+
+    // Render across irregular callback sizes to prove sample-accurate scheduling across block boundaries
+    const int32_t blockPattern[] = {96, 128, 192, 256, 333};
+    const int32_t totalFrames = 48000 * 8; // 2 full loops = 16 beats
+    std::vector<float> out(totalFrames * 2, 0.0f);
+
+    resetRealtimeAllocCount();
+    int32_t rendered = 0;
+    int32_t pIdx = 0;
+    while (rendered < totalFrames) {
+        const int32_t chunk = std::min(blockPattern[pIdx % 5], totalFrames - rendered);
+        engine.renderInterleavedStereo(out.data() + rendered * 2, chunk);
+        rendered += chunk;
+        ++pIdx;
+    }
+    assert(getRealtimeAllocCount() == 0);
+
+    // Detect onset of each beat impulse (RIM has an 18-sample attack ramp; sample 0 is 0, sample 1 is non-zero)
+    std::vector<int32_t> detectedStarts;
+    int32_t cooldown = 0;
+    for (int32_t i = 0; i < totalFrames; ++i) {
+        if (cooldown > 0) {
+            --cooldown;
+            continue;
+        }
+        const float mag = std::abs(out[i * 2]);
+        if (mag > 0.0015f) {
+            detectedStarts.push_back(i);
+            cooldown = 16000;
+        }
+    }
+
+    assert(detectedStarts.size() == 16);
+    const int32_t attackRiseOffset = detectedStarts[0];
+    assert(attackRiseOffset <= 4);
+    for (size_t b = 0; b < detectedStarts.size(); ++b) {
+        const int32_t expected = static_cast<int32_t>(b) * 24000 + attackRiseOffset;
+        const int32_t errSamples = std::abs(detectedStarts[b] - expected);
+        if (errSamples > 1) {
+            std::fprintf(stderr, "Beat %zu: detected=%d expected=%d err=%d\n",
+                         b, detectedStarts[b], expected, errSamples);
+        }
+        assert(errSamples <= 1);
+    }
+    std::printf("[PASS] Sample-accurate scheduling across irregular blocks (16 beats, riseOffset=%d, max err <= 1 sample, allocs=0)\n",
+                attackRiseOffset);
+}
+
+void testThirtySecondZeroAllocPolyphonicAndExport(const std::string& outWavPath) {
+    AudioEngineCore engine;
+    engine.prepare(48000);
+    engine.setSpeakerOptimization(true);
+
+    // Build a realistic 4-stem folk guitar arrangement (4 bars @ 120 BPM = 8 seconds)
+    std::vector<EventRecord> events;
+    const uint8_t chords[4][5] = {
+        {48, 52, 55, 60, 64}, // C
+        {43, 47, 50, 55, 59}, // G
+        {45, 52, 57, 60, 64}, // Am
+        {41, 48, 53, 57, 60}  // F
+    };
+    const uint8_t bassRoots[4] = {36, 43, 45, 41};
+    const uint8_t leadNotes[8] = {64, 67, 69, 67, 64, 62, 60, 64};
+
+    for (int32_t bar = 0; bar < 4; ++bar) {
+        const int32_t barTick = bar * 4 * kDefaultPpq;
+
+        // Guitar strum downbeat + chuck + upstroke
+        for (int s = 0; s < 5; ++s) {
+            EventRecord g{};
+            g.tick = barTick + s * 28;
+            g.durationTicks = kDefaultPpq * 2;
+            g.stem = static_cast<uint8_t>(StemId::GUITAR);
+            g.stringChannel = static_cast<uint8_t>(6 - s);
+            g.midiNote = chords[bar][s];
+            g.velocity = 112;
+            g.panQ7 = static_cast<int8_t>(-30 + s * 12);
+            events.push_back(g);
+        }
+        {
+            EventRecord chuck{};
+            chuck.tick = barTick + kDefaultPpq;
+            chuck.durationTicks = 120;
+            chuck.stem = static_cast<uint8_t>(StemId::GUITAR);
+            chuck.articulation = static_cast<uint8_t>(ArticulationId::CHUCK);
+            chuck.velocity = 90;
+            events.push_back(chuck);
+        }
+        for (int s = 0; s < 3; ++s) {
+            EventRecord up{};
+            up.tick = barTick + (kDefaultPpq * 3) / 2 + s * 18;
+            up.durationTicks = kDefaultPpq;
+            up.stem = static_cast<uint8_t>(StemId::GUITAR);
+            up.stringChannel = static_cast<uint8_t>(s + 1);
+            up.midiNote = chords[bar][4 - s];
+            up.velocity = 84;
+            up.articulation = static_cast<uint8_t>(ArticulationId::UPSTROKE);
+            up.panQ7 = static_cast<int8_t>(10 - s * 8);
+            events.push_back(up);
+        }
+
+        // Bass
+        for (int b = 0; b < 2; ++b) {
+            EventRecord bs{};
+            bs.tick = barTick + b * kDefaultPpq * 2;
+            bs.durationTicks = kDefaultPpq * 2;
+            bs.stem = static_cast<uint8_t>(StemId::BASS);
+            bs.stringChannel = 7;
+            bs.midiNote = bassRoots[bar];
+            bs.velocity = 118;
+            events.push_back(bs);
+        }
+
+        // Lead melody with slide / hammer-on / vibrato
+        for (int l = 0; l < 2; ++l) {
+            EventRecord ld{};
+            ld.tick = barTick + l * kDefaultPpq * 2;
+            ld.durationTicks = kDefaultPpq * 2;
+            ld.stem = static_cast<uint8_t>(StemId::LEAD);
+            ld.stringChannel = 8;
+            ld.midiNote = leadNotes[(bar * 2 + l) % 8];
+            ld.velocity = 108;
+            ld.panQ7 = 24;
+            ld.articulation = static_cast<uint8_t>(
+                (l == 1) ? ArticulationId::HAMMER_PULL : ((bar == 1) ? ArticulationId::SLIDE : ArticulationId::VIBRATO)
+            );
+            events.push_back(ld);
+        }
+
+        // Drums
+        for (int beat = 0; beat < 4; ++beat) {
+            EventRecord dr{};
+            dr.tick = barTick + beat * kDefaultPpq;
+            dr.durationTicks = 120;
+            dr.stem = static_cast<uint8_t>(StemId::DRUMS);
+            dr.drumType = static_cast<uint8_t>(
+                beat == 0 ? DrumPieceId::KICK : (beat == 2 ? DrumPieceId::SNARE : DrumPieceId::HIHAT)
+            );
+            dr.velocity = 115;
+            dr.panQ7 = (beat % 2 == 1) ? 28 : 0;
+            events.push_back(dr);
+        }
+    }
+
+    std::sort(events.begin(), events.end(), [](const EventRecord& a, const EventRecord& b) {
+        return a.tick < b.tick;
+    });
+
+    const auto gpl = buildGpl1Plan(120, 4, 4, events);
+    assert(engine.loadPlaybackPlanGpl1(gpl.data(), gpl.size(), 1, 4, 1.0, 0, 0));
+
+    constexpr int32_t kTotalSeconds = 30;
+    constexpr int32_t kBlock = 256;
+    constexpr int32_t kTotalFrames = 48000 * kTotalSeconds;
+    std::vector<float> out(kTotalFrames * 2, 0.0f);
+
+    resetRealtimeAllocCount();
+    const auto t0 = std::chrono::steady_clock::now();
+
+    for (int32_t off = 0; off < kTotalFrames; off += kBlock) {
+        const int32_t chunk = std::min(kBlock, kTotalFrames - off);
+        if (off == 48000 * 10) {
+            // Exercise live speed & transpose change mid-playback
+            EngineCommand upd = EngineCommand::makeEmpty(CmdType::UPDATE_PLAYBACK_PARAMS);
+            upd.f0 = 1.15f;
+            upd.f1 = 1.0f;
+            upd.i0 = 4;
+            upd.transpose = 2;
+            upd.muteMask = 0;
+            engine.enqueueCommand(upd);
+        }
+        engine.renderInterleavedStereo(out.data() + off * 2, chunk);
+    }
+
+    const auto t1 = std::chrono::steady_clock::now();
+    const uint64_t allocs = getRealtimeAllocCount();
+    assert(allocs == 0);
+
+    float peak = 0.0f;
+    double sumSq = 0.0;
+    for (float s : out) {
+        assert(!std::isnan(s) && !std::isinf(s));
+        peak = std::max(peak, std::abs(s));
+        sumSq += static_cast<double>(s) * static_cast<double>(s);
+    }
+    const double rms = std::sqrt(sumSq / static_cast<double>(out.size()));
+    assert(peak <= 0.99f);
+    assert(rms > 0.02);
+
+    const double renderMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    const double xRealtime = (kTotalSeconds * 1000.0) / std::max(0.01, renderMs);
+    std::printf("[PASS] 30s dense 4-stem render: allocs=%llu peak=%.4f rms=%.4f time=%.1fms (%.1fx real-time)\n",
+                static_cast<unsigned long long>(allocs), peak, rms, renderMs, xRealtime);
+
+    if (!outWavPath.empty()) {
+        // Export first 12 seconds preview WAV
+        std::vector<float> preview(out.begin(), out.begin() + 48000 * 12 * 2);
+        const bool ok = writeWavStereoPcm16(outWavPath, preview, 48000);
+        assert(ok);
+        std::printf("[INFO] Wrote offline preview WAV: %s\n", outWavPath.c_str());
+    }
+}
+
+void testRoundRobinAndExactPitchAndGbank() {
+    AudioEngineCore engine;
+    engine.prepare(48000);
+    engine.setSpeakerOptimization(false);
+
+    auto renderSinglePluck = [&](bool exactPitch, double freqHz) {
+        EngineCommand cmd = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
+        cmd.f0 = static_cast<float>(freqHz);
+        cmd.f1 = 0.8f;
+        cmd.f2 = 0.6f;
+        cmd.i0 = static_cast<int32_t>(0.22f * 65536.0f);
+        cmd.channel = 1;
+        if (exactPitch) cmd.flags |= CMD_FLAG_EXACT_PITCH;
+        assert(engine.enqueueCommand(cmd));
+        std::vector<float> buf(48000 * 2, 0.0f);
+        for (int32_t off = 0; off < 48000; off += 256) {
+            engine.renderInterleavedStereo(buf.data() + off * 2, std::min(256, 48000 - off));
+        }
+        return buf;
+    };
+
+    // Anti-machine-gun: two consecutive non-exact plucks must differ
+    const auto p1 = renderSinglePluck(false, 329.63);
+    const auto p2 = renderSinglePluck(false, 329.63);
+    float maxDiff = 0.0f;
+    for (size_t i = 0; i < 4096; ++i) {
+        maxDiff = std::max(maxDiff, std::abs(p1[i] - p2[i]));
+    }
+    assert(maxDiff > 1e-3f);
+
+    // Exact pitch tuner reference E4 = 329.63 Hz
+    const auto ref = renderSinglePluck(true, 329.63);
+    std::vector<float> mono(48000);
+    for (int i = 0; i < 48000; ++i) mono[i] = ref[i * 2];
+    const double detHz = estimateFreqZeroCross(mono.data(), 4800, 14400, 48000);
+    const double centsErr = std::abs(1200.0 * std::log2(detHz / 329.63));
+    assert(detHz > 300.0 && centsErr < 2.0);
+
+    // .gbank v1 PCM16_LE loading & pitch-shift playback test (MIDI 69 -> MIDI 70)
+    GbankHeader gh{};
+    gh.magic = kGbankMagic;
+    gh.version = 1;
+    gh.codec = GBANK_CODEC_PCM16_LE;
+    gh.entryCount = 1;
+    gh.sampleRate = 48000;
+    gh.payloadOffset = sizeof(GbankHeader) + sizeof(GbankZoneEntry);
+    constexpr uint32_t kZoneFrames = 24000;
+    gh.payloadBytes = kZoneFrames * 2;
+
+    GbankZoneEntry ze{};
+    ze.instrumentId = 0;
+    ze.midiNote = 69;
+    ze.velMin = 0;
+    ze.velMax = 127;
+    ze.rrIndex = 0;
+    ze.articulation = 0;
+    ze.dataOffset = 0;
+    ze.dataBytes = kZoneFrames * 2;
+    ze.frameCount = kZoneFrames;
+    ze.attackSamples = 1600;
+
+    std::vector<uint8_t> gbank(gh.payloadOffset + gh.payloadBytes);
+    std::memcpy(gbank.data(), &gh, sizeof(gh));
+    std::memcpy(gbank.data() + sizeof(gh), &ze, sizeof(ze));
+    int16_t* pcmDst = reinterpret_cast<int16_t*>(gbank.data() + gh.payloadOffset);
+    for (uint32_t i = 0; i < kZoneFrames; ++i) {
+        pcmDst[i] = static_cast<int16_t>(std::llround(std::sin(2.0 * kPi * 440.0 * i / 48000.0) * 24000.0));
+    }
+
+    assert(engine.loadGbankV1(gbank.data(), gbank.size()));
+    const auto gbankOut = renderSinglePluck(false, 466.1638); // MIDI 70
+    float gbankPeak = 0.0f;
+    for (float s : gbankOut) {
+        assert(!std::isnan(s));
+        gbankPeak = std::max(gbankPeak, std::abs(s));
+    }
+    assert(gbankPeak > 0.03f && gbankPeak <= 0.99f);
+
+    std::printf("[PASS] Anti-machine-gun diff=%.4f, Exact-pitch E4 err=%.2f cents, GBNK v1 pitch-shift peak=%.4f\n",
+                maxDiff, centsErr, gbankPeak);
+}
+
+void testRealBundledGbankAssetIfPresent(const std::string& gbankPath) {
+    if (gbankPath.empty()) return;
+    FILE* f = std::fopen(gbankPath.c_str(), "rb");
+    if (!f) {
+        std::fprintf(stderr, "Missing bundled gbank at: %s\n", gbankPath.c_str());
+        assert(false);
+        return;
+    }
+    std::fseek(f, 0, SEEK_END);
+    const long sz = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    assert(sz > 32 && sz < 2900000);
+    std::vector<uint8_t> bytes(static_cast<size_t>(sz));
+    const size_t readN = std::fread(bytes.data(), 1, bytes.size(), f);
+    std::fclose(f);
+    assert(readN == bytes.size());
+
+    AudioEngineCore engine;
+    engine.prepare(48000);
+    assert(engine.loadGbankV1(bytes.data(), bytes.size()));
+
+    // Trigger guitar chord strum + bass + all 4 real drum pieces
+    EngineCommand strum = EngineCommand::makeEmpty(CmdType::STRUM_CHORD);
+    const uint8_t cNotes[5] = {48, 52, 55, 60, 64};
+    strum.noteCount = 5;
+    std::memcpy(strum.notes, cNotes, 5);
+    strum.f2 = 0.35f;
+    assert(engine.enqueueCommand(strum));
+
+    EngineCommand bass = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
+    bass.f0 = 65.41f; // C2
+    bass.f1 = 0.8f;
+    bass.f2 = 0.4f;
+    bass.channel = 7;
+    bass.flags = CMD_FLAG_IS_BASS;
+    assert(engine.enqueueCommand(bass));
+
+    for (uint8_t d = 1; d <= 4; ++d) {
+        EngineCommand drm = EngineCommand::makeEmpty(CmdType::PLAY_DRUM);
+        drm.drumPiece = d;
+        drm.f2 = 0.9f;
+        assert(engine.enqueueCommand(drm));
+    }
+
+    std::vector<float> buf(48000 * 2, 0.0f);
+    resetRealtimeAllocCount();
+    for (int32_t off = 0; off < 48000; off += 256) {
+        engine.renderInterleavedStereo(buf.data() + off * 2, std::min(256, 48000 - off));
+    }
+    assert(getRealtimeAllocCount() == 0);
+
+    float peak = 0.0f;
+    for (float s : buf) {
+        assert(!std::isnan(s) && !std::isinf(s));
+        peak = std::max(peak, std::abs(s));
+    }
+    assert(peak > 0.05f && peak <= 0.99f);
+    std::printf("[PASS] Real CC0 guitar_v1.gbank (%ld bytes) rendered cleanly: allocs=0 peak=%.4f\n", sz, peak);
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    std::string outWavPath;
+    std::string gbankPath;
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (std::string(argv[i]) == "--out-wav") {
+            outWavPath = argv[i + 1];
+        } else if (std::string(argv[i]) == "--gbank") {
+            gbankPath = argv[i + 1];
+        }
+    }
+
+    testSampleAccurateDrumTiming();
+    testRoundRobinAndExactPitchAndGbank();
+    testThirtySecondZeroAllocPolyphonicAndExport(outWavPath);
+    testRealBundledGbankAssetIfPresent(gbankPath);
+    std::printf("ALL GUITAR ENGINE HOST BENCH TESTS PASSED\n");
+    return 0;
+}

@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.22)
+project(guitar_engine_host_tests LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+set(ENGINE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
+
+add_library(guitar_engine_core STATIC
+    ${ENGINE_ROOT}/src/AudioEngineCore.cpp
+    ${ENGINE_ROOT}/src/DrumSynthBank.cpp
+    ${ENGINE_ROOT}/src/EventScheduler.cpp
+    ${ENGINE_ROOT}/src/MixingBus.cpp
+    ${ENGINE_ROOT}/src/SampleBank.cpp
+    ${ENGINE_ROOT}/src/SampleClock.cpp
+    ${ENGINE_ROOT}/src/WaveguideStringVoice.cpp
+)
+
+target_include_directories(guitar_engine_core PUBLIC ${ENGINE_ROOT}/include)
+target_compile_definitions(guitar_engine_core PUBLIC GUITAR_ENGINE_TEST_ALLOC_GUARD=1)
+target_compile_options(guitar_engine_core PRIVATE -O3 -Wall -Wextra)
+
+add_executable(guitar_engine_bench
+    RealtimeAllocHook.cpp
+    EngineOfflineBenchTest.cpp
+)
+target_link_libraries(guitar_engine_bench PRIVATE guitar_engine_core)
+target_compile_definitions(guitar_engine_bench PRIVATE GUITAR_ENGINE_TEST_ALLOC_GUARD=1)
+target_compile_options(guitar_engine_bench PRIVATE -O3 -Wall -Wextra)
+
+enable_testing()
+add_test(
+    NAME GuitarEngineOfflineSuite
+    COMMAND guitar_engine_bench --out-wav ${CMAKE_CURRENT_BINARY_DIR}/wave1_preview.wav --gbank ${ENGINE_ROOT}/../../assets/samples/guitar_v1.gbank
+)

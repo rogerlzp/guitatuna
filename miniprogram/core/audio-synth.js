@@ -53,30 +53,38 @@ class GuitarAudioSynth {
       }
       this.masterDryBus = finalOut;
 
-      // 共享 Martin Dreadnought 三段木吉他腔体共鸣滤波链
+      // 8 模态 Dreadnought 木吉他腔体共鸣滤波链
       if (typeof ctx.createBiquadFilter === "function") {
-        const airEq = ctx.createBiquadFilter();
-        airEq.type = "peaking";
-        airEq.frequency.value = 98;
-        airEq.Q.value = 2.0;
-        airEq.gain.value = 3.2;
-
-        const woodEq = ctx.createBiquadFilter();
-        woodEq.type = "peaking";
-        woodEq.frequency.value = 218;
-        woodEq.Q.value = 1.7;
-        woodEq.gain.value = 2.6;
-
-        const boxCut = ctx.createBiquadFilter();
-        boxCut.type = "peaking";
-        boxCut.frequency.value = 690;
-        boxCut.Q.value = 1.5;
-        boxCut.gain.value = -2.2;
-
-        airEq.connect(woodEq);
-        woodEq.connect(boxCut);
-        boxCut.connect(finalOut);
-        this.guitarBodyBus = airEq;
+        const modalSpecs = [
+          [98, 2.4, 3.2],
+          [196, 2.2, 2.8],
+          [390, 2.6, 1.4],
+          [515, 2.8, 1.1],
+          [700, 1.6, -2.6],
+          [1380, 2.0, 1.3],
+          [2750, 1.8, 1.6],
+          [4500, 1.4, 1.2],
+        ];
+        const filters = modalSpecs.map(([freq, q, gain]) => {
+          const f = ctx.createBiquadFilter();
+          f.type = "peaking";
+          f.frequency.value = freq;
+          f.Q.value = q;
+          f.gain.value = gain;
+          return f;
+        });
+        for (let i = 0; i < filters.length - 1; i++) {
+          filters[i].connect(filters[i + 1]);
+        }
+        const bodyGain = typeof ctx.createGain === "function" ? ctx.createGain() : null;
+        if (bodyGain) {
+          bodyGain.gain.value = 0.68;
+          filters[filters.length - 1].connect(bodyGain);
+          bodyGain.connect(finalOut);
+        } else {
+          filters[filters.length - 1].connect(finalOut);
+        }
+        this.guitarBodyBus = filters[0];
       } else {
         this.guitarBodyBus = finalOut;
       }
@@ -132,8 +140,106 @@ class GuitarAudioSynth {
     return 1;
   }
 
+  _runFractionalWaveguideMode(fMode, len, sr, beta, lpAlpha, tauSec, rr, isBass, phaseOffset) {
+    const exactPeriod = sr / fMode;
+    const targetDelay = Math.max(2.2, exactPeriod - lpAlpha);
+    const intDelay = Math.max(2, Math.floor(targetDelay - 0.15));
+    const fracDelay = Math.max(0.15, Math.min(1.15, targetDelay - intDelay));
+    const eta = (1.0 - fracDelay) / (1.0 + fracDelay);
+
+    const maxHarm = Math.min(isBass ? 12 : 28, Math.max(1, Math.floor((sr * 0.42) / fMode)));
+    const rollPow = isBass ? 2.15 : 1.62;
+    const softness = isBass ? 0.038 : 0.009;
+
+    const ring = new Float32Array(intDelay);
+    for (let k = 1; k <= maxHarm; k++) {
+      const amp = (Math.sin(k * Math.PI * beta) / Math.pow(k, rollPow)) * Math.exp(-softness * k * k);
+      const disp = 0.11 * k * k + rr * 0.37 + phaseOffset;
+      for (let n = 0; n < intDelay; n++) {
+        ring[n] += amp * Math.sin((2 * Math.PI * k * n) / exactPeriod + disp);
+      }
+    }
+
+    let mean = 0;
+    for (let n = 0; n < intDelay; n++) mean += ring[n];
+    mean /= intDelay;
+    let peak = 1e-5;
+    for (let n = 0; n < intDelay; n++) {
+      ring[n] -= mean;
+      const av = Math.abs(ring[n]);
+      if (av > peak) peak = av;
+    }
+    const norm = 0.9 / peak;
+    for (let n = 0; n < intDelay; n++) ring[n] *= norm;
+
+    const loopDecay = Math.max(0.985, Math.min(0.9997, Math.exp(-1.0 / Math.max(15, tauSec * fMode))));
+    const oneMinusAlpha = 1.0 - lpAlpha;
+    const modeOut = new Float32Array(len);
+
+    let p = 0;
+    let lpPrev = 0;
+    let apX1 = 0;
+    let apY1 = 0;
+    for (let i = 0; i < len; i++) {
+      const delayed = ring[p];
+      modeOut[i] = delayed;
+      const lpOut = oneMinusAlpha * delayed + lpAlpha * lpPrev;
+      lpPrev = delayed;
+      const apOut = eta * lpOut + apX1 - eta * apY1;
+      apX1 = lpOut;
+      apY1 = apOut;
+      ring[p] = loopDecay * apOut;
+      p++;
+      if (p >= intDelay) p = 0;
+    }
+    return modeOut;
+  }
+
+  _buildPickTransient(sr, len, beta, fActual, isBass, rr) {
+    const transLen = Math.min(len, Math.max(64, Math.floor(sr * 0.016)));
+    const burst = new Float32Array(transLen);
+    let seed = (0x51a7f321 + rr * 7919) >>> 0;
+    const burstSamples = Math.min(transLen, Math.max(32, Math.floor(sr * 0.008)));
+    for (let i = 0; i < burstSamples; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const u = (seed / 4294967296.0) * 2.0 - 1.0;
+      burst[i] = u * Math.exp(-i / (sr * 0.0022));
+    }
+    // 2阶带通拨片摩擦瞬态
+    const f0 = isBass ? 950 : 2450;
+    const w0 = (2 * Math.PI * f0) / sr;
+    const alpha = Math.sin(w0) / (2 * 0.9);
+    const cosw = Math.cos(w0);
+    const a0 = 1 + alpha;
+    const b0 = alpha / a0;
+    const b2 = -alpha / a0;
+    const a1 = (-2 * cosw) / a0;
+    const a2 = (1 - alpha) / a0;
+    let z1 = 0;
+    let z2 = 0;
+    for (let i = 0; i < transLen; i++) {
+      const x = burst[i];
+      const y = b0 * x + z1;
+      z1 = -a1 * y + z2;
+      z2 = b2 * x - a2 * y;
+      burst[i] = y;
+    }
+
+    const combDelay = Math.min(Math.floor(transLen / 2), Math.max(1, Math.round((beta * sr) / fActual)));
+    const combGain = isBass ? 0.08 : 0.16;
+    const thumpGain = isBass ? 0.12 : 0.07;
+    const trans = new Float32Array(transLen);
+    for (let i = 0; i < transLen; i++) {
+      const delayed = i >= combDelay ? burst[i - combDelay] : 0;
+      const comb = (burst[i] - 0.82 * delayed) * combGain;
+      const bridgeTap = Math.exp(-i / (sr * 0.006)) * Math.sin((2 * Math.PI * 125 * i) / sr) * thumpGain;
+      trans[i] = comb + bridgeTap;
+    }
+    return trans;
+  }
+
   /**
-   * 合成高纯度混合木吉他 / 指弹贝斯琴弦声
+   * 合成高纯度 v3.2 双极化 + Thiran 分数延迟木吉他 / 指弹贝斯琴弦声
    */
   pluckFrequency(freqHz, delaySec = 0, durationSec = 1.48, gainVal = 0.34, options = {}) {
     const ctx = this.ensureContext();
@@ -141,77 +247,55 @@ class GuitarAudioSynth {
 
     const sr = ctx.sampleRate || 48000;
     const isBass = !!options.isBass;
-    const toneWarmth = options.warmth !== undefined ? options.warmth : (isBass ? 0.38 : 0.23);
+    const exactPitch = !!options.exactPitch;
+    const toneWarmth = options.warmth !== undefined ? options.warmth : (isBass ? 0.38 : 0.24);
     const channelId = options.channelId !== undefined ? options.channelId : 0;
     const panVal = options.pan !== undefined ? options.pan : 0;
 
     // 4 档 Round-Robin 轮循拨弦位置与微音分人性化浮动
-    const rr = (this.rrIndex++) & 3;
+    const rr = exactPitch ? 0 : (this.rrIndex++) & 3;
     const betas = [0.145, 0.178, 0.21, 0.162];
     const detunes = [-0.6, 0.5, -0.3, 0.7];
     const velHuman = [1.0, 0.96, 1.03, 0.98];
 
     const beta = isBass ? 0.24 : betas[rr];
-    const fActual = Math.max(30, Math.min(1900, freqHz)) * Math.pow(2, detunes[rr] / 1200);
+    const centsShift = exactPitch ? 0 : detunes[rr];
+    const fActual = Math.max(30, Math.min(2200, freqHz)) * Math.pow(2, centsShift / 1200);
     const len = Math.max(512, Math.floor(sr * durationSec));
-    const period = Math.max(4, Math.round(sr / fActual));
+
+    const adaptiveAlpha = Math.max(0.06, Math.min(0.34, toneWarmth * Math.pow(180 / fActual, 0.35)));
+    const verticalTau = isBass ? 1.55 : Math.max(1.0, Math.min(1.5, 1.5 - (fActual - 80) / 1100));
+
+    const vertical = this._runFractionalWaveguideMode(fActual, len, sr, beta, adaptiveAlpha, verticalTau, rr, isBass, 0.0);
+    const horizFreq = exactPitch ? fActual : fActual * Math.pow(2, 0.75 / 1200);
+    const horizontal = this._runFractionalWaveguideMode(
+      horizFreq,
+      len,
+      sr,
+      beta,
+      Math.max(0.05, Math.min(0.30, adaptiveAlpha * 0.85)),
+      verticalTau * 1.32,
+      rr,
+      isBass,
+      0.65
+    );
+    const transient = this._buildPickTransient(sr, len, beta, fActual, isBass, rr);
 
     const buffer = ctx.createBuffer(1, len, sr);
     const out = buffer.getChannelData(0);
 
-    // 受限带宽真实拨弦傅里叶谐波初态 + 微色散初相（彻底告别白噪声静电感）
-    const ring = new Float32Array(period);
-    const maxHarm = Math.min(isBass ? 12 : 24, Math.max(1, Math.floor((sr * 0.4) / fActual)));
-    const rollPow = isBass ? 2.15 : 1.68;
-    const softness = isBass ? 0.04 : 0.011;
-
-    for (let k = 1; k <= maxHarm; k++) {
-      const amp = (Math.sin(k * Math.PI * beta) / Math.pow(k, rollPow)) * Math.exp(-softness * k * k);
-      const disp = 0.13 * k * k + rr * 0.37;
-      for (let n = 0; n < period; n++) {
-        ring[n] += amp * Math.sin((2 * Math.PI * k * n) / period + disp);
-      }
-    }
-
-    let mean = 0;
-    for (let n = 0; n < period; n++) mean += ring[n];
-    mean /= period;
-    let peak = 1e-5;
-    for (let n = 0; n < period; n++) {
-      ring[n] -= mean;
-      const av = Math.abs(ring[n]);
-      if (av > peak) peak = av;
-    }
-    const norm = 0.9 / peak;
-    for (let n = 0; n < period; n++) ring[n] *= norm;
-
-    // 频率自适应延音衰减因子：高把位音符同样温润悠长
-    const tauSec = isBass ? 1.55 : Math.max(0.9, Math.min(1.45, 1.45 - (fActual - 80) / 900));
-    const loopDecay = Math.max(0.985, Math.min(0.9996, Math.exp(-1.0 / Math.max(15, tauSec * fActual))));
-    const lpAlpha = Math.max(0.12, Math.min(0.48, toneWarmth));
-    const lpKeep = 1.0 - lpAlpha;
-
     const attSamples = 64;
     const relSamples = Math.min(1200, Math.floor(len / 5));
     const relStart = len - relSamples;
-    const gScale = gainVal * velHuman[rr] * 0.82;
+    const gScale = gainVal * (exactPitch ? 1.0 : velHuman[rr]) * 0.85;
 
-    let p = 0;
     for (let i = 0; i < len; i++) {
-      let transient = 0;
-      if (i < 180) {
-        const woodTap = Math.exp(-i / 50) * Math.sin((2 * Math.PI * 165 * i) / sr) * (isBass ? 0.1 : 0.065);
-        const nail = isBass ? 0 : Math.exp(-i / 28) * Math.sin((2 * Math.PI * 1920 * i) / sr) * 0.032;
-        transient = woodTap + nail;
-      }
       let env = 1.0;
       if (i < attSamples) env = 0.5 * (1 - Math.cos((Math.PI * i) / attSamples));
       else if (i >= relStart) env = 0.5 * (1 + Math.cos((Math.PI * (i - relStart)) / relSamples));
 
-      out[i] = (ring[p] + transient) * gScale * env;
-      const nxt = (p + 1) % period;
-      ring[p] = loopDecay * (lpKeep * ring[p] + lpAlpha * ring[nxt]);
-      p = nxt;
+      const tr = i < transient.length ? transient[i] : 0;
+      out[i] = (0.62 * vertical[i] + 0.38 * horizontal[i] + tr) * gScale * env;
     }
 
     const t0 = ctx.currentTime + Math.max(0, delaySec);

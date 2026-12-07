@@ -1,8 +1,11 @@
 package com.guitatuna.app.core;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 精细化实时扫弦识别、毫秒级起音节奏判定 (Early / Perfect / Late) 与六弦闷弦诊断引擎 v3.0
@@ -205,5 +208,161 @@ public class ChordDetectorEngine {
         List<String> candidateChords, Map<String, double[]> chromaTemplates
     ) {
         return detectChordWithDiagnosis(pcm16, length, sampleRate, candidateChords, chromaTemplates, "", 0, 0.0);
+    }
+
+    /**
+     * 知道谱子的和弦校验结果（仅在目标谱面候选和弦范围内判定，含置信度边际与延迟补偿后节奏偏差）
+     */
+    public static class VerifiedChordResult {
+        public final boolean silent;
+        public final boolean hasOnset;
+        public final String detectedChord;
+        public final boolean targetMatched;
+        public final double confidence;
+        public final double margin;
+        public final String timingTag;
+        public final int calibratedOffsetMs;
+        public final double rms;
+
+        public VerifiedChordResult(
+            boolean silent, boolean hasOnset, String detectedChord, boolean targetMatched,
+            double confidence, double margin, String timingTag, int calibratedOffsetMs, double rms
+        ) {
+            this.silent = silent;
+            this.hasOnset = hasOnset;
+            this.detectedChord = detectedChord;
+            this.targetMatched = targetMatched;
+            this.confidence = confidence;
+            this.margin = margin;
+            this.timingTag = timingTag;
+            this.calibratedOffsetMs = calibratedOffsetMs;
+            this.rms = rms;
+        }
+    }
+
+    public static String evaluateCalibratedTimingTag(int calibratedOffsetMs) {
+        if (Math.abs(calibratedOffsetMs) <= 75) return "PERFECT";
+        return calibratedOffsetMs < 0 ? "EARLY" : "LATE";
+    }
+
+    /**
+     * 瞬态起音检测（用于 10 秒设备输入/输出延迟校准）：
+     * 返回当前帧 RMS；若未达到突增起音条件，调用方可通过 rms > 0.032 且 rms / prevRms >= 2.2 判定。
+     */
+    public static double computeFrameRms(short[] pcm16, int length) {
+        int n = Math.min(1024, length);
+        if (n <= 0) return 0.0;
+        double sq = 0.0;
+        for (int i = 0; i < n; i++) {
+            double v = pcm16[i] / 32768.0;
+            sq += v * v;
+        }
+        return Math.sqrt(sq / n);
+    }
+
+    public static boolean isTransientOnset(short[] pcm16, int length, double prevRms) {
+        double rms = computeFrameRms(pcm16, length);
+        return rms >= 0.032 && (prevRms <= 0.008 || (rms / Math.max(0.006, prevRms)) >= 2.15);
+    }
+
+    /**
+     * 知道谱子的限定范围和弦校验：
+     * - 仅在 allowedChords + targetChord 范围内计算 12 维 Chroma 余弦相似度；
+     * - 结合最高分 bestSim 与次高分差值 margin 输出校准置信度，避免低置信误报；
+     * - 扣除设备往返延迟 calibratedLatencyMs 后计算 PERFECT / EARLY / LATE。
+     */
+    public static VerifiedChordResult verifyTargetChord(
+        short[] pcm16, int length, int sampleRate,
+        List<String> allowedChords, Map<String, double[]> chromaTemplates,
+        String targetChord, int rawBeatOffsetMs, int calibratedLatencyMs, double prevRms
+    ) {
+        int n = Math.min(2048, length);
+        if (n < 512) {
+            return new VerifiedChordResult(true, false, "", false, 0.0, 0.0, "PERFECT", 0, 0.0);
+        }
+
+        float[] samples = new float[n];
+        double sq = 0.0;
+        for (int i = 0; i < n; i++) {
+            float v = pcm16[i] / 32768.0f;
+            samples[i] = v;
+            sq += v * v;
+        }
+        double rms = Math.sqrt(sq / n);
+        if (rms < 0.014) {
+            return new VerifiedChordResult(true, false, "", false, 0.0, 0.0, "PERFECT", 0, rms);
+        }
+
+        boolean hasOnset = prevRms <= 0.006 || (rms / Math.max(0.006, prevRms)) >= 1.35;
+
+        double[] chroma = new double[12];
+        for (int midi = 40; midi <= 75; midi++) {
+            double freq = 440.0 * Math.pow(2.0, (midi - 69.0) / 12.0);
+            double weight = midi < 52 ? 1.25 : 1.0;
+            chroma[midi % 12] += goertzelMag(samples, freq, sampleRate) * weight;
+        }
+
+        double normSq = 0.0;
+        for (double c : chroma) normSq += c * c;
+        double norm = Math.sqrt(normSq);
+        if (norm < 1e-6) {
+            return new VerifiedChordResult(true, false, "", false, 0.0, 0.0, "PERFECT", 0, rms);
+        }
+        for (int i = 0; i < 12; i++) chroma[i] /= norm;
+
+        Set<String> candidateSet = new LinkedHashSet<>();
+        if (allowedChords != null) {
+            for (String ch : allowedChords) {
+                if (ch != null && !ch.isEmpty()) candidateSet.add(ch);
+            }
+        }
+        if (targetChord != null && !targetChord.isEmpty()) {
+            candidateSet.add(targetChord);
+        }
+        if (candidateSet.isEmpty()) {
+            candidateSet.addAll(chromaTemplates.keySet());
+        }
+
+        String bestChord = "";
+        double bestSim = -1.0;
+        double secondSim = -1.0;
+
+        for (String sym : candidateSet) {
+            double[] tpl = chromaTemplates.get(sym);
+            if (tpl == null || tpl.length < 12) continue;
+            double dot = 0.0;
+            for (int c = 0; c < 12; c++) dot += chroma[c] * tpl[c];
+            if (dot > bestSim) {
+                secondSim = bestSim;
+                bestSim = dot;
+                bestChord = sym;
+            } else if (dot > secondSim) {
+                secondSim = dot;
+            }
+        }
+
+        if (bestChord.isEmpty() || bestSim < 0.0) {
+            return new VerifiedChordResult(true, false, "", false, 0.0, 0.0, "PERFECT", 0, rms);
+        }
+
+        double margin = secondSim >= 0.0 ? Math.max(0.0, bestSim - secondSim) : Math.max(0.0, bestSim * 0.25);
+        double conf = Math.min(1.0, Math.max(0.0, 0.72 * bestSim + 0.28 * Math.min(1.0, margin * 3.0)));
+        if (rms < 0.020) conf *= 0.85;
+
+        int calibratedOffset = rawBeatOffsetMs - calibratedLatencyMs;
+        String timingTag = evaluateCalibratedTimingTag(calibratedOffset);
+        boolean matched = targetChord != null && targetChord.equals(bestChord) && conf >= 0.62;
+
+        return new VerifiedChordResult(
+            false,
+            hasOnset,
+            bestChord,
+            matched,
+            Math.round(conf * 1000.0) / 1000.0,
+            Math.round(margin * 1000.0) / 1000.0,
+            timingTag,
+            calibratedOffset,
+            rms
+        );
     }
 }

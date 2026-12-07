@@ -1,14 +1,17 @@
 package com.guitatuna.app
 
+import com.guitatuna.app.core.AcousticGuitarSynthesizer
 import com.guitatuna.app.core.AndroidGuitarAudioEngine
 import com.guitatuna.app.core.ChordDetectorEngine
 import com.guitatuna.app.core.PitchDspEngine
 import com.guitatuna.app.core.ScoreTheoryEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -110,6 +113,196 @@ class DspAndTheoryUnitTest {
             assertTrue("Limiter must stay within [-0.99, +0.99]", kotlin.math.abs(cur) <= 0.99f)
             prev = cur
             x += 0.01f
+        }
+    }
+
+    private fun resample48kTo22050(pcm48k: FloatArray, startSec: Double, endSec: Double): ShortArray {
+        val srIn = 48000
+        val srOut = 22050
+        val startIn = (startSec * srIn).toInt()
+        val endIn = (endSec * srIn).toInt().coerceAtMost(pcm48k.size - 2)
+        val outLen = ((endSec - startSec) * srOut).toInt()
+        val ratio = srIn.toDouble() / srOut
+        return ShortArray(outLen) { i ->
+            val pos = startIn + i * ratio
+            val idx = pos.toInt().coerceIn(startIn, endIn)
+            val frac = (pos - idx).toFloat()
+            val sample = pcm48k[idx] * (1f - frac) + pcm48k[idx + 1] * frac
+            (sample * 32000f).roundToInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    @Test
+    fun testReferencePluckPitchAccuracyAcrossFretboard() {
+        data class NoteSpec(val strNum: Int, val note: String, val midi: Int, val hz: Double)
+        val testNotes = listOf(
+            NoteSpec(6, "E2", 40, 82.41),
+            NoteSpec(5, "A2", 45, 110.00),
+            NoteSpec(4, "D3", 50, 146.83),
+            NoteSpec(3, "G3", 55, 196.00),
+            NoteSpec(2, "B3", 59, 246.94),
+            NoteSpec(1, "E4", 64, 329.63),
+            NoteSpec(1, "E5", 76, 659.25)
+        )
+        val targets = testNotes.map { spec ->
+            PitchDspEngine.TargetString(spec.strNum, spec.note, spec.note.filter { !it.isDigit() }, spec.midi, spec.hz)
+        }
+
+        for (spec in testNotes) {
+            val synthesized = AcousticGuitarSynthesizer.synthesizeString(
+                freqHz = spec.hz,
+                durationSec = 0.65,
+                gain = 0.85,
+                toneWarmth = 0.22,
+                isBass = false,
+                exactPitch = true,
+                sampleRate = 48000
+            )
+            assertTrue("Output for ${spec.note} must have no NaN or clipping", synthesized.all { !it.isNaN() && abs(it) <= 1.2f })
+
+            val steady22k = resample48kTo22050(synthesized, 0.06, 0.36)
+            val engine = PitchDspEngine(22050, 2048, 512)
+            val singleTarget = listOf(
+                PitchDspEngine.TargetString(spec.strNum, spec.note, spec.note.filter { !it.isDigit() }, spec.midi, spec.hz)
+            )
+            val res = engine.pushPcm16(steady22k, steady22k.size, singleTarget, null)
+            assertFalse("Pitch detector should detect ${spec.note} (${spec.hz} Hz)", res.silent)
+            val centsErr = abs(res.cents)
+            assertTrue(
+                "Pitch error for ${spec.note} (${spec.hz} Hz) was $centsErr cents (detected ${res.hz} Hz), expected < 1.5 cents",
+                centsErr < 1.5
+            )
+        }
+        assertEquals(7, targets.size)
+    }
+
+    @Test
+    fun testSampleZoneBankHermitePitchShift() {
+        AcousticGuitarSynthesizer.SampleZoneBank.clear()
+        try {
+            val sr = 48000
+            val a4 = FloatArray(sr) { i -> sin(2.0 * PI * 440.0 * i / sr).toFloat() * 0.8f }
+            AcousticGuitarSynthesizer.SampleZoneBank.registerSampleZone(69, a4, sr)
+
+            val shifted = AcousticGuitarSynthesizer.SampleZoneBank.renderFromSampleBank(
+                targetMidi = 70.0, // A#4 = 466.1638 Hz
+                durationSec = 0.45,
+                gain = 0.8,
+                outputSampleRate = sr
+            )
+            assertNotNull(shifted)
+            val buf = shifted!!
+            assertTrue(buf.all { !it.isNaN() && abs(it) <= 1.0f })
+
+            val pcm22k = resample48kTo22050(buf, 0.05, 0.35)
+            val engine = PitchDspEngine(22050, 2048, 512)
+            val res = engine.pushPcm16(
+                pcm22k,
+                pcm22k.size,
+                listOf(PitchDspEngine.TargetString(1, "A#4", "A#", 70, 466.1638)),
+                null
+            )
+            assertFalse(res.silent)
+            assertTrue("Shifted sample cents error ${abs(res.cents)} should be < 2.0", abs(res.cents) < 2.0)
+        } finally {
+            AcousticGuitarSynthesizer.SampleZoneBank.clear()
+        }
+    }
+
+    @Test
+    fun testSampleAccurateMetronomeZeroDrift() {
+        val sr = 48000
+        val clock = AndroidGuitarAudioEngine.SampleAccurateMetronomeClock(sr)
+        clock.start(120, 4)
+
+        val beatIndices = ArrayList<Int>()
+        val beatNumbers = ArrayList<Int>()
+        for (s in 0 until (sr * 60)) {
+            val b = clock.advanceSample()
+            if (b > 0) {
+                beatIndices.add(s)
+                beatNumbers.add(b)
+            }
+        }
+        assertEquals(120, beatIndices.size)
+        assertEquals(1, beatNumbers[0])
+        assertEquals(2, beatNumbers[1])
+        assertEquals(3, beatNumbers[2])
+        assertEquals(4, beatNumbers[3])
+        assertEquals(1, beatNumbers[4])
+
+        for (i in 1 until beatIndices.size) {
+            val errSamples = abs((beatIndices[i] - beatIndices[i - 1]) - 24000)
+            assertTrue("Single beat error $errSamples samples must be < 3", errSamples <= 2)
+        }
+        val expectedLast = 119 * 24000
+        val totalDriftMs = abs(beatIndices.last() - expectedLast) * 1000.0 / sr
+        assertTrue("Cumulative 60s drift $totalDriftMs ms must be < 0.1 ms", totalDriftMs < 0.1)
+
+        // 非整数周期 137 BPM 检验
+        clock.start(137, 3)
+        val nonIntBeats = ArrayList<Int>()
+        for (s in 0 until (sr * 10)) {
+            if (clock.advanceSample() > 0) nonIntBeats.add(s)
+        }
+        val expectedPeriod = sr * 60.0 / 137.0
+        for (i in nonIntBeats.indices) {
+            val errMs = abs(nonIntBeats[i] - i * expectedPeriod) * 1000.0 / sr
+            assertTrue("Non-integer BPM beat $i drift $errMs ms must be < 0.05 ms", errMs < 0.05)
+        }
+    }
+
+    @Test
+    fun testWavSampleParserLoadsPcm16Mono() {
+        val sr = 48000
+        val numSamples = 2400
+        val dataSize = numSamples * 2
+        val wav = ByteArray(44 + dataSize)
+        fun putAscii(off: Int, s: String) {
+            for (i in s.indices) wav[off + i] = s[i].code.toByte()
+        }
+        fun putLeInt(off: Int, v: Int) {
+            wav[off] = (v and 0xFF).toByte()
+            wav[off + 1] = ((v ushr 8) and 0xFF).toByte()
+            wav[off + 2] = ((v ushr 16) and 0xFF).toByte()
+            wav[off + 3] = ((v ushr 24) and 0xFF).toByte()
+        }
+        fun putLeShort(off: Int, v: Int) {
+            wav[off] = (v and 0xFF).toByte()
+            wav[off + 1] = ((v ushr 8) and 0xFF).toByte()
+        }
+
+        putAscii(0, "RIFF")
+        putLeInt(4, 36 + dataSize)
+        putAscii(8, "WAVE")
+        putAscii(12, "fmt ")
+        putLeInt(16, 16)
+        putLeShort(20, 1) // PCM
+        putLeShort(22, 1) // Mono
+        putLeInt(24, sr)
+        putLeInt(28, sr * 2)
+        putLeShort(32, 2)
+        putLeShort(34, 16)
+        putAscii(36, "data")
+        putLeInt(40, dataSize)
+
+        for (i in 0 until numSamples) {
+            val s = (sin(2.0 * PI * 440.0 * i / sr) * 20000.0).roundToInt().toShort()
+            putLeShort(44 + i * 2, s.toInt())
+        }
+
+        val parsed = AcousticGuitarSynthesizer.WavSampleParser.parsePcm16MonoWav(wav)
+        assertNotNull(parsed)
+        val (pcm, parsedSr) = parsed!!
+        assertEquals(sr, parsedSr)
+        assertEquals(numSamples, pcm.size)
+
+        AcousticGuitarSynthesizer.SampleZoneBank.clear()
+        try {
+            AcousticGuitarSynthesizer.SampleZoneBank.registerSampleZone(69, pcm, parsedSr)
+            assertEquals(1, AcousticGuitarSynthesizer.SampleZoneBank.zoneCount())
+        } finally {
+            AcousticGuitarSynthesizer.SampleZoneBank.clear()
         }
     }
 }

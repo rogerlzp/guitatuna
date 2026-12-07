@@ -59,10 +59,17 @@ data class TabEvent(
 
 data class TabMeasure(val events: List<TabEvent>)
 
-data class LeadStemEvent(val ms: Long, val midis: List<Int>)
-data class GuitarStemEvent(val ms: Long, val midis: List<Int>, val chord: String)
-data class BassStemEvent(val ms: Long, val midi: Int)
-data class DrumStemEvent(val ms: Long, val type: String)
+data class LeadStemEvent(val ms: Long, val midis: List<Int>, val velocity: Double = 0.92)
+data class GuitarStemEvent(
+    val ms: Long,
+    val midis: List<Int>,
+    val chord: String,
+    val upstroke: Boolean = false,
+    val isChuck: Boolean = false,
+    val velocity: Double = 0.92
+)
+data class BassStemEvent(val ms: Long, val midi: Int, val velocity: Double = 0.92)
+data class DrumStemEvent(val ms: Long, val type: String, val velocity: Double = 0.90)
 
 data class SongStems(
     val lead: List<LeadStemEvent>,
@@ -352,19 +359,38 @@ object CatalogRepository {
             val stems = SongStems(
                 lead = (0 until leadArr.length()).map { k ->
                     val lo = leadArr.getJSONObject(k)
-                    LeadStemEvent(lo.optLong("ms", 0L), jsonIntList(lo.optJSONArray("midis")))
+                    LeadStemEvent(
+                        ms = lo.optLong("ms", 0L),
+                        midis = jsonIntList(lo.optJSONArray("midis")),
+                        velocity = lo.optDouble("velocity", 0.92).coerceIn(0.2, 1.0)
+                    )
                 },
                 guitar = (0 until guitarArr.length()).map { k ->
                     val go = guitarArr.getJSONObject(k)
-                    GuitarStemEvent(go.optLong("ms", 0L), jsonIntList(go.optJSONArray("midis")), go.optString("chord", "C"))
+                    GuitarStemEvent(
+                        ms = go.optLong("ms", 0L),
+                        midis = jsonIntList(go.optJSONArray("midis")),
+                        chord = go.optString("chord", "C"),
+                        upstroke = go.optBoolean("upstroke", false),
+                        isChuck = go.optBoolean("is_chuck", false),
+                        velocity = go.optDouble("velocity", 0.92).coerceIn(0.2, 1.0)
+                    )
                 },
                 bass = (0 until bassArr.length()).map { k ->
                     val bo = bassArr.getJSONObject(k)
-                    BassStemEvent(bo.optLong("ms", 0L), bo.optInt("midi", 40))
+                    BassStemEvent(
+                        ms = bo.optLong("ms", 0L),
+                        midi = bo.optInt("midi", 40),
+                        velocity = bo.optDouble("velocity", 0.92).coerceIn(0.2, 1.0)
+                    )
                 },
                 drums = (0 until drumsArr.length()).map { k ->
                     val dro = drumsArr.getJSONObject(k)
-                    DrumStemEvent(dro.optLong("ms", 0L), dro.optString("type", "hihat"))
+                    DrumStemEvent(
+                        ms = dro.optLong("ms", 0L),
+                        type = dro.optString("type", "hihat"),
+                        velocity = dro.optDouble("velocity", 0.90).coerceIn(0.2, 1.0)
+                    )
                 }
             )
 

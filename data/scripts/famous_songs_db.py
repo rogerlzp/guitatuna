@@ -480,28 +480,56 @@ FAMOUS_SONGS_SPECS = [
     (
         "pd_songbie", "送别 (长亭外古道边)", "J.P. Ordway 曲 / 李叔同 词 (1915)", "经典金曲", "guitar", "guitar_standard",
         "C", "C", 0, 76, "4/4", 1, ["零基础首推", "公版完整词谱", "免大横按"],
-        "C 调零横按入门圣曲，第一天拿琴即可完整弹唱全曲",
+        "C 调零横按入门圣曲，主歌分解、副歌轻扫，第一天拿琴即可完整弹唱",
         [
-            ("主歌公版原词", [("C", "G", "长亭外 古道边"), ("Fmaj7", "C", "芳草碧连天"), ("G", "Am", "晚风拂柳笛声残"), ("G", "C", "夕阳山外山")]),
-            ("副歌公版原词", [("C", "Fmaj7", "天之涯 地之角"), ("Am", "Em", "知交半零落"), ("C", "Fmaj7", "一瓢浊酒尽余欢"), ("G", "C", "今宵别梦寒")]),
+            ("主歌公版原词", [
+                ("C", None, "长亭外"), ("G", None, "古道边"),
+                ("Fmaj7", None, "芳草"), ("C", None, "碧连天"),
+                ("G", None, "晚风拂柳"), ("Am", None, "笛声残"),
+                ("G", None, "夕阳"), ("C", None, "山外山"),
+            ]),
+            ("副歌公版原词", [
+                ("C", None, "天之涯"), ("Fmaj7", None, "地之角"),
+                ("Am", None, "知交"), ("Em", None, "半零落"),
+                ("C", None, "一瓢浊酒"), ("Fmaj7", None, "尽余欢"),
+                ("G", None, "今宵"), ("C", None, "别梦寒"),
+            ]),
         ],
         [(2, 1), (1, 0), (1, 3), (5, 3), (4, 3), (2, 1), (6, 3), (5, 3)], True
     ),
     (
         "pd_molihua", "茉莉花 Jasmine Flower", "中国江南传统民歌 (公版)", "经典金曲", "guitar", "guitar_standard",
         "C", "C", 0, 82, "4/4", 1, ["东方名曲", "公版完整词谱", "五声音阶"],
-        "享誉全球的东方五声音阶代表作，弹唱与单音指弹俱佳",
+        "享誉全球的东方五声音阶代表作，主歌指弹分解 + 副歌轻柔扫弦",
         [
-            ("主歌公版原词", [("C", "Am", "好一朵美丽的茉莉花"), ("Dm", "G", "芬芳美丽满枝桠"), ("Em", "Am", "又香又白人人夸"), ("Dm", "G", "让我来将你摘下"), ("Am", "C", "茉莉花呀茉莉花")]),
+            ("主歌公版原词 A", [
+                ("C", None, "好一朵"), ("Am", None, "美丽的茉莉花"),
+                ("Dm", None, "芬芳美丽"), ("G", None, "满枝桠"),
+                ("Em", None, "又香又白"), ("Am", None, "人人夸"),
+            ]),
+            ("副歌公版原词 B", [
+                ("Dm", None, "让我来"), ("G", None, "将你摘下"),
+                ("C", None, "送给那"), ("Am", None, "爱花的人儿"),
+                ("Dm", "G", "茉莉花呀"), ("C", None, "茉莉花"),
+            ]),
         ],
         [(1, 0), (1, 0), (1, 3), (1, 5), (1, 8), (1, 5), (1, 3), (2, 1)], True
     ),
     (
         "pd_kangdingqingge", "康定情歌", "四川传统民歌 (公版)", "经典金曲", "guitar", "guitar_standard",
         "C", "C", 0, 96, "4/4", 1, ["欢快民歌", "公版完整词谱", "仅3个和弦"],
-        "仅用 Am - Dm - Em 三个开放小调和弦即可欢快弹唱！",
+        "仅用 Am - Dm - Em 三个开放小调和弦，加入民谣切音律动欢快弹唱！",
         [
-            ("公版传统民歌段", [("Am", "Dm", "跑马溜溜的山上 一朵溜溜的云哟"), ("Am", "Em", "端端溜溜的照在 康定溜溜的城哟"), ("Am", "Dm", "月亮弯弯 康定溜溜的城哟"), ("Em", "Am", "李家溜溜的大姐 人才溜溜的好哟")]),
+            ("主歌公版原词", [
+                ("Am", None, "跑马溜溜的山上"), ("Dm", None, "一朵溜溜的云哟"),
+                ("Am", None, "端端溜溜的照在"), ("Em", None, "康定溜溜的城哟"),
+                ("Am", None, "月亮弯弯"), ("Dm", None, "康定溜溜的城哟"),
+            ]),
+            ("副歌欢快齐唱", [
+                ("Em", None, "李家溜溜的大姐"), ("Am", None, "人才溜溜的好哟"),
+                ("Am", None, "张家溜溜的大哥"), ("Dm", None, "看上溜溜的她哟"),
+                ("Em", None, "月亮弯弯"), ("Am", None, "看上溜溜的她哟"),
+            ]),
         ],
         [(3, 2), (2, 1), (1, 0), (2, 3), (2, 1), (3, 2), (4, 2), (5, 0)], True
     ),
@@ -512,14 +540,23 @@ FAMOUS_SONGS_SPECS = [
         [
             ("主歌欢快扫弦", [("Am", "G", "太阳下山明早依旧爬上来 花儿谢了明年还是一样的开"), ("Dm", "Am", "美丽小鸟一去无影踪 我的青春小鸟一样不回来"), ("G", "Am", "别的那呀哟 别的那呀哟"), ("E7", "Am", "我的青春小鸟一样不回来")]),
         ],
-        [(5, 0), (3, 2), (2, 1), (1, 0), (6, 3), (2, 3), (4, 0), (6, 0)], True
+        [(5, 0), (3, 2), (2, 1), (1, 0), (6, 3), (2, 3), (4, 0), (6, 0)], False
     ),
     (
         "pd_honghegu", "红河谷 Red River Valley", "北美传统民谣 (1896 公版)", "经典金曲", "guitar", "guitar_standard",
-        "G", "G", 0, 84, "4/4", 1, ["世界民谣", "G调入门", "公版完整词谱"],
+        "G", "G", 0, 84, "4/4", 1, ["世界民谣", "G调入门", "公版原词"],
         "G - C - D7 三个和弦轻松掌握纯正北美乡村民谣风味",
         [
-            ("公版经典段", [("G", "C", "人们说你就要离开村庄 我们将怀念你的微笑"), ("G", "D7", "你的眼睛比太阳更明亮 照耀在我们的心上"), ("G", "C", "走过来坐在我的身旁 不要离别的这样匆忙"), ("D7", "G", "要记住红河谷你的故乡")]),
+            ("Public Domain Verse", [
+                ("G", None, "From this valley"), ("C", None, "they say you are going"),
+                ("G", None, "We will miss your"), ("D7", None, "bright eyes and sweet smile"),
+                ("G", None, "For they say you are"), ("C", None, "taking the sunshine"),
+            ]),
+            ("Public Domain Chorus", [
+                ("D7", None, "That has brightened"), ("G", None, "our pathway a while"),
+                ("G", None, "Come and sit by my"), ("C", None, "side if you love me"),
+                ("D7", None, "Do not hasten to"), ("G", None, "bid me adieu"),
+            ]),
         ],
         [(4, 0), (3, 0), (2, 0), (2, 1), (2, 0), (3, 2), (4, 0), (6, 3)], True
     ),
@@ -705,20 +742,39 @@ FAMOUS_SONGS_SPECS = [
         [(6, 0), (5, 2), (4, 2), (5, 3), (4, 2), (6, 3), (5, 2), (6, 2)], False
     ),
     (
-        "pd_house_rising_sun", "House of the Rising Sun (日升之屋)", "美国传统民谣 / The Animals", "欧美经典", "guitar", "guitar_standard",
+        "pd_house_rising_sun", "House of the Rising Sun (日升之屋)", "美国传统民谣 (公版)", "欧美经典", "guitar", "guitar_standard",
         "Am", "Am", 0, 78, "6/8", 2, ["拨片扫琶音神曲", "公版传统民谣", "Am经典"],
         "练习拨片顺扫下行 + 逆挑上行 6/8 拍分解和弦的世界第一经典教材！",
         [
-            ("公版传统六小节进行", [("Am", "C", "There is a house in New Orleans"), ("D", "Fmaj7", "经典 Am-C-D-F 跨调借用大三和弦"), ("Am", "E7", "五级属七强烈布鲁斯张力"), ("Am", "E7", "回落主音")]),
+            ("公版传统分解段 A", [
+                ("Am", None, "There is a house"), ("C", None, "in New Orleans"),
+                ("D", None, "They call the"), ("Fmaj7", None, "Rising Sun"),
+                ("Am", None, "And it's been the ruin"), ("E7", None, "of many a poor boy"),
+            ]),
+            ("公版传统扫弦段 B", [
+                ("Am", None, "And God I know"), ("E7", None, "I'm one"),
+                ("Am", None, "My mother was"), ("C", None, "a tailor"),
+                ("D", None, "She sewed my"), ("Fmaj7", None, "new blue jeans"),
+                ("Am", "E7", "Way down in"), ("Am", None, "New Orleans"),
+            ]),
         ],
         [(5, 0), (4, 2), (3, 2), (2, 1), (5, 3), (4, 0), (3, 2), (4, 3)], True
     ),
     (
-        "pd_bella_ciao", "Bella Ciao (啊朋友再见 / 纸钞屋)", "意大利传统民歌 (公版)", "欧美经典", "guitar", "guitar_standard",
-        "Am", "Am", 0, 126, "4/4", 1, ["热血手风琴风", "公版完整词谱", "仅3个和弦"],
+        "pd_bella_ciao", "Bella Ciao (意大利传统民歌)", "意大利传统民歌 (公版)", "欧美经典", "guitar", "guitar_standard",
+        "Am", "Am", 0, 126, "4/4", 1, ["交替低音", "公版原词", "仅3个和弦"],
         "仅需 Am - Dm - E7 三个和弦，欢快激昂的交替低音节奏！",
         [
-            ("公版经典段", [("Am", "Am", "那一天早晨从梦中醒来 啊朋友再见吧再见吧再见吧"), ("Dm", "Am", "一天早晨从梦中醒来 侵略者闯进我家乡"), ("E7", "Am", "啊游击队呀快带我走吧 我实在不能再忍受")]),
+            ("Public Domain Verse A", [
+                ("Am", None, "Una mattina"), ("Am", None, "mi son svegliato"),
+                ("Am", None, "O bella ciao"), ("Dm", None, "bella ciao"),
+                ("Am", None, "bella ciao ciao ciao"), ("E7", "Am", "e ho trovato l'invasor"),
+            ]),
+            ("Public Domain Chorus B", [
+                ("Am", None, "O partigiano"), ("Am", None, "portami via"),
+                ("Dm", None, "O bella ciao"), ("Am", None, "bella ciao"),
+                ("E7", None, "che mi sento"), ("Am", None, "di morir"),
+            ]),
         ],
         [(3, 2), (2, 1), (2, 0), (2, 1), (5, 0), (2, 1), (1, 0), (5, 0)], True
     ),
@@ -762,11 +818,20 @@ FAMOUS_SONGS_SPECS = [
         [(4, 2), (3, 0), (3, 2), (3, 2), (3, 2), (2, 0), (2, 1), (2, 1)], False
     ),
     (
-        "pd_korobeiniki_tetris", "俄罗斯方块主题曲 (Korobeiniki)", "19世纪俄罗斯传统民歌 (公版)", "动漫影视", "guitar", "guitar_standard",
-        "Am", "Am", 0, 132, "4/4", 2, ["游戏童年回忆", "公版名曲", "单音速度练习"],
-        "锻炼左手按弦速度与拨片交替拨弦（Alternate Picking）的超趣味公版神曲！",
+        "pd_korobeiniki_tetris", "Korobeiniki (货郎歌 · 俄罗斯传统民歌)", "19世纪俄罗斯传统民歌 (公版)", "欧美经典", "guitar", "guitar_standard",
+        "Am", "Am", 0, 132, "4/4", 2, ["单音速度练习", "公版名曲", "交替拨弦"],
+        "锻炼左手按弦速度与拨片交替拨弦（Alternate Picking）的传统民间舞曲！",
         [
-            ("经典游戏加速主题", [("E7", "Am", "一弦二弦高速交替单音旋律"), ("Dm", "Am", "节奏精准颗粒感十足"), ("E7", "Am", "越弹越上瘾的机能训练曲")]),
+            ("传统民歌主旋律 A", [
+                ("E7", None, "一弦二弦交替拨弦起步"), ("Am", None, "回落 Am 根音"),
+                ("Dm", None, "四级小调色彩过渡"), ("Am", None, "稳定十六分音符脉冲"),
+                ("E7", None, "五级属七推进"), ("Am", None, "干净利落收拍"),
+            ]),
+            ("舞曲加速展开 B", [
+                ("Dm", None, "下扫切分舞曲重音"), ("Am", None, "交替低音配合"),
+                ("G", None, "关系大调短暂提亮"), ("C", None, "明快三拍呼应"),
+                ("E7", None, "张力拉满回旋"), ("Am", None, "热烈结束全段"),
+            ]),
         ],
         [(1, 0), (2, 0), (2, 1), (2, 3), (2, 1), (2, 0), (3, 2), (5, 0)], True
     ),
@@ -793,9 +858,20 @@ FAMOUS_SONGS_SPECS = [
     (
         "pd_canon_full", "卡农 Canon in D (帕赫贝尔公版原曲)", "Johann Pachelbel (1680)", "古典指弹", "guitar", "guitar_standard",
         "D", "C", 2, 72, "4/4", 2, ["和声万曲之母", "公版殿堂", "指弹必练"],
-        "变调夹 2 品 C 调编配，完整涵盖低音圣咏、八分分解与十六分华彩乐段",
+        "变调夹 2 品 C 调编配，完整涵盖低音圣咏、八分分解与华彩扫弦乐段",
         [
-            ("主题和声分解", [("C", "G", "1-5 庄重低音对话"), ("Am", "Em", "6m-3m 温柔呼应"), ("Fmaj7", "C", "4-1 宁静回归"), ("Dm", "G", "2m-5 华彩推进")]),
+            ("低音圣咏与八分分解 A", [
+                ("C", None, "一级主和弦庄重起音"), ("G", None, "五级低音平稳下行"),
+                ("Am", None, "六级小调温柔承接"), ("Em", None, "三级小调织体呼应"),
+                ("Fmaj7", None, "四级大七温暖展开"), ("C", None, "回归主和弦"),
+                ("Fmaj7", None, "二级准备色彩"), ("G", None, "五级属音推向下一轮"),
+            ]),
+            ("华彩递进乐段 B", [
+                ("C", None, "高音旋律声部明显突出"), ("G", None, "清晰粒粒分明的八分音符"),
+                ("Am", None, "情绪层层拔高"), ("Em", None, "连贯低音线条"),
+                ("Fmaj7", None, "饱满温暖共鸣"), ("C", None, "平稳过渡"),
+                ("Dm", "G", "二五连接推至顶点"), ("C", None, "悠长琶音定格"),
+            ]),
         ],
         [(1, 0), (2, 1), (3, 0), (4, 2), (6, 3), (2, 3), (5, 0), (2, 1)], True
     ),
@@ -804,7 +880,16 @@ FAMOUS_SONGS_SPECS = [
         "Em", "Em", 0, 84, "3/4", 3, ["古典吉他圣经", "三连音指弹", "公版名曲"],
         "右手 p-i-m-a 反向轮扫三连音必修经典，一弦 7-5-3-2-0 旋律如泣如诉",
         [
-            ("Em小调经典段", [("Em", "Em", "一弦 7 品高音开启西班牙浪漫夜曲"), ("Am", "B7", "四级柔情与五级属七强烈对比"), ("Em", "Em", "归于静谧")]),
+            ("Em小调浪漫主题 A", [
+                ("Em", None, "一弦7品高音三连音倾诉"), ("Em", None, "7-5-3品细腻级进"),
+                ("Em", None, "3-2-0空弦自然延音"), ("Am", None, "四级小调深情叹息"),
+                ("B7", None, "五级属七强烈浪漫张力"), ("Em", None, "轻柔落回 Em 主音"),
+            ]),
+            ("高潮展开段 B", [
+                ("Em", None, "7-8-10品上行情绪推进"), ("B7", None, "九品横按张力"),
+                ("Em", None, "高音旋律如歌唱般延展"), ("Am", None, "温柔回眸"),
+                ("B7", None, "属七挂留呼吸"), ("Em", None, "泛音般静谧收束"),
+            ]),
         ],
         [(1, 7), (2, 0), (3, 0), (1, 5), (1, 3), (1, 2), (1, 0), (6, 0)], True
     ),
@@ -813,7 +898,18 @@ FAMOUS_SONGS_SPECS = [
         "Am", "Am", 0, 90, "3/4", 2, ["中世纪古风", "公版完整词谱", "三拍子"],
         "流传四百年的英伦唯美民谣，Am - G - C - E7 纯开放和弦指弹弹唱双修",
         [
-            ("公版传统英文原词", [("Am", "C", "Alas my love you do me wrong"), ("G", "E7", "To cast me off discourteously"), ("C", "G", "Greensleeves was all my joy"), ("E7", "Am", "And who but my lady Greensleeves")]),
+            ("公版传统英文原词 Verse", [
+                ("Am", None, "Alas my love"), ("C", None, "you do me wrong"),
+                ("G", None, "To cast me off"), ("E7", None, "discourteously"),
+                ("Am", None, "For I have loved"), ("G", None, "you well and long"),
+                ("E7", None, "Delighting in"), ("Am", None, "your company"),
+            ]),
+            ("公版传统英文原词 Chorus", [
+                ("C", None, "Greensleeves was"), ("G", None, "all my joy"),
+                ("Am", None, "Greensleeves was"), ("E7", None, "my delight"),
+                ("C", None, "Greensleeves was my"), ("G", None, "heart of gold"),
+                ("E7", None, "And who but my lady"), ("Am", None, "Greensleeves"),
+            ]),
         ],
         [(3, 2), (2, 1), (2, 3), (1, 0), (1, 1), (1, 0), (2, 3), (3, 2)], True
     ),
@@ -822,7 +918,16 @@ FAMOUS_SONGS_SPECS = [
         "Bm", "Am", 2, 86, "3/4", 2, ["多利安调式", "变调夹2品", "公版名曲"],
         "变调夹 2 品 Am 多利安调式（Am 与 D 大三和弦碰撞出神秘中古色彩）",
         [
-            ("公版英文原词", [("Am", "G", "Are you going to Scarborough Fair"), ("C", "D", "Parsley sage rosemary and thyme"), ("C", "G", "Remember me to one who lives there"), ("G", "Am", "She once was a true love of mine")]),
+            ("公版英文原词 Verse A", [
+                ("Am", None, "Are you going to"), ("G", None, "Scarborough Fair"),
+                ("Am", None, "Parsley sage"), ("D", None, "rosemary and thyme"),
+                ("Am", None, "Remember me to"), ("C", None, "one who lives there"),
+            ]),
+            ("公版英文原词 Verse B", [
+                ("G", None, "She once was a"), ("Am", None, "true love of mine"),
+                ("Am", None, "Tell her to make me"), ("C", None, "a cambric shirt"),
+                ("G", None, "Without any seams"), ("Am", None, "or needlework"),
+            ]),
         ],
         [(5, 0), (3, 2), (1, 0), (1, 5), (2, 1), (4, 0), (2, 3), (5, 0)], True
     ),
@@ -831,7 +936,16 @@ FAMOUS_SONGS_SPECS = [
         "D", "C", 0, 100, "4/4", 1, ["仅需2-3和弦", "单音第一课", "公版古典"],
         "零基础学单音旋律与 C-G 和弦配合的最佳第一课",
         [
-            ("第一乐段", [("C", "G", "一弦二弦清晰单音配低音根音"), ("C", "G", "庄重明快"), ("Am", "G", "转调小插部"), ("G", "C", "辉煌回归主调")]),
+            ("第一主题呈示 A", [
+                ("C", None, "一弦空弦明亮起步"), ("G", None, "二弦三弦呼应低音"),
+                ("C", None, "清晰颗粒感拨弦"), ("G", None, "半终止庄重收停"),
+                ("C", None, "再现主题旋律"), ("G", "C", "温暖落地主音"),
+            ]),
+            ("中段推进与再现 B", [
+                ("G", None, "五级属和弦蓄力推进"), ("C", None, "明快呼应"),
+                ("Am", None, "转调小插部过渡"), ("G", None, "推回高潮"),
+                ("C", None, "全弦齐鸣再现欢乐主题"), ("G", "C", "辉煌稳健收尾"),
+            ]),
         ],
         [(1, 0), (1, 0), (1, 1), (1, 3), (1, 3), (1, 1), (1, 0), (2, 3)], True
     ),
@@ -840,7 +954,16 @@ FAMOUS_SONGS_SPECS = [
         "Am", "Am", 0, 76, "3/4", 2, ["半音阶灵动", "公版古典名曲"],
         "一弦空弦与二弦 4 品交替半音动机移植到木吉他上别具清脆古典魅力",
         [
-            ("经典回旋主题", [("Am", "E7", "e-d#-e-d#-e 标志性半音回旋进入"), ("Am", "C", "转入温暖大调片段"), ("G", "Am", "优雅收束")]),
+            ("经典回旋主题 A", [
+                ("Am", None, "e-d#-e-d#-e 标志性半音回旋"), ("E7", None, "五级属七温柔承接"),
+                ("Am", None, "三连拍子轻盈流淌"), ("E7", None, "再次呼应回旋动机"),
+                ("Am", None, "干净换把控制杂音"), ("Am", None, "轻声落回主音"),
+            ]),
+            ("明朗大调插部 B", [
+                ("C", None, "关系大调温柔点亮画面"), ("G", None, "三拍华尔兹轻摆"),
+                ("Am", None, "回归小调深邃叙事"), ("E7", None, "半音阶回旋准备"),
+                ("Am", "E7", "优雅衔接"), ("Am", None, "清澈尾音定格"),
+            ]),
         ],
         [(1, 0), (2, 4), (1, 0), (2, 4), (1, 0), (2, 0), (2, 3), (2, 1)], True
     ),
@@ -849,7 +972,16 @@ FAMOUS_SONGS_SPECS = [
         "Em", "Em", 0, 112, "4/4", 3, ["巴赫鲁特琴名作", "复调对位神曲"],
         "保罗·麦卡特尼与无数摇滚大师挚爱的巴洛克二声部对位指弹名曲",
         [
-            ("巴洛克复调主题", [("Em", "B7", "高音声部与拇指独立低音线反向对位行进"), ("G", "D", "关系大调明朗跳跃"), ("Am", "Em", "严密逻辑美感")]),
+            ("巴洛克复调呈示 A", [
+                ("Em", None, "高音声部与拇指低音反向对位"), ("B7", None, "五级属七严谨交错"),
+                ("Em", None, "低音线条颗粒分明"), ("G", None, "转入关系大调明朗跳跃"),
+                ("D", None, "清脆开放和弦推进"), ("G", None, "小段辉煌终止"),
+            ]),
+            ("对位发展段 B", [
+                ("Am", None, "四级小调细腻穿梭"), ("Em", None, "声部交叠呼吸"),
+                ("B7", None, "巴洛克式半终止"), ("Em", None, "回到 Em 主题"),
+                ("Am", "B7", "紧凑交替对位"), ("Em", None, "干脆利落收束"),
+            ]),
         ],
         [(1, 0), (1, 2), (1, 3), (1, 2), (1, 0), (2, 4), (1, 0), (6, 0)], True
     ),
@@ -858,7 +990,16 @@ FAMOUS_SONGS_SPECS = [
         "Em", "Em", 0, 74, "3/4", 3, ["Mutopia开源原谱", "滑音揉弦精品"],
         "源自 Mutopia Project 公版乐谱库，近代吉他之父塔雷加最精致的抒情小品之一",
         [
-            ("Em抒情玛祖卡", [("Em", "B7", "一弦高把位丝滑滑音叹息"), ("Am", "Em", "三拍子第二拍微重音玛祖卡舞步"), ("B7", "Em", "精致典雅")]),
+            ("Em抒情玛祖卡 A", [
+                ("Em", None, "一弦高把位丝滑滑音叹息"), ("B7", None, "三拍子第二拍微重音"),
+                ("Am", None, "四级柔美延音"), ("Em", None, "温柔回归主音"),
+                ("B7", None, "属七微弱悬停"), ("Em", None, "精致典雅收句"),
+            ]),
+            ("E大调明朗中段 B", [
+                ("E", None, "转入同名大调温暖明亮"), ("B7", None, "西班牙浪漫色彩"),
+                ("E", None, "高音柔美滑音揉弦"), ("Am", None, "色彩回归小调"),
+                ("B7", None, "渐弱放慢呼吸"), ("Em", None, "泛音轻落收尾"),
+            ]),
         ],
         [(1, 12), (1, 7), (2, 8), (3, 9), (1, 8), (1, 7), (2, 7), (6, 0)], True
     ),
@@ -867,7 +1008,18 @@ FAMOUS_SONGS_SPECS = [
         "G", "G", 0, 78, "3/4", 1, ["五声音阶圣咏", "G调零横按", "公版完整词谱"],
         "G - C - D - Em 纯净开放和弦，滑音与琶音练习佳作",
         [
-            ("公版英文原词", [("G", "C", "Amazing grace how sweet the sound"), ("G", "D", "That saved a wretch like me"), ("G", "C", "I once was lost but now am found"), ("D", "G", "Was blind but now I see")]),
+            ("Public Domain Verse 1", [
+                ("G", None, "Amazing grace"), ("G", None, "how sweet the sound"),
+                ("C", None, "That saved a wretch"), ("G", None, "like me"),
+                ("G", None, "I once was lost"), ("Em", None, "but now am found"),
+                ("D", None, "Was blind but"), ("G", None, "now I see"),
+            ]),
+            ("Public Domain Verse 2", [
+                ("G", None, "'Twas grace that taught"), ("G", None, "my heart to fear"),
+                ("C", None, "And grace my fears"), ("G", None, "relieved"),
+                ("G", None, "How precious did"), ("Em", None, "that grace appear"),
+                ("D", None, "The hour I"), ("G", None, "first believed"),
+            ]),
         ],
         [(4, 0), (3, 0), (2, 0), (3, 0), (2, 3), (2, 0), (3, 2), (4, 0)], True
     ),
@@ -876,7 +1028,18 @@ FAMOUS_SONGS_SPECS = [
         "D", "D", 0, 80, "4/4", 3, ["Drop D特殊调弦", "浑厚低音", "公版经典"],
         "将 6 弦降至 D2（阅谱页可一键联动调音台切换 Drop D），体验教堂管风琴般的低音共鸣！",
         [
-            ("Drop D 指弹段", [("D", "Bm7", "6弦空弦 D2 超低频持续烘托高音旋律"), ("G", "A", "温暖庄重"), ("D", "G", "友谊万岁"), ("A", "D", "丰满泛音收尾")]),
+            ("Drop D Public Domain Verse", [
+                ("D", None, "Should old acquaintance"), ("Bm7", None, "be forgot"),
+                ("G", None, "And never brought"), ("A", None, "to mind"),
+                ("D", None, "Should auld acquaintance"), ("G", None, "be forgot"),
+                ("A", None, "And days of"), ("D", None, "auld lang syne"),
+            ]),
+            ("Drop D Public Domain Chorus", [
+                ("D", None, "For auld lang"), ("Bm7", None, "syne, my dear"),
+                ("G", None, "For auld"), ("A", None, "lang syne"),
+                ("D", None, "We'll take a cup"), ("G", None, "o' kindness yet"),
+                ("A", None, "For auld"), ("D", None, "lang syne"),
+            ]),
         ],
         [(6, 0), (3, 2), (2, 3), (1, 2), (6, 5), (2, 0), (5, 0), (6, 0)], True
     ),
@@ -950,7 +1113,16 @@ FAMOUS_SONGS_SPECS = [
         "C", "C", 0, 96, "4/4", 1, ["亲子启蒙", "公版完整词谱"],
         "一指禅 C 和弦起步，亲子音乐启蒙最佳曲目",
         [
-            ("公版传统歌词", [("C", "F", "一闪一闪亮晶晶"), ("C", "G", "满天都是小星星"), ("C", "F", "挂在天上放光明"), ("G", "C", "好像许多小眼睛")]),
+            ("公版传统歌词 A", [
+                ("C", None, "一闪一闪"), ("F", None, "亮晶晶"),
+                ("C", None, "满天都是"), ("G", None, "小星星"),
+                ("C", None, "挂在天上"), ("F", None, "放光明"),
+            ]),
+            ("公版传统歌词 B", [
+                ("G", None, "好像许多"), ("C", None, "小眼睛"),
+                ("C", None, "Twinkle twinkle"), ("F", None, "little star"),
+                ("G", None, "How I wonder"), ("C", None, "what you are"),
+            ]),
         ],
         [(3, 0), (3, 0), (2, 3), (2, 3), (1, 0), (1, 0), (2, 3), (3, 0)], True
     ),

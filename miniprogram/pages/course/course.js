@@ -37,25 +37,25 @@ const CURRICULUM = [
     day: 5,
     title: "Day 5 · 民谣黄金四拍扫弦『下-下上-上下上』",
     subtitle: "手腕松弛摆动，建立稳定的强弱切分律动感",
-    tip: "口念『下 - 下上 - 空上 - 下上』，第 3 拍前半拍挥手不碰弦制造切分律动！",
-    chords: ["Em", "C", "G", "D"],
-    songId: "cn_tongnian",
+    tip: "口念『下 - 下上 - 空上 - 下上』，用《绿袖子》练稳切分律动！",
+    chords: ["Am", "G", "C", "Em"],
+    songId: "pd_greensleeves",
   },
   {
     day: 6,
     title: "Day 6 · 右手 53231323 经典抒情分解",
     subtitle: "拇指管低音根音，食/中/无名指各管 3/2/1 弦",
-    tip: "右手各司其职不低头找弦，把《成都》主歌弹出颗粒感！",
-    chords: ["C", "Em", "Fmaj7", "G"],
-    songId: "cn_chengdu",
+    tip: "右手各司其职不低头找弦，把《斯卡布罗集市》弹出颗粒感！",
+    chords: ["Am", "C", "G", "Em"],
+    songId: "pd_scarborough_fair",
   },
   {
     day: 7,
-    title: "Day 7 · 毕业公演：完整跟弹通关《平凡之路》",
-    subtitle: "变调夹 2 品，用 Em-C-G-D 四和弦拿下人生第一首代表作！",
+    title: "Day 7 · 毕业公演：完整跟弹通关《卡农 Canon in D》",
+    subtitle: "变调夹 2 品，用开放和弦拿下古典指弹代表作！",
     tip: "开启『四轨伴奏』静音原曲吉他轨，由你担任主吉他手完成全曲演出！",
-    chords: ["Em", "C", "G", "D"],
-    songId: "cn_pingfanzhilu",
+    chords: ["C", "G", "Am", "Em", "Fmaj7"],
+    songId: "pd_canon_full",
   },
 ];
 
@@ -68,7 +68,7 @@ Page({
     doneCount: 1,
     hwInput: "",
     teacherIdx: 0,
-    teacherSongTitle: "晴天",
+    teacherSongTitle: "卡农 Canon in D",
   },
 
   onLoad() {
@@ -77,7 +77,7 @@ Page({
     this.setData({
       doneMap: saved,
       doneCount: Object.keys(saved).filter((k) => saved[k]).length,
-      teacherSongTitle: songs[0] ? songs[0].title : "晴天",
+      teacherSongTitle: songs[0] ? songs[0].title : "卡农 Canon in D",
     });
   },
 

@@ -1,15 +1,22 @@
 package com.guitatuna.app.core
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.os.Handler
+import android.os.Looper
+import com.guitatuna.app.data.SongItem
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -24,29 +31,76 @@ import kotlin.math.tanh
 import kotlin.random.Random
 
 /**
- * v3.1 Studio 级 48kHz 原生立体声混合木吉他音源 + 6弦独立互斥消音 + 母带级软限幅混音引擎
- *
- * 对标头部产品 (Ample Guitar / Guitar Pro RSE / Ultimate Guitar) 核心升级：
- *   1. 彻底根除沙哑破音：采用 48000Hz 原生双声道立体声 + 充裕抗抖动缓冲 + C1 连续平滑 tanh 母带限制器，
- *      消除旧版限幅公式在 >1.0 处的断崖折叠失真与 44.1kHz 单声道欠载颗粒声。
- *   2. 零底噪谐波模态波表 + 频率自适应物理波导混合合成：抛弃粗糙白噪声与折线锯齿激励，
- *      以受限带宽真实拨弦傅里叶谐波分布 + 琴弦刚度微色散初相 + 4 档 Round-Robin 触弦位置轮循驱动波导，
- *      音色温润清透、无任何铁丝毛刺与静电底噪。
- *   3. 真实 6 弦独立通道互斥消音 (Per-String Monophonic Choke)：同一根弦换品发音时旧音在 14ms 内自然包络止音，
- *      彻底告别多音无限叠加导致的浑浊发糊；专设温暖指弹贝斯通道 (Channel 7)。
- *   4. 真实扫弦动力学 (Strum Humanization) 与相位积分滤波原声鼓组：区分下扫 ↓ 全弦加速与上挑 ↑ 高音弦轻扫，
- *      底鼓采用严格瞬时相位积分，军鼓/踩镲经二阶双二阶带通/高通滤波，干净利落。
- *   5. 立体声声场摆位与阻尼板式空间混响：主音、扫弦吉他、贝斯、踩镲自然分布于立体声场，配低通阻尼双互质延迟空间尾音。
+ * v3.3 Studio 级 48kHz 原生立体声混音引擎：
+ * - 委托 [AcousticGuitarSynthesizer] 执行 Thiran 分数延迟双极化合成及多采样加载；
+ * - 内置采样级精准节拍器 ([SampleAccurateMetronomeClock])，彻底脱离 UI 协程定时；
+ * - 混音空闲超过 400ms 自动 pause AudioTrack 并挂起线程，消除空闲电量与音频会话占用。
  */
-class AndroidGuitarAudioEngine {
+class AndroidGuitarAudioEngine : GuitarAudioEngine {
+
+    override val engineName: String = "LegacyKotlinAudioTrack"
+
+    /**
+     * 纯双精度采样计数节拍器时钟（按 48000 Hz 样本数精确累进，60 秒零累积漂移）
+     */
+    class SampleAccurateMetronomeClock(private val sampleRate: Int = 48000) {
+        @Volatile
+        var running: Boolean = false
+            private set
+
+        @Volatile
+        private var bpm: Int = 90
+
+        @Volatile
+        private var beatsPerBar: Int = 4
+
+        private var currentBeat: Int = 0
+        private var samplesUntilNextBeat: Double = 0.0
+
+        @Synchronized
+        fun start(bpm: Int, beatsPerBar: Int) {
+            this.bpm = bpm.coerceIn(40, 220)
+            this.beatsPerBar = beatsPerBar.coerceAtLeast(1)
+            this.currentBeat = 0
+            this.samplesUntilNextBeat = 0.0
+            this.running = true
+        }
+
+        @Synchronized
+        fun update(bpm: Int, beatsPerBar: Int) {
+            this.bpm = bpm.coerceIn(40, 220)
+            this.beatsPerBar = beatsPerBar.coerceAtLeast(1)
+        }
+
+        @Synchronized
+        fun stop() {
+            this.running = false
+            this.currentBeat = 0
+            this.samplesUntilNextBeat = 0.0
+        }
+
+        @Synchronized
+        fun advanceSample(): Int {
+            if (!running) return 0
+            if (samplesUntilNextBeat <= 0.0) {
+                currentBeat = (currentBeat % beatsPerBar) + 1
+                samplesUntilNextBeat += (sampleRate.toDouble() * 60.0) / bpm
+                samplesUntilNextBeat -= 1.0
+                return currentBeat
+            }
+            samplesUntilNextBeat -= 1.0
+            return 0
+        }
+    }
 
     private class StereoVoice(
         val pcmMono: FloatArray,
         val pan: Float,
-        val stringChannel: Int, // 0=不互斥(鼓/提示音), 1..6=吉他1~6弦, 7=贝斯弦, 8..11=主音轮循轨
+        val stringChannel: Int, // 0=不互斥(鼓/节拍/提示音), 1..6=吉他1~6弦, 7=贝斯弦, 8..11=主音轮循轨
         var cursor: Int = 0,
         var isChoking: Boolean = false,
-        var chokeGain: Float = 1.0f
+        var chokeGain: Float = 1.0f,
+        var startOffset: Int = 0
     ) {
         val gainL: Float
         val gainR: Float
@@ -60,8 +114,44 @@ class AndroidGuitarAudioEngine {
     }
 
     private val voiceQueue = ConcurrentLinkedQueue<StereoVoice>()
-    private val sampleRate = 48000
-    private val roundRobinCounter = AtomicInteger(0)
+    private val sampleRate = AcousticGuitarSynthesizer.DEFAULT_SAMPLE_RATE
+    private val mixerWakeLock = Object()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val metronomeClock = SampleAccurateMetronomeClock(sampleRate)
+    private val songSequencer = SongBackingSequencer()
+    private val masteringProcessor = MobileMasteringProcessor(sampleRate)
+
+    private val accentClickPcm = AcousticGuitarSynthesizer.synthesizeMetronomeClick(true, sampleRate)
+    private val normalClickPcm = AcousticGuitarSynthesizer.synthesizeMetronomeClick(false, sampleRate)
+    private val cachedDrums = mapOf(
+        "kick" to AcousticGuitarSynthesizer.synthesizeAcousticDrum("kick", sampleRate),
+        "snare" to AcousticGuitarSynthesizer.synthesizeAcousticDrum("snare", sampleRate),
+        "hihat" to AcousticGuitarSynthesizer.synthesizeAcousticDrum("hihat", sampleRate),
+        "rim" to AcousticGuitarSynthesizer.synthesizeAcousticDrum("rim", sampleRate),
+        "accent" to accentClickPcm,
+        "click" to normalClickPcm
+    )
+    private val chuckPcm = AcousticGuitarSynthesizer.synthesizeGuitarChuck(0.24, sampleRate)
+    private val songVoiceCache = ConcurrentHashMap<String, FloatArray>()
+
+    @Volatile
+    private var metronomeBeatListener: ((Int) -> Unit)? = null
+
+    @Volatile
+    private var songProgressListener: ((Int, Int, String?) -> Unit)? = null
+
+    @Volatile
+    private var lastReportedBar = -1
+
+    @Volatile
+    private var lastReportedBeat = -1
+
+    private val synthExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "GuitaTuna-SynthWorker").apply {
+            priority = Thread.NORM_PRIORITY + 1
+            isDaemon = true
+        }
+    }
 
     @Volatile
     private var stopAllRequested = false
@@ -84,16 +174,189 @@ class AndroidGuitarAudioEngine {
         startPersistentStereoMixer()
     }
 
-    fun hasRecordedTake(): Boolean = (recordedTakePcm?.size ?: 0) > 1024
+    override fun hasRecordedTake(): Boolean = (recordedTakePcm?.size ?: 0) > 1024
 
-    fun getRecordedDurationSec(): Double {
+    override fun getRecordedDurationSec(): Double {
         val len = recordedTakePcm?.size ?: 0
         val sr = recordedTakeSampleRate.coerceAtLeast(8000)
         return ((len.toDouble() / sr) * 10.0).roundToInt() / 10.0
     }
 
-    fun allNotesOff() {
+    override fun allNotesOff() {
         stopAllRequested = true
+        wakeMixer()
+    }
+
+    private fun wakeMixer() {
+        synchronized(mixerWakeLock) {
+            mixerWakeLock.notifyAll()
+        }
+    }
+
+    override fun startMetronome(bpm: Int, beatsPerBar: Int, onBeat: (Int) -> Unit) {
+        metronomeBeatListener = onBeat
+        metronomeClock.start(bpm, beatsPerBar)
+        if (!mixerRunning) startPersistentStereoMixer()
+        wakeMixer()
+    }
+
+    override fun updateMetronome(bpm: Int, beatsPerBar: Int) {
+        metronomeClock.update(bpm, beatsPerBar)
+    }
+
+    override fun stopMetronome() {
+        metronomeClock.stop()
+        metronomeBeatListener = null
+    }
+
+    override fun setSpeakerOptimization(enabled: Boolean) {
+        masteringProcessor.speakerOptimizationEnabled = enabled
+    }
+
+    override fun isSpeakerOptimizationEnabled(): Boolean = masteringProcessor.speakerOptimizationEnabled
+
+    override fun prewarmSongAudio(song: SongItem, transpose: Int) {
+        enqueueAsync {
+            if (songVoiceCache.size > 160) {
+                songVoiceCache.clear()
+            }
+            val timeline = SongBackingSequencer.buildTimeline(song)
+            for (ev in timeline) {
+                when (ev.stem) {
+                    StemKind.LEAD -> ev.midis.forEach { raw ->
+                        val m = (raw + transpose).coerceIn(28, 96)
+                        val key = "lead:$m:${ev.tech}"
+                        if (!songVoiceCache.containsKey(key)) {
+                            val hz = 440.0 * 2.0.pow((m - 69.0) / 12.0)
+                            songVoiceCache[key] = AcousticGuitarSynthesizer.synthesizeStringWithTechnique(
+                                hz, 1.08, 0.35, 0.18, ev.tech, sampleRate
+                            )
+                        }
+                    }
+                    StemKind.GUITAR -> if (!ev.isChuck) {
+                        ev.midis.forEach { raw ->
+                            val m = (raw + transpose).coerceIn(28, 88)
+                            val wTag = if (ev.upstroke) "up" else "dn"
+                            val key = "gtr:$m:$wTag"
+                            if (!songVoiceCache.containsKey(key)) {
+                                val hz = 440.0 * 2.0.pow((m - 69.0) / 12.0)
+                                val warmth = if (ev.upstroke) 0.19 else 0.24
+                                songVoiceCache[key] = AcousticGuitarSynthesizer.synthesizeString(
+                                    hz, 1.45, 0.25, warmth, isBass = false, exactPitch = false, sampleRate = sampleRate
+                                )
+                            }
+                        }
+                    }
+                    StemKind.BASS -> ev.midis.forEach { raw ->
+                        val m = (raw + transpose).coerceIn(24, 68)
+                        val key = "bass:$m"
+                        if (!songVoiceCache.containsKey(key)) {
+                            val hz = 440.0 * 2.0.pow((m - 69.0) / 12.0)
+                            songVoiceCache[key] = AcousticGuitarSynthesizer.synthesizeString(
+                                hz, 1.25, 0.36, 0.36, isBass = true, exactPitch = false, sampleRate = sampleRate
+                            )
+                        }
+                    }
+                    StemKind.DRUMS -> Unit
+                }
+            }
+        }
+    }
+
+    override fun startSongPlayback(
+        song: SongItem,
+        loopStartBar: Int,
+        loopEndBar: Int,
+        speed: Double,
+        transpose: Int,
+        mutedStems: Set<StemKind>,
+        onProgress: (bar: Int, beat: Int, rawChord: String?) -> Unit
+    ) {
+        prewarmSongAudio(song, transpose)
+        lastReportedBar = -1
+        lastReportedBeat = -1
+        songProgressListener = onProgress
+        songSequencer.start(song, loopStartBar, loopEndBar, speed, transpose, mutedStems)
+        if (!mixerRunning) startPersistentStereoMixer()
+        wakeMixer()
+    }
+
+    override fun updateSongPlaybackParams(
+        loopStartBar: Int,
+        loopEndBar: Int,
+        speed: Double,
+        transpose: Int,
+        mutedStems: Set<StemKind>
+    ) {
+        songSequencer.updateParams(loopStartBar, loopEndBar, speed, transpose, mutedStems)
+    }
+
+    override fun stopSongPlayback() {
+        songSequencer.stop()
+        songProgressListener = null
+        allNotesOff()
+    }
+
+    /**
+     * 后台优先加载 assets/samples/guitar_v1.gbank，否则扫描 assets/samples/acoustic/midi_<N>.wav
+     */
+    override fun loadBundledSamplesAsync(context: Context) {
+        enqueueAsync {
+            try {
+                val appCtx = context.applicationContext
+                val rootSamples = appCtx.assets.list("samples") ?: emptyArray()
+                if (rootSamples.contains("guitar_v1.gbank")) {
+                    val gbankBytes = appCtx.assets.open("samples/guitar_v1.gbank").use { it.readBytes() }
+                    if (gbankBytes.size >= 32) {
+                        val bb = java.nio.ByteBuffer.wrap(gbankBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                        val magic = bb.getInt()
+                        val version = bb.getShort().toInt() and 0xFFFF
+                        val codec = bb.getShort().toInt() and 0xFFFF
+                        val entryCount = bb.getInt()
+                        val headerSr = bb.getInt()
+                        val payloadOff = bb.getInt()
+                        if (magic == 0x4B4E4247 && version == 1 && codec == 0 && entryCount > 0) {
+                            for (i in 0 until entryCount) {
+                                val entryBase = 32 + i * 24
+                                if (entryBase + 24 > gbankBytes.size) break
+                                bb.position(entryBase)
+                                val instrId = bb.get().toInt() and 0xFF
+                                val midi = bb.get().toInt() and 0xFF
+                                bb.get() // velMin
+                                bb.get() // velMax
+                                val rr = bb.get().toInt() and 0xFF
+                                bb.get() // articulation
+                                val srOv = bb.getShort().toInt() and 0xFFFF
+                                val dOff = bb.getInt()
+                                val dBytes = bb.getInt()
+                                val fCnt = bb.getInt()
+                                if (instrId == 0 && rr == 0 && payloadOff + dOff + dBytes <= gbankBytes.size && fCnt >= 16) {
+                                    val floats = FloatArray(fCnt) { f ->
+                                        val p = payloadOff + dOff + f * 2
+                                        val lo = gbankBytes[p].toInt() and 0xFF
+                                        val hi = gbankBytes[p + 1].toInt() shl 8
+                                        (hi or lo).toShort() / 32768.0f
+                                    }
+                                    AcousticGuitarSynthesizer.SampleZoneBank.registerSampleZone(
+                                        midi, floats, if (srOv > 0) srOv else headerSr
+                                    )
+                                }
+                            }
+                            if (AcousticGuitarSynthesizer.SampleZoneBank.zoneCount() > 0) return@enqueueAsync
+                        }
+                    }
+                }
+                val files = appCtx.assets.list("samples/acoustic") ?: return@enqueueAsync
+                for (name in files) {
+                    val m = Regex("^midi_(\\d+)\\.wav$", RegexOption.IGNORE_CASE).matchEntire(name) ?: continue
+                    val midi = m.groupValues[1].toIntOrNull() ?: continue
+                    val bytes = appCtx.assets.open("samples/acoustic/$name").use { it.readBytes() }
+                    val parsed = AcousticGuitarSynthesizer.WavSampleParser.parsePcm16MonoWav(bytes) ?: continue
+                    AcousticGuitarSynthesizer.SampleZoneBank.registerSampleZone(midi, parsed.first, parsed.second)
+                }
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     companion object {
@@ -101,12 +364,7 @@ class AndroidGuitarAudioEngine {
          * C1 连续平滑母带级软膝限制器 (Smooth Mastering Limiter)：
          * |x| <= 0.72 时 100% 线性无失真；超出部分按连续可导 tanh 柔和收敛至 0.985，绝不折叠破音！
          */
-        fun smoothMasterLimit(x: Float): Float {
-            val ax = abs(x)
-            if (ax <= 0.72f) return x
-            val compressed = 0.72f + 0.265f * tanh((ax - 0.72f) / 0.265f)
-            return if (x >= 0f) compressed else -compressed
-        }
+        fun smoothMasterLimit(x: Float): Float = MobileMasteringProcessor.smoothMasterLimit(x)
     }
 
     private fun startPersistentStereoMixer() {
@@ -158,18 +416,28 @@ class AndroidGuitarAudioEngine {
             val mixL = FloatArray(blockFrames)
             val mixR = FloatArray(blockFrames)
             val outInterleaved = ShortArray(blockFrames * 2)
-            val activeVoices = ArrayList<StereoVoice>(32)
-
-            // 互质双通道低通阻尼温暖板式空间早期反射 (L=33.5ms, R=44.0ms, 2.2kHz 暖阻尼)，彻底消除铁皮管梳状声
-            val revBufL = FloatArray(1607)
-            val revBufR = FloatArray(2111)
-            var revPosL = 0
-            var revPosR = 0
-            var dampStateL = 0f
-            var dampStateR = 0f
+            val activeVoices = ArrayList<StereoVoice>(36)
 
             // 14ms 同弦平滑止音衰减步长 (672 samples @ 48kHz)
             val chokeStep = 1.0f / 672.0f
+            var idleFrames = 0
+            var trackPaused = false
+            val idleSleepThresholdFrames = 19200 // 空闲 ~400ms 后暂停 AudioTrack 并休眠省电
+
+            fun addVoiceWithChoke(voice: StereoVoice) {
+                if (voice.stringChannel > 0) {
+                    for (existing in activeVoices) {
+                        if (existing.stringChannel == voice.stringChannel) {
+                            existing.isChoking = true
+                        }
+                    }
+                }
+                if (activeVoices.size >= 34) {
+                    activeVoices[0].isChoking = true
+                    if (activeVoices.size >= 42) activeVoices.removeAt(0)
+                }
+                activeVoices.add(voice)
+            }
 
             try {
                 track.play()
@@ -181,25 +449,180 @@ class AndroidGuitarAudioEngine {
 
                     while (true) {
                         val incoming = voiceQueue.poll() ?: break
-                        // 同弦互斥消音 (Same-String Choke)：同一根物理琴弦弹响新音时，平滑止住该弦残余旧音
-                        if (incoming.stringChannel > 0) {
-                            for (existing in activeVoices) {
-                                if (existing.stringChannel == incoming.stringChannel) {
-                                    existing.isChoking = true
+                        addVoiceWithChoke(incoming)
+                    }
+
+                    // 48kHz 采样级四轨伴奏调度（零协程抖动）
+                    if (songSequencer.running) {
+                        val triggered = songSequencer.advanceBlock(blockFrames, sampleRate)
+                        val tr = songSequencer.getTranspose()
+                        for (tEv in triggered) {
+                            val ev = tEv.event
+                            val off = tEv.sampleOffsetInBlock
+                            when (ev.stem) {
+                                StemKind.LEAD -> ev.midis.forEach { raw ->
+                                    val m = (raw + tr).coerceIn(28, 96)
+                                    val key = "lead:$m:${ev.tech}"
+                                    val pcm = songVoiceCache[key]
+                                    if (pcm != null) {
+                                        addVoiceWithChoke(StereoVoice(pcm, 0.18f, 8 + (m and 3), startOffset = off))
+                                    } else {
+                                        enqueueAsync {
+                                            val hz = 440.0 * 2.0.pow((m - 69.0) / 12.0)
+                                            songVoiceCache[key] = AcousticGuitarSynthesizer.synthesizeStringWithTechnique(
+                                                hz, 1.08, 0.35, 0.18, ev.tech, sampleRate
+                                            )
+                                        }
+                                    }
+                                }
+                                StemKind.GUITAR -> if (ev.isChuck) {
+                                    addVoiceWithChoke(StereoVoice(chuckPcm, -0.05f, 0, startOffset = off))
+                                } else if (ev.midis.size == 1) {
+                                    val m = (ev.midis[0] + tr).coerceIn(28, 88)
+                                    val wTag = if (ev.upstroke) "up" else "dn"
+                                    val key = "gtr:$m:$wTag"
+                                    val pcm = songVoiceCache[key]
+                                    val strCh = inferGuitarStringChannel(m)
+                                    val pan = (-0.22f + (6 - strCh) * 0.06f).coerceIn(-0.26f, 0.12f)
+                                    if (pcm != null) {
+                                        addVoiceWithChoke(StereoVoice(pcm, pan, strCh, startOffset = off))
+                                    } else {
+                                        enqueueAsync {
+                                            val hz = 440.0 * 2.0.pow((m - 69.0) / 12.0)
+                                            val warmth = if (ev.upstroke) 0.19 else 0.24
+                                            songVoiceCache[key] = AcousticGuitarSynthesizer.synthesizeString(
+                                                hz, 1.45, 0.25, warmth, isBass = false, exactPitch = false, sampleRate = sampleRate
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    val sorted = ev.midis.sorted()
+                                    val notes = if (ev.upstroke) sorted.takeLast(min(4, sorted.size)).reversed() else sorted
+                                    var delaySamples = 0
+                                    notes.forEachIndexed { idx, raw ->
+                                        val m = (raw + tr).coerceIn(28, 88)
+                                        val wTag = if (ev.upstroke) "up" else "dn"
+                                        val key = "gtr:$m:$wTag"
+                                        val pcm = songVoiceCache[key]
+                                        val strCh = if (ev.upstroke) (idx + 1).coerceIn(1, 6) else (6 - idx).coerceIn(1, 6)
+                                        val pan = (-0.26f + (6 - strCh) * 0.064f).coerceIn(-0.28f, 0.10f)
+                                        if (pcm != null) {
+                                            val totalOff = off + delaySamples
+                                            if (totalOff < blockFrames) {
+                                                addVoiceWithChoke(StereoVoice(pcm, pan, strCh, startOffset = totalOff))
+                                            } else {
+                                                val pad = totalOff - blockFrames
+                                                val delayed = FloatArray(pad + pcm.size)
+                                                System.arraycopy(pcm, 0, delayed, pad, pcm.size)
+                                                voiceQueue.offer(StereoVoice(delayed, pan, strCh))
+                                            }
+                                        } else {
+                                            enqueueAsync {
+                                                val hz = 440.0 * 2.0.pow((m - 69.0) / 12.0)
+                                                val warmth = if (ev.upstroke) 0.19 else 0.24
+                                                songVoiceCache[key] = AcousticGuitarSynthesizer.synthesizeString(
+                                                    hz, 1.45, 0.25, warmth, isBass = false, exactPitch = false, sampleRate = sampleRate
+                                                )
+                                            }
+                                        }
+                                        delaySamples += if (ev.upstroke) (sampleRate * 0.010).toInt() else (sampleRate * 0.015).toInt()
+                                    }
+                                }
+                                StemKind.BASS -> ev.midis.forEach { raw ->
+                                    val m = (raw + tr).coerceIn(24, 68)
+                                    val key = "bass:$m"
+                                    val pcm = songVoiceCache[key]
+                                    if (pcm != null) {
+                                        addVoiceWithChoke(StereoVoice(pcm, 0.0f, 7, startOffset = off))
+                                    } else {
+                                        enqueueAsync {
+                                            val hz = 440.0 * 2.0.pow((m - 69.0) / 12.0)
+                                            songVoiceCache[key] = AcousticGuitarSynthesizer.synthesizeString(
+                                                hz, 1.25, 0.36, 0.36, isBass = true, exactPitch = false, sampleRate = sampleRate
+                                            )
+                                        }
+                                    }
+                                }
+                                StemKind.DRUMS -> {
+                                    val drumPcm = cachedDrums[ev.drumType.lowercase()] ?: cachedDrums["hihat"]!!
+                                    val pan = if (ev.drumType == "hihat") 0.22f else if (ev.drumType == "snare") -0.05f else 0.0f
+                                    addVoiceWithChoke(StereoVoice(drumPcm, pan, 0, startOffset = off))
                                 }
                             }
                         }
-                        if (activeVoices.size >= 32) {
-                            activeVoices[0].isChoking = true
-                            if (activeVoices.size >= 40) activeVoices.removeAt(0)
+
+                        val curBar = songSequencer.currentBar()
+                        val curBeat = songSequencer.currentBeat()
+                        if (curBar != lastReportedBar || curBeat != lastReportedBeat) {
+                            lastReportedBar = curBar
+                            lastReportedBeat = curBeat
+                            val rawCh = songSequencer.currentRawChord()
+                            val progListener = songProgressListener
+                            if (progListener != null) {
+                                mainHandler.post { progListener(curBar, curBeat, rawCh) }
+                            }
                         }
-                        activeVoices.add(incoming)
                     }
 
-                    if (activeVoices.isEmpty() && abs(dampStateL) < 1e-5f && abs(dampStateR) < 1e-5f) {
+                    // 在 48kHz 混音块内逐采样点精确触发节拍器点击声
+                    if (metronomeClock.running) {
+                        for (i in 0 until blockFrames) {
+                            val beat = metronomeClock.advanceSample()
+                            if (beat > 0) {
+                                val clickPcm = if (beat == 1) accentClickPcm else normalClickPcm
+                                addVoiceWithChoke(StereoVoice(clickPcm, 0.0f, 0, startOffset = i))
+                                val listener = metronomeBeatListener
+                                if (listener != null) {
+                                    mainHandler.post { listener(beat) }
+                                }
+                            }
+                        }
+                    }
+
+                    val isQuiet = activeVoices.isEmpty() && !metronomeClock.running && !songSequencer.running &&
+                        masteringProcessor.isTailQuiet()
+                    if (isQuiet) {
+                        idleFrames += blockFrames
+                        if (idleFrames >= idleSleepThresholdFrames) {
+                            if (!trackPaused) {
+                                try {
+                                    track.pause()
+                                    track.flush()
+                                    trackPaused = true
+                                } catch (_: Throwable) {
+                                }
+                            }
+                            synchronized(mixerWakeLock) {
+                                while (mixerRunning && voiceQueue.isEmpty() && !metronomeClock.running && !songSequencer.running && !stopAllRequested) {
+                                    try {
+                                        mixerWakeLock.wait()
+                                    } catch (_: InterruptedException) {
+                                    }
+                                }
+                            }
+                            if (!mixerRunning) break
+                            if (trackPaused) {
+                                try {
+                                    track.play()
+                                    trackPaused = false
+                                } catch (_: Throwable) {
+                                }
+                            }
+                            idleFrames = 0
+                            continue
+                        }
                         outInterleaved.fill(0)
                         track.write(outInterleaved, 0, outInterleaved.size)
                         continue
+                    }
+
+                    idleFrames = 0
+                    if (trackPaused) {
+                        try {
+                            track.play()
+                            trackPaused = false
+                        } catch (_: Throwable) {
+                        }
                     }
 
                     mixL.fill(0f)
@@ -208,44 +631,31 @@ class AndroidGuitarAudioEngine {
                     val iter = activeVoices.iterator()
                     while (iter.hasNext()) {
                         val v = iter.next()
+                        val startIdx = v.startOffset
+                        val availInBlock = blockFrames - startIdx
                         val rem = v.pcmMono.size - v.cursor
-                        val count = min(blockFrames, rem)
+                        val count = min(availInBlock, rem)
                         for (i in 0 until count) {
                             var s = v.pcmMono[v.cursor + i]
                             if (v.isChoking) {
                                 v.chokeGain = max(0f, v.chokeGain - chokeStep)
                                 s *= v.chokeGain
                             }
-                            mixL[i] += s * v.gainL
-                            mixR[i] += s * v.gainR
+                            mixL[startIdx + i] += s * v.gainL
+                            mixR[startIdx + i] += s * v.gainR
                         }
                         v.cursor += count
+                        v.startOffset = 0
                         if (v.cursor >= v.pcmMono.size || (v.isChoking && v.chokeGain <= 0.0001f)) {
                             iter.remove()
                         }
                     }
 
-                    // 母带预留动态余量 + 交叉阻尼立体声空间感 + C1 平滑软限制输出
-                    val masterHeadroom = 0.68f
+                    // 手机外放母带总线：心理声学低音激励 + 4通道 Hadamard FDN 混响 + 胶合压缩 + C1 软限幅
+                    masteringProcessor.processBlock(mixL, mixR, blockFrames)
                     for (i in 0 until blockFrames) {
-                        val dryL = mixL[i] * masterHeadroom
-                        val dryR = mixR[i] * masterHeadroom
-
-                        val tapL = revBufL[revPosL]
-                        val tapR = revBufR[revPosR]
-                        dampStateL += 0.25f * (tapL - dampStateL)
-                        dampStateR += 0.25f * (tapR - dampStateR)
-
-                        revBufL[revPosL] = dryR * 0.5f + dampStateL * 0.15f
-                        revBufR[revPosR] = dryL * 0.5f + dampStateR * 0.15f
-                        if (++revPosL >= revBufL.size) revPosL = 0
-                        if (++revPosR >= revBufR.size) revPosR = 0
-
-                        val outL = smoothMasterLimit(dryL + dampStateL * 0.10f)
-                        val outR = smoothMasterLimit(dryR + dampStateR * 0.10f)
-
-                        outInterleaved[i * 2] = (outL * 32200f).roundToInt().coerceIn(-32767, 32767).toShort()
-                        outInterleaved[i * 2 + 1] = (outR * 32200f).roundToInt().coerceIn(-32767, 32767).toShort()
+                        outInterleaved[i * 2] = (mixL[i] * 32200f).roundToInt().coerceIn(-32767, 32767).toShort()
+                        outInterleaved[i * 2 + 1] = (mixR[i] * 32200f).roundToInt().coerceIn(-32767, 32767).toShort()
                     }
 
                     track.write(outInterleaved, 0, outInterleaved.size)
@@ -268,181 +678,45 @@ class AndroidGuitarAudioEngine {
     private fun enqueueVoice(samples: FloatArray, pan: Float = 0.0f, stringChannel: Int = 0) {
         if (!mixerRunning) startPersistentStereoMixer()
         voiceQueue.offer(StereoVoice(samples, pan, stringChannel))
+        wakeMixer()
     }
 
-    /**
-     * 双二阶 Biquad 原地滤波器辅助函数 (Peaking / Bandpass / Highpass / Lowpass)
-     */
-    private fun runBiquadInPlace(
-        buf: FloatArray,
-        b0: Float, b1: Float, b2: Float,
-        a1: Float, a2: Float
-    ) {
-        var z1 = 0f
-        var z2 = 0f
-        for (i in buf.indices) {
-            val x = buf[i]
-            val y = b0 * x + z1
-            z1 = b1 * x - a1 * y + z2
-            z2 = b2 * x - a2 * y
-            buf[i] = y
+    private fun enqueueAsync(task: () -> Unit) {
+        if (synthExecutor.isShutdown) return
+        try {
+            synthExecutor.execute(task)
+        } catch (_: Throwable) {
         }
-    }
-
-    private fun applyPeakingEq(buf: FloatArray, freqHz: Double, q: Double, gainDb: Double) {
-        val a = 10.0.pow(gainDb / 40.0)
-        val w0 = 2.0 * PI * freqHz / sampleRate
-        val alpha = sin(w0) / (2.0 * q)
-        val cosw = cos(w0)
-        val a0 = 1.0 + alpha / a
-        runBiquadInPlace(
-            buf,
-            ((1.0 + alpha * a) / a0).toFloat(),
-            ((-2.0 * cosw) / a0).toFloat(),
-            ((1.0 - alpha * a) / a0).toFloat(),
-            ((-2.0 * cosw) / a0).toFloat(),
-            ((1.0 - alpha / a) / a0).toFloat()
-        )
     }
 
     private fun applyBandPass(buf: FloatArray, freqHz: Double, q: Double) {
-        val w0 = 2.0 * PI * freqHz / sampleRate
-        val alpha = sin(w0) / (2.0 * q)
-        val cosw = cos(w0)
-        val a0 = 1.0 + alpha
-        runBiquadInPlace(
-            buf,
-            (alpha / a0).toFloat(),
-            0f,
-            (-alpha / a0).toFloat(),
-            ((-2.0 * cosw) / a0).toFloat(),
-            ((1.0 - alpha) / a0).toFloat()
-        )
+        AcousticGuitarSynthesizer.applyBandPass(buf, freqHz, q, sampleRate)
     }
 
     private fun applyHighPass(buf: FloatArray, freqHz: Double, q: Double = 0.707) {
-        val w0 = 2.0 * PI * freqHz / sampleRate
-        val alpha = sin(w0) / (2.0 * q)
-        val cosw = cos(w0)
-        val a0 = 1.0 + alpha
-        val b0 = (1.0 + cosw) * 0.5 / a0
-        val b1 = -(1.0 + cosw) / a0
-        val b2 = (1.0 + cosw) * 0.5 / a0
-        runBiquadInPlace(
-            buf,
-            b0.toFloat(), b1.toFloat(), b2.toFloat(),
-            ((-2.0 * cosw) / a0).toFloat(),
-            ((1.0 - alpha) / a0).toFloat()
-        )
+        AcousticGuitarSynthesizer.applyHighPass(buf, freqHz, q, sampleRate)
     }
 
     /**
-     * Martin D-28 风格三段式木吉他腔体共鸣滤波 + 增益补偿：
-     *   1. 98Hz 音孔亥姆霍兹空气腔低频支撑 (+3.2dB)
-     *   2. 218Hz 云杉面板温暖木质感 (+2.6dB)
-     *   3. 690Hz 鼻音盒式共鸣削减 (-2.2dB)，让声音通透不闷不刺耳
-     */
-    private fun applyDreadnoughtBodyIr(buf: FloatArray) {
-        applyPeakingEq(buf, 98.0, 2.0, 3.2)
-        applyPeakingEq(buf, 218.0, 1.7, 2.6)
-        applyPeakingEq(buf, 690.0, 1.5, -2.2)
-        for (i in buf.indices) {
-            buf[i] *= 0.76f
-        }
-    }
-
-    /**
-     * 核心混合木吉他琴弦合成器：
-     * 受限带宽真实拨弦谐波模态波表 (Zero-Hiss Harmonic-Modal Wavetable) + Round-Robin 触弦轮循 + 频率自适应阻尼波导
+     * 核心混合木吉他琴弦合成器（委托 v3.2 分数延迟双极化引擎）
      */
     private fun synthesizeStudioAcousticString(
         freqHz: Double,
         durationSec: Double,
         gain: Double,
-        toneWarmth: Double = 0.24, // 越低越清亮 (指弹高音 0.19, 民谣扫弦 0.25, 温暖指腹 0.34)
-        isBass: Boolean = false
+        toneWarmth: Double = 0.24,
+        isBass: Boolean = false,
+        exactPitch: Boolean = false
     ): FloatArray {
-        val rr = roundRobinCounter.getAndIncrement() and 3
-        val pickBetas = doubleArrayOf(0.145, 0.178, 0.210, 0.162)
-        val detuneCents = doubleArrayOf(-0.6, 0.5, -0.3, 0.7)
-        val velHuman = doubleArrayOf(1.00, 0.96, 1.03, 0.98)
-
-        val beta = if (isBass) 0.24 else pickBetas[rr]
-        val fActual = freqHz.coerceIn(30.0, 1900.0) * 2.0.pow(detuneCents[rr] / 1200.0)
-        val total = max(512, (sampleRate * durationSec).toInt())
-
-        val exactPeriod = sampleRate / fActual
-        val period = max(4, exactPeriod.roundToInt())
-
-        // 严格低于奈奎斯特频率的拨弦物理傅里叶谐波初态 + 钢弦刚度微色散初相（零白噪毛刺！）
-        val maxHarmonic = min(if (isBass) 12 else 26, ((sampleRate * 0.40) / fActual).toInt().coerceAtLeast(1))
-        val rollPower = if (isBass) 2.15 else 1.68
-        val fingerSoftness = if (isBass) 0.040 else 0.011
-
-        val ring = FloatArray(period)
-        for (k in 1..maxHarmonic) {
-            val amp = (sin(k * PI * beta) / k.toDouble().pow(rollPower)) * exp(-fingerSoftness * k * k)
-            val dispersionPhase = 0.13 * k * k + rr * 0.37
-            for (n in 0 until period) {
-                ring[n] += (amp * sin((2.0 * PI * k * n) / period + dispersionPhase)).toFloat()
-            }
-        }
-
-        // 去直流并归一化波表峰值，保证不同音高音量均匀饱满
-        var mean = 0f
-        for (v in ring) mean += v
-        mean /= period
-        var peak = 1e-5f
-        for (n in 0 until period) {
-            ring[n] -= mean
-            val av = abs(ring[n])
-            if (av > peak) peak = av
-        }
-        val normScale = 0.92f / peak
-        for (n in 0 until period) ring[n] *= normScale
-
-        // 频率自适应延音衰减因子：高音弦不再秒死，低音弦浑厚有度
-        val targetTauSec = if (isBass) 1.55 else (1.45 - ((fActual - 80.0) / 900.0).coerceIn(0.0, 0.55))
-        val loopDecay = exp(-1.0 / max(15.0, targetTauSec * fActual)).toFloat().coerceIn(0.985f, 0.9996f)
-        val lpAlpha = toneWarmth.coerceIn(0.12, 0.48).toFloat()
-        val lpOneMinus = 1.0f - lpAlpha
-
-        val out = FloatArray(total)
-        val finalGain = (gain * velHuman[rr]).toFloat()
-        val attackSamples = 72 // 1.5ms 余弦柔化起音消除咔哒声
-        val releaseSamples = min(1400, total / 5)
-        val releaseStart = total - releaseSamples
-
-        var p = 0
-        for (i in 0 until total) {
-            // 极轻微真实的木质面板触弦瞬态 (Wood Thump 165Hz + Warm Nail Touch 1950Hz)，完全不含粗糙白噪
-            val transient = if (i < 190) {
-                val woodTap = exp(-i / 52.0) * sin(2.0 * PI * 165.0 * i / sampleRate) * (if (isBass) 0.10 else 0.065)
-                val nailTouch = if (isBass) 0.0 else exp(-i / 30.0) * sin(2.0 * PI * 1920.0 * i / sampleRate) * 0.032
-                (woodTap + nailTouch).toFloat()
-            } else 0f
-
-            var env = 1.0f
-            if (i < attackSamples) {
-                env = (0.5 * (1.0 - cos(PI * i / attackSamples))).toFloat()
-            } else if (i >= releaseStart) {
-                val relPos = (i - releaseStart).toDouble() / releaseSamples
-                env = (0.5 * (1.0 + cos(PI * relPos))).toFloat()
-            }
-
-            out[i] = (ring[p] + transient) * finalGain * env
-
-            val nxt = (p + 1) % period
-            ring[p] = loopDecay * (lpOneMinus * ring[p] + lpAlpha * ring[nxt])
-            p = nxt
-        }
-
-        if (!isBass) {
-            applyDreadnoughtBodyIr(out)
-        } else {
-            applyPeakingEq(out, 88.0, 1.5, 3.0)
-        }
-        return out
+        return AcousticGuitarSynthesizer.synthesizeString(
+            freqHz = freqHz,
+            durationSec = durationSec,
+            gain = gain,
+            toneWarmth = toneWarmth,
+            isBass = isBass,
+            exactPitch = exactPitch,
+            sampleRate = sampleRate
+        )
     }
 
     private fun inferGuitarStringChannel(midi: Int): Int {
@@ -456,43 +730,51 @@ class AndroidGuitarAudioEngine {
         }
     }
 
-    fun pluckFrequency(
+    override fun pluckFrequency(
         freqHz: Double,
-        durationSec: Double = 1.55,
-        gain: Double = 0.42,
-        brightness: Double = 0.995
+        durationSec: Double,
+        gain: Double,
+        brightness: Double
     ) {
-        val warmth = (1.0 - brightness).coerceIn(0.002, 0.02) * 28.0
-        val samples = synthesizeStudioAcousticString(freqHz, durationSec, gain, warmth.coerceIn(0.18, 0.30), false)
-        val approxMidi = (69.0 + 12.0 * (kotlin.math.ln(freqHz.coerceAtLeast(30.0) / 440.0) / kotlin.math.ln(2.0))).roundToInt()
-        val strCh = inferGuitarStringChannel(approxMidi)
-        val pan = (-0.18f + (6 - strCh) * 0.06f).coerceIn(-0.25f, 0.25f)
-        enqueueVoice(samples, pan, strCh)
+        enqueueAsync {
+            val warmth = (1.0 - brightness).coerceIn(0.002, 0.02) * 28.0
+            val samples = synthesizeStudioAcousticString(freqHz, durationSec, gain, warmth.coerceIn(0.18, 0.30), false, exactPitch = true)
+            val approxMidi = (69.0 + 12.0 * (kotlin.math.ln(freqHz.coerceAtLeast(30.0) / 440.0) / kotlin.math.ln(2.0))).roundToInt()
+            val strCh = inferGuitarStringChannel(approxMidi)
+            val pan = (-0.18f + (6 - strCh) * 0.06f).coerceIn(-0.25f, 0.25f)
+            enqueueVoice(samples, pan, strCh)
+        }
     }
 
-    fun pluckMidi(midi: Int, durationSec: Double = 1.55, gain: Double = 0.38) {
-        val hz = 440.0 * 2.0.pow((midi - 69.0) / 12.0)
-        val strCh = inferGuitarStringChannel(midi)
-        val warmth = if (midi < 48) 0.27 else if (midi < 60) 0.23 else 0.19
-        val pan = (-0.20f + (6 - strCh) * 0.07f).coerceIn(-0.25f, 0.22f)
-        enqueueVoice(synthesizeStudioAcousticString(hz, durationSec, gain, warmth, false), pan, strCh)
+    override fun pluckMidi(midi: Int, durationSec: Double, gain: Double) {
+        enqueueAsync {
+            val hz = 440.0 * 2.0.pow((midi - 69.0) / 12.0)
+            val strCh = inferGuitarStringChannel(midi)
+            val warmth = if (midi < 48) 0.27 else if (midi < 60) 0.23 else 0.19
+            val pan = (-0.20f + (6 - strCh) * 0.07f).coerceIn(-0.25f, 0.22f)
+            enqueueVoice(synthesizeStudioAcousticString(hz, durationSec, gain, warmth, false), pan, strCh)
+        }
     }
 
     /**
      * 主旋律独奏吉他声部：声像略偏右侧 (+0.18)，音色清亮歌唱感强，4 通道轮循避免主旋律快速连音截断
      */
-    fun pluckLeadMidi(midi: Int, durationSec: Double = 1.15, gain: Double = 0.36) {
-        val hz = 440.0 * 2.0.pow((midi - 69.0) / 12.0)
-        val leadCh = 8 + (midi and 3)
-        enqueueVoice(synthesizeStudioAcousticString(hz, durationSec, gain, 0.18, false), 0.18f, leadCh)
+    override fun pluckLeadMidi(midi: Int, durationSec: Double, gain: Double) {
+        enqueueAsync {
+            val hz = 440.0 * 2.0.pow((midi - 69.0) / 12.0)
+            val leadCh = 8 + (midi and 3)
+            enqueueVoice(synthesizeStudioAcousticString(hz, durationSec, gain, 0.18, false), 0.18f, leadCh)
+        }
     }
 
     /**
      * 独立温暖指弹原声/电贝斯声部：居中稳固锚定低频，Channel 7 单音自动止音干净不糊
      */
-    fun playBassMidi(midi: Int, durationSec: Double = 1.25, gain: Double = 0.36) {
-        val hz = 440.0 * 2.0.pow((midi - 69.0) / 12.0)
-        enqueueVoice(synthesizeStudioAcousticString(hz, durationSec, gain, 0.38, true), 0.0f, 7)
+    override fun playBassMidi(midi: Int, durationSec: Double, gain: Double) {
+        enqueueAsync {
+            val hz = 440.0 * 2.0.pow((midi - 69.0) / 12.0)
+            enqueueVoice(synthesizeStudioAcousticString(hz, durationSec, gain, 0.38, true), 0.0f, 7)
+        }
     }
 
     /**
@@ -501,53 +783,55 @@ class AndroidGuitarAudioEngine {
      *   - 上挑 (↑, upstroke=true)：聚焦高音 3~4 根弦从 1 弦挑向 4 弦，时差 10ms，力度自动减轻 28% 且音色更轻快；
      *   - 每根弦进入各自独立的 1~6 弦通道触发 14ms 同弦旧音互斥止音，并自带 XY 双麦立体声宽度！
      */
-    fun strumMidiNotes(midis: List<Int>, gain: Double = 0.28, upstroke: Boolean = false) {
+    override fun strumMidiNotes(midis: List<Int>, gain: Double, upstroke: Boolean) {
         if (midis.isEmpty()) return
-        val sortedLowToHigh = midis.sorted()
-        val notesToPlay = if (upstroke) {
-            sortedLowToHigh.takeLast(min(4, sortedLowToHigh.size)).reversed()
-        } else {
-            sortedLowToHigh
-        }
-
-        var delayAccSec = 0.0
-        notesToPlay.forEachIndexed { idx, midi ->
-            val hz = 440.0 * 2.0.pow((midi - 69.0) / 12.0)
-            val strCh = if (upstroke) (idx + 1).coerceIn(1, 6) else (6 - idx).coerceIn(1, 6)
-
-            val noteGain = if (upstroke) {
-                gain * 0.72 * (1.0 - idx * 0.05)
+        enqueueAsync {
+            val sortedLowToHigh = midis.sorted()
+            val notesToPlay = if (upstroke) {
+                sortedLowToHigh.takeLast(min(4, sortedLowToHigh.size)).reversed()
             } else {
-                val curve = when (idx) {
-                    0 -> 1.04 // 根音扎实饱满
-                    notesToPlay.lastIndex -> 0.84 // 1弦柔化防刺耳
-                    else -> 0.92
-                }
-                gain * curve
+                sortedLowToHigh
             }
 
-            val warmth = if (upstroke) 0.20 else (0.26 - idx * 0.012).coerceIn(0.19, 0.28)
-            val rawNote = synthesizeStudioAcousticString(hz, 1.55, noteGain, warmth, false)
+            var delayAccSec = 0.0
+            notesToPlay.forEachIndexed { idx, midi ->
+                val hz = 440.0 * 2.0.pow((midi - 69.0) / 12.0)
+                val strCh = if (upstroke) (idx + 1).coerceIn(1, 6) else (6 - idx).coerceIn(1, 6)
 
-            val offsetSamples = (delayAccSec * sampleRate).toInt()
-            val delayedBuf = if (offsetSamples > 0) {
-                FloatArray(offsetSamples + rawNote.size).also { dst ->
-                    System.arraycopy(rawNote, 0, dst, offsetSamples, rawNote.size)
+                val noteGain = if (upstroke) {
+                    gain * 0.72 * (1.0 - idx * 0.05)
+                } else {
+                    val curve = when (idx) {
+                        0 -> 1.04 // 根音扎实饱满
+                        notesToPlay.lastIndex -> 0.84 // 1弦柔化防刺耳
+                        else -> 0.92
+                    }
+                    gain * curve
                 }
-            } else rawNote
 
-            // 模拟琴桥+音孔 XY 立体声拾音：低音弦略偏左 (-0.26)，高音弦居中偏右 (+0.06)
-            val pan = (-0.26f + (6 - strCh) * 0.064f).coerceIn(-0.28f, 0.10f)
-            enqueueVoice(delayedBuf, pan, strCh)
+                val warmth = if (upstroke) 0.20 else (0.26 - idx * 0.012).coerceIn(0.19, 0.28)
+                val rawNote = synthesizeStudioAcousticString(hz, 1.55, noteGain, warmth, false)
 
-            delayAccSec += if (upstroke) 0.010 else (0.018 - idx * 0.0014).coerceAtLeast(0.010)
+                val offsetSamples = (delayAccSec * sampleRate).toInt()
+                val delayedBuf = if (offsetSamples > 0) {
+                    FloatArray(offsetSamples + rawNote.size).also { dst ->
+                        System.arraycopy(rawNote, 0, dst, offsetSamples, rawNote.size)
+                    }
+                } else rawNote
+
+                // 模拟琴桥+音孔 XY 立体声拾音：低音弦略偏左 (-0.26)，高音弦居中偏右 (+0.06)
+                val pan = (-0.26f + (6 - strCh) * 0.064f).coerceIn(-0.28f, 0.10f)
+                enqueueVoice(delayedBuf, pan, strCh)
+
+                delayAccSec += if (upstroke) 0.010 else (0.018 - idx * 0.0014).coerceAtLeast(0.010)
+            }
         }
     }
 
     /**
      * 试听一段经过 C++17 NDK 效果器实时渲染的吉他 Riff（48kHz 高清无拉链噪声版本）
      */
-    fun auditionCppFxRiff() {
+    override fun auditionCppFxRiff() {
         val riffMidis = listOf(40, 47, 52, 55, 59, 64, 67, 64) // Em9 acoustic-electric riff
         val totalSec = 2.7
         val total = (sampleRate * totalSec).toInt()
@@ -569,7 +853,7 @@ class AndroidGuitarAudioEngine {
         enqueueVoice(processedFloat, 0.0f, 0)
     }
 
-    fun playSuccessChime() {
+    override fun playSuccessChime() {
         val len = (sampleRate * 0.36).toInt()
         val out = FloatArray(len)
         for (i in 0 until len) {
@@ -591,79 +875,13 @@ class AndroidGuitarAudioEngine {
      *   - HiHat：6500Hz 二阶高通丝滑铜镲泛音，轻巧不抢戏；
      *   - Accent/Click：红木梆子圆润起音节拍声。
      */
-    fun playDrumHit(type: String = "click") {
-        when (type) {
-            "kick" -> {
-                val len = (sampleRate * 0.17).toInt()
-                val out = FloatArray(len)
-                var phase = 0.0
-                var clickLp = 0.0
-                for (i in 0 until len) {
-                    val t = i.toDouble() / sampleRate
-                    val instFreq = 46.0 + 118.0 * exp(-t * 34.0)
-                    phase += (2.0 * PI * instFreq) / sampleRate
-                    val sub = exp(-t * 17.0) * sin(phase) * 0.52
-                    // 毡槌柔和低频敲击瞬态 (经一阶低通平滑)
-                    val rawTap = exp(-t * 110.0) * sin(2.0 * PI * 320.0 * t) * 0.18
-                    clickLp += 0.25 * (rawTap - clickLp)
-                    val att = if (i < 32) i / 32.0 else 1.0
-                    out[i] = ((sub + clickLp) * att).toFloat()
-                }
-                enqueueVoice(out, 0.0f, 0)
-            }
-            "snare" -> {
-                val len = (sampleRate * 0.145).toInt()
-                val wireNoise = FloatArray(len) { i ->
-                    val t = i.toDouble() / sampleRate
-                    (exp(-t * 24.0) * Random.nextDouble(-1.0, 1.0) * 0.34).toFloat()
-                }
-                // 二阶带通滤波 (1950Hz, Q=1.15) 将粗糙白噪转化为真实军鼓/箱鼓沙响弦质感！
-                applyBandPass(wireNoise, 1950.0, 1.15)
-
-                var phase1 = 0.0
-                var phase2 = 0.0
-                for (i in 0 until len) {
-                    val t = i.toDouble() / sampleRate
-                    val f1 = 182.0 + 45.0 * exp(-t * 45.0)
-                    phase1 += (2.0 * PI * f1) / sampleRate
-                    phase2 += (2.0 * PI * 318.0) / sampleRate
-                    val shell = exp(-t * 26.0) * (0.26 * sin(phase1) + 0.10 * sin(phase2))
-                    val att = if (i < 24) i / 24.0 else 1.0
-                    wireNoise[i] = ((shell + wireNoise[i]) * att).toFloat()
-                }
-                enqueueVoice(wireNoise, -0.05f, 0)
-            }
-            "accent", "click" -> {
-                val isAccent = type == "accent"
-                val len = (sampleRate * 0.075).toInt()
-                val baseF = if (isAccent) 1046.5 else 784.0
-                val out = FloatArray(len)
-                for (i in 0 until len) {
-                    val t = i.toDouble() / sampleRate
-                    val att = if (i < 36) 0.5 * (1.0 - cos(PI * i / 36.0)) else 1.0
-                    val env = exp(-t * 42.0)
-                    val wood = sin(2.0 * PI * baseF * t) + 0.22 * exp(-t * 85.0) * sin(2.0 * PI * baseF * 2.42 * t)
-                    out[i] = (att * env * wood * (if (isAccent) 0.34 else 0.23)).toFloat()
-                }
-                enqueueVoice(out, 0.0f, 0)
-            }
-            else -> {
-                // 丝滑高通铜镲踩镲 (Closed Hi-Hat / Acoustic Shaker)
-                val len = (sampleRate * 0.055).toInt()
-                val hat = FloatArray(len) { i ->
-                    val t = i.toDouble() / sampleRate
-                    val shimmer = 0.25 * (sin(2.0 * PI * 4320.0 * t) + sin(2.0 * PI * 6890.0 * t) + sin(2.0 * PI * 9310.0 * t))
-                    val air = Random.nextDouble(-0.55, 0.55)
-                    val att = if (i < 24) i / 24.0 else 1.0
-                    (att * exp(-t * 62.0) * (shimmer + air) * 0.22).toFloat()
-                }
-                applyHighPass(hat, 6200.0, 0.8)
-                enqueueVoice(hat, 0.24f, 0)
-            }
-        }
+    override fun playDrumHit(type: String) {
+        val pcm = cachedDrums[type.lowercase()] ?: cachedDrums["hihat"]!!
+        val pan = if (type == "hihat") 0.22f else if (type == "snare") -0.05f else 0.0f
+        enqueueVoice(pcm, pan, 0)
     }
 
-    fun generateSyntheticGuitarFrame(freqHz: Double, sr: Int = 22050, count: Int = 2560): ShortArray {
+    override fun generateSyntheticGuitarFrame(freqHz: Double, sr: Int, count: Int): ShortArray {
         return ShortArray(count) { i ->
             val t = i.toDouble() / sr
             val sig = 0.48 * sin(2 * PI * freqHz * t) +
@@ -675,12 +893,21 @@ class AndroidGuitarAudioEngine {
     }
 
     @SuppressLint("MissingPermission")
-    private fun createCompatibleAudioRecord(sr: Int, bufferSize: Int): AudioRecord? {
-        val sources = listOf(
-            MediaRecorder.AudioSource.UNPROCESSED,
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            MediaRecorder.AudioSource.MIC
-        )
+    private fun createCompatibleAudioRecord(sr: Int, bufferSize: Int, preferVoiceComm: Boolean = false): AudioRecord? {
+        val sources = if (preferVoiceComm) {
+            listOf(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.UNPROCESSED,
+                MediaRecorder.AudioSource.MIC
+            )
+        } else {
+            listOf(
+                MediaRecorder.AudioSource.UNPROCESSED,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.MIC
+            )
+        }
         for (src in sources) {
             try {
                 val rec = AudioRecord(
@@ -699,13 +926,25 @@ class AndroidGuitarAudioEngine {
     }
 
     @SuppressLint("MissingPermission")
-    fun startMicrophoneStream(sr: Int = 22050, onPcmFrame: (ShortArray, Int) -> Unit): Boolean {
+    override fun startMicrophoneStream(
+        sr: Int,
+        enableAec: Boolean,
+        onPcmFrame: (ShortArray, Int) -> Unit
+    ): Boolean {
         stopMicrophoneStream()
         val minBuf = AudioRecord.getMinBufferSize(
             sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
         if (minBuf <= 0) return false
-        val record = createCompatibleAudioRecord(sr, max(minBuf * 2, 4096)) ?: return false
+        val record = createCompatibleAudioRecord(sr, max(minBuf * 2, 4096), preferVoiceComm = enableAec) ?: return false
+
+        val aec: AcousticEchoCanceler? = if (enableAec && AcousticEchoCanceler.isAvailable()) {
+            try {
+                AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true }
+            } catch (_: Throwable) {
+                null
+            }
+        } else null
 
         isRecording = true
         recordThread = Thread({
@@ -718,6 +957,10 @@ class AndroidGuitarAudioEngine {
                 }
             } catch (_: Throwable) {
             } finally {
+                try {
+                    aec?.release()
+                } catch (_: Throwable) {
+                }
                 try {
                     record.stop()
                 } catch (_: Throwable) {
@@ -735,7 +978,7 @@ class AndroidGuitarAudioEngine {
      * 48kHz 原生高清练琴内录 + C++17 效果器染色录制（零阶梯混叠重采样，最长录制 25 秒）
      */
     @SuppressLint("MissingPermission")
-    fun startFxPracticeRecorder(onLevelUpdate: (Float) -> Unit): Boolean {
+    override fun startFxPracticeRecorder(onLevelUpdate: (Float) -> Unit): Boolean {
         stopMicrophoneStream()
         val sr = sampleRate // 48000Hz 1:1 对齐混音总线，回放零重采样失真
         val minBuf = AudioRecord.getMinBufferSize(
@@ -788,14 +1031,14 @@ class AndroidGuitarAudioEngine {
         return true
     }
 
-    fun playLastRecordedTake() {
+    override fun playLastRecordedTake() {
         val take = recordedTakePcm ?: return
         if (take.isEmpty()) return
         val floats = FloatArray(take.size) { i -> (take[i] / 32768.0f) * 0.92f }
         enqueueVoice(floats, 0.0f, 0)
     }
 
-    fun stopMicrophoneStream() {
+    override fun stopMicrophoneStream() {
         isRecording = false
         try {
             recordThread?.join(280)
@@ -804,9 +1047,13 @@ class AndroidGuitarAudioEngine {
         recordThread = null
     }
 
-    fun shutdown() {
+    override fun shutdown() {
+        stopSongPlayback()
+        stopMetronome()
         stopMicrophoneStream()
         mixerRunning = false
         voiceQueue.clear()
+        wakeMixer()
+        synthExecutor.shutdownNow()
     }
 }
