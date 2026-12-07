@@ -30,13 +30,16 @@ import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "studio-backend"))
+sys.path.insert(0, str(REPO_ROOT / "tools"))
 import sample_pack_builder  # noqa: E402
+from music_qa import metrics_v2 as m2  # noqa: E402
 
 CATALOG_PATH = REPO_ROOT / "android-app" / "app" / "src" / "main" / "assets" / "catalog.json"
 GBANK_PATH = REPO_ROOT / "android-app" / "app" / "src" / "main" / "assets" / "samples" / "guitar_v1.gbank"
 ENGINE_CORE_CPP = REPO_ROOT / "android-app" / "app" / "src" / "main" / "cpp" / "engine" / "src" / "AudioEngineCore.cpp"
 RENDERER_BIN = Path("/tmp/guitar_engine_host_build/guitar_song_renderer")
-QA_WAV_ROOT = Path("/tmp/guitatuna_qa")
+DEFAULT_GPL1_DIR = REPO_ROOT / "android-app" / "app" / "build" / "gpl1-golden"
+DEFAULT_OUT_ROOT = REPO_ROOT / "artifacts" / "music-qa"
 QA_DOCS_DIR = REPO_ROOT / "docs" / "music-qa"
 
 GPL1_MAGIC = 0x314C5047
@@ -525,27 +528,19 @@ def inspect_engine_search_radius() -> float:
     return float(m.group(1)) if m else 3.0
 
 
-def inspect_song_coverage(
+def inspect_zone_hits_and_parity(
     song: Dict[str, Any],
     events: List[Dict[str, Any]],
     zones: List[Dict[str, Any]],
     search_radius: float,
 ) -> Dict[str, Any]:
-    bpm = int(_clamp(song.get("bpm", 80), 40, 240))
-    sec_per_tick = 60.0 / (float(bpm) * float(DEFAULT_PPQ))
-
     total_pitched = 0
     hit_pitched = 0
-    dur_weights = 0.0
-    covered_weights = 0.0
-    vel_counts = {"vel01": 0, "vel02": 0, "vel03": 0}
-    lead_vels: List[int] = []
-    lead_channels: List[int] = []
 
-    def best_zone(midi: float, instr_id: int, vel: int, rr: int) -> Dict[str, Any] | None:
-        best = None
-        best_score = 1e9
+    def has_zone(midi: float, instr_id: int, vel: int, rr: int) -> bool:
         desired_rr2 = rr & 1
+        best_sc = 1e9
+        found = False
         for z in zones:
             if z["instrument_id"] != instr_id:
                 continue
@@ -558,10 +553,10 @@ def inspect_song_coverage(
             elif vel > z["vel_max"]:
                 vp = (vel - z["vel_max"]) * 0.06
             sc = dist + vp + (0.12 if (z["rr_index"] & 1) != desired_rr2 else 0.0)
-            if sc < best_score:
-                best_score = sc
-                best = z
-        return best
+            if sc < best_sc:
+                best_sc = sc
+                found = True
+        return found
 
     prefer_nylon = bool(song.get("prefer_nylon"))
     has_steel = any(z["instrument_id"] == 3 for z in zones)
@@ -571,65 +566,15 @@ def inspect_song_coverage(
     rr_seq = 0
     for ev in events:
         stem = ev["stem"]
-        if stem == 3 or ev["articulation"] == 2:  # Drums or Chuck
+        if stem == 3 or ev["articulation"] == 2:
             continue
         rr = rr_seq
         rr_seq += 1
-        if stem == 0:
-            lead_vels.append(ev["velocity"])
-            lead_channels.append(ev["string_channel"])
         instr = 1 if stem == 2 else gtr_instr
-        z = best_zone(float(ev["midi_note"]), instr, ev["velocity"], rr)
-        raw_dur = (ev["duration_ticks"] * sec_per_tick * 1.06) if ev["duration_ticks"] > 0 else 1.45
-        if stem == 0:
-            note_dur = _clamp(raw_dur, 0.28, 2.40)
-        elif stem == 1:
-            note_dur = _clamp(raw_dur, 0.35, 2.60)
-        else:
-            note_dur = _clamp(raw_dur, 0.30, 2.40)
-
         total_pitched += 1
-        dur_weights += note_dur
-        if z is not None:
+        if has_zone(float(ev["midi_note"]), instr, ev["velocity"], rr):
             hit_pitched += 1
-            ratio = (float(z["sample_rate"]) / SR) * (2.0 ** ((ev["midi_note"] - z["midi_note"]) / 12.0))
-            pcm_len = len(z["pcm_i16"])
-            clean_frames = max(0.0, pcm_len - 7200.0)
-            cov_sec = clean_frames / (SR * max(0.25, ratio))
-            covered_weights += note_dur * min(1.0, cov_sec / max(0.05, note_dur))
-            if z["instrument_id"] == 3:
-                if z["vel_max"] <= 74:
-                    vel_counts["vel01"] += 1
-                elif z["vel_max"] <= 102:
-                    vel_counts["vel02"] += 1
-                else:
-                    vel_counts["vel03"] += 1
 
-    # Check cross-chord bleed on guitar & bass events
-    ch_changes_ms = []
-    bpb = max(1, int(song.get("beats_per_bar", 4)))
-    ms_per_beat = 60000.0 / float(bpm)
-    last_ch = None
-    for m_idx, measure in enumerate(song.get("tab_measures", [])):
-        for tev in measure.get("events", []):
-            ch = tev.get("chord")
-            if ch and ch != last_ch:
-                ms = (m_idx * bpb + (float(tev.get("beat", 1.0)) - 1.0)) * ms_per_beat
-                ch_changes_ms.append((ms, ch))
-                last_ch = ch
-    bleed_count = 0
-    for ev in events:
-        if ev["stem"] not in (1, 2) or ev["articulation"] == 2:
-            continue
-        ev_ms = ev["tick"] / ((bpm * DEFAULT_PPQ) / 60000.0)
-        raw_dur_ms = (ev["duration_ticks"] * sec_per_tick * 1.06) * 1000.0
-        end_ms = ev_ms + min(2400.0, raw_dur_ms)
-        for ch_ms, _ in ch_changes_ms:
-            if ev_ms + 80.0 < ch_ms and end_ms > ch_ms + 140.0:
-                bleed_count += 1
-                break
-
-    # Tab to Lead parity check
     tun_midis = [40, 45, 50, 55, 59, 64]
     tab_midis = []
     for m in song.get("tab_measures", []):
@@ -640,128 +585,42 @@ def inspect_song_coverage(
                     tab_midis.append(tun_midis[s_idx] + int(n["fret"]))
     lead_midis = [m for lev in song.get("stems", {}).get("lead", []) for m in lev.get("midis", [])]
 
-    total_steel = max(1, sum(vel_counts.values()))
     return {
         "sample_zone_hit_pct": round(100.0 * hit_pitched / max(1, total_pitched), 2),
-        "sustain_coverage_pct": round(100.0 * covered_weights / max(1e-6, dur_weights), 2),
-        "steel_vel_dist_pct": {
-            "vel01": round(100.0 * vel_counts["vel01"] / total_steel, 1),
-            "vel02": round(100.0 * vel_counts["vel02"] / total_steel, 1),
-            "vel03": round(100.0 * vel_counts["vel03"] / total_steel, 1),
-        },
-        "lead_vel_std": round(float(np.std(lead_vels)) if lead_vels else 0.0, 2),
-        "lead_unique_channels": len(set(lead_channels)),
-        "cross_chord_bleed_count": bleed_count,
         "tab_lead_parity_ok": (tab_midis == lead_midis) if song.get("quality_tier") == "L3" else True,
     }
 
 
-def score_song_rubric(song: Dict[str, Any], hp: Dict[str, Any], spk: Dict[str, Any], stems_m: Dict[str, Any], cov: Dict[str, Any], slap: float, cli_hp: Dict[str, Any]) -> Dict[str, Any]:
-    """根据 8 维度 100 分制量表生成透明、可复现、严格的音乐品质分。"""
-    # 1. Timbre & Continuity (18 pts)
-    hit_s = 7.0 * min(1.0, cov["sample_zone_hit_pct"] / 100.0)
-    sus_s = 6.0 * min(1.0, cov["sustain_coverage_pct"] / 90.0)
-    slap_pen = min(5.0, slap * 110.0)  # slap >= 0.045 wipes continuity bonus
-    d1 = round(max(4.0, hit_s + sus_s + max(0.0, 5.0 - slap_pen)), 2)
-
-    # 2. Velocity Dynamics & Anti-Machine-Gun (12 pts)
-    vd = cov["steel_vel_dist_pct"]
-    active_layers = (1 if vd["vel01"] >= 6.0 else 0) + (1 if vd["vel02"] >= 8.0 else 0) + (1 if vd["vel03"] >= 8.0 else 0)
-    if song.get("prefer_nylon"):
-        # Nylon uses single velocity layer + expression curve; evaluate lead_vel_std + DR
-        d2 = round(min(12.0, 5.0 + min(4.0, cov["lead_vel_std"] * 0.45) + min(3.0, hp["dynamic_range_db"] * 0.25)), 2)
-    else:
-        d2 = round(min(12.0, 3.0 + active_layers * 2.1 + min(2.7, cov["lead_vel_std"] * 0.35)), 2)
-
-    # 3. Bass Definition & Low-End Tightness (12 pts)
-    bass_m = stems_m.get("bass", {})
-    bass_rev_leak = bass_m.get("low180_side_db", -12.0)
-    # <= -35 dB -> full 5 pts, -15 dB -> 1 pt
-    reverb_clean = _clamp((-10.0 - bass_rev_leak) / 28.0, 0.0, 1.0) * 5.5
-    bass_gtr_diff = bass_m.get("active_rms_db", -30.0) - stems_m.get("guitar", {}).get("active_rms_db", -25.0)
-    bal_bass = 4.5 if -7.5 <= bass_gtr_diff <= 1.5 else max(1.5, 4.5 - abs(bass_gtr_diff + 2.5) * 0.4)
-    sub_ratio = 2.0 if -18.0 <= hp["low_80_250_db"] <= -3.5 else 1.0
-    d3 = round(min(12.0, reverb_clean + bal_bass + sub_ratio), 2)
-
-    # 4. Acoustic Drum Realism & Groove Pocket (12 pts)
-    drm_m = stems_m.get("drums", {})
-    drm_leak = drm_m.get("low180_side_db", -12.0)
-    kick_tight = _clamp((-12.0 - drm_leak) / 24.0, 0.0, 1.0) * 4.5
-    drm_events = song.get("stems", {}).get("drums", [])
-    n_pieces = len({ev.get("type", "").lower() for ev in drm_events})
-    drm_vel_span = (max((ev.get("velocity", 0.8) for ev in drm_events), default=0.8) - min((ev.get("velocity", 0.8) for ev in drm_events), default=0.8))
-    pocket_pts = min(4.5, n_pieces * 0.8 + drm_vel_span * 3.0)
-    has_stereo_drums = 3.0 if drm_m.get("side_mid_db", -96.0) > -26.0 else 1.5
-    d4 = round(min(12.0, kick_tight + pocket_pts + has_stereo_drums), 2)
-
-    # 5. Lead vs Accompaniment Hierarchy & Stereo Image (14 pts)
-    lead_rms = stems_m.get("lead", {}).get("active_rms_db", -30.0)
-    gtr_rms = stems_m.get("guitar", {}).get("active_rms_db", -25.0)
-    lead_to_gtr = lead_rms - gtr_rms
-    if 1.0 <= lead_to_gtr <= 5.5:
-        hier_pts = 7.5
-    elif lead_to_gtr >= -1.0:
-        hier_pts = max(3.5, 7.5 - abs(lead_to_gtr - 3.0) * 0.85)
-    else:
-        hier_pts = max(1.5, 5.0 + lead_to_gtr * 0.5)
-    st_pts = 4.5 if 0.25 <= hp["stereo_corr"] <= 0.88 else 2.5
-    mono_lead_bonus = 2.0 if cov["lead_unique_channels"] <= 1 else 0.8
-    d5 = round(min(14.0, hier_pts + st_pts + mono_lead_bonus), 2)
-
-    # 6. L3 Score Accuracy, Voice-Leading & Techniques (14 pts)
-    is_l3 = song.get("quality_tier") == "L3"
-    parity_pts = 4.5 if cov["tab_lead_parity_ok"] else 0.0
-    bleed_pen = min(4.5, cov["cross_chord_bleed_count"] * 0.07)
-    bleed_pts = max(0.5, 4.5 - bleed_pen)
-    slash_bonus = 2.5 if any("/" in c for c in song.get("chords", [])) else 1.2
-    romance_style = True
-    if song["id"] == "pd_romance_amor":
-        gtr_evs = song.get("stems", {}).get("guitar", [])
-        avg_per_bar = len(gtr_evs) / max(1, len(song.get("tab_measures", [])))
-        romance_style = avg_per_bar >= 8.0
-    idiom_pts = (2.5 if is_l3 else 1.5) if romance_style else 0.8
-    d6 = round(min(14.0, parity_pts + bleed_pts + slash_bonus + idiom_pts), 2)
-
-    # 7. Mastering Headroom, Reverb & Speaker Translation (10 pts)
-    lufs = hp["approx_lufs"]
-    lufs_pts = 3.5 if -16.5 <= lufs <= -11.5 else max(1.0, 3.5 - min(abs(lufs + 16.5), abs(lufs + 11.5)) * 0.5)
-    crest_pts = 2.5 if 10.0 <= hp["crest_db"] <= 17.5 else 1.5
-    clip_pts = 2.0 if cli_hp.get("clipped_samples", 1) == 0 and hp["peak_dbfs"] < -0.15 else 0.0
-    spk_diff = abs(spk["approx_lufs"] - lufs)
-    spk_pts = 2.0 if (spk["clipped_samples"] if "clipped_samples" in spk else 0) == 0 and spk_diff <= 2.5 and spk["pres_1500_5000_db"] > -16.0 else 1.2
-    d7 = round(min(10.0, lufs_pts + crest_pts + clip_pts + spk_pts), 2)
-
-    # 8. Realtime Safety & Zero-Alloc (8 pts)
-    rt_ok = cli_hp.get("realtime_allocs", 1) == 0 and cli_hp.get("nan_count", 1) == 0 and cli_hp.get("x_realtime", 0) >= 35.0
-    d8 = 8.0 if rt_ok else 0.0
-
-    total = round(d1 + d2 + d3 + d4 + d5 + d6 + d7 + d8, 2)
-    return {
-        "total_100": total,
-        "dimensions": {
-            "1_timbre_continuity_18": d1,
-            "2_velocity_dynamics_12": d2,
-            "3_bass_definition_12": d3,
-            "4_drum_pocket_12": d4,
-            "5_mix_hierarchy_stereo_14": d5,
-            "6_score_idiom_no_bleed_14": d6,
-            "7_mastering_speaker_10": d7,
-            "8_realtime_safety_8": d8,
-        },
-        "derived": {
-            "lead_to_gtr_db": round(lead_to_gtr, 2),
-            "bass_to_gtr_db": round(bass_gtr_diff, 2),
-            "bass_reverb_side_db": bass_m.get("low180_side_db"),
-            "drums_low_side_db": drm_m.get("low180_side_db"),
-            "slapback_512_corr": slap,
-        },
-    }
+def extract_chord_transitions(song: Dict[str, Any]) -> List[Tuple[float, str, str]]:
+    bpm = int(_clamp(song.get("bpm", 80), 40, 240))
+    bpb = max(1, int(song.get("beats_per_bar", 4)))
+    ms_per_beat = 60000.0 / float(bpm)
+    last_ch: str | None = None
+    transitions: List[Tuple[float, str, str]] = []
+    for m_idx, measure in enumerate(song.get("tab_measures", [])):
+        for tev in measure.get("events", []):
+            ch = tev.get("chord")
+            if ch and ch != last_ch:
+                t_sec = ((m_idx * bpb + (float(tev.get("beat", 1.0)) - 1.0)) * ms_per_beat) / 1000.0
+                if last_ch is not None:
+                    transitions.append((t_sec, last_ch, ch))
+                last_ch = ch
+    return transitions
 
 
-def run_renderer(gpl_path: Path, wav_path: Path, metrics_path: Path, speaker: int, mute_mask: int, seconds: float = 0.0) -> Dict[str, Any]:
+def run_renderer(
+    gpl_path: Path | None,
+    wav_path: Path,
+    metrics_path: Path,
+    speaker: int,
+    mute_mask: int,
+    seconds: float = 0.0,
+    bypass_dynamics: bool = False,
+    impulse_test: bool = False,
+    master_trim_db: float = 0.0,
+) -> Dict[str, Any]:
     cmd = [
         str(RENDERER_BIN),
-        "--gpl1", str(gpl_path),
         "--gbank", str(GBANK_PATH),
         "--out-wav", str(wav_path),
         "--metrics-json", str(metrics_path),
@@ -769,15 +628,93 @@ def run_renderer(gpl_path: Path, wav_path: Path, metrics_path: Path, speaker: in
         "--timbre", "0",
         "--mute-mask", str(mute_mask),
     ]
+    if impulse_test:
+        cmd.extend(["--impulse-test", "1"])
+    elif gpl_path is not None:
+        cmd.extend(["--gpl1", str(gpl_path)])
+    if bypass_dynamics:
+        cmd.extend(["--bypass-dynamics", "1"])
+    if abs(master_trim_db) > 1e-4:
+        cmd.extend(["--master-trim-db", f"{master_trim_db:.4f}"])
     if seconds > 0.0:
         cmd.extend(["--seconds", f"{seconds:.2f}"])
     subprocess.run(cmd, check=True)
     return json.loads(metrics_path.read_text(encoding="utf-8"))
 
 
+def run_global_probes(out_dir: Path) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    ir_wav = out_dir / "probe_impulse_hp.wav"
+    ir_cli = run_renderer(
+        gpl_path=None,
+        wav_path=ir_wav,
+        metrics_path=out_dir / "probe_impulse_hp_cli.json",
+        speaker=0,
+        mute_mask=0,
+        seconds=1.0,
+        bypass_dynamics=True,
+        impulse_test=True,
+    )
+    ir_st, sr_ir = m2.read_wav_stereo_f64(ir_wav)
+    ir_metrics = m2.analyze_impulse_response(ir_st, sr_ir)
+    ir_metrics["cli"] = ir_cli
+
+    sustain_probes: Dict[str, Any] = {}
+    probe_specs = [
+        ("steel", m2.PROBE_GUITAR_MIDIS),
+        ("nylon", m2.PROBE_GUITAR_MIDIS),
+        ("bass", m2.PROBE_BASS_MIDIS),
+    ]
+    slot_sec = 7.0
+    note_dur_sec = 6.0
+    for kind, midis in probe_specs:
+        gpl_bytes, evs = m2.build_probe_gpl1(kind, midis, m2.PROBE_VELOCITIES, note_dur_sec=note_dur_sec, slot_sec=slot_sec)
+        gpl_path = out_dir / f"probe_{kind}.gpl1"
+        wav_path = out_dir / f"probe_{kind}.wav"
+        gpl_path.write_bytes(gpl_bytes)
+        run_renderer(
+            gpl_path=gpl_path,
+            wav_path=wav_path,
+            metrics_path=out_dir / f"probe_{kind}_cli.json",
+            speaker=0,
+            mute_mask=0,
+            seconds=0.0,
+            bypass_dynamics=True,
+        )
+        st, sr = m2.read_wav_stereo_f64(wav_path)
+        notes_out: List[Dict[str, Any]] = []
+        for idx, ev in enumerate(evs):
+            s = int(round(idx * slot_sec * sr))
+            e = min(len(st), int(round((idx + 1) * slot_sec * sr)))
+            if e - s < sr:
+                continue
+            mono = 0.5 * (st[s:e, 0] + st[s:e, 1])
+            nm = m2.analyze_sustain_note(mono, sr, note_dur_sec)
+            notes_out.append({
+                "midi": ev["midi_note"],
+                "velocity": ev["velocity"],
+                **nm,
+            })
+        t30s = [n["t30_sec"] for n in notes_out]
+        steps = [n["max_step_db"] for n in notes_out]
+        sustain_probes[kind] = {
+            "count": len(notes_out),
+            "mean_t30_sec": round(float(np.mean(t30s)) if t30s else 0.0, 3),
+            "min_t30_sec": round(float(np.min(t30s)) if t30s else 0.0, 3),
+            "max_step_db": round(float(np.max(steps)) if steps else 0.0, 3),
+            "notes": notes_out,
+        }
+    return ir_metrics, sustain_probes
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Render catalog songs via C++ engine & evaluate Music Quality Rubric")
-    parser.add_argument("--round", required=True, help="Round label, e.g. round-00-baseline, round-01")
+    parser = argparse.ArgumentParser(description="Render catalog songs via C++ engine & evaluate Rubric v2")
+    parser.add_argument("--round", required=True, help="Round label, e.g. round-03r, round-04")
+    parser.add_argument("--gpl1-dir", type=Path, default=DEFAULT_GPL1_DIR, help="Directory with Kotlin-compiled <id>.gpl1")
+    parser.add_argument("--set", dest="song_set", choices=["dev", "holdout", "all"], default="all", help="Song split")
+    parser.add_argument("--out-root", type=Path, default=DEFAULT_OUT_ROOT, help="Output directory root for WAVs")
+    parser.add_argument("--legacy-python-compiler", action="store_true", help="Use legacy Python mirror compiler instead of Kotlin golden")
+    parser.add_argument("--parity-check", action="store_true", help="Compare Python mirror compiler bytes vs Kotlin golden")
+    parser.add_argument("--strict-exit", action="store_true", help="Exit with code 1 if any hard gate fails")
     args = parser.parse_args()
 
     if not RENDERER_BIN.exists():
@@ -785,89 +722,196 @@ def main() -> None:
 
     catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
     songs_by_id = {s["id"]: s for s in catalog["songs"]}
-    l2_pop = next(
-        (s for s in catalog["songs"] if s.get("quality_tier") != "L3" and any(ev.get("is_chuck") for ev in s["stems"]["guitar"])),
-        next(s for s in catalog["songs"] if s.get("quality_tier") != "L3"),
-    )
-    target_songs = [songs_by_id[sid] for sid in FLAGSHIP_L3_IDS if sid in songs_by_id] + [l2_pop]
+    chords_chroma_map = {
+        c["symbol"]: c["chroma"]
+        for c in catalog.get("chords", [])
+        if isinstance(c.get("chroma"), list) and len(c["chroma"]) == 12
+    }
+
+    if args.song_set == "dev":
+        target_ids = list(m2.DEV_SONG_IDS)
+    elif args.song_set == "holdout":
+        target_ids = list(m2.HOLDOUT_SONG_IDS)
+    else:
+        target_ids = list(m2.DEV_SONG_IDS) + list(m2.HOLDOUT_SONG_IDS)
+    target_songs = [songs_by_id[sid] for sid in target_ids if sid in songs_by_id]
 
     gbank_unpacked = sample_pack_builder.unpack_gbank_v1(GBANK_PATH.read_bytes())
     search_radius = inspect_engine_search_radius()
 
-    out_dir = QA_WAV_ROOT / args.round
+    out_dir = args.out_root / args.round
     out_dir.mkdir(parents=True, exist_ok=True)
     QA_DOCS_DIR.mkdir(parents=True, exist_ok=True)
 
+    ir_metrics, sustain_probes = run_global_probes(out_dir)
+
     results: List[Dict[str, Any]] = []
+    parity_diffs: List[Dict[str, Any]] = []
+
     for song in target_songs:
         sid = song["id"]
-        gpl_bytes, events = compile_song_to_gpl1(song)
-        gpl_path = out_dir / f"{sid}.gpl1"
-        gpl_path.write_bytes(gpl_bytes)
+        split = "dev" if sid in m2.DEV_SONG_IDS else ("holdout" if sid in m2.HOLDOUT_SONG_IDS else "other")
+
+        if args.legacy_python_compiler:
+            gpl_bytes, _ = compile_song_to_gpl1(song)
+            gpl_path = out_dir / f"{sid}.gpl1"
+            gpl_path.write_bytes(gpl_bytes)
+        else:
+            golden_path = args.gpl1_dir / f"{sid}.gpl1"
+            if not golden_path.is_file():
+                raise SystemExit(
+                    f"Missing Kotlin GPL1 golden: {golden_path}. "
+                    "Please run A1: ./android-app/gradlew -p android-app testDebugUnitTest --tests '*Gpl1GoldenExportTest*' --offline"
+                )
+            gpl_bytes = golden_path.read_bytes()
+            gpl_path = out_dir / f"{sid}.gpl1"
+            gpl_path.write_bytes(gpl_bytes)
+
+            if args.parity_check:
+                py_bytes, _ = compile_song_to_gpl1(song)
+                if py_bytes != gpl_bytes:
+                    parity_diffs.append({
+                        "id": sid,
+                        "kotlin_bytes": len(gpl_bytes),
+                        "python_bytes": len(py_bytes),
+                    })
+
+        _, events = m2.decode_gpl1(gpl_bytes)
+        trim_db = float(song.get("loudness_trim_db", 0.0) or 0.0)
 
         hp_wav = out_dir / f"{sid}_hp.wav"
         spk_wav = out_dir / f"{sid}_spk.wav"
-        cli_hp = run_renderer(gpl_path, hp_wav, out_dir / f"{sid}_hp_cli.json", speaker=0, mute_mask=0, seconds=0.0)
-        cli_spk = run_renderer(gpl_path, spk_wav, out_dir / f"{sid}_spk_cli.json", speaker=1, mute_mask=0, seconds=0.0)
+        cli_hp = run_renderer(gpl_path, hp_wav, out_dir / f"{sid}_hp_cli.json", speaker=0, mute_mask=0, master_trim_db=trim_db)
+        cli_spk = run_renderer(gpl_path, spk_wav, out_dir / f"{sid}_spk_cli.json", speaker=1, mute_mask=0, master_trim_db=trim_db)
 
-        stems_m: Dict[str, Any] = {}
-        stem_wavs: Dict[str, Path] = {}
+        stems_m: Dict[str, Dict[str, float]] = {}
+        stem_arrays: Dict[str, np.ndarray] = {}
         for sname, mmask in (("lead", 14), ("guitar", 13), ("bass", 11), ("drums", 7)):
             swav = out_dir / f"{sid}_{sname}.wav"
-            stem_wavs[sname] = swav
-            run_renderer(gpl_path, swav, out_dir / f"{sid}_{sname}_cli.json", speaker=0, mute_mask=mmask, seconds=22.0)
-            stems_m[sname] = analyze_stereo_wav(swav)
+            run_renderer(gpl_path, swav, out_dir / f"{sid}_{sname}_cli.json", speaker=0, mute_mask=mmask)
+            st_arr, _ = m2.read_wav_stereo_f64(swav)
+            stem_arrays[sname] = st_arr
+            stems_m[sname] = m2.analyze_stereo_and_bands(st_arr, SR)
 
-        hp_m = analyze_stereo_wav(hp_wav)
-        spk_m = analyze_stereo_wav(spk_wav)
-        slap = detect_fft512_slapback(stem_wavs["guitar"])
-        cov = inspect_song_coverage(song, events, gbank_unpacked["zones"], search_radius)
-        rubric = score_song_rubric(song, hp_m, spk_m, stems_m, cov, slap, cli_hp)
+        hp_arr, _ = m2.read_wav_stereo_f64(hp_wav)
+        spk_arr, _ = m2.read_wav_stereo_f64(spk_wav)
+        hp_m = m2.analyze_stereo_and_bands(hp_arr, SR)
+        spk_m = m2.analyze_stereo_and_bands(spk_arr, SR)
+
+        n_gb = min(len(stem_arrays["guitar"]), len(stem_arrays["bass"]))
+        gtr_plus_bass = stem_arrays["guitar"][:n_gb] + stem_arrays["bass"][:n_gb]
+        transitions = extract_chord_transitions(song)
+        chord_audio_m = m2.analyze_chord_transitions_audio(gtr_plus_bass, SR, transitions, chords_chroma_map)
+
+        cov = inspect_zone_hits_and_parity(song, events, gbank_unpacked["zones"], search_radius)
+        probe_kind = "nylon" if song.get("prefer_nylon") else "steel"
+        rubric = m2.score_song_v2(
+            song=song,
+            events=events,
+            hp_m=hp_m,
+            spk_m=spk_m,
+            stems_m=stems_m,
+            probe_notes=sustain_probes[probe_kind]["notes"],
+            sample_zone_hit_pct=cov["sample_zone_hit_pct"],
+            chord_audio_m=chord_audio_m,
+            ir_m=ir_metrics,
+            tab_lead_parity_ok=cov["tab_lead_parity_ok"],
+            cli_hp=cli_hp,
+            cli_spk=cli_spk,
+        )
 
         results.append({
             "id": sid,
             "title": song["title"],
+            "split": split,
             "quality_tier": song.get("quality_tier", "L2"),
             "prefer_nylon": bool(song.get("prefer_nylon")),
+            "loudness_trim_db": trim_db,
             "hp_wav": str(hp_wav),
             "spk_wav": str(spk_wav),
             "cli_hp": cli_hp,
+            "cli_spk": cli_spk,
             "hp_metrics": hp_m,
             "spk_metrics": spk_m,
             "stems": stems_m,
+            "chord_audio": chord_audio_m,
             "coverage": cov,
             "rubric": rubric,
         })
 
-    avg_score = round(sum(r["rubric"]["total_100"] for r in results) / max(1, len(results)), 2)
+    def _avg_total(items: List[Dict[str, Any]]) -> float | None:
+        if not items:
+            return None
+        return round(sum(r["rubric"]["total_100"] for r in items) / len(items), 2)
+
+    dev_items = [r for r in results if r["split"] == "dev"]
+    hold_items = [r for r in results if r["split"] == "holdout"]
     dim_keys = list(results[0]["rubric"]["dimensions"].keys())
-    avg_dims = {
-        k: round(sum(r["rubric"]["dimensions"][k] for r in results) / len(results), 2)
-        for k in dim_keys
-    }
+    avg_dims: Dict[str, float | None] = {}
+    for k in dim_keys:
+        vals = [r["rubric"]["dimensions"][k] for r in results if r["rubric"]["dimensions"][k] is not None]
+        avg_dims[k] = round(sum(vals) / len(vals), 2) if vals else None
+
+    lufs_vals = [r["hp_metrics"]["lufs_bs1770"] for r in results]
+    lufs_spread = round(max(lufs_vals) - min(lufs_vals), 2) if lufs_vals else 0.0
+    hard_gates_all_passed = all(r["rubric"]["hard_gates"]["passed"] for r in results)
+
+    parity_summary = None
+    if args.parity_check and not args.legacy_python_compiler:
+        parity_summary = {
+            "total": len(results),
+            "exact_match_count": len(results) - len(parity_diffs),
+            "mismatches": parity_diffs,
+        }
 
     report = {
+        "rubric_version": "v2",
         "round": args.round,
+        "song_set": args.song_set,
+        "compiler_source": "legacy_python" if args.legacy_python_compiler else "kotlin_golden",
         "gbank_bytes": GBANK_PATH.stat().st_size,
         "gbank_zones": gbank_unpacked["entry_count"],
         "engine_search_radius_semitones": search_radius,
-        "overall_rubric_score_100": avg_score,
+        "hard_gates_all_passed": hard_gates_all_passed,
+        "catalog_lufs_spread_lu": lufs_spread,
+        "dev_avg_100": _avg_total(dev_items),
+        "holdout_avg_100": _avg_total(hold_items),
+        "all_avg_100": _avg_total(results),
         "avg_dimensions": avg_dims,
+        "impulse_response": ir_metrics,
+        "sustain_probes": {
+            k: {sk: sv for sk, sv in v.items() if sk != "notes"}
+            for k, v in sustain_probes.items()
+        },
+        "sustain_probe_notes": {k: v["notes"] for k, v in sustain_probes.items()},
+        "compiler_parity": parity_summary,
         "songs": results,
     }
     out_json = QA_DOCS_DIR / f"{args.round}-metrics.json"
     out_json.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    print(f"=== Music Expert QA [{args.round}] | gbank={report['gbank_zones']} zones ({report['gbank_bytes']/1024:.1f} KB) | Overall={avg_score:.2f}/100 ===")
+    print(
+        f"=== Rubric v2 QA [{args.round}] | set={args.song_set} ({len(results)} songs) | "
+        f"all={report['all_avg_100']} dev={report['dev_avg_100']} holdout={report['holdout_avg_100']} | "
+        f"hard_gates={'PASS' if hard_gates_all_passed else 'FAIL'} | LUFS_spread={lufs_spread:.2f} LU ==="
+    )
+    print(
+        f"  IR: fr_dev_std={ir_metrics['fr_dev_std_db']} dB, discrete_echo={ir_metrics['discrete_echo_db']} dB | "
+        + " ".join(f"{k}_t30={v['mean_t30_sec']}s(step={v['max_step_db']}dB)" for k, v in sustain_probes.items())
+    )
     for r in results:
         rb = r["rubric"]
-        dv = rb["derived"]
+        hg = rb["hard_gates"]
+        ca = r["chord_audio"]
         print(
-            f"  - {r['id']:<20} {rb['total_100']:5.2f}/100 | LUFS={r['hp_metrics']['approx_lufs']:5.1f} Crest={r['hp_metrics']['crest_db']:4.1f} "
-            f"| Lead-Gtr={dv['lead_to_gtr_db']:+5.2f}dB BassSide={dv['bass_reverb_side_db']:+5.1f}dB Slap={dv['slapback_512_corr']:.4f} "
-            f"| Hit={r['coverage']['sample_zone_hit_pct']:5.1f}% Sus={r['coverage']['sustain_coverage_pct']:5.1f}% Bleed={r['coverage']['cross_chord_bleed_count']}"
+            f"  - [{r['split']:<7}] {r['id']:<24} {rb['total_100']:5.2f}/100 | "
+            f"Gate={'OK' if hg['passed'] else 'FAIL'}(tp={hg['hp_true_peak_dbtp']:+.2f}/{hg['spk_true_peak_dbtp']:+.2f}) | "
+            f"LUFS={r['hp_metrics']['lufs_bs1770']:5.1f}/{r['spk_metrics']['lufs_bs1770']:5.1f} | "
+            f"BleedMed={ca['median_dissonant_ratio']:.3f} Keep={ca['common_tone_retain_rate']*100:5.1f}%"
         )
     print(f"Saved: {out_json}")
+    if args.strict_exit and not hard_gates_all_passed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

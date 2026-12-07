@@ -9,9 +9,12 @@
   - `android-app/app/build.gradle.kts`
   - `studio-backend/app.py`
   - `studio-backend/ai_groove_arranger.py`
+  - `data/scripts/l3_flagship_scores.py`
+  - `data/scripts/build_seed_catalog.py`
+  - `data/scripts/compute_loudness_trim.py`
   - `miniprogram/**`
-- **禁止修改**：`android-app/app/src/main/cpp/engine/**`（交给 Antigravity）、`data/scripts/build_cc0_gbank_v1.py`（交给 Antigravity）、`indie-matrix-9/**`（绝对禁止触碰）。
-- **协议对齐底线**：凡修改 `PlaybackPlanCompiler.kt` 的 `GPL1` 二进制打包规则（时值、鼓声像、stringChannel、articulation flags），须同步通知更新 `tools/music_expert_audit.py` 的离线镜像编译器，确保真机行为与离线试听 100% 一致。
+- **禁止修改**：`android-app/app/src/main/cpp/engine/**`（含 `GuitarEngineJni.cpp`，交给 Antigravity）、`data/scripts/build_cc0_gbank_v1.py`（交给 Antigravity）、`tools/music_expert_audit.py` 与 `tools/music_qa/**`（交给 mcode）、`indie-matrix-9/**`（绝对禁止触碰）。
+- **协议对齐底线**：Round 4 起审计脚本直接消费 Kotlin `PlaybackPlanCompiler` 导出的 GPL1 Golden；修改 `PlaybackPlanCompiler.kt` 后须重跑 `Gpl1GoldenExportTest` 刷新 `android-app/app/build/gpl1-golden/`，禁止自行修改 Rubric v2 审计代码。
 
 ## 当前任务
 1. 阅读 `docs/music-qa/round-XX-audit.md` 中标有 `[Layer 2]` 与 `[Layer 4]` 的音乐专家工单。

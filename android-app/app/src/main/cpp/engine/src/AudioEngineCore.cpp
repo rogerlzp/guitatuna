@@ -739,4 +739,42 @@ void AudioEngineCore::renderInterleavedStereo(float* outInterleavedLR, int32_t n
     }
 }
 
+void AudioEngineCore::renderGuitarBusImpulseResponse(float* outInterleavedLR, int32_t numFrames, float amplitude) noexcept {
+    RealtimeCallbackScope guard;
+    if (!outInterleavedLR || numFrames <= 0) return;
+
+    processPendingCommands();
+
+    int32_t offset = 0;
+    while (offset < numFrames) {
+        const int32_t chunk = std::min<int32_t>(kSubBlockFrames, numFrames - offset);
+        std::fill_n(gtrBusL_.data(), chunk, 0.0f);
+        std::fill_n(gtrBusR_.data(), chunk, 0.0f);
+        std::fill_n(masterBusL_.data(), chunk, 0.0f);
+        std::fill_n(masterBusR_.data(), chunk, 0.0f);
+        std::fill_n(revSendL_.data(), chunk, 0.0f);
+        std::fill_n(revSendR_.data(), chunk, 0.0f);
+
+        if (offset == 0) {
+            gtrBusL_[0] = amplitude;
+            gtrBusR_[0] = amplitude;
+        }
+
+        mixingBus_.processGuitarBus(gtrBusL_.data(), gtrBusR_.data(), chunk, true);
+        for (int32_t i = 0; i < chunk; ++i) {
+            masterBusL_[i] = gtrBusL_[i];
+            masterBusR_[i] = gtrBusR_[i];
+            revSendL_[i] = gtrBusL_[i] * 0.22f;
+            revSendR_[i] = gtrBusR_[i] * 0.22f;
+        }
+        mixingBus_.processMasterBus(masterBusL_.data(), masterBusR_.data(),
+                                    revSendL_.data(), revSendR_.data(), chunk);
+        for (int32_t i = 0; i < chunk; ++i) {
+            outInterleavedLR[(offset + i) * 2] = masterBusL_[i];
+            outInterleavedLR[(offset + i) * 2 + 1] = masterBusR_[i];
+        }
+        offset += chunk;
+    }
+}
+
 } // namespace guitatuna::engine

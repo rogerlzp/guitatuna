@@ -45,6 +45,8 @@ public:
     bool isSpeakerOptimizationEnabled() const noexcept { return speakerOptEnabled_; }
     void setRealGuitarSamplesActive(bool active) noexcept { realGuitarSamplesActive_ = active; }
     bool isRealGuitarSamplesActive() const noexcept { return realGuitarSamplesActive_; }
+    void setDynamicsBypassForTest(bool bypass) noexcept { dynamicsBypassForTest_ = bypass; }
+    bool isDynamicsBypassedForTest() const noexcept { return dynamicsBypassForTest_; }
 
     bool isTailQuiet() const noexcept;
 
@@ -70,6 +72,7 @@ private:
     int32_t sampleRate_{kDefaultSampleRate};
     bool speakerOptEnabled_{true};
     bool realGuitarSamplesActive_{false};
+    bool dynamicsBypassForTest_{false};
 
     // Guitar stereo body bus filters (8 modal + 105Hz HPF + studio EQ strip)
     BiquadFilter gtrHpfL_, gtrHpfR_;

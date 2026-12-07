@@ -8,11 +8,11 @@
 
 | 引擎层级 | 负责系统 | 独占修改路径（Ownership Lock） | 核心职责 |
 | :--- | :--- | :--- | :--- |
-| **Layer 1 · C++17 DSP & Oboe 内核** | **Antigravity** | `android-app/app/src/main/cpp/engine/**`<br>`.github/workflows/audio-engine-ci.yml` | 实时零分配混合声波引擎、`MixingBus` 多轨母带/厢体 IR/人声导引、Open Hi-Hat Choke、Sample-to-Waveguide 衔接、Oboe 回调稳定性 |
+| **Layer 1 · C++17 DSP & Oboe 内核** | **Antigravity** | `android-app/app/src/main/cpp/engine/**`<br>`android-app/app/src/main/cpp/engine/platform/android/GuitarEngineJni.cpp`<br>`.github/workflows/audio-engine-ci.yml` | 实时零分配混合声波引擎、`MixingBus` 多轨母带/厢体 IR/人声导引、Open Hi-Hat Choke、Sample-to-Waveguide 衔接、Oboe 回调稳定性与 JNI 原生桥接 |
 | **Layer 3 · `.gbank` 商用音色库** | **Antigravity** | `data/scripts/build_cc0_gbank_v1.py`<br>`android-app/app/src/main/assets/samples/**`<br>`studio-backend/sample_pack_builder.py` | CC0-1.0 音区扩展、多力度分层、NSDF `\|cents\| <= 2.0` 音准校准、IMA-ADPCM 4:1 打包、许可证/溯源门控 |
 | **Layer 2 · Android 客户端、编译器与诊断** | **Cursor** | `android-app/app/src/main/java/com/guitatuna/app/**`<br>`android-app/app/src/test/**`<br>`android-app/app/build.gradle.kts` | `PlaybackPlanCompiler` (`GPL1`)、真机 Oboe 生命周期与防打断、OTA `.gbank` 热更新与 `CatalogRepository`、`ToolkitScreen` 诊断面板、外放跟弹体验 |
-| **Layer 4 上游 · Studio 工作台与律动服务** | **Cursor** | `studio-backend/app.py`<br>`studio-backend/ai_groove_arranger.py`<br>`miniprogram/**` | FastAPI `/api/audio/sample-pack/*` & `/api/catalog`、AI 人性化扫弦/三连音琶音/切音编排、与弦/跨和弦止音时值 |
-| **Music Expert QA · 音乐专家与 L3 谱面精修** | **mcode (MiniMax Code)** | `docs/music-qa/**`<br>`tools/music_expert_audit.py`（只读指标读取 / 提案）<br>`data/scripts/l3_flagship_scores.py`<br>`data/scripts/build_seed_catalog.py`（仅受控重编触发） | **真正作为音乐制作人/吉他手使用产品**：调用 `guitar_song_renderer` + `tools/music_expert_audit.py` 渲染真曲 WAV（耳机/外放/分轨），打分并签发 Round-N 跨层优化工单；精修 L3 旋律呼吸感、指法声部与力度弧线 |
+| **Layer 4 上游 · Studio 工作台、律动与 L3 谱面** | **Cursor** | `studio-backend/app.py`<br>`studio-backend/ai_groove_arranger.py`<br>`data/scripts/l3_flagship_scores.py`<br>`data/scripts/build_seed_catalog.py`<br>`data/scripts/compute_loudness_trim.py`<br>`miniprogram/**` | FastAPI `/api/audio/sample-pack/*` & `/api/catalog`、AI 人性化扫弦/三连音琶音/切音编排、L3 谱面编排与按曲响度补偿流水线（Round 4 起由 Cursor 接管 L3 谱面以实现与打分方职责分离） |
+| **Music Expert QA · 音乐专家与 Rubric v2** | **mcode (MiniMax Code)** | `docs/music-qa/**`<br>`tools/music_expert_audit.py`<br>`tools/music_qa/**`<br>`.gitignore`（仅 `artifacts/`） | **真正作为音乐制作人/吉他手使用产品**：维护 Rubric v2 审计与埋雷测试、调用 Kotlin Golden + `guitar_song_renderer` 渲染真曲 WAV 至 `artifacts/music-qa/`、组织盲听并签发 Round-N 跨层优化工单（不再改动谱面内容） |
 
 > [!CAUTION]
 > **严格隔离区**：三个系统均 **严禁** 修改、暂存（`git add`）、清理或还原 `indie-matrix-9/` 目录下的任何文件；`GPL` / `AGPL` / `CC BY-NC*` 代码与采样一律硬拦截。

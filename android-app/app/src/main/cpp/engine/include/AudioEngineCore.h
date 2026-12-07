@@ -51,6 +51,7 @@ public:
 
     void setSpeakerOptimization(bool enabled) noexcept;
     void setGuitarTimbreMode(uint8_t mode) noexcept;
+    void setDynamicsBypassForTest(bool bypass) noexcept { mixingBus_.setDynamicsBypassForTest(bypass); }
 
     void notifyXrun() noexcept { xrunCount_.fetch_add(1, std::memory_order_relaxed); }
     void addXruns(int64_t delta) noexcept {
@@ -63,6 +64,9 @@ public:
 
     // Real-time audio callback entry: zero locks, zero heap allocations.
     void renderInterleavedStereo(float* outInterleavedLR, int32_t numFrames) noexcept;
+
+    // Host test helper: inject an impulse into guitar bus and render dry+reverb response.
+    void renderGuitarBusImpulseResponse(float* outInterleavedLR, int32_t numFrames, float amplitude) noexcept;
 
 private:
     void renderSubBlock(float* outInterleavedLR, int32_t numFrames) noexcept;

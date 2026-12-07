@@ -71,6 +71,9 @@ int main(int argc, char** argv) {
     std::string outWavPath;
     std::string metricsJsonPath;
     bool speakerOpt = false;
+    bool impulseTest = false;
+    bool bypassDynamics = false;
+    double masterTrimDb = 0.0;
     int32_t timbreMode = static_cast<int32_t>(TIMBRE_AUTO);
     int32_t muteMask = 0;
     double seconds = 0.0;
@@ -87,35 +90,45 @@ int main(int argc, char** argv) {
         else if (arg == "--mute-mask") muteMask = std::clamp(std::atoi(argv[++i]), 0, 15);
         else if (arg == "--seconds") seconds = std::atof(argv[++i]);
         else if (arg == "--sample-rate") sampleRate = std::clamp(std::atoi(argv[++i]), 16000, 96000);
+        else if (arg == "--impulse-test") impulseTest = (std::atoi(argv[++i]) != 0);
+        else if (arg == "--bypass-dynamics") bypassDynamics = (std::atoi(argv[++i]) != 0);
+        else if (arg == "--master-trim-db") masterTrimDb = std::atof(argv[++i]);
     }
 
-    if (gpl1Path.empty() || outWavPath.empty()) {
-        std::fprintf(stderr, "Usage: guitar_song_renderer --gpl1 <plan.gpl1> --out-wav <out.wav> [--gbank <gbank>] [--speaker 0|1] [--timbre 0|1|2] [--mute-mask 0..15] [--seconds S] [--metrics-json <metrics.json>]\n");
+    if (outWavPath.empty() || (!impulseTest && gpl1Path.empty())) {
+        std::fprintf(stderr, "Usage: guitar_song_renderer [--gpl1 <plan.gpl1> | --impulse-test 1] --out-wav <out.wav> [--gbank <gbank>] [--speaker 0|1] [--timbre 0|1|2] [--mute-mask 0..15] [--seconds S] [--bypass-dynamics 0|1] [--master-trim-db DB] [--metrics-json <metrics.json>]\n");
         return 2;
     }
 
-    std::vector<uint8_t> gplBytes;
-    if (!readBinaryFile(gpl1Path, gplBytes) || gplBytes.size() < sizeof(Gpl1Header)) {
-        std::fprintf(stderr, "Failed to read valid GPL1 file: %s\n", gpl1Path.c_str());
-        return 3;
+    if (std::abs(masterTrimDb) > 1e-4) {
+        std::fprintf(stderr, "[warn] --master-trim-db=%.3f ignored until C2b lands\n", masterTrimDb);
     }
 
     Gpl1Header hdr{};
-    std::memcpy(&hdr, gplBytes.data(), sizeof(Gpl1Header));
-    if (hdr.magic != kGpl1Magic || hdr.version != 1) {
-        std::fprintf(stderr, "Invalid GPL1 header in: %s\n", gpl1Path.c_str());
-        return 4;
-    }
+    std::vector<uint8_t> gplBytes;
+    double targetSec = (seconds > 0.1) ? seconds : 1.0;
 
-    const double bpm = static_cast<double>(std::clamp<uint16_t>(hdr.bpm, 40, 240));
-    const double ppq = static_cast<double>(hdr.ppq > 0 ? hdr.ppq : kDefaultPpq);
-    const double songSec = static_cast<double>(hdr.totalTicks) * 60.0 / (bpm * ppq);
-    const double targetSec = (seconds > 0.1) ? std::min(seconds, songSec) : songSec;
+    if (!impulseTest) {
+        if (!readBinaryFile(gpl1Path, gplBytes) || gplBytes.size() < sizeof(Gpl1Header)) {
+            std::fprintf(stderr, "Failed to read valid GPL1 file: %s\n", gpl1Path.c_str());
+            return 3;
+        }
+        std::memcpy(&hdr, gplBytes.data(), sizeof(Gpl1Header));
+        if (hdr.magic != kGpl1Magic || hdr.version != 1) {
+            std::fprintf(stderr, "Invalid GPL1 header in: %s\n", gpl1Path.c_str());
+            return 4;
+        }
+        const double bpm = static_cast<double>(std::clamp<uint16_t>(hdr.bpm, 40, 240));
+        const double ppq = static_cast<double>(hdr.ppq > 0 ? hdr.ppq : kDefaultPpq);
+        const double songSec = static_cast<double>(hdr.totalTicks) * 60.0 / (bpm * ppq);
+        targetSec = (seconds > 0.1) ? std::min(seconds, songSec) : songSec;
+    }
 
     AudioEngineCore engine;
     engine.prepare(sampleRate);
     engine.setSpeakerOptimization(speakerOpt);
     engine.setGuitarTimbreMode(static_cast<uint8_t>(timbreMode));
+    engine.setDynamicsBypassForTest(bypassDynamics);
 
     if (!gbankPath.empty()) {
         std::vector<uint8_t> gbankBytes;
@@ -125,10 +138,12 @@ int main(int argc, char** argv) {
         }
     }
 
-    const int32_t totalBars = std::max<int32_t>(1, static_cast<int32_t>(hdr.totalBars));
-    if (!engine.loadPlaybackPlanGpl1(gplBytes.data(), gplBytes.size(), 1, totalBars, 1.0, 0, static_cast<uint8_t>(muteMask))) {
-        std::fprintf(stderr, "Failed to load GPL1 plan into AudioEngineCore\n");
-        return 6;
+    if (!impulseTest) {
+        const int32_t totalBars = std::max<int32_t>(1, static_cast<int32_t>(hdr.totalBars));
+        if (!engine.loadPlaybackPlanGpl1(gplBytes.data(), gplBytes.size(), 1, totalBars, 1.0, 0, static_cast<uint8_t>(muteMask))) {
+            std::fprintf(stderr, "Failed to load GPL1 plan into AudioEngineCore\n");
+            return 6;
+        }
     }
 
     const int32_t totalFrames = std::max<int32_t>(sampleRate, static_cast<int32_t>(std::llround(targetSec * sampleRate)));
@@ -137,9 +152,14 @@ int main(int argc, char** argv) {
     constexpr int32_t kBlock = 256;
     resetRealtimeAllocCount();
     const auto t0 = std::chrono::steady_clock::now();
-    for (int32_t off = 0; off < totalFrames; off += kBlock) {
-        const int32_t chunk = std::min(kBlock, totalFrames - off);
-        engine.renderInterleavedStereo(out.data() + static_cast<size_t>(off) * 2, chunk);
+    if (impulseTest) {
+        const float amp = bypassDynamics ? 0.25f : 0.01f;
+        engine.renderGuitarBusImpulseResponse(out.data(), totalFrames, amp);
+    } else {
+        for (int32_t off = 0; off < totalFrames; off += kBlock) {
+            const int32_t chunk = std::min(kBlock, totalFrames - off);
+            engine.renderInterleavedStereo(out.data() + static_cast<size_t>(off) * 2, chunk);
+        }
     }
     const auto t1 = std::chrono::steady_clock::now();
     const uint64_t allocs = getRealtimeAllocCount();

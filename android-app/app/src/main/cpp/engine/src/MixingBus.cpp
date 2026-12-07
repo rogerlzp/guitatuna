@@ -528,6 +528,12 @@ void MixingBus::processMasterBus(
         float sumL = dryL + wetL;
         float sumR = dryR + wetR;
 
+        if (dynamicsBypassForTest_) {
+            mixL[i] = sumL;
+            mixR[i] = sumR;
+            continue;
+        }
+
         // Stage 1: Fast transparent transient catcher (0.4ms attack / 35ms release)
         const float absPeak = std::max(std::abs(sumL), std::abs(sumR));
         const float pCoeff = (absPeak > peakEnv_) ? peakAttack_ : peakRelease_;

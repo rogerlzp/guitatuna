@@ -1,6 +1,7 @@
 package com.guitatuna.app.data
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import com.guitatuna.app.core.PitchDspEngine
 import org.json.JSONArray
 import org.json.JSONObject
@@ -275,7 +276,8 @@ object CatalogRepository {
         return map
     }
 
-    private fun parseCatalogJson(jsonStr: String): CatalogBundle {
+    @VisibleForTesting
+    internal fun parseCatalogJson(jsonStr: String): CatalogBundle {
         val root = JSONObject(jsonStr)
         val tuningsArr = root.optJSONArray("tunings") ?: JSONArray()
         val chordsArr = root.optJSONArray("chords") ?: JSONArray()
