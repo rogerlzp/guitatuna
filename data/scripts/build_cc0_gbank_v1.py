@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 import numpy as np
+from scipy.signal import lfilter
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(BASE_DIR / "studio-backend"))
@@ -56,6 +57,11 @@ NYLON_ANCHORS: List[Tuple[int, str, int]] = [
     (73, "C#5.flac", 73),
     (76, "E5.flac", 76),
     (79, "G5.flac", 79),
+]
+
+NYLON_VEL_LAYERS: List[Tuple[str, int, int, float, float]] = [
+    ("Vel01", 0, 82, 0.72, 0.90),   # Warm finger-flesh accompaniment (softer attack, damped >2.6kHz)
+    ("Vel02", 83, 127, 0.90, 1.04), # Bright nail solo melody (crisp attack, 3.2kHz presence)
 ]
 
 # 2. Steel String Acoustic Guitar V1.1 (MIDI 40..73, 12 anchors x 2 strings/RR x 3 velocity layers = 72 zones)
@@ -162,6 +168,33 @@ def resample_exact_pitch(x: np.ndarray, measured_hz: float, target_hz: float) ->
     return (((c3 * t + c2) * t + c1) * t + c0).astype(np.float64)
 
 
+def shape_nylon_velocity_layer(x: np.ndarray, vel_tag: str) -> np.ndarray:
+    """Apply acoustic finger-flesh (Vel01) vs nail-pluck (Vel02) timbral shaping."""
+    def peaking_eq(sig: np.ndarray, freq_hz: float, q: float, gain_db: float) -> np.ndarray:
+        a = 10.0 ** (gain_db / 40.0)
+        w0 = 2.0 * math.pi * freq_hz / float(SR)
+        alpha = math.sin(w0) / (2.0 * q)
+        cosw = math.cos(w0)
+        a0 = 1.0 + alpha / a
+        b = np.array([(1.0 + alpha * a) / a0, (-2.0 * cosw) / a0, (1.0 - alpha * a) / a0], dtype=np.float64)
+        a_coef = np.array([1.0, (-2.0 * cosw) / a0, (1.0 - alpha / a) / a0], dtype=np.float64)
+        return lfilter(b, a_coef, sig)
+
+    y = x.copy()
+    if vel_tag == "Vel01":
+        # Gentle 1st-order LPF at 2600 Hz + warm 240 Hz body + softened 4.5 ms flesh onset
+        alpha_lp = math.exp(-2.0 * math.pi * 2600.0 / float(SR))
+        y = lfilter([1.0 - alpha_lp], [1.0, -alpha_lp], y)
+        y = peaking_eq(y, 240.0, 1.0, 1.5)
+        ramp_n = min(len(y) // 4, int(round(0.0045 * SR)))
+        if ramp_n > 8:
+            t = np.linspace(0.0, math.pi, ramp_n)
+            y[:ramp_n] *= 0.20 + 0.80 * 0.5 * (1.0 - np.cos(t))
+    else:
+        y = peaking_eq(y, 3200.0, 1.1, 1.6)
+    return y
+
+
 def finalize_pcm16(x: np.ndarray, target_sec: float, target_peak: float, fade_ms: float = 95.0) -> np.ndarray:
     target_len = int(round(target_sec * SR))
     if len(x) > target_len:
@@ -219,42 +252,46 @@ def main() -> None:
     zones: List[Dict[str, Any]] = []
     manifest: List[Dict[str, Any]] = []
 
-    # 1. Nylon Guitar V1.2 (14 zones)
+    # 1. Nylon Guitar V1.3 (14 anchors x 2 calibrated velocity layers = 28 zones)
     for target_midi, fname, src_midi in NYLON_ANCHORS:
         src = SAMPLE_SRC_ROOT / "guitar" / "samples" / fname
         x = trim_leading_silence(decode_audio_48k_mono(src), max_keep_sec=1.28)
-        x_tuned, _ = calibrate_to_exact_pitch(x, target_midi, expected_src_hz=sample_pack_builder.midi_to_hz(src_midi))
-        nylon_sec = min(1.18, max(0.72, len(x_tuned) / float(SR)))
-        pcm_i16 = finalize_pcm16(x_tuned, target_sec=nylon_sec, target_peak=0.86, fade_ms=135.0)
-        val = sample_pack_builder.validate_wav_sample(to_wav_bytes(pcm_i16), expected_midi=target_midi, max_cents_error=2.0)
-        if not val["ok"]:
-            raise RuntimeError(f"尼龙吉他锚点校验失败 midi={target_midi} {fname}: {val}")
+        for vel_tag, vmin, vmax, peak_lvl, max_nylon_sec in NYLON_VEL_LAYERS:
+            x_shaped = shape_nylon_velocity_layer(x, vel_tag)
+            x_tuned, _ = calibrate_to_exact_pitch(
+                x_shaped, target_midi, expected_src_hz=sample_pack_builder.midi_to_hz(src_midi)
+            )
+            nylon_sec = min(max_nylon_sec, max(0.70, len(x_tuned) / float(SR)))
+            pcm_i16 = finalize_pcm16(x_tuned, target_sec=nylon_sec, target_peak=peak_lvl, fade_ms=125.0)
+            val = sample_pack_builder.validate_wav_sample(to_wav_bytes(pcm_i16), expected_midi=target_midi, max_cents_error=2.0)
+            if not val["ok"]:
+                raise RuntimeError(f"尼龙吉他锚点校验失败 midi={target_midi} {vel_tag} {fname}: {val}")
 
-        zones.append({
-            "instrument_id": 0,
-            "midi_note": target_midi,
-            "vel_min": 0,
-            "vel_max": 127,
-            "rr_index": 0,
-            "articulation": 0,
-            "sample_rate": SR,
-            "attack_samples": int(SR * 0.045),
-            "fine_tune_cents": 0,
-            "pcm_i16": pcm_i16,
-        })
-        manifest.append({
-            "file": f"nylon_midi_{target_midi}.adpcm",
-            "instrument": "nylon_guitar_v1.2",
-            "source_repo": "https://github.com/freepats/spanish-classical-guitar",
-            "commit": GUITAR_COMMIT,
-            "source_file": f"samples/{fname}",
-            "source_midi": src_midi,
-            "target_midi": target_midi,
-            "vel_range": "0..127",
-            "rr_index": 0,
-            "cents_error": val["cents_error"],
-            "license": "CC0",
-        })
+            zones.append({
+                "instrument_id": 0,
+                "midi_note": target_midi,
+                "vel_min": vmin,
+                "vel_max": vmax,
+                "rr_index": 0,
+                "articulation": 0,
+                "sample_rate": SR,
+                "attack_samples": int(SR * 0.045),
+                "fine_tune_cents": 0,
+                "pcm_i16": pcm_i16,
+            })
+            manifest.append({
+                "file": f"nylon_midi_{target_midi}_{vel_tag.lower()}.adpcm",
+                "instrument": "nylon_guitar_v1.3",
+                "source_repo": "https://github.com/freepats/spanish-classical-guitar",
+                "commit": GUITAR_COMMIT,
+                "source_file": f"samples/{fname}",
+                "source_midi": src_midi,
+                "target_midi": target_midi,
+                "vel_range": f"{vmin}..{vmax}",
+                "rr_index": 0,
+                "cents_error": val["cents_error"],
+                "license": "CC0",
+            })
 
     # 2. Steel-String Acoustic Guitar V1.2 (12 anchors x 2 RR x 3 velocity layers = 72 zones)
     for target_midi, s0, n0, sm0, s1, n1, sm1 in STEEL_ANCHORS:
@@ -391,9 +428,9 @@ def main() -> None:
         zones, sample_rate=SR, codec=sample_pack_builder.GBANK_CODEC_IMA_ADPCM
     )
     unpacked = sample_pack_builder.unpack_gbank_v1(blob)
-    assert unpacked["entry_count"] == len(zones) == 109
+    assert unpacked["entry_count"] == len(zones) == 123
     assert unpacked["codec"] == sample_pack_builder.GBANK_CODEC_IMA_ADPCM
-    assert len(blob) < 2_650_000, f"guitar_v1.gbank 超出 2.6MB 预算: {len(blob)} bytes"
+    assert len(blob) < 2_890_000, f"guitar_v1.gbank 超出 2.89MB 预算: {len(blob)} bytes"
 
     OUT_SAMPLES_DIR.mkdir(parents=True, exist_ok=True)
     out_gbank = OUT_SAMPLES_DIR / "guitar_v1.gbank"
@@ -403,14 +440,14 @@ def main() -> None:
         json.dumps(
             {
                 "pack_name": "guitar_v1.gbank",
-                "pack_version": "1.2.0",
+                "pack_version": "1.3.0",
                 "codec": "IMA_ADPCM_4BIT",
                 "license": "CC0-1.0 Universal (Public Domain)",
                 "sample_rate": SR,
                 "entry_count": len(zones),
                 "size_bytes": len(blob),
                 "instruments": {
-                    "0": "Nylon Guitar V1.2 (14 zones E2..G5, up to 1.12s sustain)",
+                    "0": "Nylon Guitar V1.3 (28 zones: 14 anchors E2..G5 x 2 calibrated vel layers)",
                     "1": "Finger Bass V1.2 (11 native zones, max shift == 0 st, 1.08s sustain)",
                     "2": "Acoustic Drum Kit V1.2 (12 zones: Kick/Snare/ClosedHat/Rim/OpenHat/Crash/Ride)",
                     "3": "Steel String Guitar V1.2 (72 zones: 12 anchors x 3 calibrated vel layers x 2 RR, 0.76-0.90s sustain)",
@@ -422,7 +459,7 @@ def main() -> None:
         ),
         encoding="utf-8",
     )
-    print(f"[SUCCESS] Packed V1.2 {out_gbank} ({len(blob) / 1024:.1f} KB, {len(zones)} CC0 zones, IMA-ADPCM 4:1, 0 audit errors)")
+    print(f"[SUCCESS] Packed V1.3 {out_gbank} ({len(blob) / 1024:.1f} KB, {len(zones)} CC0 zones, IMA-ADPCM 4:1, 0 audit errors)")
 
 
 if __name__ == "__main__":
