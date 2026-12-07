@@ -28,3 +28,25 @@
 - Round 1 试听目录：`/tmp/guitatuna_qa/round-01/`
 - Round 2 试听目录：`/tmp/guitatuna_qa/round-02/`
 - **Round 3 终版试听目录**：`/tmp/guitatuna_qa/round-03/`（可直接 AB 对比 `round-00-baseline/pd_songbie_hp.wav` 与 `round-03/pd_songbie_hp.wav`）
+
+---
+
+## 四、Round 4（Rubric v2 口径）：`round-03r → round-04` 实证跃迁（`83.63 → 94.22 / 100`）
+
+> **重要口径说明**：自 Round 4 起全面启用更严格的 **Rubric v2**（[RUBRIC-V2.md](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/RUBRIC-V2.md)，tag `music-qa-rubric-v2`），全部 18 首曲目直接由 Kotlin `PlaybackPlanCompiler` 导出真曲 `.gpl1` 并修正 ITU-R BS.1770-4 双声道求和与 4× 过采样真峰值检测。**Rubric v1（Round 0–3 的 `65.71 → 89.75`）与 Rubric v2 使用两把不同标尺，分数不可直接跨口径比较。**
+
+| 阶段 / 数据集 | 全集 (18 首) | 开发集 (12 首) | 留出集 (6 首) | 硬门槛通过率 | 耳机响度极差 | 外放 vs 耳机响度差 (`max`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`round-03r` 基线** ([round-03r-baseline.md](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/round-03r-baseline.md)) | 83.63 | 83.51 | 83.89 | `0 / 18` FAIL (`-0.48..+0.01 dBTP`) | `3.72 LU` (`-16.0..-12.3`) | `<= 0.6 LU`（但无有效低频高通） |
+| **`round-04` 终版** ([round-04-audit.md](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/round-04-audit.md)) | **94.22** (`+10.59`) | **94.81** (`+11.30`) | **93.05** (`+9.17`) | **`18 / 18` PASS** (`<= -1.08 / -1.18 dBTP`) | **`0.29 LU`** (`-16.01..-15.72`) | **`0.58 LU`**（4 阶 165 Hz HPF 降低频 `+21.3..+25.9 dB`） |
+
+### Round 4 四层核心落地动作
+
+1. **Layer 1（C++17 引擎）**：落地 4× 多相 FIR 48 采样前瞻真峰值限幅器（耳机 `-1.10 dBTP` / 外放 `-1.30 dBTP` 上限）、原子级 20 ms 平滑 `setMasterTrimDb` + JNI、外放 4 阶 `165 Hz` 高通 + 零分配差分 BS.1770 K 加权响度匹配伺服、采样-波导零相移周期捕获无缝延音衔接（钢弦 `T30 1.354s → 3.348s`、`max_step 8.959 → 3.035 dB`）与 Oboe `nativeGetStreamStats` 回调遥测。
+2. **Layer 2（Kotlin 编译器 & 诊断 UI）**：`PlaybackPlanCompiler` 引入和声感知 `let-ring`（共同音最多跨 2 个换和弦点，非共同音至 `C + 25 ms`，去除了跨和弦 1.06× 粗暴截断）、接入 `loudnessTrimDb` 并在 `ToolkitScreen` 诊断面板展示 `RT Callback (Avg/Max)`（µs）与 `XRun Count`。
+3. **Layer 4（谱面与响度元数据，严格隔离留出集）**：仅强化开发集独奏曲（`pd_romance_amor` `+40.39`、`pd_bourree_em` `+13.39`、`pd_greensleeves` `+6.50`）最高声部力度差；新增 [compute_loudness_trim.py](file:///Users/zhengpingli/work/guitatuna/data/scripts/compute_loudness_trim.py) 离线迭代计算逐曲补偿并写入 [catalog.json](file:///Users/zhengpingli/work/guitatuna/android-app/app/src/main/assets/catalog.json)。
+4. **QA 与试听交付资产**：
+   - 执行方案与口径：[ROUND-04-PLAN.md](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/ROUND-04-PLAN.md)、[RUBRIC-V2.md](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/RUBRIC-V2.md)
+   - 真机待测清单：[round-04-device-report.md](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/round-04-device-report.md)（当前无连接真机，标记“未验证”）
+   - 测试安装包：[DaishuTuner-v3.4.0-beta3-round4-debug.apk](file:///Users/zhengpingli/work/guitatuna/releases/DaishuTuner-v3.4.0-beta3-round4-debug.apk)
+   - 盲听与整曲试听包：[music-qa-round04-audition-bundle.zip](file:///Users/zhengpingli/work/guitatuna/releases/music-qa-round04-audition-bundle.zip)（含 `round-00-baseline`、`round-03r`、`round-04` 及 `listening-kit-01` / `listening-kit-02`）
