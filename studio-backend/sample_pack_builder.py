@@ -22,11 +22,124 @@ import numpy as np
 GBANK_MAGIC = 0x4B4E4247  # "GBNK" LE
 GBANK_VERSION = 1
 GBANK_CODEC_PCM16_LE = 0
+GBANK_CODEC_OGG_VORBIS = 1
+GBANK_CODEC_IMA_ADPCM = 2
 
 HEADER_FMT = "<IHHIIIIII"
 ZONE_FMT = "<BBBBBBHIIIHh"
 assert struct.calcsize(HEADER_FMT) == 32
 assert struct.calcsize(ZONE_FMT) == 24
+
+_IMA_INDEX_TABLE = (-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8)
+_IMA_STEP_TABLE = (
+    7, 8, 9, 10, 11, 12, 13, 14, 16, 17,
+    19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
+    50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
+    130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
+    337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
+    876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
+    2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
+    5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
+    15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767,
+)
+
+
+def encode_ima_adpcm(pcm_i16: np.ndarray) -> bytes:
+    """
+    干净室标准 4-bit IMA-ADPCM 编码（对齐 SampleBank.cpp decodeImaAdpcmBlock）：
+    4-byte 帧头 (<hBB): initial_predictor (int16), initial_step_index (uint8), 0
+    后续按低半字节在前、高半字节在后打包 frameCount - 1 个采样差值。
+    """
+    arr = np.asarray(pcm_i16, dtype="<i2").tolist()
+    n = len(arr)
+    if n < 1:
+        return b""
+    predictor = int(arr[0])
+    # 根据初始斜率选择合适起始 step_index，避免首段瞬态失真
+    delta0 = abs(arr[1] - predictor) if n > 1 else 64
+    step_idx = 0
+    while step_idx < 88 and _IMA_STEP_TABLE[step_idx] < delta0:
+        step_idx += 1
+    out = bytearray(struct.pack("<hBB", predictor, step_idx, 0))
+    step_tbl = _IMA_STEP_TABLE
+    idx_tbl = _IMA_INDEX_TABLE
+
+    low_nib: Optional[int] = None
+    for s in arr[1:]:
+        step = step_tbl[step_idx]
+        diff = int(s) - predictor
+        nib = 0
+        if diff < 0:
+            nib = 8
+            diff = -diff
+        vpdiff = step >> 3
+        if diff >= step:
+            nib |= 4
+            diff -= step
+            vpdiff += step
+        if diff >= (step >> 1):
+            nib |= 2
+            diff -= (step >> 1)
+            vpdiff += (step >> 1)
+        if diff >= (step >> 2):
+            nib |= 1
+            vpdiff += (step >> 2)
+        if nib & 8:
+            predictor -= vpdiff
+        else:
+            predictor += vpdiff
+        if predictor > 32767:
+            predictor = 32767
+        elif predictor < -32768:
+            predictor = -32768
+        step_idx += idx_tbl[nib]
+        if step_idx < 0:
+            step_idx = 0
+        elif step_idx > 88:
+            step_idx = 88
+
+        if low_nib is None:
+            low_nib = nib
+        else:
+            out.append(low_nib | (nib << 4))
+            low_nib = None
+    if low_nib is not None:
+        out.append(low_nib)
+    return bytes(out)
+
+
+def decode_ima_adpcm(data: bytes, frame_count: int) -> np.ndarray:
+    if frame_count < 1 or len(data) < 4:
+        raise ValueError("IMA-ADPCM 数据无效")
+    predictor, step_idx, _ = struct.unpack("<hBB", data[:4])
+    step_idx = max(0, min(88, step_idx))
+    step_tbl = _IMA_STEP_TABLE
+    idx_tbl = _IMA_INDEX_TABLE
+    out = [predictor]
+    for byte in data[4:]:
+        for shift in (0, 4):
+            if len(out) >= frame_count:
+                break
+            nib = (byte >> shift) & 0x0F
+            step = step_tbl[step_idx]
+            diff = step >> 3
+            if nib & 1:
+                diff += step >> 2
+            if nib & 2:
+                diff += step >> 1
+            if nib & 4:
+                diff += step
+            if nib & 8:
+                predictor -= diff
+            else:
+                predictor += diff
+            if predictor > 32767:
+                predictor = 32767
+            elif predictor < -32768:
+                predictor = -32768
+            step_idx = max(0, min(88, step_idx + idx_tbl[nib]))
+            out.append(predictor)
+    return np.asarray(out[:frame_count], dtype="<i2")
 
 ALLOWED_LICENSES = {
     "CC0",
@@ -126,8 +239,9 @@ def validate_wav_sample(
     pitch_ok = True
     if expected_midi is not None:
         exp_hz = midi_to_hz(expected_midi)
-        s = min(len(pcm_f) - 2048, max(onset_idx, int(sr * 0.06)))
-        seg = pcm_f[max(0, s) : max(0, s) + min(4096, len(pcm_f) - max(0, s))]
+        win_len = 8192 if exp_hz < 95.0 else 4096
+        s = min(max(0, len(pcm_f) - win_len), max(onset_idx, int(sr * 0.06)))
+        seg = pcm_f[max(0, s) : max(0, s) + min(win_len, len(pcm_f) - max(0, s))]
         measured_hz = _estimate_pitch_nsdf(seg, sr, exp_hz * 0.65, exp_hz * 1.45)
         if measured_hz is None:
             pitch_ok = False
@@ -150,9 +264,15 @@ def validate_wav_sample(
     }
 
 
-def audit_manifest_licenses(entries: List[Dict[str, Any]]) -> Tuple[bool, List[str]]:
+def audit_manifest_licenses(
+    entries: List[Dict[str, Any]],
+    max_pitch_shift_semitones: float = 3.5,
+    enforce_provenance: bool = False,
+) -> Tuple[bool, List[str]]:
     """
-    审计采样资产清单许可证：严禁 GPL / AGPL / CC BY-NC* / 来源不明素材进入分发包。
+    审计采样资产清单许可证与来源/移调边界：
+    - 严禁 GPL / AGPL / CC BY-NC* / 来源不明素材进入分发包；
+    - 可选强制来源追溯（source_repo + source_file）及移调跨度限制（防止单一样本大幅拉扯失真）。
     """
     errors: List[str] = []
     for idx, item in enumerate(entries):
@@ -166,26 +286,34 @@ def audit_manifest_licenses(entries: List[Dict[str, Any]]) -> Tuple[bool, List[s
             continue
         if lic not in ALLOWED_LICENSES:
             errors.append(f"{name}: 许可未在白名单中 ({lic})")
+            continue
+        if enforce_provenance:
+            if not item.get("source_repo") or not item.get("source_file"):
+                errors.append(f"{name}: 缺少 source_repo 或 source_file 来源追溯字段")
+        src_midi = item.get("source_midi")
+        tgt_midi = item.get("target_midi")
+        if src_midi is not None and tgt_midi is not None:
+            shift = abs(float(tgt_midi) - float(src_midi))
+            if shift > max_pitch_shift_semitones:
+                errors.append(
+                    f"{name}: 移调跨度过大 ({shift:.1f} > {max_pitch_shift_semitones:.1f} 半音)"
+                )
     return len(errors) == 0, errors
 
 
 def pack_gbank_v1(
     zones: List[Dict[str, Any]],
     sample_rate: int = 48000,
+    codec: int = GBANK_CODEC_PCM16_LE,
 ) -> bytes:
     """
     打包与 C++ SampleBank::loadGbankV1 完全字节兼容的 `.gbank` v1 二进制文件。
-    每个 zone 字典需包含:
-      - pcm_i16 (np.ndarray int16)
-      - midi_note (int)
-      - instrument_id (int, default 0)
-      - vel_min (int, default 0), vel_max (int, default 127)
-      - rr_index (int, default 0), articulation (int, default 0)
-      - sample_rate (int, default 48000)
-      - attack_samples (int, default 1600), fine_tune_cents (int, default 0)
+    支持 codec=0 (PCM16_LE) 与 codec=2 (IMA_ADPCM 4:1)。
     """
     if not zones:
         raise ValueError("zones 不能为空")
+    if codec not in (GBANK_CODEC_PCM16_LE, GBANK_CODEC_IMA_ADPCM):
+        raise ValueError(f"不支持的 codec: {codec}")
 
     header_size = struct.calcsize(HEADER_FMT)
     entry_size = struct.calcsize(ZONE_FMT)
@@ -199,10 +327,10 @@ def pack_gbank_v1(
 
     for z in zones:
         pcm = np.asarray(z["pcm_i16"], dtype="<i2")
-        raw_bytes = pcm.tobytes()
         frame_count = len(pcm)
         if frame_count < 16:
             raise ValueError("zone frameCount 必须 >= 16")
+        raw_bytes = encode_ima_adpcm(pcm) if codec == GBANK_CODEC_IMA_ADPCM else pcm.tobytes()
 
         sr_override = int(z.get("sample_rate", sample_rate))
         sr_field = 0 if sr_override == sample_rate else sr_override
@@ -233,7 +361,7 @@ def pack_gbank_v1(
         HEADER_FMT,
         GBANK_MAGIC,
         GBANK_VERSION,
-        GBANK_CODEC_PCM16_LE,
+        codec,
         len(zones),
         sample_rate,
         payload_offset,
@@ -246,7 +374,7 @@ def pack_gbank_v1(
 
 def unpack_gbank_v1(blob: bytes) -> Dict[str, Any]:
     """
-    校验并解包 `.gbank` v1 二进制，用于离线闭环检验。
+    校验并解包 `.gbank` v1 二进制（兼容 PCM16_LE 与 IMA_ADPCM），用于离线闭环检验。
     """
     hdr_size = struct.calcsize(HEADER_FMT)
     if len(blob) < hdr_size:
@@ -271,8 +399,13 @@ def unpack_gbank_v1(blob: bytes) -> Dict[str, Any]:
         inst, midi, vmin, vmax, rr, art, sr_ov, d_off, d_bytes, f_cnt, att, fine = struct.unpack(
             ZONE_FMT, blob[s : s + entry_size]
         )
-        pcm_raw = payload[d_off : d_off + d_bytes]
-        pcm = np.frombuffer(pcm_raw, dtype="<i2")
+        raw_zone = payload[d_off : d_off + d_bytes]
+        if codec == GBANK_CODEC_IMA_ADPCM:
+            pcm = decode_ima_adpcm(raw_zone, f_cnt)
+        elif codec == GBANK_CODEC_PCM16_LE:
+            pcm = np.frombuffer(raw_zone, dtype="<i2")
+        else:
+            raise ValueError(f"不支持的 codec: {codec}")
         zones.append({
             "instrument_id": inst,
             "midi_note": midi,
