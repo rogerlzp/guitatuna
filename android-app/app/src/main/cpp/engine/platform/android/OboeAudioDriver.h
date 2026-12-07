@@ -25,6 +25,7 @@ public:
     const AudioEngineCore& core() const noexcept { return core_; }
 
     void readDiagnostics(EngineDiagnosticsSnapshot& out) const noexcept;
+    void readStreamStats(int64_t out4[4]) const noexcept;
 
     oboe::DataCallbackResult onAudioReady(
         oboe::AudioStream* audioStream,
@@ -63,6 +64,9 @@ private:
     std::atomic<int64_t> diagAudioApi_{0};     // 0=Unspecified, 1=OpenSLES, 2=AAudio
     std::atomic<int64_t> diagBufferTuneCount_{0};
     std::atomic<bool> reconnecting_{false};
+    std::atomic<int64_t> cbCount_{0};
+    std::atomic<int64_t> cbTotalUs_{0};
+    std::atomic<int64_t> cbMaxUs_{0};
 };
 
 } // namespace guitatuna::engine::android

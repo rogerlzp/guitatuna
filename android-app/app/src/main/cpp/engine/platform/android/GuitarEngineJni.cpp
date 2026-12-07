@@ -215,6 +215,27 @@ Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeSetGuitarTimbre(
     }
 }
 
+JNIEXPORT void JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeSetMasterTrimDb(
+    JNIEnv*, jobject, jlong handle, jfloat db
+) {
+    if (auto* driver = fromHandle(handle)) {
+        driver->core().setMasterTrimDb(db);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeGetStreamStats(
+    JNIEnv* env, jobject, jlong handle, jlongArray outStats4
+) {
+    auto* driver = fromHandle(handle);
+    if (!driver || !outStats4 || env->GetArrayLength(outStats4) < 4) return;
+    int64_t stats[4]{};
+    driver->readStreamStats(stats);
+    jlong vals[4] = {stats[0], stats[1], stats[2], stats[3]};
+    env->SetLongArrayRegion(outStats4, 0, 4, vals);
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeRegisterWavZone(
     JNIEnv* env, jobject, jlong handle,

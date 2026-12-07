@@ -120,6 +120,7 @@ private:
     float sampleLpAlpha_{0.24f};
     float sampleLpState_{0.0f};
     float sampleEnvTrack_{0.0f};
+    bool handoffLatched_{false};
 
     // Legato glide state
     double legatoStartFreq_{0.0};

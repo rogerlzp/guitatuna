@@ -83,7 +83,8 @@ enum class CmdType : uint16_t {
     STOP_PLAYBACK = 11,
     SET_SPEAKER_OPT = 12,
     SET_REAL_SAMPLES_ACTIVE = 13,
-    SET_GUITAR_TIMBRE = 14
+    SET_GUITAR_TIMBRE = 14,
+    SET_MASTER_TRIM = 15
 };
 
 enum CmdFlags : uint8_t {

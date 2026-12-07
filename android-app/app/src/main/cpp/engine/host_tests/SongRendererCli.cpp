@@ -100,10 +100,6 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    if (std::abs(masterTrimDb) > 1e-4) {
-        std::fprintf(stderr, "[warn] --master-trim-db=%.3f ignored until C2b lands\n", masterTrimDb);
-    }
-
     Gpl1Header hdr{};
     std::vector<uint8_t> gplBytes;
     double targetSec = (seconds > 0.1) ? seconds : 1.0;
@@ -128,6 +124,7 @@ int main(int argc, char** argv) {
     engine.prepare(sampleRate);
     engine.setSpeakerOptimization(speakerOpt);
     engine.setGuitarTimbreMode(static_cast<uint8_t>(timbreMode));
+    engine.setMasterTrimDb(static_cast<float>(masterTrimDb));
     engine.setDynamicsBypassForTest(bypassDynamics);
 
     if (!gbankPath.empty()) {

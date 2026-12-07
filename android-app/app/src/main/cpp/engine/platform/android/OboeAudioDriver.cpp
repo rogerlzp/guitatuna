@@ -246,13 +246,30 @@ void OboeAudioDriver::readDiagnostics(EngineDiagnosticsSnapshot& out) const noex
     out.bufferTuneCount = diagBufferTuneCount_.load(std::memory_order_relaxed);
 }
 
+void OboeAudioDriver::readStreamStats(int64_t out4[4]) const noexcept {
+    const TransportSnapshot t = core_.readTransportSnapshot();
+    const int64_t cnt = cbCount_.load(std::memory_order_relaxed);
+    const int64_t tot = cbTotalUs_.load(std::memory_order_relaxed);
+    out4[0] = t.xrunCount;
+    out4[1] = diagFramesPerBurst_.load(std::memory_order_relaxed);
+    out4[2] = (cnt > 0) ? (tot / cnt) : 0;
+    out4[3] = cbMaxUs_.load(std::memory_order_relaxed);
+}
+
 oboe::DataCallbackResult OboeAudioDriver::onAudioReady(
     oboe::AudioStream* audioStream,
     void* audioData,
     int32_t numFrames
 ) {
+    const auto t0 = std::chrono::steady_clock::now();
     auto* out = static_cast<float*>(audioData);
     core_.renderInterleavedStereo(out, numFrames);
+    const auto t1 = std::chrono::steady_clock::now();
+    const int64_t elapsedUs = std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
+    cbCount_.fetch_add(1, std::memory_order_relaxed);
+    cbTotalUs_.fetch_add(elapsedUs, std::memory_order_relaxed);
+    int64_t prevMax = cbMaxUs_.load(std::memory_order_relaxed);
+    while (elapsedUs > prevMax && !cbMaxUs_.compare_exchange_weak(prevMax, elapsedUs, std::memory_order_relaxed)) {}
 
     // Strictly lock-free inside RT callback: only record xrun delta & notify control thread
     if (audioStream) {

@@ -51,6 +51,7 @@ public:
 
     void setSpeakerOptimization(bool enabled) noexcept;
     void setGuitarTimbreMode(uint8_t mode) noexcept;
+    void setMasterTrimDb(float db) noexcept;
     void setDynamicsBypassForTest(bool bypass) noexcept { mixingBus_.setDynamicsBypassForTest(bypass); }
 
     void notifyXrun() noexcept { xrunCount_.fetch_add(1, std::memory_order_relaxed); }
@@ -143,6 +144,8 @@ private:
     std::atomic<int64_t> snapSampleRate_{kDefaultSampleRate};
     std::atomic<int32_t> snapLoadedZones_{0};
     std::atomic<int32_t> snapRealSamplesActive_{0};
+    std::atomic<float> masterTrimDb_{0.0f};
+    bool masterTrimAppliedOnce_{false};
 };
 
 } // namespace guitatuna::engine

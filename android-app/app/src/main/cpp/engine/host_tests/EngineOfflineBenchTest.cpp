@@ -145,7 +145,7 @@ void testSampleAccurateDrumTiming() {
 
     assert(detectedStarts.size() == 16);
     const int32_t attackRiseOffset = detectedStarts[0];
-    assert(attackRiseOffset <= 4);
+    assert(attackRiseOffset <= MixingBus::kLimiterLookahead + 10);
     for (size_t b = 0; b < detectedStarts.size(); ++b) {
         const int32_t expected = static_cast<int32_t>(b) * 24000 + attackRiseOffset;
         const int32_t errSamples = std::abs(detectedStarts[b] - expected);
@@ -490,6 +490,89 @@ void testRealBundledGbankAssetIfPresent(const std::string& gbankPath) {
     std::printf("[PASS] Wave A hot-reload, same-SR sync, and rapid PlanSlot rotation stress test\n");
 }
 
+void testTruePeakLimiterAndMasterTrim() {
+    // 1. Verify setMasterTrimDb(0.0f) is bit-exact with default path
+    auto renderBrief = [](bool callTrimZero, float trimDb) {
+        AudioEngineCore eng;
+        eng.prepare(48000);
+        eng.setSpeakerOptimization(false);
+        if (callTrimZero) {
+            eng.setMasterTrimDb(trimDb);
+        }
+        std::vector<EventRecord> evs(1);
+        evs[0].tick = 0;
+        evs[0].durationTicks = 960;
+        evs[0].stem = static_cast<uint8_t>(StemId::GUITAR);
+        evs[0].midiNote = 60;
+        evs[0].velocity = 110;
+        const auto gpl = buildGpl1Plan(120, 4, 1, evs);
+        assert(eng.loadPlaybackPlanGpl1(gpl.data(), gpl.size(), 1, 1, 1.0, 0, 0));
+        std::vector<float> out(48000 * 2, 0.0f);
+        resetRealtimeAllocCount();
+        for (int32_t off = 0; off < 48000; off += 256) {
+            eng.renderInterleavedStereo(out.data() + off * 2, std::min(256, 48000 - off));
+        }
+        assert(getRealtimeAllocCount() == 0);
+        return out;
+    };
+    const auto baseOut = renderBrief(false, 0.0f);
+    const auto zeroOut = renderBrief(true, 0.0f);
+    assert(baseOut == zeroOut);
+
+    // 2. Verify +6 dB master trim + intersample 12kHz sr/4 45deg canary + white noise bursts stay <= -1.0 dBTP
+    MixingBus bus;
+    bus.prepare(48000);
+    bus.setSpeakerOptimization(false);
+    bus.setMasterTrimDb(6.0f, true);
+
+    constexpr int32_t kN = 4800;
+    std::vector<float> mixL(kN, 0.0f), mixR(kN, 0.0f), rev(kN, 0.0f);
+    uint64_t seed = 0x123456789ABCDEFULL;
+    for (int32_t i = 0; i < kN; ++i) {
+        if (i >= 400 && i < 1600) {
+            // 12kHz sr/4 sine @ 45 deg phase (huge intersample overs)
+            const float s = 1.6f * std::sin(0.5 * kPi * i + kPi * 0.25);
+            mixL[i] = s;
+            mixR[i] = s;
+        } else if (i >= 2000 && i < 3200) {
+            seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+            const float u = static_cast<float>((static_cast<double>(seed >> 33) / 2147483647.0) * 2.0 - 1.0);
+            mixL[i] = u * 1.4f;
+            mixR[i] = u * 1.4f;
+        }
+    }
+    resetRealtimeAllocCount();
+    for (int32_t off = 0; off < kN; off += 256) {
+        const int32_t c = std::min(256, kN - off);
+        bus.processMasterBus(mixL.data() + off, mixR.data() + off, rev.data() + off, rev.data() + off, c);
+    }
+    assert(getRealtimeAllocCount() == 0);
+
+    // Offline 4x sinc-interpolated true-peak verification <= -1.0 dBTP (0.89125f)
+    float osPeak = 0.0f;
+    for (int32_t i = 6; i < kN - 6; ++i) {
+        osPeak = std::max(osPeak, std::max(std::abs(mixL[i]), std::abs(mixR[i])));
+        for (int32_t p = 1; p <= 3; ++p) {
+            const double frac = p * 0.25;
+            double accL = 0.0, accR = 0.0, sumW = 0.0;
+            for (int32_t k = -5; k <= 6; ++k) {
+                const double x = frac - static_cast<double>(k);
+                const double sinc = (std::abs(x) < 1e-9) ? 1.0 : std::sin(kPi * x) / (kPi * x);
+                const double win = 0.5 - 0.5 * std::cos(2.0 * kPi * (k + 5.5) / 12.0);
+                const double w = sinc * win;
+                accL += mixL[i + k] * w;
+                accR += mixR[i + k] * w;
+                sumW += w;
+            }
+            osPeak = std::max(osPeak, static_cast<float>(std::max(std::abs(accL / sumW), std::abs(accR / sumW))));
+        }
+    }
+    const float osPeakDb = 20.0f * std::log10(std::max(osPeak, 1e-9f));
+    assert(osPeak <= 0.8913f); // <= -1.0 dBTP
+    std::printf("[PASS] 4x polyphase lookahead true-peak limiter + masterTrimDb (0dB exact, +6dB OS peak=%.4f / %.2f dBTP <= -1.0 dBTP, allocs=0)\n",
+                osPeak, osPeakDb);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -507,6 +590,7 @@ int main(int argc, char** argv) {
     testRoundRobinAndExactPitchAndGbank();
     testThirtySecondZeroAllocPolyphonicAndExport(outWavPath);
     testRealBundledGbankAssetIfPresent(gbankPath);
+    testTruePeakLimiterAndMasterTrim();
     std::printf("ALL GUITAR ENGINE HOST BENCH TESTS PASSED\n");
     return 0;
 }

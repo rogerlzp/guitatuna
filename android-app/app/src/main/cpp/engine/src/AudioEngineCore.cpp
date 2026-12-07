@@ -86,6 +86,10 @@ void AudioEngineCore::setGuitarTimbreMode(uint8_t mode) noexcept {
     enqueueCommand(cmd);
 }
 
+void AudioEngineCore::setMasterTrimDb(float db) noexcept {
+    masterTrimDb_.store(std::clamp(db, -6.0f, 6.0f), std::memory_order_relaxed);
+}
+
 bool AudioEngineCore::loadPlaybackPlanGpl1(
     const uint8_t* data,
     size_t len,
@@ -529,6 +533,9 @@ void AudioEngineCore::processPendingCommands() noexcept {
 
 void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames) noexcept {
     processPendingCommands();
+    const float trimDb = masterTrimDb_.load(std::memory_order_relaxed);
+    mixingBus_.setMasterTrimDb(trimDb, !masterTrimAppliedOnce_);
+    masterTrimAppliedOnce_ = true;
 
     // 1. Advance sample-accurate song scheduler
     if (scheduler_.isRunning()) {
@@ -554,7 +561,7 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
                 case StemId::LEAD: {
                     const int32_t m = std::clamp(static_cast<int32_t>(ev.midiNote) + tr, 28, 96);
                     const int32_t ch = ev.stringChannel > 0 ? ev.stringChannel : 8;
-                    const double dur = std::clamp(rawDur, 0.28, 2.40);
+                    const double dur = std::clamp(rawDur, 0.28, 6.0);
                     triggerNote(midiToHz(m), dur, 0.37f * velGain, 0.16f, pan, ch,
                                 StemId::LEAD, art, false, false, ev.velocity, preferNylon, off);
                     break;
@@ -566,7 +573,7 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
                         const int32_t m = std::clamp(static_cast<int32_t>(ev.midiNote) + tr, 28, 88);
                         const int32_t ch = ev.stringChannel > 0 ? ev.stringChannel : inferGuitarStringChannel(m);
                         const float warmth = (art == ArticulationId::UPSTROKE) ? 0.19f : 0.24f;
-                        const double dur = std::clamp(rawDur, 0.22, 2.40);
+                        const double dur = std::clamp(rawDur, 0.22, 6.0);
                         triggerNote(midiToHz(m), dur, 0.25f * velGain, warmth, pan, ch,
                                     StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off);
                     }
@@ -574,7 +581,7 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
                 }
                 case StemId::BASS: {
                     const int32_t m = std::clamp(static_cast<int32_t>(ev.midiNote) + tr, 24, 68);
-                    const double dur = std::clamp(rawDur, 0.22, 2.40);
+                    const double dur = std::clamp(rawDur, 0.22, 6.0);
                     triggerNote(midiToHz(m), dur, 0.38f * velGain, 0.34f, 0.0f, 7,
                                 StemId::BASS, art, true, false, ev.velocity, false, off);
                     break;

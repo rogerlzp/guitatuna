@@ -13,6 +13,8 @@ struct BiquadFilter {
     void reset() noexcept { z1 = 0.0f; z2 = 0.0f; }
     void setPeakingEq(double freqHz, double q, double gainDb, double sampleRate) noexcept;
     void setHighPass(double freqHz, double q, double sampleRate) noexcept;
+    void setKWeightStage1(double sampleRate) noexcept;
+    void setKWeightStage2(double sampleRate) noexcept;
 
     inline float process(float x) noexcept {
         const float y = b0 * x + z1;
@@ -35,6 +37,10 @@ public:
     static constexpr int32_t kPartLen = 512;
     static constexpr int32_t kFftSize = 1024;
     static constexpr int32_t kFftBins = kFftSize / 2 + 1;
+    static constexpr int32_t kLimiterLookahead = 48;
+    static constexpr int32_t kOsTaps = 12;
+    static constexpr float kTruePeakCeiling = 0.881f; // -1.10 dBTP (leaves 0.10 dB margin under -1.0 dBTP)
+    static constexpr float kSpkTruePeakCeiling = 0.861f; // -1.30 dBTP (speaker 2.2kHz shelf intersample margin)
 
     void prepare(int32_t sampleRate);
     void syncSampleRate(int32_t sampleRate);
@@ -47,6 +53,7 @@ public:
     bool isRealGuitarSamplesActive() const noexcept { return realGuitarSamplesActive_; }
     void setDynamicsBypassForTest(bool bypass) noexcept { dynamicsBypassForTest_ = bypass; }
     bool isDynamicsBypassedForTest() const noexcept { return dynamicsBypassForTest_; }
+    void setMasterTrimDb(float db, bool immediate = false) noexcept;
 
     bool isTailQuiet() const noexcept;
 
@@ -92,9 +99,12 @@ private:
     BiquadFilter bassMudCutL_, bassMudCutR_;
     BiquadFilter bassDefineL_, bassDefineR_;
 
-    // Reverb send low-end isolation (220Hz HPF keeps Kick & Bass mono-punchy) & speaker presence
+    // Reverb send low-end isolation (220Hz HPF keeps Kick & Bass mono-punchy) & speaker presence + 4th-order 180Hz speaker HPF
     BiquadFilter revHpfL_, revHpfR_;
     BiquadFilter spkPresL_, spkPresR_;
+    BiquadFilter spkHpf1L_, spkHpf1R_;
+    BiquadFilter spkHpf2L_, spkHpf2R_;
+    BiquadFilter excHpf_;
 
     // Zero-latency acoustic guitar stereo wood chamber (replaces 512-sample FFT block lag on guitar bus)
     static constexpr int32_t kChamberLen = 512;
@@ -147,6 +157,36 @@ private:
     float compEnv_{0.0f};
     float compAttack_{0.0f};
     float compRelease_{0.0f};
+
+    // Per-song master loudness trim (pre-compressor, smoothed over 20ms)
+    float masterTrimTargetGain_{1.0f};
+    float masterTrimCurrentGain_{1.0f};
+    float masterTrimSmoothCoeff_{0.0f};
+
+    // Zero-alloc 4x oversampled polyphase lookahead true-peak limiter (-1.10 dBTP ceiling)
+    std::array<std::array<float, kOsTaps>, 3> tpFir_{};
+    std::array<float, kOsTaps> tpHistL_{};
+    std::array<float, kOsTaps> tpHistR_{};
+    int32_t tpHistPos_{0};
+    std::array<float, kLimiterLookahead> limDelayL_{};
+    std::array<float, kLimiterLookahead> limDelayR_{};
+    std::array<float, kLimiterLookahead> limGainWin_{};
+    std::array<float, kLimiterLookahead> limTpWin_{};
+    int32_t limPos_{0};
+    float limGain_{1.0f};
+    float limAtkCoeff_{0.0f};
+    float limRelCoeff_{0.0f};
+
+    // Speaker-mode differential BS.1770 K-weighted loudness parity servo (zero-alloc)
+    BiquadFilter kRef1L_, kRef1R_, kRef2L_, kRef2R_;
+    BiquadFilter kOut1L_, kOut1R_, kOut2L_, kOut2R_;
+    float refPeakEnv_{0.0f};
+    float refCompEnv_{0.0f};
+    float spkRefPower_{0.01f};
+    float spkOutPower_{0.01f};
+    float spkMatchGain_{1.18f};
+    float spkLoudAlpha_{0.0f};
+    float spkServoStep_{0.0f};
 };
 
 } // namespace guitatuna::engine
