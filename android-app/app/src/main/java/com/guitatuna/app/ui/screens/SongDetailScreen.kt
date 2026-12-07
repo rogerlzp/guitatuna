@@ -75,6 +75,7 @@ import com.guitatuna.app.learner.PracticeAttempt
 import com.guitatuna.app.learner.PracticeIssue
 import com.guitatuna.app.learner.PracticeLaunchConfig
 import com.guitatuna.app.learner.PracticeMode
+import com.guitatuna.app.learner.ReviewReminderScheduler
 import com.guitatuna.app.learner.ScoredChordEvent
 import com.guitatuna.app.ui.ResponsiveSpec
 import kotlinx.coroutines.delay
@@ -457,6 +458,7 @@ fun SongDetailScreen(
         var lastChordSwitchMs = System.currentTimeMillis()
         val beatMs = (60000.0 / (song.bpm * speed).coerceAtLeast(35.0)).toInt()
         val latencyMs = learnerState.calibration.roundTripLatencyMs
+        val refBuf = FloatArray(16384)
         if (!isHeadsetConnected) {
             val newlyAutoMuted = HashSet<String>(autoMutedStemsByMic)
             for (stemKey in listOf("guitar", "lead")) {
@@ -469,7 +471,7 @@ fun SongDetailScreen(
             if (isPlaying) {
                 audioEngine.updateSongPlaybackParams(loopStartBar, loopEndBar, speed, transpose, currentMutedStems())
             }
-            gameDiagTip = "🛡️ 外放排练模式：未检测到耳机，已自动静音伴奏吉他与主音轨（保留真实鼓+贝斯打拍），防外放串音干扰判分；插入耳机自动恢复全轨"
+            gameDiagTip = "🛡️ Wave 4 外放参考谱减抗串音已启用：自动轻音吉他/主音（保留鼓+贝斯打拍），并从 Oboe 实时抽样抵消扬声器回声干扰"
         }
         OpsTelemetryClient.track(
             "practice_start",
@@ -479,10 +481,18 @@ fun SongDetailScreen(
         val ok = audioEngine.startMicrophoneStream(22050, enableAec = !isHeadsetConnected) { pcm, len ->
             if (practiceMode != PracticeMode.WAIT && lastJudgedBar == currentBar) return@startMicrophoneStream
             val rawOffsetMs = ((System.currentTimeMillis() % beatMs).toInt()) - (beatMs / 2)
-            val verified = ChordDetectorEngine.verifyTargetChord(
-                pcm, len, 22050, parsedScore.usedChords, chromaLookup,
-                gameTargetChord, rawOffsetMs, latencyMs, prevRms
-            )
+            val refLen = if (!isHeadsetConnected) audioEngine.readRecentReferencePcm(refBuf, refBuf.size) else 0
+            val verified = if (refLen > 0) {
+                ChordDetectorEngine.verifyTargetChordWithReference(
+                    pcm, len, 22050, refBuf, refLen, audioEngine.referenceSampleRateHz(),
+                    parsedScore.usedChords, chromaLookup, gameTargetChord, rawOffsetMs, latencyMs, prevRms
+                )
+            } else {
+                ChordDetectorEngine.verifyTargetChord(
+                    pcm, len, 22050, parsedScore.usedChords, chromaLookup,
+                    gameTargetChord, rawOffsetMs, latencyMs, prevRms
+                )
+            }
             prevRms = verified.rms
             if (!verified.silent && verified.confidence >= 0.62) {
                 val now = System.currentTimeMillis()
@@ -1656,6 +1666,18 @@ fun SongDetailScreen(
                                         fontSize = 11.sp
                                     )
                                     val remOn = learnerState.profile.reminderEnabled
+                                    val notifLauncher = rememberLauncherForActivityResult(
+                                        contract = ActivityResultContracts.RequestPermission()
+                                    ) { granted ->
+                                        val updated = learnerRepo.updateProfile(reminderEnabled = true)
+                                        onLearnerStateChanged(updated)
+                                        ReviewReminderScheduler.syncSchedule(context, updated)
+                                        Toast.makeText(
+                                            context,
+                                            if (granted) "已开启系统级间隔复习提醒（晚${updated.profile.reminderHour}:00）" else "已记录提醒偏好（未授通知权限，仅App内展示）",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                     Text(
                                         text = if (remOn) "🔔 明日提醒已开" else "🔕 开启明日练琴提醒",
                                         color = if (remOn) Color(0xFF34D399) else Color(0xFF38BDF8),
@@ -1663,13 +1685,22 @@ fun SongDetailScreen(
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.clickable {
                                             val next = !remOn
-                                            onLearnerStateChanged(learnerRepo.updateProfile(reminderEnabled = next))
-                                            OpsTelemetryClient.track("reminder_opt_in", mapOf("enabled" to next))
-                                            Toast.makeText(
-                                                context,
-                                                if (next) "已记录明日练琴提醒偏好（晚20:00）" else "已关闭明日提醒",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
+                                            if (next && Build.VERSION.SDK_INT >= 33 &&
+                                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                            ) {
+                                                OpsTelemetryClient.track("reminder_opt_in", mapOf("enabled" to true))
+                                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            } else {
+                                                val updated = learnerRepo.updateProfile(reminderEnabled = next)
+                                                onLearnerStateChanged(updated)
+                                                ReviewReminderScheduler.syncSchedule(context, updated)
+                                                OpsTelemetryClient.track("reminder_opt_in", mapOf("enabled" to next))
+                                                Toast.makeText(
+                                                    context,
+                                                    if (next) "已开启系统级间隔复习提醒（晚${updated.profile.reminderHour}:00）" else "已关闭系统复习提醒",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
                                         }
                                     )
                                 }

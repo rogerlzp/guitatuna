@@ -347,4 +347,23 @@ Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeReadDiagnostics(
     env->SetLongArrayRegion(outDiag12, 0, 12, vals);
 }
 
+JNIEXPORT jint JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeReadReferenceMono(
+    JNIEnv* env, jobject, jlong handle, jfloatArray outMono, jint maxFrames
+) {
+    auto* driver = fromHandle(handle);
+    if (!driver || !outMono || maxFrames <= 0) return 0;
+    const jsize arrLen = env->GetArrayLength(outMono);
+    const int32_t req = std::min<int32_t>(static_cast<int32_t>(arrLen), static_cast<int32_t>(maxFrames));
+    if (req <= 0) return 0;
+    constexpr int32_t kStackCap = 16384;
+    float stackBuf[kStackCap];
+    const int32_t capped = std::min(req, kStackCap);
+    const int32_t n = driver->readReferenceMono(stackBuf, capped);
+    if (n > 0) {
+        env->SetFloatArrayRegion(outMono, 0, n, stackBuf);
+    }
+    return n;
+}
+
 } // extern "C"

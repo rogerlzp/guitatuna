@@ -100,4 +100,7 @@ object NativeGuitarEngineBridge {
     // [7]=streamState(0=Closed,1=Started,2=Paused,3=Reconnecting), [8]=loadedZoneCount,
     // [9]=activeVoices, [10]=realSamplesActive, [11]=bufferTuneCount
     external fun nativeReadDiagnostics(handle: Long, outDiag12: LongArray)
+
+    // Wave 4: read lock-free mono speaker reference PCM from OboeAudioDriver
+    external fun nativeReadReferenceMono(handle: Long, outMono: FloatArray, maxFrames: Int): Int
 }

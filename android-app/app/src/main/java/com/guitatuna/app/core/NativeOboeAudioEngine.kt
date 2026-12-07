@@ -350,6 +350,19 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
         )
     }
 
+    override fun readRecentReferencePcm(outMono: FloatArray, maxFrames: Int): Int {
+        val req = maxFrames.coerceIn(0, outMono.size)
+        if (req <= 0) return 0
+        return withReadHandle(0) { h ->
+            NativeGuitarEngineBridge.nativeReadReferenceMono(h, outMono, req)
+        }
+    }
+
+    override fun referenceSampleRateHz(): Int {
+        val sr = diagStats[0].toInt()
+        return if (sr >= 8000) sr else 48000
+    }
+
     override fun syncOtaSamplePack(context: Context, studioBaseUrl: String): Result<String> {
         return try {
             val base = studioBaseUrl.trim().trimEnd('/')

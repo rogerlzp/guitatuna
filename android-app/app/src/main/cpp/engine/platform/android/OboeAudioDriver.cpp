@@ -256,6 +256,19 @@ void OboeAudioDriver::readStreamStats(int64_t out4[4]) const noexcept {
     out4[3] = cbMaxUs_.load(std::memory_order_relaxed);
 }
 
+int32_t OboeAudioDriver::readReferenceMono(float* outBuf, int32_t maxFrames) const noexcept {
+    if (!outBuf || maxFrames <= 0) return 0;
+    const uint64_t w = refWriteIndex_.load(std::memory_order_acquire);
+    if (w == 0) return 0;
+    const int32_t maxSafe = static_cast<int32_t>(std::min<uint64_t>(w, static_cast<uint64_t>(kRefRingSize / 2)));
+    const int32_t count = std::min(maxFrames, maxSafe);
+    const uint64_t startIdx = w - static_cast<uint64_t>(count);
+    for (int32_t i = 0; i < count; ++i) {
+        outBuf[i] = refRing_[(startIdx + static_cast<uint64_t>(i)) & static_cast<uint64_t>(kRefRingMask)];
+    }
+    return count;
+}
+
 oboe::DataCallbackResult OboeAudioDriver::onAudioReady(
     oboe::AudioStream* audioStream,
     void* audioData,
@@ -264,6 +277,14 @@ oboe::DataCallbackResult OboeAudioDriver::onAudioReady(
     const auto t0 = std::chrono::steady_clock::now();
     auto* out = static_cast<float*>(audioData);
     core_.renderInterleavedStereo(out, numFrames);
+    if (out && numFrames > 0) {
+        const uint64_t w = refWriteIndex_.load(std::memory_order_relaxed);
+        for (int32_t i = 0; i < numFrames; ++i) {
+            refRing_[(w + static_cast<uint64_t>(i)) & static_cast<uint64_t>(kRefRingMask)] =
+                0.5f * (out[i * 2] + out[i * 2 + 1]);
+        }
+        refWriteIndex_.store(w + static_cast<uint64_t>(numFrames), std::memory_order_release);
+    }
     const auto t1 = std::chrono::steady_clock::now();
     const int64_t elapsedUs = std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
     cbCount_.fetch_add(1, std::memory_order_relaxed);

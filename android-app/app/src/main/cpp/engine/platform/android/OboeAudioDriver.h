@@ -26,6 +26,7 @@ public:
 
     void readDiagnostics(EngineDiagnosticsSnapshot& out) const noexcept;
     void readStreamStats(int64_t out4[4]) const noexcept;
+    int32_t readReferenceMono(float* outBuf, int32_t maxFrames) const noexcept;
 
     oboe::DataCallbackResult onAudioReady(
         oboe::AudioStream* audioStream,
@@ -67,6 +68,12 @@ private:
     std::atomic<int64_t> cbCount_{0};
     std::atomic<int64_t> cbTotalUs_{0};
     std::atomic<int64_t> cbMaxUs_{0};
+
+    // Wave 4 lock-free speaker reference ring buffer (~682ms ring, max 341ms read @ 48kHz)
+    static constexpr int32_t kRefRingSize = 32768;
+    static constexpr int32_t kRefRingMask = kRefRingSize - 1;
+    float refRing_[kRefRingSize]{};
+    std::atomic<uint64_t> refWriteIndex_{0};
 };
 
 } // namespace guitatuna::engine::android

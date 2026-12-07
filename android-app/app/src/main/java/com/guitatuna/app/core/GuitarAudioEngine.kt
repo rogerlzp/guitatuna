@@ -98,6 +98,8 @@ interface GuitarAudioEngine {
     fun getGuitarTimbreMode(): Int = 0
     fun setMasterTrimDb(db: Float) {}
     fun readDiagnostics(): AudioEngineDiagnostics
+    fun readRecentReferencePcm(outMono: FloatArray, maxFrames: Int = outMono.size): Int = 0
+    fun referenceSampleRateHz(): Int = 48000
     fun switchEngineBackend(context: Context, preferNative: Boolean): Boolean = false
     fun syncOtaSamplePack(context: Context, studioBaseUrl: String): Result<String> =
         Result.failure(UnsupportedOperationException("OTA 仅原生引擎支持"))
@@ -202,6 +204,9 @@ class SwitchableGuitarAudioEngine(
     override fun getGuitarTimbreMode(): Int = activeImpl.getGuitarTimbreMode()
     override fun setMasterTrimDb(db: Float) = activeImpl.setMasterTrimDb(db)
     override fun readDiagnostics(): AudioEngineDiagnostics = activeImpl.readDiagnostics()
+    override fun readRecentReferencePcm(outMono: FloatArray, maxFrames: Int): Int =
+        activeImpl.readRecentReferencePcm(outMono, maxFrames)
+    override fun referenceSampleRateHz(): Int = activeImpl.referenceSampleRateHz()
     override fun syncOtaSamplePack(context: Context, studioBaseUrl: String): Result<String> =
         activeImpl.syncOtaSamplePack(context, studioBaseUrl)
     override fun shutdown() = activeImpl.shutdown()

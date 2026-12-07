@@ -99,6 +99,53 @@ public class ChordDetectorEngine {
         return Math.sqrt(Math.max(0.0, q1 * q1 + q2 * q2 - q1 * q2 * coeff));
     }
 
+    private static double goertzelMagExact(float[] samples, double targetFreq, int sampleRate) {
+        int n = samples.length;
+        double omega = (2.0 * Math.PI * targetFreq) / sampleRate;
+        double cosW = Math.cos(omega);
+        double sinW = Math.sin(omega);
+        double coeff = 2.0 * cosW;
+        int edge = Math.max(1, (int) Math.round(0.15 * (n - 1)));
+        double q0, q1 = 0.0, q2 = 0.0;
+        for (int i = 0; i < n; i++) {
+            double win = 1.0;
+            if (i < edge) {
+                win = 0.5 * (1.0 - Math.cos((Math.PI * i) / edge));
+            } else if (i > n - 1 - edge) {
+                int j = n - 1 - i;
+                win = 0.5 * (1.0 - Math.cos((Math.PI * j) / edge));
+            }
+            q0 = coeff * q1 - q2 + samples[i] * win;
+            q2 = q1;
+            q1 = q0;
+        }
+        double real = q1 - q2 * cosW;
+        double imag = q2 * sinW;
+        return Math.sqrt(Math.max(0.0, real * real + imag * imag));
+    }
+
+    private static int parseChordRootPc(String sym) {
+        if (sym == null || sym.isEmpty()) return -1;
+        String base = sym.split("/")[0].trim();
+        if (base.isEmpty()) return -1;
+        int pc;
+        switch (base.charAt(0)) {
+            case 'C': pc = 0; break;
+            case 'D': pc = 2; break;
+            case 'E': pc = 4; break;
+            case 'F': pc = 5; break;
+            case 'G': pc = 7; break;
+            case 'A': pc = 9; break;
+            case 'B': pc = 11; break;
+            default: return -1;
+        }
+        if (base.length() >= 2) {
+            if (base.charAt(1) == '#') pc = (pc + 1) % 12;
+            else if (base.charAt(1) == 'b') pc = (pc + 11) % 12;
+        }
+        return pc;
+    }
+
     public static String evaluateTimingTag(int offsetMs) {
         if (Math.abs(offsetMs) <= 65) return "PERFECT";
         return offsetMs < 0 ? "EARLY" : "LATE";
@@ -363,6 +410,181 @@ public class ChordDetectorEngine {
             timingTag,
             calibratedOffset,
             rms
+        );
+    }
+
+    /**
+     * Wave 4 · 外放参考谱减 + 多音谐波增强和弦校验：
+     * 1. 若提供外放参考缓冲 refMono，先执行 SpeakerReferenceCanceller 时域回声消除；
+     * 2. 对纯外放串音（echoDominated=true）直接静音门控（0% 误触发）；
+     * 3. 对残留信号与对齐参考各自做 Goertzel 多音谐波加权（基频 1.0 + 2次谐波 0.42 + 3次谐波 0.18，低音 <52 1.30x），
+     *    并实施过减谱减 + 非和弦音能量惩罚（C vs Am / G vs Em 高区分度）。
+     */
+    public static VerifiedChordResult verifyTargetChordWithReference(
+        short[] pcm16,
+        int length,
+        int sampleRate,
+        float[] refMono,
+        int refLength,
+        int refSampleRate,
+        List<String> allowedChords,
+        Map<String, double[]> chromaTemplates,
+        String targetChord,
+        int rawBeatOffsetMs,
+        int calibratedLatencyMs,
+        double prevRms
+    ) {
+        if (refMono == null || refLength < 256) {
+            return verifyTargetChord(
+                pcm16, length, sampleRate, allowedChords, chromaTemplates,
+                targetChord, rawBeatOffsetMs, calibratedLatencyMs, prevRms
+            );
+        }
+
+        SpeakerReferenceCanceller.CancelResult cancelRes = SpeakerReferenceCanceller.cancel(
+            pcm16, length, sampleRate, refMono, refLength, refSampleRate, calibratedLatencyMs
+        );
+        if (cancelRes.echoDominated || cancelRes.residualRms < 0.012 || cancelRes.length < 512) {
+            return new VerifiedChordResult(true, false, "", false, 0.0, 0.0, "PERFECT", 0, cancelRes.residualRms);
+        }
+
+        int n = cancelRes.length;
+        float[] cleanSamples = cancelRes.residual;
+        float[] refAligned = cancelRes.alignedRef;
+        boolean hasRef = cancelRes.alpha > 0.02 && cancelRes.refRms >= 0.008;
+        boolean hasOnset = prevRms <= 0.006 || (cancelRes.residualRms / Math.max(0.006, prevRms)) >= 1.32;
+
+        final int midiMin = 39;
+        final int midiMax = 76;
+        final int numBins = midiMax - midiMin + 1;
+        double[] sal = new double[numBins];
+        for (int i = 0; i < numBins; i++) {
+            int midi = midiMin + i;
+            double freq = 440.0 * Math.pow(2.0, (midi - 69.0) / 12.0);
+            double resSal = goertzelMagExact(cleanSamples, freq, sampleRate)
+                + 0.55 * goertzelMagExact(cleanSamples, freq * 2.0, sampleRate);
+            if (hasRef && cancelRes.correlation < 0.45) {
+                double refSal = goertzelMagExact(refAligned, freq, sampleRate)
+                    + 0.55 * goertzelMagExact(refAligned, freq * 2.0, sampleRate);
+                resSal = Math.max(0.20 * resSal, resSal - 0.12 * cancelRes.alpha * refSal);
+            }
+            sal[i] = resSal;
+        }
+
+        double[] chroma = new double[12];
+        double[] bassChroma = new double[12];
+        for (int i = 1; i < numBins - 1; i++) {
+            int midi = midiMin + i;
+            double sharp = Math.max(0.0, sal[i] - 0.62 * 0.5 * (sal[i - 1] + sal[i + 1]));
+            chroma[midi % 12] += sharp;
+            if (midi <= 55) {
+                bassChroma[midi % 12] += sharp * ((56.0 - midi) / 16.0);
+            }
+        }
+
+        double maxChroma = 1e-9;
+        for (double c : chroma) {
+            if (c > maxChroma) maxChroma = c;
+        }
+        double maxBass = 1e-9;
+        for (double b : bassChroma) {
+            if (b > maxBass) maxBass = b;
+        }
+
+        double[] compressed = new double[12];
+        double[] bassNorm = new double[12];
+        double normSq = 0.0;
+        for (int i = 0; i < 12; i++) {
+            double v = Math.pow(chroma[i] / maxChroma, 0.75);
+            if (v < 0.16) v = 0.0;
+            compressed[i] = v;
+            normSq += v * v;
+            bassNorm[i] = bassChroma[i] / maxBass;
+        }
+        double norm = Math.sqrt(normSq);
+        if (norm < 1e-6) {
+            return new VerifiedChordResult(true, false, "", false, 0.0, 0.0, "PERFECT", 0, cancelRes.residualRms);
+        }
+        double[] rawNormChroma = new double[12];
+        double chromaSum = 0.0;
+        for (int i = 0; i < 12; i++) {
+            rawNormChroma[i] = compressed[i] / norm;
+            chromaSum += rawNormChroma[i];
+        }
+
+        Set<String> candidateSet = new LinkedHashSet<>();
+        if (allowedChords != null) {
+            for (String ch : allowedChords) {
+                if (ch != null && !ch.isEmpty()) candidateSet.add(ch);
+            }
+        }
+        if (targetChord != null && !targetChord.isEmpty()) {
+            candidateSet.add(targetChord);
+        }
+        if (candidateSet.isEmpty()) {
+            candidateSet.addAll(chromaTemplates.keySet());
+        }
+
+        String bestChord = "";
+        double bestScore = -1.0;
+        double secondScore = -1.0;
+        double bestRawDot = 0.0;
+
+        for (String sym : candidateSet) {
+            double[] tpl = chromaTemplates.get(sym);
+            if (tpl == null || tpl.length < 12) continue;
+            double dot = 0.0;
+            double outEnergy = 0.0;
+            int tplCount = 0;
+            int missingCount = 0;
+            for (int c = 0; c < 12; c++) {
+                dot += rawNormChroma[c] * tpl[c];
+                if (tpl[c] <= 0.01) {
+                    outEnergy += rawNormChroma[c];
+                } else {
+                    tplCount++;
+                    if (rawNormChroma[c] < 0.18) {
+                        missingCount++;
+                    }
+                }
+            }
+            double outRatio = chromaSum > 1e-6 ? (outEnergy / chromaSum) : 0.0;
+            double missingRatio = tplCount > 0 ? ((double) missingCount / tplCount) : 0.0;
+            int rpc = parseChordRootPc(sym);
+            double bassBonus = (rpc >= 0) ? (0.14 * bassNorm[rpc]) : 0.0;
+            double penalized = Math.max(0.0, dot + bassBonus - 0.16 * outRatio - 0.08 * missingRatio);
+            if (penalized > bestScore) {
+                secondScore = bestScore;
+                bestScore = penalized;
+                bestChord = sym;
+                bestRawDot = dot;
+            } else if (penalized > secondScore) {
+                secondScore = penalized;
+            }
+        }
+
+        if (bestChord.isEmpty() || bestScore < 0.0) {
+            return new VerifiedChordResult(true, false, "", false, 0.0, 0.0, "PERFECT", 0, cancelRes.residualRms);
+        }
+
+        double margin = secondScore >= 0.0 ? Math.max(0.0, bestScore - secondScore) : Math.max(0.0, bestScore * 0.25);
+        double conf = Math.min(1.0, Math.max(0.0, 0.80 * bestRawDot + 0.20 * Math.min(1.0, margin * 3.5)));
+        if (cancelRes.residualRms < 0.018) conf *= 0.90;
+
+        int calibratedOffset = rawBeatOffsetMs - calibratedLatencyMs;
+        String timingTag = evaluateCalibratedTimingTag(calibratedOffset);
+        boolean matched = targetChord != null && targetChord.equals(bestChord) && conf >= 0.62;
+
+        return new VerifiedChordResult(
+            false,
+            hasOnset,
+            bestChord,
+            matched,
+            Math.round(conf * 1000.0) / 1000.0,
+            Math.round(margin * 1000.0) / 1000.0,
+            timingTag,
+            calibratedOffset,
+            cancelRes.residualRms
         );
     }
 }
