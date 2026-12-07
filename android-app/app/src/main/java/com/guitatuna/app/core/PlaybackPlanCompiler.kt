@@ -55,11 +55,15 @@ object PlaybackPlanCompiler {
     private fun mapDrumType(type: String): Int = when (type.trim().lowercase()) {
         "kick" -> 1
         "snare" -> 2
-        "hihat" -> 3
-        "rim" -> 4
+        "hihat", "closed_hihat" -> 3
+        "rim", "crossstick" -> 4
         "accent" -> 5
         "click" -> 6
         "chuck" -> 7
+        "chime" -> 8
+        "open_hihat", "openhat" -> 9
+        "crash" -> 10
+        "ride" -> 11
         else -> 3
     }
 
@@ -91,7 +95,30 @@ object PlaybackPlanCompiler {
             }
         }
 
-        // 2. Lead stem
+        val preferNylonFlag = if (song.preferNylon) 1 else 0
+
+        // Collect chord-change ticks to clamp sustain strictly before next harmony change
+        val chordChangeTicks = ArrayList<Int>(32)
+        var prevChord: String? = null
+        song.tabMeasures.forEachIndexed { mIdx, measure ->
+            measure.events.forEach { ev ->
+                val ch = ev.chord
+                if (!ch.isNullOrEmpty() && ch != prevChord) {
+                    val chTick = msToTick((mIdx * beatsPerBar + (ev.beat - 1.0)) * msPerBeat, bpm, ppq)
+                    chordChangeTicks.add(chTick)
+                    prevChord = ch
+                }
+            }
+        }
+        chordChangeTicks.add(totalTicks)
+        val guardTicks = msToTick(40.0, bpm, ppq)
+        fun clampDurationTicks(startTick: Int, rawTicks: Int): Int {
+            val nextChg = chordChangeTicks.firstOrNull { it > startTick + guardTicks } ?: totalTicks
+            val maxAllow = max(ppq / 10, ((nextChg - startTick - guardTicks) * 100) / 106)
+            return min(rawTicks, maxAllow)
+        }
+
+        // 2. Lead stem (monophonic solo uses channel 8 so HAMMER_PULL legatoTo() triggers reliably)
         song.stems.lead.forEach { ev ->
             val matchedTech = techAnchors
                 .minByOrNull { abs(it.first - ev.ms) }
@@ -100,20 +127,25 @@ object PlaybackPlanCompiler {
                 .orEmpty()
             val art = mapTech(matchedTech)
             val tick = msToTick(ev.ms.toDouble(), bpm, ppq)
+            val leadDurTicks = if (ev.durMs > 0L) {
+                msToTick(ev.durMs.toDouble(), bpm, ppq).coerceAtLeast(ppq / 4)
+            } else {
+                ppq
+            }
             val leadVel = (ev.velocity.coerceIn(0.2, 1.0) * 120.0).roundToInt().coerceIn(30, 127)
-            ev.midis.forEach { midi ->
+            ev.midis.forEachIndexed { idx, midi ->
                 events.add(
                     RawEvent(
                         tick = tick,
-                        durationTicks = ppq,
+                        durationTicks = leadDurTicks,
                         stem = 0, // LEAD
-                        stringChannel = 8 + (midi and 3),
+                        stringChannel = if (ev.midis.size == 1) 8 else 8 + (idx and 3),
                         midiNote = midi.coerceIn(0, 127),
                         velocity = leadVel,
                         articulation = art,
                         drumType = 0,
-                        panQ7 = 23, // +0.18
-                        flags = 0
+                        panQ7 = 13, // +0.10 centered singing presence
+                        flags = preferNylonFlag
                     )
                 )
             }
@@ -137,7 +169,7 @@ object PlaybackPlanCompiler {
                             velocity = baseVel,
                             articulation = 2, // CHUCK
                             drumType = 7,
-                            panQ7 = -6,
+                            panQ7 = -10,
                             flags = 0
                         )
                     )
@@ -151,11 +183,16 @@ object PlaybackPlanCompiler {
                         m < 64 -> 2
                         else -> 1
                     }
-                    val pan = ((-0.22f + (6 - strCh) * 0.06f).coerceIn(-0.26f, 0.12f) * 127f).roundToInt()
+                    val pan = ((-0.50f + (6 - strCh) * 0.184f).coerceIn(-0.50f, 0.42f) * 127f).roundToInt()
+                    val durTicks = if (ev.durMs > 0L) {
+                        clampDurationTicks(baseTick, msToTick(ev.durMs.toDouble(), bpm, ppq).coerceAtLeast(ppq / 4))
+                    } else {
+                        clampDurationTicks(baseTick, (ppq * 1.5).roundToInt())
+                    }
                     events.add(
                         RawEvent(
                             tick = baseTick,
-                            durationTicks = (ppq * 1.5).roundToInt(),
+                            durationTicks = durTicks,
                             stem = 1,
                             stringChannel = strCh,
                             midiNote = m,
@@ -163,26 +200,34 @@ object PlaybackPlanCompiler {
                             articulation = if (ev.upstroke) 1 else 0,
                             drumType = 0,
                             panQ7 = pan,
-                            flags = 0
+                            flags = preferNylonFlag
                         )
                     )
                 } else {
                     val sorted = ev.midis.sorted()
                     val notes = if (ev.upstroke) sorted.takeLast(min(4, sorted.size)).reversed() else sorted
                     var accTicks = 0
+                    val rawChordTicks = if (ev.durMs > 0L) {
+                        msToTick(ev.durMs.toDouble(), bpm, ppq).coerceAtLeast(ppq / 4)
+                    } else if (ev.upstroke) {
+                        ppq
+                    } else {
+                        ppq * 2
+                    }
                     notes.forEachIndexed { sIdx, midi ->
                         val strCh = if (ev.upstroke) (sIdx + 1).coerceIn(1, 6) else (6 - sIdx).coerceIn(1, 6)
-                        val pan = ((-0.26f + (6 - strCh) * 0.064f).coerceIn(-0.28f, 0.10f) * 127f).roundToInt()
+                        val pan = ((-0.50f + (6 - strCh) * 0.184f).coerceIn(-0.50f, 0.42f) * 127f).roundToInt()
                         val noteVel = if (ev.upstroke) {
                             (baseVel * (0.94 - sIdx * 0.05)).roundToInt().coerceIn(28, 127)
                         } else {
                             val curve = if (sIdx == 0) 1.02 else if (sIdx == notes.lastIndex) 0.86 else 0.94
                             (baseVel * curve).roundToInt().coerceIn(28, 127)
                         }
+                        val noteTick = baseTick + accTicks
                         events.add(
                             RawEvent(
-                                tick = baseTick + accTicks,
-                                durationTicks = if (ev.upstroke) ppq else ppq * 2,
+                                tick = noteTick,
+                                durationTicks = clampDurationTicks(noteTick, rawChordTicks),
                                 stem = 1,
                                 stringChannel = strCh,
                                 midiNote = midi.coerceIn(0, 127),
@@ -190,7 +235,7 @@ object PlaybackPlanCompiler {
                                 articulation = if (ev.upstroke) 1 else 0,
                                 drumType = 0,
                                 panQ7 = pan,
-                                flags = 0
+                                flags = preferNylonFlag
                             )
                         )
                         val stepMs = if (ev.upstroke) 10.0 else max(10.0, 18.0 - sIdx * 1.4)
@@ -205,11 +250,12 @@ object PlaybackPlanCompiler {
                 val baseTick = msToTick(ev.ms.toDouble(), bpm, ppq)
                 sorted.forEachIndexed { sIdx, midi ->
                     val strCh = (6 - sIdx).coerceIn(1, 6)
-                    val pan = ((-0.26f + (6 - strCh) * 0.064f).coerceIn(-0.28f, 0.10f) * 127f).roundToInt()
+                    val pan = ((-0.50f + (6 - strCh) * 0.184f).coerceIn(-0.50f, 0.42f) * 127f).roundToInt()
+                    val noteTick = baseTick + accTicks
                     events.add(
                         RawEvent(
-                            tick = baseTick + accTicks,
-                            durationTicks = ppq * 2,
+                            tick = noteTick,
+                            durationTicks = clampDurationTicks(noteTick, ppq * 2),
                             stem = 1, // GUITAR
                             stringChannel = strCh,
                             midiNote = midi.coerceIn(0, 127),
@@ -237,7 +283,7 @@ object PlaybackPlanCompiler {
                             velocity = 84,
                             articulation = 2, // CHUCK
                             drumType = 7,
-                            panQ7 = -6,
+                            panQ7 = -10,
                             flags = 0
                         )
                     )
@@ -248,11 +294,12 @@ object PlaybackPlanCompiler {
                     val upBaseTick = msToTick(ev.ms + msPerBeat * 1.5, bpm, ppq)
                     upNotes.forEachIndexed { uIdx, midi ->
                         val strCh = (uIdx + 1).coerceIn(1, 6)
-                        val pan = ((-0.26f + (6 - strCh) * 0.064f).coerceIn(-0.28f, 0.10f) * 127f).roundToInt()
+                        val pan = ((-0.50f + (6 - strCh) * 0.184f).coerceIn(-0.50f, 0.42f) * 127f).roundToInt()
+                        val uTick = upBaseTick + upAccTicks
                         events.add(
                             RawEvent(
-                                tick = upBaseTick + upAccTicks,
-                                durationTicks = ppq,
+                                tick = uTick,
+                                durationTicks = clampDurationTicks(uTick, ppq),
                                 stem = 1,
                                 stringChannel = strCh,
                                 midiNote = midi.coerceIn(0, 127),
@@ -269,13 +316,19 @@ object PlaybackPlanCompiler {
             }
         }
 
-        // 4. Bass stem
+        // 4. Bass stem (honor chord-clamped durMs)
         song.stems.bass.forEach { ev ->
+            val bTick = msToTick(ev.ms.toDouble(), bpm, ppq)
+            val rawBassTicks = if (ev.durMs > 0L) {
+                msToTick(ev.durMs.toDouble(), bpm, ppq).coerceAtLeast(ppq / 4)
+            } else {
+                ppq * 2
+            }
             val bassVel = (ev.velocity.coerceIn(0.2, 1.0) * 124.0).roundToInt().coerceIn(30, 127)
             events.add(
                 RawEvent(
-                    tick = msToTick(ev.ms.toDouble(), bpm, ppq),
-                    durationTicks = ppq * 2,
+                    tick = bTick,
+                    durationTicks = clampDurationTicks(bTick, rawBassTicks),
                     stem = 2, // BASS
                     stringChannel = 7,
                     midiNote = ev.midi.coerceIn(0, 127),
@@ -288,11 +341,15 @@ object PlaybackPlanCompiler {
             )
         }
 
-        // 5. Drums stem
+        // 5. Drums stem (wide overhead stereo kit stage)
         song.stems.drums.forEach { ev ->
-            val pan = when (ev.type.lowercase()) {
-                "hihat" -> 28
-                "snare" -> -6
+            val pan = when (ev.type.trim().lowercase()) {
+                "hihat", "closed_hihat" -> 54
+                "open_hihat", "openhat" -> 64
+                "ride" -> 72
+                "crash" -> -64
+                "snare" -> -18
+                "rim", "crossstick" -> -34
                 else -> 0
             }
             val drumVel = (ev.velocity.coerceIn(0.2, 1.0) * 124.0).roundToInt().coerceIn(30, 127)

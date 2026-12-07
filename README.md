@@ -1,12 +1,12 @@
-# GuitaTuna v3.2 音乐科技与工具矩阵系统（Android 原生版 + 微信小程序版 + 制谱工作台）
+# GuitaTuna v3.4.0-beta1 音乐科技与工具矩阵系统（Android 原生版 + 微信小程序版 + 制谱工作台）
 
 > **仓库双子项目导航（Repository Overview）**
-> - **核心项目 A · GuitaTuna v3.2 吉他调音与练琴系统**：[`android-app/`](./android-app/) · [`miniprogram/`](./miniprogram/) · [`studio-backend/`](./studio-backend/)（详见下方第一、二节）
+> - **核心项目 A · GuitaTuna v3.4.0-beta1 吉他调音与练琴系统**：[`android-app/`](./android-app/) · [`miniprogram/`](./miniprogram/) · [`studio-backend/`](./studio-backend/)（详见下方第一、二节）
 > - **核心项目 B · Indie Matrix 9 v2.0 独立应用与小游戏原型矩阵**：[`indie-matrix-9/`](./indie-matrix-9/README.md)（3 大赛道 × 3 款产品 = 9 款 Web/PWA 应用原型 + 3 套微信兼容小游戏工程 + 2 套 Kotlin 原生 Android 工程，详见下方第三节及 [`indie-matrix-9/README.md`](./indie-matrix-9/README.md)）
 
 本项目是一套围绕吉他调音与练琴场景构建的三端同源原型系统（目标对标 GuitarTuna / Ample Guitar / Guitar Pro 等产品体验；**当前为技术原型与本地构建物，尚未上线应用商店，未接入真实广告与线上用户数据**）：
 
-1. **Android 原生版 (`v3.2`)**：Kotlin + Jetpack Compose Material 3 + **48kHz Thiran 分数延迟双极化木吉他合成器 (`AcousticGuitarSynthesizer`) 与 C1 连续平滑软限幅引擎** + **C++17 NDK 效果器 (`libguitatuna_dsp.so`)**，内置 **19 首纯净公有领域曲库**（确保上架合规）、6 弦独立互斥止音与 Round-Robin 轮循、调音音高滚动轨迹与失踪基频重建、六线谱技法符号、抢拖拍与闷弦诊断、**7 天零基础闯关课程树**、**练习作业口令码**与 **1080P 练琴战报海报生成**。
+1. **Android 原生版 (`v3.4.0-beta1`)**：Kotlin + Jetpack Compose Material 3 + **C++17 / Google Oboe 低延迟混音内核 (`libguitar_engine.so`) + `GPL1` 960-PPQ 调度器 + 1024-pt Short Body IR 卷积 + CC0-1.0 `.gbank` V1.1 采样库（107 音区：3 力度层钢弦吉他 + 古典尼龙 + 原生指弹贝斯 + 真实原声鼓组）** + **C++17 NDK 效果器 (`libguitatuna_dsp.so`)**，内置 **18 首纯净公有领域曲库**（含 5 首 L3 逐音精修旗舰曲）、**Audio Engine Diagnostics 诊断面板 & OTA 热更新通道**、**7 天零基础闯关课程树**与 **1080P 练琴战报海报生成**。
 2. **微信小程序版 (`v3.2`)**：内置 **19 首纯净公有领域曲库**、WebAssembly 调音算子、分数延迟双极化木吉他合成 + 6 弦互斥止音 + 动态压缩器、7 天闯关与分享战报，全包体积约 ~1.0 MB（低于微信 2 MB 主包上限）。
 3. **后台「传统信号处理分轨 + GP5/MusicXML/网谱解析 + 制谱台」(`studio-backend/`)**：基于 **HPSS 谐波打击乐分离与声像共振峰掩码** 的四轨分离（传统 DSP 方法，非深度学习模型），支持导入 **Guitar Pro (`.gp3/.gp4/.gp5`)**、**MusicXML** 与双行网谱解析。
 

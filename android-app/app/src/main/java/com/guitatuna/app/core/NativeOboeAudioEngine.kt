@@ -14,9 +14,16 @@ import android.os.Handler
 import android.os.Looper
 import com.guitatuna.app.data.SongItem
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 import kotlin.math.PI
 import kotlin.math.ln
 import kotlin.math.max
@@ -27,16 +34,20 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * Wave 1 C++17 + Google Oboe 低延迟吉他音乐引擎实现。
- * - 所有发声、节拍调度、四轨伴奏时间轴与母带混音都在 Native 无锁回调内完成（0 GC / 0 阻塞）；
- * - 极轻量的主线程 16ms Transport 轮询仅在播放/发声期间唤醒，空闲自动 pause Oboe 流省电；
- * - 录音与麦克风拾音保留兼容策略（Wave 4 将合并入 Oboe 全双工流）。
+ * C++17 + Google Oboe 低延迟吉他音乐引擎实现（Stabilization + V1.1）：
+ * - 按需懒启动 Oboe 音频流：冷启动停留调音台 0 空转耗电；首次发声自动唤醒，静音 500ms 或切后台自动 pause；
+ * - 使用 ReentrantReadWriteLock 严密守护 nativeHandle 与后台资产加载线程生命周期，彻底消除 JNI UAF；
+ * - 优先加载 OTA 热更新包 `filesDir/ota_audio/active.gbank`，失败或未配置自动回退 APK 内置 `guitar_v1.gbank`；
+ * - 全双工/诊断 Telemetry 对齐 `nativeReadDiagnostics` 实时输出。
  */
 class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
 
     override val engineName: String = "NativeOboeC++17"
 
     private val appContext: Context = context.applicationContext
+    private val handleLock = ReentrantReadWriteLock()
+
+    @Volatile
     private var nativeHandle: Long = if (NativeGuitarEngineBridge.isNativeLoaded) {
         NativeGuitarEngineBridge.nativeCreate()
     } else 0L
@@ -51,6 +62,7 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
 
     private val compiledPlanCache = ConcurrentHashMap<String, PlaybackPlanCompiler.CompiledSongPlan>()
     private val transportStats = LongArray(8)
+    private val diagStats = LongArray(12)
 
     @Volatile
     private var streamStarted = false
@@ -63,6 +75,15 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
 
     @Volatile
     private var manualSpeakerOverride = false
+
+    @Volatile
+    private var guitarTimbreMode = 0 // 0=Auto, 1=Nylon, 2=Steel
+
+    @Volatile
+    private var samplePackSource = "Pending"
+
+    @Volatile
+    private var outputRouteLabel = "Built-in Speaker"
 
     @Volatile
     private var metronomeRunning = false
@@ -98,44 +119,58 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var deviceCallback: AudioDeviceCallback? = null
 
+    private inline fun <T> withReadHandle(defaultValue: T, block: (Long) -> T): T {
+        return handleLock.read {
+            val h = nativeHandle
+            if (h == 0L) defaultValue else block(h)
+        }
+    }
+
+    fun isNativeReady(): Boolean = withReadHandle(false) { it != 0L }
+
     private val transportPoller = object : Runnable {
         override fun run() {
-            val h = nativeHandle
-            if (h == 0L || !streamStarted) {
+            var shouldStop = false
+            withReadHandle(Unit) { h ->
+                if (!streamStarted) {
+                    shouldStop = true
+                    return@withReadHandle
+                }
+                NativeGuitarEngineBridge.nativeReadTransport(h, transportStats)
+                val curBar = transportStats[2].toInt()
+                val curBeat = transportStats[3].toInt()
+                val activeVoices = transportStats[4]
+                val tailQuiet = transportStats[6] == 1L
+
+                if (metronomeRunning && curBeat > 0 && curBeat != lastReportedMetroBeat) {
+                    lastReportedMetroBeat = curBeat
+                    metronomeBeatListener?.invoke(curBeat)
+                }
+                if (songRunning && (curBar != lastReportedSongBar || curBeat != lastReportedSongBeat)) {
+                    lastReportedSongBar = curBar
+                    lastReportedSongBeat = curBeat
+                    val chord = currentBarChords.getOrNull((curBar - 1).coerceAtLeast(0))
+                    songProgressListener?.invoke(curBar, curBeat, chord)
+                }
+
+                if (!metronomeRunning && !songRunning && activeVoices == 0L && tailQuiet) {
+                    idleQuietTicks += 1
+                    if (idleQuietTicks >= 32) { // ~500ms idle -> pause stream & stop polling
+                        if (!streamPaused) {
+                            NativeGuitarEngineBridge.nativePauseStream(h)
+                            streamPaused = true
+                        }
+                        shouldStop = true
+                    }
+                } else {
+                    idleQuietTicks = 0
+                }
+            }
+
+            if (shouldStop) {
                 pollerScheduled = false
                 return
             }
-            NativeGuitarEngineBridge.nativeReadTransport(h, transportStats)
-            val curBar = transportStats[2].toInt()
-            val curBeat = transportStats[3].toInt()
-            val activeVoices = transportStats[4]
-            val tailQuiet = transportStats[6] == 1L
-
-            if (metronomeRunning && curBeat > 0 && curBeat != lastReportedMetroBeat) {
-                lastReportedMetroBeat = curBeat
-                metronomeBeatListener?.invoke(curBeat)
-            }
-            if (songRunning && (curBar != lastReportedSongBar || curBeat != lastReportedSongBeat)) {
-                lastReportedSongBar = curBar
-                lastReportedSongBeat = curBeat
-                val chord = currentBarChords.getOrNull((curBar - 1).coerceAtLeast(0))
-                songProgressListener?.invoke(curBar, curBeat, chord)
-            }
-
-            if (!metronomeRunning && !songRunning && activeVoices == 0L && tailQuiet) {
-                idleQuietTicks += 1
-                if (idleQuietTicks >= 32) { // ~500ms idle -> pause stream & stop polling
-                    if (!streamPaused) {
-                        NativeGuitarEngineBridge.nativePauseStream(h)
-                        streamPaused = true
-                    }
-                    pollerScheduled = false
-                    return
-                }
-            } else {
-                idleQuietTicks = 0
-            }
-
             mainHandler.postDelayed(this, 16L)
         }
     }
@@ -162,37 +197,46 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     }
 
     private fun syncRouteWithOutputDevice(am: AudioManager) {
-        if (manualSpeakerOverride || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
         val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val hasExternal = outs.any { dev ->
-            dev.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                dev.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                dev.type == AudioDeviceInfo.TYPE_USB_HEADSET
+        val hasBluetooth = outs.any {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
         }
-        val autoSpeaker = !hasExternal
+        val hasWiredOrUsb = outs.any {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+        }
+        outputRouteLabel = when {
+            hasBluetooth -> "Bluetooth Audio"
+            hasWiredOrUsb -> "Wired / USB Headset"
+            else -> "Built-in Speaker"
+        }
+
+        if (manualSpeakerOverride) return
+        val autoSpeaker = !(hasBluetooth || hasWiredOrUsb)
         speakerOptEnabled = autoSpeaker
-        val h = nativeHandle
-        if (h != 0L) {
+        withReadHandle(Unit) { h ->
             NativeGuitarEngineBridge.nativeSetSpeakerOptimization(h, autoSpeaker)
         }
     }
 
+    @Synchronized
     fun ensureStarted(): Boolean {
-        val h = nativeHandle
-        if (h == 0L) return false
-        if (!streamStarted) {
-            streamStarted = NativeGuitarEngineBridge.nativeStartStream(h)
-            streamPaused = false
-            if (streamStarted) {
-                NativeGuitarEngineBridge.nativeSetSpeakerOptimization(h, speakerOptEnabled)
+        return withReadHandle(false) { h ->
+            if (!streamStarted) {
+                streamStarted = NativeGuitarEngineBridge.nativeStartStream(h)
+                streamPaused = false
+                if (streamStarted) {
+                    NativeGuitarEngineBridge.nativeSetSpeakerOptimization(h, speakerOptEnabled)
+                    NativeGuitarEngineBridge.nativeSetGuitarTimbre(h, guitarTimbreMode)
+                }
+            } else if (streamPaused) {
+                NativeGuitarEngineBridge.nativeResumeStream(h)
+                streamPaused = false
             }
-        } else if (streamPaused) {
-            NativeGuitarEngineBridge.nativeResumeStream(h)
-            streamPaused = false
+            streamStarted
         }
-        return streamStarted
     }
 
     private fun wakeForAudio() {
@@ -201,6 +245,128 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
         if (!pollerScheduled) {
             pollerScheduled = true
             mainHandler.post(transportPoller)
+        }
+    }
+
+    override fun onAppBackgrounded() {
+        if (songRunning || metronomeRunning || isRecording) return
+        mainHandler.removeCallbacks(transportPoller)
+        pollerScheduled = false
+        withReadHandle(Unit) { h ->
+            if (streamStarted && !streamPaused) {
+                NativeGuitarEngineBridge.nativePauseStream(h)
+                streamPaused = true
+            }
+        }
+    }
+
+    override fun setGuitarTimbreMode(mode: Int) {
+        val safe = mode.coerceIn(0, 2)
+        guitarTimbreMode = safe
+        withReadHandle(Unit) { h ->
+            NativeGuitarEngineBridge.nativeSetGuitarTimbre(h, safe)
+        }
+    }
+
+    override fun getGuitarTimbreMode(): Int = guitarTimbreMode
+
+    override fun readDiagnostics(): AudioEngineDiagnostics {
+        var filled = false
+        withReadHandle(Unit) { h ->
+            NativeGuitarEngineBridge.nativeReadDiagnostics(h, diagStats)
+            filled = true
+        }
+        if (!filled) {
+            return AudioEngineDiagnostics(
+                activeEngine = engineName,
+                isNativeActive = false,
+                audioApi = "Unavailable",
+                sharingMode = "Unknown",
+                streamState = "Closed",
+                sampleRateHz = 48000,
+                framesPerBurst = 0,
+                bufferSizeFrames = 0,
+                bufferCapacityFrames = 0,
+                xrunCount = 0L,
+                bufferTuneCount = 0L,
+                loadedZones = 0,
+                activeVoices = 0,
+                realSamplesActive = false,
+                samplePackSource = samplePackSource,
+                guitarTimbreMode = guitarTimbreMode,
+                outputRoute = outputRouteLabel
+            )
+        }
+        val sharingStr = when (diagStats[5].toInt()) {
+            0 -> "Exclusive"
+            1 -> "Shared"
+            else -> "Pending (Lazy)"
+        }
+        val apiStr = when (diagStats[6].toInt()) {
+            1 -> "OpenSL ES"
+            2 -> "AAudio"
+            else -> if (streamStarted) "Oboe Auto" else "Standby (Lazy Open)"
+        }
+        val stateStr = when (diagStats[7].toInt()) {
+            1 -> "Started"
+            2 -> "Paused (Power-Save)"
+            3 -> "Reconnecting"
+            else -> "Standby (Closed)"
+        }
+        return AudioEngineDiagnostics(
+            activeEngine = engineName,
+            isNativeActive = true,
+            audioApi = apiStr,
+            sharingMode = sharingStr,
+            streamState = stateStr,
+            sampleRateHz = diagStats[0].toInt().coerceAtLeast(8000),
+            framesPerBurst = diagStats[1].toInt(),
+            bufferSizeFrames = diagStats[2].toInt(),
+            bufferCapacityFrames = diagStats[3].toInt(),
+            xrunCount = diagStats[4],
+            bufferTuneCount = diagStats[11],
+            loadedZones = diagStats[8].toInt(),
+            activeVoices = diagStats[9].toInt(),
+            realSamplesActive = diagStats[10] != 0L,
+            samplePackSource = samplePackSource,
+            guitarTimbreMode = guitarTimbreMode,
+            outputRoute = outputRouteLabel
+        )
+    }
+
+    override fun syncOtaSamplePack(context: Context, studioBaseUrl: String): Result<String> {
+        return try {
+            val base = studioBaseUrl.trim().trimEnd('/')
+            val conn = (URL("$base/api/audio/sample-pack/download").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5000
+                readTimeout = 15000
+            }
+            val code = conn.responseCode
+            if (code != 200) {
+                return Result.failure(IllegalStateException("HTTP $code"))
+            }
+            val bytes = conn.inputStream.use { it.readBytes() }
+            if (bytes.size < 64) {
+                return Result.failure(IllegalStateException("OTA 音源包体积异常"))
+            }
+            val loaded = withReadHandle(false) { h ->
+                NativeGuitarEngineBridge.nativeLoadGbank(h, bytes)
+            }
+            if (!loaded) {
+                return Result.failure(IllegalArgumentException("CRC32 或 GBNK 格式校验失败，已自动回退原音源"))
+            }
+            val otaDir = File(context.applicationContext.filesDir, "ota_audio").apply { mkdirs() }
+            val tmpFile = File(otaDir, "active.gbank.tmp")
+            val finalFile = File(otaDir, "active.gbank")
+            tmpFile.writeBytes(bytes)
+            if (finalFile.exists()) finalFile.delete()
+            tmpFile.renameTo(finalFile)
+            samplePackSource = "OTA:active.gbank (${bytes.size / 1024} KB)"
+            val zones = readDiagnostics().loadedZones
+            Result.success("OTA 音源热更新成功：$zones 音区已就绪")
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 
@@ -213,46 +379,43 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     }
 
     override fun allNotesOff() {
-        val h = nativeHandle
-        if (h != 0L) NativeGuitarEngineBridge.nativeAllNotesOff(h)
+        withReadHandle(Unit) { h -> NativeGuitarEngineBridge.nativeAllNotesOff(h) }
     }
 
     override fun startMetronome(bpm: Int, beatsPerBar: Int, onBeat: (Int) -> Unit) {
-        val h = nativeHandle
-        if (h == 0L) return
         metronomeBeatListener = onBeat
         lastReportedMetroBeat = -1
         metronomeRunning = true
         wakeForAudio()
-        NativeGuitarEngineBridge.nativeStartMetronome(h, bpm, beatsPerBar)
+        withReadHandle(Unit) { h -> NativeGuitarEngineBridge.nativeStartMetronome(h, bpm, beatsPerBar) }
     }
 
     override fun updateMetronome(bpm: Int, beatsPerBar: Int) {
-        val h = nativeHandle
-        if (h != 0L) NativeGuitarEngineBridge.nativeUpdateMetronome(h, bpm, beatsPerBar)
+        withReadHandle(Unit) { h -> NativeGuitarEngineBridge.nativeUpdateMetronome(h, bpm, beatsPerBar) }
     }
 
     override fun stopMetronome() {
         metronomeRunning = false
         metronomeBeatListener = null
-        val h = nativeHandle
-        if (h != 0L) NativeGuitarEngineBridge.nativeStopMetronome(h)
+        withReadHandle(Unit) { h -> NativeGuitarEngineBridge.nativeStopMetronome(h) }
     }
 
     override fun setSpeakerOptimization(enabled: Boolean) {
         manualSpeakerOverride = true
         speakerOptEnabled = enabled
-        val h = nativeHandle
-        if (h != 0L) NativeGuitarEngineBridge.nativeSetSpeakerOptimization(h, enabled)
+        withReadHandle(Unit) { h -> NativeGuitarEngineBridge.nativeSetSpeakerOptimization(h, enabled) }
     }
 
     override fun isSpeakerOptimizationEnabled(): Boolean = speakerOptEnabled
 
     override fun prewarmSongAudio(song: SongItem, transpose: Int) {
-        if (compiledPlanCache.containsKey(song.id)) return
-        workerExecutor.execute {
-            if (compiledPlanCache.size > 40) compiledPlanCache.clear()
-            compiledPlanCache[song.id] = PlaybackPlanCompiler.compile(song)
+        if (compiledPlanCache.containsKey(song.id) || workerExecutor.isShutdown) return
+        try {
+            workerExecutor.execute {
+                if (compiledPlanCache.size > 40) compiledPlanCache.clear()
+                compiledPlanCache[song.id] = PlaybackPlanCompiler.compile(song)
+            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -265,8 +428,6 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
         mutedStems: Set<StemKind>,
         onProgress: (bar: Int, beat: Int, rawChord: String?) -> Unit
     ) {
-        val h = nativeHandle
-        if (h == 0L) return
         val plan = compiledPlanCache.getOrPut(song.id) { PlaybackPlanCompiler.compile(song) }
         currentBarChords = plan.barChords
         lastReportedSongBar = -1
@@ -274,15 +435,17 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
         songProgressListener = onProgress
         songRunning = true
         wakeForAudio()
-        NativeGuitarEngineBridge.nativeStartSongPlan(
-            h,
-            plan.gpl1Bytes,
-            loopStartBar,
-            loopEndBar,
-            speed,
-            transpose,
-            PlaybackPlanCompiler.muteMaskFromStems(mutedStems)
-        )
+        withReadHandle(Unit) { h ->
+            NativeGuitarEngineBridge.nativeStartSongPlan(
+                h,
+                plan.gpl1Bytes,
+                loopStartBar,
+                loopEndBar,
+                speed,
+                transpose,
+                PlaybackPlanCompiler.muteMaskFromStems(mutedStems)
+            )
+        }
     }
 
     override fun updateSongPlaybackParams(
@@ -292,52 +455,87 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
         transpose: Int,
         mutedStems: Set<StemKind>
     ) {
-        val h = nativeHandle
-        if (h == 0L) return
-        NativeGuitarEngineBridge.nativeUpdateSongParams(
-            h,
-            loopStartBar,
-            loopEndBar,
-            speed,
-            transpose,
-            PlaybackPlanCompiler.muteMaskFromStems(mutedStems)
-        )
+        withReadHandle(Unit) { h ->
+            NativeGuitarEngineBridge.nativeUpdateSongParams(
+                h,
+                loopStartBar,
+                loopEndBar,
+                speed,
+                transpose,
+                PlaybackPlanCompiler.muteMaskFromStems(mutedStems)
+            )
+        }
     }
 
     override fun stopSongPlayback() {
         songRunning = false
         songProgressListener = null
-        val h = nativeHandle
-        if (h != 0L) NativeGuitarEngineBridge.nativeStopSong(h)
+        withReadHandle(Unit) { h -> NativeGuitarEngineBridge.nativeStopSong(h) }
     }
 
     override fun loadBundledSamplesAsync(context: Context) {
-        val h = nativeHandle
-        if (h == 0L) return
-        workerExecutor.execute {
-            try {
-                val appCtx = context.applicationContext
-                // 1. Prefer unified .gbank if present
-                val rootAssets = appCtx.assets.list("samples") ?: emptyArray()
-                if (rootAssets.contains("guitar_v1.gbank")) {
-                    val bytes = appCtx.assets.open("samples/guitar_v1.gbank").use { it.readBytes() }
-                    if (NativeGuitarEngineBridge.nativeLoadGbank(h, bytes)) {
-                        return@execute
+        if (!isNativeReady() || workerExecutor.isShutdown) return
+        val appCtx = context.applicationContext
+        try {
+            workerExecutor.execute {
+                try {
+                    // 1. Prefer verified OTA .gbank if present
+                    val otaFile = File(appCtx.filesDir, "ota_audio/active.gbank")
+                    if (otaFile.exists() && otaFile.length() > 64L) {
+                        val otaBytes = otaFile.readBytes()
+                        val okOta = withReadHandle(false) { h ->
+                            NativeGuitarEngineBridge.nativeLoadGbank(h, otaBytes)
+                        }
+                        if (okOta) {
+                            samplePackSource = "OTA:active.gbank (${otaBytes.size / 1024} KB)"
+                            return@execute
+                        } else {
+                            // Corrupt OTA fallback cleanup
+                            otaFile.delete()
+                        }
                     }
+
+                    // 2. Fallback to bundled APK assets/samples/guitar_v1.gbank
+                    val rootAssets = appCtx.assets.list("samples") ?: emptyArray()
+                    if (rootAssets.contains("guitar_v1.gbank")) {
+                        val bytes = appCtx.assets.open("samples/guitar_v1.gbank").use { it.readBytes() }
+                        val okAsset = withReadHandle(false) { h ->
+                            NativeGuitarEngineBridge.nativeLoadGbank(h, bytes)
+                        }
+                        if (okAsset) {
+                            samplePackSource = "APK:guitar_v1.gbank (${bytes.size / 1024} KB)"
+                            return@execute
+                        }
+                    }
+
+                    // 3. Batch WAV fallback (single pointer swap via SampleBank::commitBatch)
+                    val files = appCtx.assets.list("samples/acoustic") ?: return@execute
+                    var registered = 0
+                    withReadHandle(Unit) { h ->
+                        NativeGuitarEngineBridge.nativeBeginWavBatch(h)
+                    }
+                    for (name in files) {
+                        val m = Regex("^midi_(\\d+)\\.wav$", RegexOption.IGNORE_CASE).matchEntire(name) ?: continue
+                        val midi = m.groupValues[1].toIntOrNull() ?: continue
+                        val bytes = appCtx.assets.open("samples/acoustic/$name").use { it.readBytes() }
+                        val parsed = AcousticGuitarSynthesizer.WavSampleParser.parsePcm16MonoWav(bytes) ?: continue
+                        val added = withReadHandle(false) { h ->
+                            NativeGuitarEngineBridge.nativeAddWavZoneBatch(
+                                h, midi, parsed.first, parsed.first.size, parsed.second
+                            )
+                        }
+                        if (added) registered += 1
+                    }
+                    withReadHandle(Unit) { h ->
+                        NativeGuitarEngineBridge.nativeCommitWavBatch(h)
+                    }
+                    if (registered > 0) {
+                        samplePackSource = "APK:acoustic_wav_batch ($registered zones)"
+                    }
+                } catch (_: Throwable) {
                 }
-                // 2. Fallback to individual WAV anchors
-                val files = appCtx.assets.list("samples/acoustic") ?: return@execute
-                for (name in files) {
-                    val m = Regex("^midi_(\\d+)\\.wav$", RegexOption.IGNORE_CASE).matchEntire(name) ?: continue
-                    val midi = m.groupValues[1].toIntOrNull() ?: continue
-                    val bytes = appCtx.assets.open("samples/acoustic/$name").use { it.readBytes() }
-                    val parsed = AcousticGuitarSynthesizer.WavSampleParser.parsePcm16MonoWav(bytes) ?: continue
-                    NativeGuitarEngineBridge.nativeRegisterWavZone(
-                        h, midi, parsed.first, parsed.first.size, parsed.second
-                    )
-                }
-            } catch (_: Throwable) {
             }
+        } catch (_: Throwable) {
         }
     }
 
@@ -351,97 +549,109 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     }
 
     override fun pluckFrequency(freqHz: Double, durationSec: Double, gain: Double, brightness: Double) {
-        val h = nativeHandle
-        if (h == 0L) return
+        if (!isNativeReady()) return
         wakeForAudio()
         val warmth = ((1.0 - brightness).coerceIn(0.002, 0.02) * 28.0).coerceIn(0.18, 0.30)
         val approxMidi = (69.0 + 12.0 * (ln(freqHz.coerceAtLeast(30.0) / 440.0) / ln(2.0))).roundToInt()
         val strCh = inferGuitarStringChannel(approxMidi)
-        NativeGuitarEngineBridge.nativePluckNote(
-            h, freqHz.toFloat(), durationSec.toFloat(), gain.toFloat(), warmth.toFloat(),
-            strCh, isBass = false, exactPitch = true
-        )
+        withReadHandle(Unit) { h ->
+            NativeGuitarEngineBridge.nativePluckNote(
+                h, freqHz.toFloat(), durationSec.toFloat(), gain.toFloat(), warmth.toFloat(),
+                strCh, isBass = false, exactPitch = true
+            )
+        }
     }
 
     override fun pluckMidi(midi: Int, durationSec: Double, gain: Double) {
-        val h = nativeHandle
-        if (h == 0L) return
+        if (!isNativeReady()) return
         wakeForAudio()
         val hz = 440.0 * 2.0.pow((midi - 69.0) / 12.0)
         val strCh = inferGuitarStringChannel(midi)
         val warmth = if (midi < 48) 0.27 else if (midi < 60) 0.23 else 0.19
-        NativeGuitarEngineBridge.nativePluckNote(
-            h, hz.toFloat(), durationSec.toFloat(), gain.toFloat(), warmth.toFloat(),
-            strCh, isBass = false, exactPitch = false
-        )
+        withReadHandle(Unit) { h ->
+            NativeGuitarEngineBridge.nativePluckNote(
+                h, hz.toFloat(), durationSec.toFloat(), gain.toFloat(), warmth.toFloat(),
+                strCh, isBass = false, exactPitch = false
+            )
+        }
     }
 
     override fun pluckLeadMidi(midi: Int, durationSec: Double, gain: Double) {
-        val h = nativeHandle
-        if (h == 0L) return
+        if (!isNativeReady()) return
         wakeForAudio()
         val hz = 440.0 * 2.0.pow((midi - 69.0) / 12.0)
-        NativeGuitarEngineBridge.nativePluckNote(
-            h, hz.toFloat(), durationSec.toFloat(), gain.toFloat(), 0.18f,
-            8 + (midi and 3), isBass = false, exactPitch = false
-        )
+        withReadHandle(Unit) { h ->
+            NativeGuitarEngineBridge.nativePluckNote(
+                h, hz.toFloat(), durationSec.toFloat(), gain.toFloat(), 0.18f,
+                8 + (midi and 3), isBass = false, exactPitch = false
+            )
+        }
     }
 
     override fun playBassMidi(midi: Int, durationSec: Double, gain: Double) {
-        val h = nativeHandle
-        if (h == 0L) return
+        if (!isNativeReady()) return
         wakeForAudio()
         val hz = 440.0 * 2.0.pow((midi - 69.0) / 12.0)
-        NativeGuitarEngineBridge.nativePluckNote(
-            h, hz.toFloat(), durationSec.toFloat(), gain.toFloat(), 0.38f,
-            7, isBass = true, exactPitch = false
-        )
+        withReadHandle(Unit) { h ->
+            NativeGuitarEngineBridge.nativePluckNote(
+                h, hz.toFloat(), durationSec.toFloat(), gain.toFloat(), 0.38f,
+                7, isBass = true, exactPitch = false
+            )
+        }
     }
 
     override fun strumMidiNotes(midis: List<Int>, gain: Double, upstroke: Boolean) {
-        val h = nativeHandle
-        if (h == 0L || midis.isEmpty()) return
+        if (midis.isEmpty() || !isNativeReady()) return
         wakeForAudio()
         val arr = midis.take(6).toIntArray()
-        NativeGuitarEngineBridge.nativeStrumChord(h, arr, arr.size, gain.toFloat(), upstroke)
+        withReadHandle(Unit) { h ->
+            NativeGuitarEngineBridge.nativeStrumChord(h, arr, arr.size, gain.toFloat(), upstroke)
+        }
     }
 
     override fun auditionCppFxRiff() {
+        if (workerExecutor.isShutdown) return
         val riffMidis = listOf(40, 47, 52, 55, 59, 64, 67, 64)
-        workerExecutor.execute {
-            riffMidis.forEach { m ->
-                pluckMidi(m, 1.25, 0.36)
-                try {
-                    Thread.sleep(240L)
-                } catch (_: InterruptedException) {
-                    return@execute
+        try {
+            workerExecutor.execute {
+                riffMidis.forEach { m ->
+                    if (!isNativeReady()) return@execute
+                    pluckMidi(m, 1.25, 0.36)
+                    try {
+                        Thread.sleep(240L)
+                    } catch (_: InterruptedException) {
+                        return@execute
+                    }
                 }
             }
+        } catch (_: Throwable) {
         }
     }
 
     override fun playSuccessChime() {
-        val h = nativeHandle
-        if (h == 0L) return
+        if (!isNativeReady()) return
         wakeForAudio()
-        NativeGuitarEngineBridge.nativePlayChime(h)
+        withReadHandle(Unit) { h -> NativeGuitarEngineBridge.nativePlayChime(h) }
     }
 
     override fun playDrumHit(type: String) {
-        val h = nativeHandle
-        if (h == 0L) return
+        if (!isNativeReady()) return
         wakeForAudio()
         val drumId = when (type.lowercase()) {
             "kick" -> 1
             "snare" -> 2
-            "hihat" -> 3
-            "rim" -> 4
+            "hihat", "closed_hihat" -> 3
+            "rim", "crossstick" -> 4
             "accent" -> 5
             "click" -> 6
             "chuck" -> 7
+            "chime" -> 8
+            "open_hihat", "openhat" -> 9
+            "crash" -> 10
+            "ride" -> 11
             else -> 3
         }
-        NativeGuitarEngineBridge.nativePlayDrum(h, drumId, 1.0f)
+        withReadHandle(Unit) { h -> NativeGuitarEngineBridge.nativePlayDrum(h, drumId, 1.0f) }
     }
 
     override fun generateSyntheticGuitarFrame(freqHz: Double, sr: Int, count: Int): ShortArray {
@@ -575,33 +785,32 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
 
     override fun playLastRecordedTake() {
         val take = recordedTakePcm ?: return
-        if (take.isEmpty()) return
-        val h = nativeHandle
-        if (h == 0L) return
-        // Register recorded take temporarily or play via dedicated track in future Wave;
-        // for Wave 1 play via AudioTrack fallback cleanly or register take zone
+        if (take.isEmpty() || workerExecutor.isShutdown || !isNativeReady()) return
         val floats = FloatArray(take.size) { i -> (take[i] / 32768.0f) * 0.92f }
-        workerExecutor.execute {
-            val track = android.media.AudioTrack.Builder()
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setSampleRate(recordedTakeSampleRate)
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build()
-                )
-                .setTransferMode(android.media.AudioTrack.MODE_STATIC)
-                .setBufferSizeInBytes(take.size * 2)
-                .build()
-            try {
-                track.write(take, 0, take.size)
-                track.play()
-                Thread.sleep((floats.size * 1000L) / recordedTakeSampleRate + 80L)
-            } catch (_: Throwable) {
-            } finally {
-                try { track.stop() } catch (_: Throwable) {}
-                track.release()
+        try {
+            workerExecutor.execute {
+                val track = android.media.AudioTrack.Builder()
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(recordedTakeSampleRate)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                    .setBufferSizeInBytes(take.size * 2)
+                    .build()
+                try {
+                    track.write(take, 0, take.size)
+                    track.play()
+                    Thread.sleep((floats.size * 1000L) / recordedTakeSampleRate + 80L)
+                } catch (_: Throwable) {
+                } finally {
+                    try { track.stop() } catch (_: Throwable) {}
+                    track.release()
+                }
             }
+        } catch (_: Throwable) {
         }
     }
 
@@ -629,11 +838,21 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
             }
         }
         deviceCallback = null
-        val h = nativeHandle
-        nativeHandle = 0L
-        if (h != 0L) {
-            NativeGuitarEngineBridge.nativeDestroy(h)
+
+        workerExecutor.shutdown()
+        try {
+            workerExecutor.awaitTermination(350, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
         }
         workerExecutor.shutdownNow()
+
+        val handleToDestroy = handleLock.write {
+            val h = nativeHandle
+            nativeHandle = 0L
+            h
+        }
+        if (handleToDestroy != 0L) {
+            NativeGuitarEngineBridge.nativeDestroy(handleToDestroy)
+        }
     }
 }

@@ -66,6 +66,7 @@ object NativeGuitarEngineBridge {
 
     external fun nativeStopSong(handle: Long)
     external fun nativeSetSpeakerOptimization(handle: Long, enabled: Boolean)
+    external fun nativeSetGuitarTimbre(handle: Long, mode: Int)
 
     external fun nativeRegisterWavZone(
         handle: Long,
@@ -75,9 +76,25 @@ object NativeGuitarEngineBridge {
         sampleRate: Int
     ): Boolean
 
+    external fun nativeBeginWavBatch(handle: Long)
+    external fun nativeAddWavZoneBatch(
+        handle: Long,
+        midiNote: Int,
+        pcmMono: FloatArray,
+        frames: Int,
+        sampleRate: Int
+    ): Boolean
+    external fun nativeCommitWavBatch(handle: Long)
+
     external fun nativeLoadGbank(handle: Long, gbankBytes: ByteArray): Boolean
 
     // [0]=sampleCounter, [1]=currentTick, [2]=currentBar, [3]=currentBeat,
     // [4]=activeVoices, [5]=xrunCount, [6]=tailQuiet, [7]=streamSampleRate
     external fun nativeReadTransport(handle: Long, outStats8: LongArray)
+
+    // [0]=sampleRate, [1]=framesPerBurst, [2]=bufferSizeInFrames, [3]=bufferCapacityInFrames,
+    // [4]=xrunCount, [5]=sharingMode(0=Excl,1=Shared), [6]=audioApi(0=Unspec,1=OpenSL,2=AAudio),
+    // [7]=streamState(0=Closed,1=Started,2=Paused,3=Reconnecting), [8]=loadedZoneCount,
+    // [9]=activeVoices, [10]=realSamplesActive, [11]=bufferTuneCount
+    external fun nativeReadDiagnostics(handle: Long, outDiag12: LongArray)
 }

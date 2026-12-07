@@ -9,6 +9,7 @@ GuitaTuna Studio 后台生产服务 (FastAPI)
 """
 
 import base64
+import hashlib
 import json
 import sys
 import time
@@ -405,9 +406,44 @@ def get_audio_engine_compliance():
             "time_stretch_pitch_shift": {"module": "audio_stretch.py", "license": audio_stretch.ENGINE_LICENSE},
             "beat_downbeat_tracker": {"module": "beat_downbeat_tracker.py", "license": beat_downbeat_tracker.ENGINE_LICENSE},
             "groove_arranger": {"module": "ai_groove_arranger.py", "license": "Clean-Room MIT"},
-            "gbank_sample_builder": {"module": "sample_pack_builder.py", "license": "Clean-Room MIT", "format": "GBNK v1"},
+            "gbank_sample_builder": {"module": "sample_pack_builder.py", "license": "Clean-Room MIT", "format": "GBNK v1 (PCM16 + IMA-ADPCM)"},
         },
     }
+
+
+@app.get("/api/audio/sample-pack/meta")
+def get_sample_pack_meta():
+    """OTA 音源包元数据与 SHA-256 完整性校验接口"""
+    samples_dir = ROOT_DIR / "android-app" / "app" / "src" / "main" / "assets" / "samples"
+    gbank_path = samples_dir / "guitar_v1.gbank"
+    manifest_path = samples_dir / "MANIFEST.json"
+    if not gbank_path.exists():
+        raise HTTPException(status_code=404, detail="guitar_v1.gbank 尚未构建")
+    blob = gbank_path.read_bytes()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+    return {
+        "ok": True,
+        "pack_name": manifest.get("pack_name", "guitar_v1.gbank"),
+        "pack_version": manifest.get("pack_version", "1.1.0"),
+        "codec": manifest.get("codec", "PCM16_LE"),
+        "entry_count": manifest.get("entry_count", 0),
+        "size_bytes": len(blob),
+        "sha256": hashlib.sha256(blob).hexdigest(),
+        "download_url": "/api/audio/sample-pack/download",
+    }
+
+
+@app.get("/api/audio/sample-pack/download")
+def download_sample_pack():
+    """Android 端侧 `.gbank` 音源包 OTA 热更新二进制下载接口"""
+    gbank_path = ROOT_DIR / "android-app" / "app" / "src" / "main" / "assets" / "samples" / "guitar_v1.gbank"
+    if not gbank_path.exists():
+        raise HTTPException(status_code=404, detail="guitar_v1.gbank 尚未构建")
+    return FileResponse(
+        path=str(gbank_path),
+        media_type="application/octet-stream",
+        filename="guitar_v1.gbank",
+    )
 
 
 @app.post("/api/audio/stretch-pitch")

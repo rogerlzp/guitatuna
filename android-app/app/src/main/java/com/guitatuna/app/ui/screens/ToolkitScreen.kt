@@ -2,6 +2,9 @@ package com.guitatuna.app.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -23,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -87,6 +91,21 @@ fun ToolkitScreen(
     var inputLevel by remember { mutableFloatStateOf(0f) }
     var hasTake by remember { mutableStateOf(audioEngine.hasRecordedTake()) }
 
+    // 音频引擎实时诊断与音色/OTA 状态 (AE-106)
+    var diagExpanded by remember { mutableStateOf(false) }
+    var diagSnapshot by remember { mutableStateOf(audioEngine.readDiagnostics()) }
+    var timbreMode by remember { mutableIntStateOf(audioEngine.getGuitarTimbreMode()) }
+    var otaUrl by remember { mutableStateOf("http://10.0.2.2:8788") }
+    var otaSyncBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(diagExpanded) {
+        diagSnapshot = audioEngine.readDiagnostics()
+        while (diagExpanded) {
+            delay(500L)
+            diagSnapshot = audioEngine.readDiagnostics()
+        }
+    }
+
     fun syncCppFx() {
         NativeGuitarFxBridge.setFxParameters(fxDrive, fxChorus, fxDelay, fxReverb, fxBodyWarmth)
     }
@@ -150,6 +169,179 @@ fun ToolkitScreen(
             .padding(horizontal = spec.horizontalPadding, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Audio Engine Diagnostics & Timbre / OTA 管理面板 (AE-106)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF131A26))
+                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { diagExpanded = !diagExpanded },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("🩺 Audio Engine Diagnostics · 引擎诊断与音色", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                    Text(
+                        text = "${diagSnapshot.activeEngine} · ${diagSnapshot.sampleRateHz}Hz · ${diagSnapshot.loadedZones} 音区 · ${diagSnapshot.outputRoute}",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 11.sp
+                    )
+                }
+                Text(
+                    text = if (diagExpanded) "收起 ▲" else "展开详情 ▼",
+                    color = Color(0xFF38BDF8),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            // 吉他音色模式切换（Steel V1.1 / Nylon V1 / 自动按曲风）
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    0 to "🎸 自动音色 (按曲风)",
+                    2 to "✨ 民谣钢弦 Steel V1.1",
+                    1 to "🌿 古典尼龙 Nylon V1"
+                ).forEach { (m, label) ->
+                    val sel = timbreMode == m
+                    Text(
+                        text = label,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (sel) Color(0xFF042F2E) else Color(0xFFE2E8F0),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (sel) Color(0xFF10B981) else Color(0xFF1C2536))
+                            .clickable {
+                                timbreMode = m
+                                audioEngine.setGuitarTimbreMode(m)
+                                diagSnapshot = audioEngine.readDiagnostics()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            if (diagExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF0B0F17))
+                        .border(1.dp, Color(0xFF243044), RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        "Active Engine" to "${diagSnapshot.activeEngine} (${if (diagSnapshot.isNativeActive) "Native" else "Fallback"})",
+                        "Audio API & Sharing" to "${diagSnapshot.audioApi} / ${diagSnapshot.sharingMode}",
+                        "Stream State" to diagSnapshot.streamState,
+                        "Actual Sample Rate" to "${diagSnapshot.sampleRateHz} Hz",
+                        "Burst / Buffer / Cap" to "${diagSnapshot.framesPerBurst} / ${diagSnapshot.bufferSizeFrames} / ${diagSnapshot.bufferCapacityFrames} frames",
+                        "XRun Count (Tunes)" to "${diagSnapshot.xrunCount} (${diagSnapshot.bufferTuneCount} auto-tunes)",
+                        "Sample Bank" to "${diagSnapshot.loadedZones} Zones · ${diagSnapshot.samplePackSource}",
+                        "Output Route" to diagSnapshot.outputRoute
+                    ).forEach { (k, v) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(k, color = Color(0xFF94A3B8), fontSize = 11.sp)
+                            Text(
+                                v,
+                                color = if (k == "XRun Count (Tunes)" && diagSnapshot.xrunCount > 0) Color(0xFFFBBF24) else Color(0xFF34D399),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                if (BuildConfig.ENABLE_DEV_TOOLS) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val isNative = diagSnapshot.isNativeActive
+                        Text(
+                            text = if (isNative) "🔁 A/B 切换至 Legacy Kotlin 引擎" else "🚀 A/B 切回 Native Oboe C++17",
+                            color = Color(0xFF042F2E),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF38BDF8))
+                                .clickable {
+                                    audioEngine.switchEngineBackend(context, !isNative)
+                                    diagSnapshot = audioEngine.readDiagnostics()
+                                    Toast.makeText(context, "已切换至 ${diagSnapshot.activeEngine}", Toast.LENGTH_SHORT).show()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                        Text(
+                            text = "🥁 试听原声鼓 (Crash/Ride)",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF1E293B))
+                                .clickable {
+                                    audioEngine.playDrumHit("kick")
+                                    audioEngine.playDrumHit("crash")
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = otaUrl,
+                            onValueChange = { otaUrl = it },
+                            singleLine = true,
+                            label = { Text("Studio OTA 服务地址", fontSize = 10.sp) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = if (otaSyncBusy) "拉取中..." else "⬇️ OTA 热更新音色包",
+                            color = Color(0xFF042F2E),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (otaSyncBusy) Color(0xFF64748B) else Color(0xFFF59E0B))
+                                .clickable(enabled = !otaSyncBusy) {
+                                    otaSyncBusy = true
+                                    Thread {
+                                        val res = audioEngine.syncOtaSamplePack(context, otaUrl)
+                                        Handler(Looper.getMainLooper()).post {
+                                            otaSyncBusy = false
+                                            diagSnapshot = audioEngine.readDiagnostics()
+                                            val msg = res.getOrElse { "OTA 更新失败: ${it.message}" }
+                                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                        }
+                                    }.start()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         if (BuildConfig.ENABLE_DEV_TOOLS) {
             // 0. C++17 NDK 电箱琴效果器与内录台 (仅 Debug 开发版可见)
             Column(

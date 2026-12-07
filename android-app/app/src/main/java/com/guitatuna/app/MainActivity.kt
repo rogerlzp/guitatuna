@@ -256,6 +256,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        if (::audioEngine.isInitialized) {
+            audioEngine.onAppBackgrounded()
+        }
+        super.onStop()
+    }
+
     override fun onDestroy() {
         if (::audioEngine.isInitialized) {
             audioEngine.shutdown()

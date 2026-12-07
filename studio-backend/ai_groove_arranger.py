@@ -42,6 +42,7 @@ SUPPORTED_STYLES = (
     "fingerstyle_53231323",
     "waltz_34",
     "arpeggio_34",
+    "romance_triplet_34",
     "arpeggio_68",
     "strum_68",
 )
@@ -57,12 +58,27 @@ def _chord_bass_midi(sym: str) -> int:
     s = sym.strip()
     if not s:
         return 36
+    if "/" in s:
+        _, bass_part = s.split("/", 1)
+        bass_part = bass_part.strip()
+        if bass_part:
+            root = bass_part[:2] if len(bass_part) > 1 and bass_part[1] in ("#", "b") else bass_part[:1]
+            if root in CHORD_BASS_MIDI_MAP:
+                return CHORD_BASS_MIDI_MAP[root]
     root = s[:2] if len(s) > 1 and s[1] in ("#", "b") else s[:1]
     return CHORD_BASS_MIDI_MAP.get(root, 36)
 
 
 def _chord_midis(sym: str) -> List[int]:
-    return list(CHORD_MIDI_MAP.get(sym.strip(), [48, 52, 55, 60, 64]))
+    s = sym.strip()
+    if s in CHORD_MIDI_MAP:
+        return list(CHORD_MIDI_MAP[s])
+    if "/" in s:
+        base, _ = s.split("/", 1)
+        base = base.strip()
+        if base in CHORD_MIDI_MAP:
+            return list(CHORD_MIDI_MAP[base])
+    return list(CHORD_MIDI_MAP.get(s, [48, 52, 55, 60, 64]))
 
 
 def generate_humanized_groove(
@@ -78,7 +94,7 @@ def generate_humanized_groove(
     """
     clean_chords = [c.strip() for c in chords if c.strip()] or ["C", "G", "Am", "Fmaj7"]
     bpm = int(max(40, min(220, bpm)))
-    if style in ("waltz_34", "arpeggio_34"):
+    if style in ("waltz_34", "arpeggio_34", "romance_triplet_34"):
         beats_per_bar = 3
     elif style in ("arpeggio_68", "strum_68"):
         beats_per_bar = 6
@@ -248,12 +264,14 @@ def arrange_structured_song(
     chord_voicing_map: Dict[str, List[int]] | None = None,
     humanize_ms: float = 4.5,
     seed: int = 42,
+    drum_profile: str = "acoustic_kit",
 ) -> Dict[str, Any]:
     """
     面向完整多段落歌曲的 AI 人性化编曲器：
+    - 支持斜杠转位和弦 (Slash Chords, e.g. C/G, G/B, D/F#) 与经过音贝斯覆盖 (bass_notes)
     - 支持每小节双和弦切换（如 4/4 第1拍+第3拍、3/4 第1拍+第2拍、6/8 第1拍+第4拍）
     - 支持段落动态弧线（intro / verse / chorus）与 4/4、3/4、6/8 专属扫弦/分解织体
-    - 在第 4/8 小节末尾自动加入鼓组加花与上挑过渡扫弦
+    - 支持 drum_profile: classical_solo / gentle_folk / acoustic_kit（含 Crash/Ride/OpenHiHat 动态）
     """
     bpm = int(max(40, min(220, bpm)))
     beats_per_bar = int(max(2, min(6, beats_per_bar)))
@@ -262,9 +280,15 @@ def arrange_structured_song(
     voicing_db = chord_voicing_map or CHORD_MIDI_MAP
 
     def lookup_voicing(sym: str) -> List[int]:
-        if sym in voicing_db:
-            return list(voicing_db[sym])
-        return list(CHORD_MIDI_MAP.get(sym.strip(), [48, 52, 55, 60, 64]))
+        s = sym.strip()
+        if s in voicing_db:
+            return list(voicing_db[s])
+        if "/" in s:
+            base, _ = s.split("/", 1)
+            base = base.strip()
+            if base in voicing_db:
+                return list(voicing_db[base])
+        return _chord_midis(s)
 
     guitar_events: List[Dict[str, Any]] = []
     bass_events: List[Dict[str, Any]] = []
@@ -272,6 +296,7 @@ def arrange_structured_song(
 
     mid_beat_off = 2.0 if beats_per_bar == 4 else (3.0 if beats_per_bar == 6 else 1.0)
     is_drop_d = bool(tuning_midis and len(tuning_midis) == 6 and tuning_midis[0] == 38)
+    prev_role = ""
 
     for bar_idx, mspec in enumerate(measures_spec):
         bar_start_ms = bar_idx * beats_per_bar * ms_per_beat
@@ -281,70 +306,116 @@ def arrange_structured_song(
         if ch2 == ch1:
             ch2 = None
         role = mspec.get("role", "verse")
+        entering_chorus = (role == "chorus" and prev_role != "chorus")
+        prev_role = role
         style = mspec.get("style") or (
             "arpeggio_68" if beats_per_bar == 6 else ("arpeggio_34" if beats_per_bar == 3 else "folk_strum")
         )
         is_turnaround = (bar_idx + 1) % 4 == 0
-        dyn_scale = 0.76 if role == "intro" else (0.88 if role == "verse" else 0.98)
+        dyn_scale = float(mspec.get("dyn_scale", 0.82 if role == "intro" else (0.92 if role == "verse" else 0.98)))
 
         def chord_for_beat(beat_off: float) -> tuple[str, List[int]]:
             active_ch = ch2 if (ch2 and beat_off >= mid_beat_off) else ch1
             return active_ch, lookup_voicing(active_ch)
 
-        # 1. 贝斯声部：支持 Drop D、半小节换和弦以及 4/8 小节过渡音
-        b1_midi = _chord_bass_midi(ch1)
-        if is_drop_d and ch1.startswith("D"):
-            b1_midi = 38
-        bass_events.append({
-            "ms": round(max(0.0, bar_start_ms + rng.uniform(-humanize_ms * 0.35, humanize_ms * 0.35)), 1),
-            "midi": b1_midi,
-            "velocity": round(min(1.0, 0.92 * dyn_scale), 3),
-        })
-        if ch2:
-            b2_midi = _chord_bass_midi(ch2)
-            if is_drop_d and ch2.startswith("D"):
-                b2_midi = 38
+        # 1. 贝斯声部：优先使用 L3 显式经过音/转位，其次根据 Slash Chord / 和弦进行自动构建
+        custom_bass = mspec.get("bass_notes")
+        if custom_bass:
+            for b_off, b_midi, b_vel in custom_bass:
+                bass_events.append({
+                    "ms": round(max(0.0, bar_start_ms + float(b_off) * ms_per_beat + rng.uniform(-humanize_ms * 0.25, humanize_ms * 0.25)), 1),
+                    "midi": int(b_midi),
+                    "velocity": round(max(0.25, min(1.0, float(b_vel) * dyn_scale)), 3),
+                })
+        else:
+            b1_midi = _chord_bass_midi(ch1)
+            if is_drop_d and ch1.startswith("D") and "/" not in ch1:
+                b1_midi = 38
             bass_events.append({
-                "ms": round(bar_start_ms + mid_beat_off * ms_per_beat + rng.uniform(-humanize_ms * 0.35, humanize_ms * 0.35), 1),
-                "midi": b2_midi,
-                "velocity": round(min(1.0, 0.84 * dyn_scale), 3),
+                "ms": round(max(0.0, bar_start_ms + rng.uniform(-humanize_ms * 0.35, humanize_ms * 0.35)), 1),
+                "midi": b1_midi,
+                "velocity": round(min(1.0, 0.92 * dyn_scale), 3),
             })
-        elif beats_per_bar >= 4 and role != "intro":
-            passing = b1_midi + (5 if is_turnaround else 7)
-            bass_events.append({
-                "ms": round(bar_start_ms + mid_beat_off * ms_per_beat + rng.uniform(-humanize_ms * 0.35, humanize_ms * 0.35), 1),
-                "midi": passing,
-                "velocity": round(min(1.0, 0.76 * dyn_scale), 3),
-            })
+            if ch2:
+                b2_midi = _chord_bass_midi(ch2)
+                if is_drop_d and ch2.startswith("D") and "/" not in ch2:
+                    b2_midi = 38
+                bass_events.append({
+                    "ms": round(bar_start_ms + mid_beat_off * ms_per_beat + rng.uniform(-humanize_ms * 0.35, humanize_ms * 0.35), 1),
+                    "midi": b2_midi,
+                    "velocity": round(min(1.0, 0.84 * dyn_scale), 3),
+                })
+            elif beats_per_bar >= 4 and role != "intro":
+                passing = b1_midi + (5 if is_turnaround else 7)
+                bass_events.append({
+                    "ms": round(bar_start_ms + mid_beat_off * ms_per_beat + rng.uniform(-humanize_ms * 0.35, humanize_ms * 0.35), 1),
+                    "midi": passing,
+                    "velocity": round(min(1.0, 0.76 * dyn_scale), 3),
+                })
 
-        # 2. 鼓组声部：按拍号和段落营造真实层次
-        if role == "intro":
+        # 2. 鼓组声部：按 drum_profile 与拍号/段落营造真实原声层次
+        if drum_profile == "classical_solo":
+            # 古典独奏仅在副歌高潮保留极轻掌心木敲 + 软沙锤脉冲，维持独奏呼吸感
+            if role == "chorus":
+                drum_events.append({
+                    "ms": round(max(0.0, bar_start_ms), 1),
+                    "type": "rim",
+                    "velocity": 0.34,
+                })
+                drum_events.append({
+                    "ms": round(max(0.0, bar_start_ms + 2.0 * ms_per_beat), 1),
+                    "type": "hihat",
+                    "velocity": 0.24,
+                })
+        elif role == "intro":
             for b in range(beats_per_bar):
                 if b == 0 or (beats_per_bar >= 4 and b == int(mid_beat_off)):
                     d_type = "rim" if b == 0 else "hihat"
                     drum_events.append({
                         "ms": round(max(0.0, bar_start_ms + b * ms_per_beat), 1),
                         "type": d_type,
-                        "velocity": 0.62 if d_type == "rim" else 0.50,
+                        "velocity": 0.56 if d_type == "rim" else 0.44,
                     })
         elif beats_per_bar == 6:
+            if entering_chorus and drum_profile == "acoustic_kit":
+                drum_events.append({"ms": round(bar_start_ms, 1), "type": "crash", "velocity": round(0.84 * dyn_scale, 3)})
             for b in range(6):
                 b_ms = bar_start_ms + b * ms_per_beat + rng.uniform(-humanize_ms * 0.3, humanize_ms * 0.3)
-                d_type = "kick" if b == 0 else ("snare" if b == 3 else "hihat")
+                if b == 0:
+                    d_type = "kick"
+                elif b == 3:
+                    d_type = "snare"
+                elif role == "chorus" and drum_profile == "acoustic_kit":
+                    d_type = "ride" if b in (1, 2, 4) else "open_hihat"
+                else:
+                    d_type = "hihat"
                 vel = (0.94 if b == 0 else (0.82 if b == 3 else 0.56)) * dyn_scale
                 drum_events.append({"ms": round(max(0.0, b_ms), 1), "type": d_type, "velocity": round(vel, 3)})
             if is_turnaround:
-                drum_events.append({"ms": round(bar_start_ms + 5.5 * ms_per_beat, 1), "type": "rim", "velocity": 0.65})
+                drum_events.append({
+                    "ms": round(bar_start_ms + 5.5 * ms_per_beat, 1),
+                    "type": "open_hihat" if drum_profile == "acoustic_kit" else "rim",
+                    "velocity": 0.65,
+                })
         elif beats_per_bar == 3:
+            if entering_chorus and drum_profile == "acoustic_kit":
+                drum_events.append({"ms": round(bar_start_ms, 1), "type": "crash", "velocity": round(0.76 * dyn_scale, 3)})
             for b in range(3):
                 b_ms = bar_start_ms + b * ms_per_beat + rng.uniform(-humanize_ms * 0.3, humanize_ms * 0.3)
-                d_type = "kick" if b == 0 else ("rim" if (role == "verse" and b == 2) else "hihat")
-                vel = (0.90 if b == 0 else 0.60) * dyn_scale
+                d_type = "kick" if b == 0 else ("rim" if (role == "verse" and b == 2) else ("ride" if (role == "chorus" and b == 1 and drum_profile == "acoustic_kit") else "hihat"))
+                vel = (0.88 if b == 0 else 0.56) * dyn_scale
                 drum_events.append({"ms": round(max(0.0, b_ms), 1), "type": d_type, "velocity": round(vel, 3)})
         else:
+            if entering_chorus and drum_profile == "acoustic_kit":
+                drum_events.append({"ms": round(bar_start_ms, 1), "type": "crash", "velocity": round(0.86 * dyn_scale, 3)})
             for b in range(4):
                 b_ms = bar_start_ms + b * ms_per_beat + rng.uniform(-humanize_ms * 0.3, humanize_ms * 0.3)
-                d_type = "kick" if b == 0 else ("snare" if b == 2 else "hihat")
+                if b == 0:
+                    d_type = "kick"
+                elif b == 2:
+                    d_type = "snare"
+                else:
+                    d_type = "ride" if (role == "chorus" and drum_profile == "acoustic_kit") else "hihat"
                 vel = (0.95 if b == 0 else (0.85 if b == 2 else 0.62)) * dyn_scale
                 drum_events.append({"ms": round(max(0.0, b_ms), 1), "type": d_type, "velocity": round(vel, 3)})
                 if role == "chorus" and b in (0, 2):
@@ -354,88 +425,105 @@ def arrange_structured_song(
                         "velocity": round(0.46 * dyn_scale, 3),
                     })
             if is_turnaround:
-                drum_events.append({"ms": round(bar_start_ms + 3.5 * ms_per_beat, 1), "type": "rim", "velocity": 0.68})
+                drum_events.append({
+                    "ms": round(bar_start_ms + 3.5 * ms_per_beat, 1),
+                    "type": "open_hihat" if drum_profile == "acoustic_kit" else "rim",
+                    "velocity": 0.68,
+                })
                 if role == "chorus":
                     drum_events.append({"ms": round(bar_start_ms + 3.75 * ms_per_beat, 1), "type": "snare", "velocity": 0.60})
 
         # 3. 吉他/尤克里里织体
-        if style in ("fingerstyle_53231323", "arpeggio_34", "arpeggio_68"):
+        if style in ("fingerstyle_53231323", "arpeggio_34", "romance_triplet_34", "arpeggio_68"):
             if style == "arpeggio_68":
                 arp_steps = [
-                    (0.0, "root", 0.90), (1.0, "mid", 0.70), (2.0, "hi1", 0.74),
-                    (3.0, "hi2", 0.84), (4.0, "hi1", 0.70), (5.0, "mid", 0.66),
+                    (0.0, "root", 0.90), (1.0, "mid", 0.56), (2.0, "hi1", 0.72),
+                    (3.0, "hi2", 0.82), (4.0, "hi1", 0.54), (5.0, "mid", 0.50),
+                ]
+            elif style == "romance_triplet_34":
+                # 西班牙古典吉他标志性 3/4 拍 9 音三连音内声部轮指：第 1 拍厚实拇指低音 + 柔和三连音托底旋律
+                arp_steps = [
+                    (0.0, "root", 0.88), (1.0 / 3.0, "mid", 0.48), (2.0 / 3.0, "hi1", 0.54),
+                    (1.0, "hi2", 0.60), (4.0 / 3.0, "hi1", 0.50), (5.0 / 3.0, "mid", 0.46),
+                    (2.0, "hi2", 0.58), (7.0 / 3.0, "hi1", 0.48), (8.0 / 3.0, "mid", 0.44),
                 ]
             elif style == "arpeggio_34":
                 arp_steps = [
-                    (0.0, "root", 0.90), (0.5, "mid", 0.68), (1.0, "hi1", 0.76),
-                    (1.5, "hi2", 0.78), (2.0, "hi1", 0.72), (2.5, "mid", 0.66),
+                    (0.0, "root", 0.90), (0.5, "mid", 0.56), (1.0, "hi1", 0.76),
+                    (1.5, "hi2", 0.78), (2.0, "hi1", 0.62), (2.5, "mid", 0.52),
                 ]
             else:
                 arp_steps = [
-                    (0.0, "root", 0.92), (0.5, "mid", 0.70), (1.0, "hi1", 0.74),
-                    (1.5, "mid", 0.66), (2.0, "root_or_hi2", 0.84), (2.5, "mid", 0.68),
-                    (3.0, "hi1", 0.74), (3.5, "hi2", 0.68),
+                    (0.0, "root", 0.92), (0.5, "mid", 0.54), (1.0, "hi1", 0.74),
+                    (1.5, "mid", 0.50), (2.0, "root_or_hi2", 0.84), (2.5, "mid", 0.52),
+                    (3.0, "hi1", 0.74), (3.5, "hi2", 0.54),
                 ]
             for beat_off, slot, vel in arp_steps:
-                if beat_off >= beats_per_bar:
+                if beat_off >= beats_per_bar - 1e-4:
                     continue
                 ch_sym, midis = chord_for_beat(beat_off)
                 if not midis:
                     continue
                 if slot == "root":
-                    note = midis[0]
+                    arp_notes = [midis[0]]
                 elif slot == "root_or_hi2":
-                    note = midis[0] if (ch2 and abs(beat_off - mid_beat_off) < 0.01) else midis[-1]
+                    arp_notes = [midis[0]] if (ch2 and abs(beat_off - mid_beat_off) < 0.01) else [midis[-1]]
                 elif slot == "mid":
-                    note = midis[min(len(midis) - 1, max(1, len(midis) // 2))]
+                    m_idx = min(len(midis) - 1, max(1, len(midis) // 2))
+                    if style == "arpeggio_68" and len(midis) >= 4:
+                        arp_notes = [midis[m_idx], midis[max(0, len(midis) - 2)]]
+                    else:
+                        arp_notes = [midis[m_idx]]
                 elif slot == "hi1":
-                    note = midis[max(0, len(midis) - 2)]
+                    arp_notes = [midis[max(0, len(midis) - 2)]]
                 else:
-                    note = midis[-1]
+                    arp_notes = [midis[-1]]
                 jitter = rng.uniform(-humanize_ms, humanize_ms)
                 ev_ms = max(0.0, bar_start_ms + beat_off * ms_per_beat + jitter)
+                nat_dur = round(min(1800.0, ms_per_beat * (1.8 if slot == "root" else 0.9)))
                 guitar_events.append({
                     "ms": round(ev_ms, 1),
                     "chord": ch_sym,
-                    "midis": [note],
+                    "midis": arp_notes,
                     "upstroke": False,
                     "is_chuck": False,
+                    "dur_ms": nat_dur,
                     "velocity": round(max(0.25, min(1.0, vel * dyn_scale + rng.uniform(-0.04, 0.04))), 3),
                 })
         else:
             if style == "strum_68":
                 pattern = [
                     (0.0, False, False, 0.95),
-                    (1.0, False, False, 0.64),
-                    (2.0, True, False, 0.62),
+                    (1.0, False, False, 0.54),
+                    (2.0, True, False, 0.52),
                     (3.0, False, True, 0.56),
-                    (4.0, True, False, 0.68),
-                    (5.0, True, False, 0.60),
+                    (4.0, True, False, 0.62),
+                    (5.0, True, False, 0.50),
                 ]
             elif style == "waltz_34":
                 pattern = [
                     (0.0, False, False, 0.94),
-                    (1.0, True, False, 0.64),
-                    (2.0, True, False, 0.58),
+                    (1.0, True, False, 0.54),
+                    (2.0, True, False, 0.48),
                 ]
             elif style == "pop_chuck":
                 pattern = [
                     (0.0, False, False, 0.96),
                     (1.0, False, True, 0.58),
-                    (1.5, True, False, 0.72),
+                    (1.5, True, False, 0.58),
                     (2.0, False, False, 0.84),
                     (3.0, False, True, 0.60),
-                    (3.5, True, False, 0.70),
+                    (3.5, True, False, 0.54),
                 ]
             else:  # folk_strum
                 pattern = [
                     (0.0, False, False, 0.96),
                     (1.0, False, False, 0.78),
-                    (1.5, True, False, 0.66),
-                    (2.0, False, False, 0.86 if ch2 else 0.58),
-                    (2.5, True, False, 0.68),
+                    (1.5, True, False, 0.52),
+                    (2.0, False, False, 0.86 if ch2 else 0.50),
+                    (2.5, True, False, 0.56),
                     (3.0, False, False, 0.82),
-                    (3.5, True, False, 0.64),
+                    (3.5, True, False, 0.50),
                 ]
 
             for beat_off, upstroke, is_chuck, vel in pattern:
@@ -448,12 +536,14 @@ def arrange_structured_song(
                 jitter = rng.uniform(-humanize_ms, humanize_ms)
                 ev_ms = max(0.0, bar_start_ms + beat_off * ms_per_beat + jitter)
                 notes = [] if is_chuck else (midis[-4:] if upstroke and len(midis) > 4 else midis)
+                nat_dur = round(ms_per_beat * (0.25 if is_chuck else (0.95 if upstroke else 1.85)))
                 guitar_events.append({
                     "ms": round(ev_ms, 1),
                     "chord": ch_sym,
                     "midis": notes,
                     "upstroke": upstroke,
                     "is_chuck": is_chuck,
+                    "dur_ms": nat_dur,
                     "velocity": round(max(0.25, min(1.0, vel * dyn_scale + rng.uniform(-0.04, 0.04))), 3),
                 })
 
@@ -465,10 +555,43 @@ def arrange_structured_song(
                     "midis": midis[-3:],
                     "upstroke": True,
                     "is_chuck": False,
-                    "velocity": round(0.58 * dyn_scale, 3),
+                    "dur_ms": round(ms_per_beat * 0.45),
+                    "velocity": round(0.48 * dyn_scale, 3),
                 })
 
     total_ms = int(round(len(measures_spec) * beats_per_bar * ms_per_beat))
+
+    # 4. 跨和弦边界止音截断（Chord-Change Clamp）：杜绝不同和弦延音跨小节/半小节碰撞串音
+    chord_changes_ms: List[float] = []
+    last_chord_sym: str | None = None
+    for bar_idx, mspec in enumerate(measures_spec):
+        bar_start_ms = bar_idx * beats_per_bar * ms_per_beat
+        c1 = (mspec.get("ch1") or "C").strip()
+        c2 = mspec.get("ch2")
+        c2 = c2.strip() if isinstance(c2, str) and c2.strip() else None
+        if last_chord_sym is not None and c1 != last_chord_sym:
+            chord_changes_ms.append(bar_start_ms)
+        last_chord_sym = c1
+        if c2 and c2 != c1:
+            chord_changes_ms.append(bar_start_ms + mid_beat_off * ms_per_beat)
+            last_chord_sym = c2
+    chord_changes_ms.append(float(total_ms))
+
+    def clamp_dur_to_chord(ev_list: List[Dict[str, Any]], default_dur_ms: float) -> None:
+        for ev in ev_list:
+            ms_val = float(ev.get("ms", 0.0))
+            nat = float(ev.get("dur_ms") or default_dur_ms)
+            next_chg = float(total_ms)
+            for chg in chord_changes_ms:
+                if chg > ms_val + 45.0:
+                    next_chg = chg
+                    break
+            max_allow = max(70.0, (next_chg - ms_val - 40.0) / 1.06)
+            ev["dur_ms"] = int(round(min(nat, max_allow)))
+
+    clamp_dur_to_chord(guitar_events, ms_per_beat * 1.6)
+    clamp_dur_to_chord(bass_events, ms_per_beat * 1.9)
+
     return {
         "bpm": bpm,
         "beats_per_bar": beats_per_bar,

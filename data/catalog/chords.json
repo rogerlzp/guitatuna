@@ -1227,6 +1227,340 @@
     "description": "F调四级和弦"
   },
   {
+    "id": "guitar_C/G",
+    "instrument": "guitar",
+    "symbol": "C/G",
+    "name_zh": "C/G第一转位低音",
+    "frets": [
+      3,
+      3,
+      2,
+      0,
+      1,
+      0
+    ],
+    "fingers": [
+      3,
+      4,
+      2,
+      0,
+      1,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": "C",
+    "midi_notes": [
+      43,
+      48,
+      52,
+      55,
+      60,
+      64
+    ],
+    "chroma": [
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "description": "C和弦加六弦G低音，声音厚重"
+  },
+  {
+    "id": "guitar_C/E",
+    "instrument": "guitar",
+    "symbol": "C/E",
+    "name_zh": "C/E低音转位",
+    "frets": [
+      0,
+      3,
+      2,
+      0,
+      1,
+      0
+    ],
+    "fingers": [
+      0,
+      3,
+      2,
+      0,
+      1,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": "C",
+    "midi_notes": [
+      40,
+      48,
+      52,
+      55,
+      60,
+      64
+    ],
+    "chroma": [
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "description": "空六弦E作低音平滑过渡至F"
+  },
+  {
+    "id": "guitar_G/B",
+    "instrument": "guitar",
+    "symbol": "G/B",
+    "name_zh": "G/B第一转位",
+    "frets": [
+      -1,
+      2,
+      0,
+      0,
+      0,
+      3
+    ],
+    "fingers": [
+      0,
+      1,
+      0,
+      0,
+      0,
+      3
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": "G",
+    "midi_notes": [
+      47,
+      50,
+      55,
+      59,
+      67
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774
+    ],
+    "description": "C到Am之间的黄金下行桥梁"
+  },
+  {
+    "id": "guitar_Am/G",
+    "instrument": "guitar",
+    "symbol": "Am/G",
+    "name_zh": "Am/G低音下行",
+    "frets": [
+      3,
+      0,
+      2,
+      2,
+      1,
+      0
+    ],
+    "fingers": [
+      4,
+      0,
+      2,
+      3,
+      1,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": "Am",
+    "midi_notes": [
+      43,
+      45,
+      52,
+      57,
+      60,
+      64
+    ],
+    "chroma": [
+      0.5,
+      0.0,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.5,
+      0.0,
+      0.0
+    ],
+    "description": "Am接Fmaj7经典阶梯低音"
+  },
+  {
+    "id": "guitar_Em/G",
+    "instrument": "guitar",
+    "symbol": "Em/G",
+    "name_zh": "Em/G低音转位",
+    "frets": [
+      3,
+      2,
+      2,
+      0,
+      0,
+      0
+    ],
+    "fingers": [
+      3,
+      1,
+      2,
+      0,
+      0,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": "Em",
+    "midi_notes": [
+      43,
+      47,
+      52,
+      55,
+      59,
+      64
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774
+    ],
+    "description": "卡农下行低音常用连接"
+  },
+  {
+    "id": "guitar_D/F#",
+    "instrument": "guitar",
+    "symbol": "D/F#",
+    "name_zh": "D/F#第一转位",
+    "frets": [
+      2,
+      -1,
+      0,
+      2,
+      3,
+      2
+    ],
+    "fingers": [
+      1,
+      0,
+      0,
+      2,
+      4,
+      3
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": "D",
+    "midi_notes": [
+      42,
+      50,
+      57,
+      62,
+      66
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0,
+      0.5774,
+      0.0,
+      0.0
+    ],
+    "description": "拇指或食指扣六弦2品F#连接Em/G"
+  },
+  {
+    "id": "guitar_E7/G#",
+    "instrument": "guitar",
+    "symbol": "E7/G#",
+    "name_zh": "E7/G#导音转位",
+    "frets": [
+      4,
+      2,
+      0,
+      1,
+      0,
+      0
+    ],
+    "fingers": [
+      4,
+      2,
+      0,
+      1,
+      0,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": "E7",
+    "midi_notes": [
+      44,
+      47,
+      50,
+      56,
+      59,
+      64
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5
+    ],
+    "description": "强烈倾向Am主和弦的导音低音"
+  },
+  {
     "id": "ukulele_C",
     "instrument": "ukulele",
     "symbol": "C",

@@ -481,16 +481,30 @@ fun LibraryScreen(
                                 Text(song.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                                 Text("${song.artist} · ${song.category}", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
                             }
-                            Text(
-                                text = song.difficultyLabel,
-                                color = Color(0xFF34D399),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(99.dp))
-                                    .background(Color(0x2810B981))
-                                    .padding(horizontal = 7.dp, vertical = 3.dp)
-                            )
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (song.qualityTier == "L3") {
+                                    Text(
+                                        text = "★ L3 逐音精修",
+                                        color = Color(0xFFFBBF24),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(Color(0x2BF59E0B))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Text(
+                                    text = song.difficultyLabel,
+                                    color = Color(0xFF34D399),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(Color(0x2810B981))
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
                         }
 
                         Text(

@@ -325,3 +325,18 @@ C++ 侧通过 `std::atomic` 导出固定 8 项 `int64_t` 快照供 UI 按帧（~
 | **stb_vorbis**（Wave 2） | `.gbank` Ogg 解码 | Public Domain / MIT | 允许闭源商业集成 |
 | **pffft / FFTConvolver**（Wave 2） | Short Body IR 卷积 | BSD-like / MIT | 允许闭源商业集成 |
 | **JUCE** | 暂不引入 | AGPLv3 / 商业授权 | 避免商业许可绑定，仅在未来做桌面端 DAW/VST 时重估 |
+
+---
+
+## 八、`bc2ab67` 代码审查后的 V1.0 Stabilization + V1.1 演进计划（最新冻结）
+
+随着 Wave 1 原型与首批 CC0 `.gbank` v1 资产（提交 `bc2ab67`）合入并推送远端，结合外部静态评审意见及定点红队审计结果，自 **Wave 1 完成后、展开 Wave 2 大规模扩音前**，正式切入 **V1.0 Stabilization + V1.1 Sound & Content Upgrade** 阶段；完整任务拆解与验收标准已冻结归档至：
+
+- [Guitar-Audio-Engine-V1.0-Stabilization-与-V1.1-执行计划.md](./Guitar-Audio-Engine-V1.0-Stabilization-%E4%B8%8E-V1.1-%E6%89%A7%E8%A1%8C%E8%AE%A1%E5%88%92.md)
+
+核心衔接摘要如下：
+1. **Wave A（P0 优先收口，对应 `AE-101`～`AE-106` & `REL-01`/`REL-02`）**：修复 `bc2ab67` 已核实的 4 项 P1 问题及 5 项红队并发/生命周期风险（回调无锁记账外移调优、`realGuitarSamplesActive_` 命令队列同步、可 `join` 重连线程、同采样率热插拔无损续播、Oboe 懒启动与后台省电、`SampleBank` 纪元安全回收、`PlanSlot` 防覆盖、`GPL1 durationTicks` 换算及 JNI 读写锁），补充 App 内 **Audio Engine Diagnostics 诊断面板**，统一 `3.4.0-beta1` 版本号并配置 `.github/workflows/audio-engine-ci.yml`。
+2. **Wave B（P1 V1.1 渐进音源升级，对应 `AE-111`～`AE-115`）**：在保留尼龙弦 V1 基础上，按最小成本增量补齐 **Steel String V1（3 力度 × 2 RR + `stb_vorbis` Ogg）**、**贝斯中高把位原声采样（去 `D#` 大跨度移调）**、**完整原声架子鼓** 与 **1024-pt Short Body IR 卷积**，并补全 `SampleBank::findZone` 力度层匹配。
+3. **Wave C（P1 精品曲库分层，对应 `AE-121`～`AE-125`）**：制定 `L1 / L2 / L3` 曲库质量等级标准，优先将《送别》《卡农》《爱的罗曼史》《绿袖子》《日升之屋》5 首核心曲精修至 L3。
+4. **Wave D（P0 发布真机门禁，对应 `AE-131`～`AE-135`）**：依托诊断面板在低/中/高端真机矩阵完成延迟实测、热插拔与 30 分钟长稳压测（`xrun == 0`）。
+5. **暂缓项**：在 Wave A–D 全部达标前，暂缓投入重型 AI 伴奏分离（Demucs/RoFormer）、复杂全双工自适应 AEC 与商业级大规模重录音源库。

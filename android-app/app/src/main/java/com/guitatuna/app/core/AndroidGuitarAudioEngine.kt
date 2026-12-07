@@ -1047,6 +1047,28 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
         recordThread = null
     }
 
+    override fun readDiagnostics(): AudioEngineDiagnostics {
+        return AudioEngineDiagnostics(
+            activeEngine = engineName,
+            isNativeActive = false,
+            audioApi = "Android AudioTrack",
+            sharingMode = "Shared (Java)",
+            streamState = if (mixerRunning) "Active" else "Idle",
+            sampleRateHz = sampleRate,
+            framesPerBurst = 1024,
+            bufferSizeFrames = 2048,
+            bufferCapacityFrames = 4096,
+            xrunCount = 0L,
+            bufferTuneCount = 0L,
+            loadedZones = 0,
+            activeVoices = voiceQueue.size,
+            realSamplesActive = false,
+            samplePackSource = "Kotlin Waveguide Synth",
+            guitarTimbreMode = 0,
+            outputRoute = if (isSpeakerOptimizationEnabled()) "Built-in Speaker" else "Headset / External"
+        )
+    }
+
     override fun shutdown() {
         stopSongPlayback()
         stopMetronome()

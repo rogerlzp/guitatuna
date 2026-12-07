@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from famous_songs_db import EXTRA_COMPACT_HITS, FAMOUS_SONGS_SPECS
+from l3_flagship_scores import build_l3_flagship_songs
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR.parent / "studio-backend"))
@@ -126,6 +127,13 @@ def build_chords():
         ("C#m", "升C小三(四品横按)", [-1, 4, 6, 6, 5, 4], [0, 1, 3, 4, 2, 1], True, "Am7", "E调/A调常用小和弦"),
         ("Cm", "C小三(三品横按)", [-1, 3, 5, 5, 4, 3], [0, 1, 3, 4, 2, 1], True, "Am7", "《Creep》等经典离调四级小和弦"),
         ("Bb", "降B大三(一品横按)", [-1, 1, 3, 3, 3, 1], [0, 1, 2, 3, 4, 1], True, "Fmaj7", "F调四级和弦"),
+        ("C/G", "C/G第一转位低音", [3, 3, 2, 0, 1, 0], [3, 4, 2, 0, 1, 0], False, "C", "C和弦加六弦G低音，声音厚重"),
+        ("C/E", "C/E低音转位", [0, 3, 2, 0, 1, 0], [0, 3, 2, 0, 1, 0], False, "C", "空六弦E作低音平滑过渡至F"),
+        ("G/B", "G/B第一转位", [-1, 2, 0, 0, 0, 3], [0, 1, 0, 0, 0, 3], False, "G", "C到Am之间的黄金下行桥梁"),
+        ("Am/G", "Am/G低音下行", [3, 0, 2, 2, 1, 0], [4, 0, 2, 3, 1, 0], False, "Am", "Am接Fmaj7经典阶梯低音"),
+        ("Em/G", "Em/G低音转位", [3, 2, 2, 0, 0, 0], [3, 1, 2, 0, 0, 0], False, "Em", "卡农下行低音常用连接"),
+        ("D/F#", "D/F#第一转位", [2, -1, 0, 2, 3, 2], [1, 0, 0, 2, 4, 3], False, "D", "拇指或食指扣六弦2品F#连接Em/G"),
+        ("E7/G#", "E7/G#导音转位", [4, 2, 0, 1, 0, 0], [4, 2, 0, 1, 0, 0], False, "E7", "强烈倾向Am主和弦的导音低音"),
     ]
 
     uku_defs = [
@@ -156,13 +164,14 @@ def build_chords():
 
 
 CHORD_VOICING_MIDIS = {
-    "C": [48, 52, 55, 60, 64], "Cadd9": [48, 52, 55, 62, 67],
-    "G": [43, 47, 50, 55, 59, 67], "G7": [43, 47, 50, 55, 59, 65],
-    "Am": [45, 52, 57, 60, 64], "Am7": [45, 52, 55, 60, 64],
-    "Em": [40, 47, 52, 55, 59, 64], "Em7": [40, 47, 52, 55, 62, 67],
+    "C": [48, 52, 55, 60, 64], "C/G": [43, 48, 52, 55, 60, 64], "C/E": [40, 48, 52, 55, 60, 64],
+    "Cadd9": [48, 52, 55, 62, 67],
+    "G": [43, 47, 50, 55, 59, 67], "G/B": [47, 50, 55, 59, 67], "G7": [43, 47, 50, 55, 59, 65],
+    "Am": [45, 52, 57, 60, 64], "Am/G": [43, 52, 57, 60, 64], "Am7": [45, 52, 55, 60, 64],
+    "Em": [40, 47, 52, 55, 59, 64], "Em/G": [43, 47, 52, 55, 59, 64], "Em7": [40, 47, 52, 55, 62, 67],
     "F": [41, 48, 53, 57, 60, 65], "Fmaj7": [53, 57, 60, 64],
-    "D": [50, 57, 62, 66], "Dm": [50, 57, 62, 65], "D7": [50, 57, 60, 66],
-    "E": [40, 47, 52, 56, 59, 64], "E7": [40, 47, 50, 56, 59, 64],
+    "D": [50, 57, 62, 66], "D/F#": [42, 50, 57, 62, 66], "Dm": [50, 57, 62, 65], "D7": [50, 57, 60, 66],
+    "E": [40, 47, 52, 56, 59, 64], "E7": [40, 47, 50, 56, 59, 64], "E7/G#": [44, 47, 50, 56, 59, 64],
     "A": [45, 52, 57, 61, 64], "A7": [45, 52, 55, 61, 64],
     "Bm": [47, 54, 59, 62, 66], "Bm7": [47, 50, 57, 59, 66],
     "B7": [47, 51, 57, 59, 66], "B": [47, 54, 59, 63, 66],
@@ -177,7 +186,10 @@ CHORD_BASS_MIDI = {
     "Ab": 44, "A": 45, "A#": 46, "Bb": 46, "B": 47,
 }
 
-SIMP_LOOKUP = {"F": "Fmaj7", "Bm": "Bm7", "B": "B7", "F#m": "F#m7", "C#m": "Am7", "Cm": "Am7", "Bb": "Fmaj7"}
+SIMP_LOOKUP = {
+    "F": "Fmaj7", "Bm": "Bm7", "B": "B7", "F#m": "F#m7", "C#m": "Am7", "Cm": "Am7", "Bb": "Fmaj7",
+    "D/F#": "D", "E7/G#": "E7", "C/G": "C", "G/B": "G", "Am/G": "Am", "C/E": "C", "Em/G": "Em",
+}
 
 
 UKU_VOICING_MIDIS = {
@@ -231,7 +243,7 @@ def generate_stems_and_sync(
             "style": role_info.get("style"),
         })
 
-        for ev in evs:
+        for ev_i, ev in enumerate(evs):
             ev_ms = round(bar_start_ms + (ev["beat"] - 1.0) * ms_per_beat)
             ev_midis = []
             for n in ev.get("notes", []):
@@ -239,8 +251,27 @@ def generate_stems_and_sync(
                 if 0 <= s_idx < n_strings:
                     ev_midis.append(tuning_midis[s_idx] + n["fret"])
             if ev_midis:
-                vel = 0.88 if role_info.get("role") == "intro" else (0.96 if role_info.get("role") == "chorus" else 0.90)
-                lead_events.append({"ms": ev_ms, "midis": ev_midis, "velocity": vel})
+                role = role_info.get("role", "verse")
+                vel_base = 0.80 if role == "intro" else (0.91 if role == "chorus" else 0.84)
+                beat_v = float(ev.get("beat", 1.0))
+                if abs(beat_v - 1.0) < 0.05:
+                    vel_base += 0.06
+                elif beat_v in (3.0, 4.0):
+                    vel_base += 0.01
+                else:
+                    vel_base -= 0.07
+                if (m_idx + 1) % 4 == 0 and ev_i == len(evs) - 1:
+                    vel_base -= 0.09
+                elif (m_idx + 1) % 4 == 3:
+                    vel_base += 0.04
+                tech_str = next((n.get("tech", "") for n in ev.get("notes", []) if n.get("tech")), "")
+                if tech_str in ("h", "p", "s"):
+                    vel_base -= 0.06
+                elif tech_str == "v":
+                    vel_base += 0.04
+                vel = round(max(0.56, min(0.98, vel_base)), 3)
+                dur_ms = round(max(0.25, float(ev.get("dur", 1.0))) * ms_per_beat)
+                lead_events.append({"ms": ev_ms, "midis": ev_midis, "velocity": vel, "dur_ms": dur_ms})
 
     voicing_map = UKU_VOICING_MIDIS if instrument == "ukulele" else CHORD_VOICING_MIDIS
     arranged = ai_groove_arranger.arrange_structured_song(
@@ -391,6 +422,7 @@ def compile_spec_to_song(spec):
 
     license_str = "Public Domain (公有领域经典)" if is_pd else "Practice Harmony Chart (iReal 合规和声伴奏框架)"
     all_tags = [category] + list(tags)
+    prefer_nylon = is_pd and ("古典" in category or "尼龙" in strumming_tip or sid in ("pd_fur_elise", "pd_bourree_em", "pd_tarrega_adelita"))
 
     return {
         "id": sid,
@@ -398,6 +430,9 @@ def compile_spec_to_song(spec):
         "artist": artist,
         "category": category,
         "license": license_str,
+        "quality_tier": "L2" if is_pd else "L1",
+        "prefer_nylon": prefer_nylon,
+        "source_reference": "Public Domain Archive / Traditional Score" if is_pd else "iReal-style Chord Chart",
         "instrument": inst,
         "tuning_id": tuning_id,
         "original_key": orig_key,
@@ -444,8 +479,21 @@ def expand_compact_hit(row):
 
 
 def build_songs(include_copyright_charts: bool = False):
+    l3_list = build_l3_flagship_songs(
+        tuning_midis=TUNING_MIDIS_MAP["guitar_standard"],
+        voicing_map=CHORD_VOICING_MIDIS,
+        arranger_mod=ai_groove_arranger,
+    )
+    l3_by_id = {item["id"]: item for item in l3_list}
+
     specs = FAMOUS_SONGS_SPECS if include_copyright_charts else [sp for sp in FAMOUS_SONGS_SPECS if sp[-1]]
-    songs = [compile_spec_to_song(sp) for sp in specs]
+    songs = []
+    for sp in specs:
+        sid = sp[0]
+        if sid in l3_by_id:
+            songs.append(l3_by_id[sid])
+        else:
+            songs.append(compile_spec_to_song(sp))
     if include_copyright_charts:
         for row in EXTRA_COMPACT_HITS:
             songs.append(expand_compact_hit(row))

@@ -1,10 +1,12 @@
 package com.guitatuna.app
 
 import com.guitatuna.app.core.AndroidGuitarAudioEngine
+import com.guitatuna.app.core.AudioEngineDiagnostics
 import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.core.NativeGuitarEngineBridge
 import com.guitatuna.app.core.PlaybackPlanCompiler
 import com.guitatuna.app.core.StemKind
+import com.guitatuna.app.core.SwitchableGuitarAudioEngine
 import com.guitatuna.app.data.BassStemEvent
 import com.guitatuna.app.data.DrumStemEvent
 import com.guitatuna.app.data.GuitarStemEvent
@@ -130,22 +132,86 @@ class GuitarAudioEngineContractTest {
 
         // Pure JVM should safely report native library unavailable without crashing
         assertFalse(NativeGuitarEngineBridge.isNativeLoaded)
-        // Both NativeOboeAudioEngine and legacy AndroidGuitarAudioEngine implement GuitarAudioEngine
+        // Native, Legacy, and Switchable proxy all implement GuitarAudioEngine
         assertTrue(GuitarAudioEngine::class.java.isAssignableFrom(AndroidGuitarAudioEngine::class.java))
         assertTrue(
             GuitarAudioEngine::class.java.isAssignableFrom(
                 com.guitatuna.app.core.NativeOboeAudioEngine::class.java
             )
         )
+        assertTrue(GuitarAudioEngine::class.java.isAssignableFrom(SwitchableGuitarAudioEngine::class.java))
+        assertEquals(AudioEngineDiagnostics::class.java.simpleName, "AudioEngineDiagnostics")
+    }
+
+    @Test
+    fun testV11NylonPreferenceDurationTicksAndAcousticDrumMapping() {
+        val lead = listOf(LeadStemEvent(0L, listOf(64), velocity = 0.9, durMs = 1000L))
+        val drums = listOf(
+            DrumStemEvent(0L, "open_hihat"),
+            DrumStemEvent(250L, "crash"),
+            DrumStemEvent(500L, "ride")
+        )
+        val song = SongItem(
+            id = "v11_test",
+            title = "V11 Test",
+            artist = "Test",
+            category = "古典指弹",
+            license = "Public Domain",
+            instrument = "guitar",
+            tuningId = "guitar_standard",
+            arrangedKey = "Em",
+            capo = 0,
+            bpm = 120,
+            timeSignature = "4/4",
+            beatsPerBar = 4,
+            difficultyLabel = "L3",
+            hasBarre = false,
+            chords = listOf("Em"),
+            simplifiedChords = listOf("Em"),
+            tags = emptyList(),
+            summary = "",
+            chordPro = "",
+            totalMs = 2000L,
+            tabMeasures = listOf(TabMeasure(listOf(TabEvent(1, 1.0, 2.0, listOf(TabNote(1, 0, "")), "Em")))),
+            stems = SongStems(lead, emptyList(), emptyList(), drums),
+            qualityTier = "L3",
+            preferNylon = true,
+            sourceReference = "Unit Test"
+        )
+        val plan = PlaybackPlanCompiler.compile(song)
+        val buf = ByteBuffer.wrap(plan.gpl1Bytes).order(ByteOrder.LITTLE_ENDIAN)
+        buf.position(PlaybackPlanCompiler.HEADER_BYTES)
+
+        val drumIds = mutableSetOf<Int>()
+        var saw1920Lead = false
+        var sawPreferNylonFlag = false
+        for (i in 0 until plan.eventCount) {
+            buf.getInt() // tick
+            val durTicks = buf.getInt()
+            val stem = buf.get().toInt() and 0xFF
+            buf.get()
+            buf.get()
+            buf.get()
+            buf.get()
+            val drumType = buf.get().toInt() and 0xFF
+            buf.get()
+            val flags = buf.get().toInt() and 0xFF
+            if (stem == 0 && durTicks == 1920) saw1920Lead = true
+            if (stem == 0 && (flags and 1) == 1) sawPreferNylonFlag = true
+            if (stem == 3) drumIds.add(drumType)
+        }
+        assertTrue(saw1920Lead)
+        assertTrue(sawPreferNylonFlag)
+        assertTrue(drumIds.containsAll(listOf(9, 10, 11)))
     }
 
     @Test
     fun testPreArrangedArpeggioAndChuckPlanCompilation() {
         val guitar = listOf(
-            GuitarStemEvent(0L, listOf(48), "C", upstroke = false, isChuck = false, velocity = 0.88),
-            GuitarStemEvent(250L, listOf(55), "C", upstroke = false, isChuck = false, velocity = 0.72),
+            GuitarStemEvent(0L, listOf(48), "C", upstroke = false, isChuck = false, velocity = 0.88, durMs = 450L),
+            GuitarStemEvent(250L, listOf(55), "C", upstroke = false, isChuck = false, velocity = 0.72, durMs = 450L),
             GuitarStemEvent(500L, emptyList(), "C", upstroke = false, isChuck = true, velocity = 0.60),
-            GuitarStemEvent(750L, listOf(55, 60, 64), "C", upstroke = true, isChuck = false, velocity = 0.78)
+            GuitarStemEvent(750L, listOf(55, 60, 64), "C", upstroke = true, isChuck = false, velocity = 0.78, durMs = 450L)
         )
         val song = SongItem(
             id = "prearranged_test",
@@ -170,13 +236,36 @@ class GuitarAudioEngineContractTest {
             totalMs = 2000L,
             tabMeasures = listOf(TabMeasure(listOf(TabEvent(1, 1.0, 4.0, emptyList(), "C")))),
             stems = SongStems(
-                lead = emptyList(),
+                lead = listOf(LeadStemEvent(0L, listOf(64), velocity = 0.9, durMs = 500L)),
                 guitar = guitar,
-                bass = listOf(BassStemEvent(0L, 36, velocity = 0.90)),
-                drums = listOf(DrumStemEvent(0L, "kick", velocity = 0.92))
+                bass = listOf(BassStemEvent(0L, 36, velocity = 0.90, durMs = 900L)),
+                drums = listOf(
+                    DrumStemEvent(0L, "kick", velocity = 0.92),
+                    DrumStemEvent(500L, "ride", velocity = 0.75)
+                )
             )
         )
         val plan = PlaybackPlanCompiler.compile(song)
-        assertTrue(plan.eventCount >= 7)
+        assertTrue(plan.eventCount >= 9)
+        val buf = ByteBuffer.wrap(plan.gpl1Bytes).order(ByteOrder.LITTLE_ENDIAN)
+        buf.position(PlaybackPlanCompiler.HEADER_BYTES)
+        var monoLeadCh8 = false
+        var rideRightPan = false
+        for (i in 0 until plan.eventCount) {
+            buf.getInt() // tick
+            buf.getInt() // durationTicks
+            val stem = buf.get().toInt() and 0xFF
+            val ch = buf.get().toInt() and 0xFF
+            buf.get() // midi
+            buf.get() // vel
+            buf.get() // art
+            val drumType = buf.get().toInt() and 0xFF
+            val panQ7 = buf.get().toInt()
+            buf.get() // flags
+            if (stem == 0 && ch == 8) monoLeadCh8 = true
+            if (stem == 3 && drumType == 11 && panQ7 >= 50) rideRightPan = true
+        }
+        assertTrue("Monophonic lead must target channel 8", monoLeadCh8)
+        assertTrue("Ride cymbal should pan stereo right", rideRightPan)
     }
 }

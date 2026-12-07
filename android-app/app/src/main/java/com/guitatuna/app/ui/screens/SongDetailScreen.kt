@@ -783,8 +783,29 @@ fun SongDetailScreen(
                     .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
                     .padding(14.dp)
             ) {
-                Text(song.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(song.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                    if (song.qualityTier == "L3") {
+                        Text(
+                            text = "★ L3 精修",
+                            color = Color(0xFFFBBF24),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(Color(0x2BF59E0B))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
                 Text("${song.artist} · ${song.license}", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                if (song.sourceReference.isNotEmpty()) {
+                    Text("来源核验: ${song.sourceReference}", color = Color(0xFF64748B), fontSize = 10.sp)
+                }
 
                 if (homework != null) {
                     Spacer(modifier = Modifier.height(8.dp))

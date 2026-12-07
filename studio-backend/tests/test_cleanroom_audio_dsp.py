@@ -208,7 +208,20 @@ def test_structured_song_68_and_bundled_gbank_and_catalog():
     assert any(ev["upstroke"] for ev in arranged["stems"]["guitar"])
     assert any(ev["is_chuck"] for ev in arranged["stems"]["guitar"])
 
-    # 2. Verify bundled CC0 guitar_v1.gbank + MANIFEST.json
+    arranged_romance = ai_groove_arranger.arrange_structured_song(
+        measures_spec=[
+            {"ch1": "Em", "ch2": None, "role": "verse", "style": "romance_triplet_34"},
+            {"ch1": "Am", "ch2": None, "role": "chorus", "style": "romance_triplet_34"},
+        ],
+        bpm=84,
+        beats_per_bar=3,
+        drum_profile="classical_solo",
+    )
+    assert len(arranged_romance["stems"]["guitar"]) == 18
+    assert all(ev.get("dur_ms", 0) > 0 for ev in arranged_romance["stems"]["guitar"])
+    assert all(ev.get("dur_ms", 0) > 0 for ev in arranged_romance["stems"]["bass"])
+
+    # 2. Verify bundled CC0 V1.2 guitar_v1.gbank (IMA-ADPCM 109 zones) + MANIFEST.json
     repo_root = Path(__file__).resolve().parents[2]
     gbank_path = repo_root / "android-app" / "app" / "src" / "main" / "assets" / "samples" / "guitar_v1.gbank"
     manifest_path = gbank_path.parent / "MANIFEST.json"
@@ -216,24 +229,87 @@ def test_structured_song_68_and_bundled_gbank_and_catalog():
     assert manifest_path.exists(), f"Missing {manifest_path}"
 
     blob = gbank_path.read_bytes()
-    assert len(blob) < 2_900_000
+    assert len(blob) < 2_650_000
     unpacked = sample_pack_builder.unpack_gbank_v1(blob)
-    assert unpacked["entry_count"] == 26
+    assert unpacked["codec"] == sample_pack_builder.GBANK_CODEC_IMA_ADPCM
+    assert unpacked["entry_count"] == 109
     inst_counts = {}
     for z in unpacked["zones"]:
         inst_counts[z["instrument_id"]] = inst_counts.get(z["instrument_id"], 0) + 1
-    assert inst_counts == {0: 12, 1: 6, 2: 8}
+    assert inst_counts == {0: 14, 1: 11, 2: 12, 3: 72}
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    ok_lic, errs_lic = sample_pack_builder.audit_manifest_licenses(manifest["entries"])
-    assert ok_lic, f"License audit failed: {errs_lic}"
+    ok_lic, errs_lic = sample_pack_builder.audit_manifest_licenses(
+        manifest["entries"], max_pitch_shift_semitones=2.5, enforce_provenance=True
+    )
+    assert ok_lic, f"License/provenance audit failed: {errs_lic}"
 
-    # 3. Verify re-arranged 18-song catalog.json
+    # 3. Verify 18-song catalog.json with 5 flagship L3 curated scores
     cat_path = repo_root / "android-app" / "app" / "src" / "main" / "assets" / "catalog.json"
     cat = json.loads(cat_path.read_text(encoding="utf-8"))
     songs = cat["songs"]
     assert len(songs) == 18
+
+    tunings_map = {
+        t["id"]: [s["midi"] for s in sorted(t["strings"], key=lambda x: -x["string"])]
+        for t in cat["tunings"]
+    }
+    l3_ids = set()
     for s in songs:
         assert len(s["tab_measures"]) >= 14, f"{s['id']} has too few measures: {len(s['tab_measures'])}"
         gtr = s["stems"]["guitar"]
         assert any(ev.get("upstroke") or len(ev.get("midis", [])) == 1 for ev in gtr), f"{s['id']} lacks rich groove"
+        if s.get("quality_tier") == "L3":
+            l3_ids.add(s["id"])
+            assert len(s["stems"]["lead"]) >= 40, f"L3 flagship {s['id']} lead events too sparse"
+            t_midis = tunings_map[s["tuning_id"]]
+            tab_midis = []
+            for m in s["tab_measures"]:
+                for ev in m["events"]:
+                    for n in ev["notes"]:
+                        s_idx = len(t_midis) - n["string"]
+                        tab_midis.append(t_midis[s_idx] + n["fret"])
+            lead_midis = [m for ev in s["stems"]["lead"] for m in ev["midis"]]
+            assert tab_midis == lead_midis, f"L3 {s['id']} tab-to-lead mismatch!"
+
+    assert l3_ids == {
+        "pd_songbie",
+        "pd_canon_full",
+        "pd_romance_amor",
+        "pd_greensleeves",
+        "pd_house_rising_sun",
+    }
+
+    # 4. Verify OTA sample-pack metadata & IMA-ADPCM round-trip SNR & slash-chords
+    meta = studio_app.get_sample_pack_meta()
+    assert meta["ok"] is True
+    assert meta["entry_count"] == 109
+    assert len(meta["sha256"]) == 64
+
+    bad_shift_ok, _ = sample_pack_builder.audit_manifest_licenses(
+        [{"file": "b.wav", "license": "CC0", "source_repo": "x", "source_file": "y", "source_midi": 39, "target_midi": 53}],
+        max_pitch_shift_semitones=3.0,
+        enforce_provenance=True,
+    )
+    assert not bad_shift_ok
+
+    slash_out = ai_groove_arranger.arrange_structured_song(
+        measures_spec=[{"ch1": "C", "ch2": "G/B", "role": "chorus", "style": "folk_strum"}],
+        drum_profile="acoustic_kit",
+    )
+    assert slash_out["stems"]["bass"][1]["midi"] == 47
+    assert any(d["type"] in ("crash", "ride", "open_hihat") for d in slash_out["stems"]["drums"])
+
+    # IMA-ADPCM pack/unpack round-trip SNR check
+    sr = 48000
+    t_sig = np.arange(sr // 2, dtype=np.float64) / sr
+    pcm_ref = np.round(np.sin(2.0 * np.pi * 220.0 * t_sig) * 26000.0).astype("<i2")
+    adpcm_blob = sample_pack_builder.pack_gbank_v1(
+        [{"midi_note": 57, "pcm_i16": pcm_ref, "sample_rate": sr}],
+        sample_rate=sr,
+        codec=sample_pack_builder.GBANK_CODEC_IMA_ADPCM,
+    )
+    adpcm_unpacked = sample_pack_builder.unpack_gbank_v1(adpcm_blob)
+    pcm_dec = adpcm_unpacked["zones"][0]["pcm_i16"].astype(np.float64)
+    snr_db = 10.0 * np.log10(np.sum(pcm_ref.astype(np.float64) ** 2) / max(1.0, np.sum((pcm_ref - pcm_dec) ** 2)))
+    assert snr_db > 32.0, f"IMA-ADPCM SNR too low: {snr_db:.2f} dB"

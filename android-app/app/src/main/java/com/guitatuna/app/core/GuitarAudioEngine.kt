@@ -4,9 +4,32 @@ import android.content.Context
 import com.guitatuna.app.data.SongItem
 
 /**
+ * 音频引擎实时诊断与遥测快照 (AE-106 / Wave D)
+ */
+data class AudioEngineDiagnostics(
+    val activeEngine: String,
+    val isNativeActive: Boolean,
+    val audioApi: String,
+    val sharingMode: String,
+    val streamState: String,
+    val sampleRateHz: Int,
+    val framesPerBurst: Int,
+    val bufferSizeFrames: Int,
+    val bufferCapacityFrames: Int,
+    val xrunCount: Long,
+    val bufferTuneCount: Long,
+    val loadedZones: Int,
+    val activeVoices: Int,
+    val realSamplesActive: Boolean,
+    val samplePackSource: String,
+    val guitarTimbreMode: Int,
+    val outputRoute: String
+)
+
+/**
  * 统一吉他音频引擎接口契约：
  * 解耦 UI 业务层与底层音频实现，支持 C++/Oboe 原生引擎 ([NativeOboeAudioEngine]) 与
- * Kotlin AudioTrack 兜底实现 ([AndroidGuitarAudioEngine]) 无缝切换与 A/B 对比。
+ * Kotlin AudioTrack 兜底实现 ([AndroidGuitarAudioEngine]) 运行时无缝切换、OTA 热更新与 A/B 对比。
  */
 interface GuitarAudioEngine {
     val engineName: String
@@ -68,18 +91,120 @@ interface GuitarAudioEngine {
     fun playLastRecordedTake()
     fun stopMicrophoneStream()
 
+    fun onAppBackgrounded() {}
+    fun setGuitarTimbreMode(mode: Int) {}
+    fun getGuitarTimbreMode(): Int = 0
+    fun readDiagnostics(): AudioEngineDiagnostics
+    fun switchEngineBackend(context: Context, preferNative: Boolean): Boolean = false
+    fun syncOtaSamplePack(context: Context, studioBaseUrl: String): Result<String> =
+        Result.failure(UnsupportedOperationException("OTA 仅原生引擎支持"))
+
     fun shutdown()
 }
 
-object GuitarAudioEngineFactory {
-    fun create(context: Context, preferNative: Boolean = true): GuitarAudioEngine {
+/**
+ * 支持运行期 A/B 切换 NativeOboeAudioEngine 与 LegacyKotlinAudioTrack 的代理引擎容器
+ */
+class SwitchableGuitarAudioEngine(
+    context: Context,
+    preferNative: Boolean = true
+) : GuitarAudioEngine {
+
+    private val appContext = context.applicationContext
+
+    @Volatile
+    private var activeImpl: GuitarAudioEngine = createBackend(appContext, preferNative)
+
+    private fun createBackend(ctx: Context, preferNative: Boolean): GuitarAudioEngine {
         if (preferNative && NativeGuitarEngineBridge.isNativeLoaded) {
-            val nativeEngine = NativeOboeAudioEngine(context.applicationContext)
-            if (nativeEngine.ensureStarted()) {
+            val nativeEngine = NativeOboeAudioEngine(ctx)
+            if (nativeEngine.isNativeReady()) {
                 return nativeEngine
             }
             nativeEngine.shutdown()
         }
         return AndroidGuitarAudioEngine()
+    }
+
+    override val engineName: String
+        get() = activeImpl.engineName
+
+    @Synchronized
+    override fun switchEngineBackend(context: Context, preferNative: Boolean): Boolean {
+        val currentIsNative = activeImpl is NativeOboeAudioEngine
+        if (currentIsNative == preferNative) return true
+        val prev = activeImpl
+        prev.stopSongPlayback()
+        prev.stopMetronome()
+        prev.stopMicrophoneStream()
+        prev.allNotesOff()
+
+        val next = createBackend(context.applicationContext, preferNative)
+        next.loadBundledSamplesAsync(context.applicationContext)
+        activeImpl = next
+        prev.shutdown()
+        return (activeImpl is NativeOboeAudioEngine) == preferNative
+    }
+
+    override fun hasRecordedTake(): Boolean = activeImpl.hasRecordedTake()
+    override fun getRecordedDurationSec(): Double = activeImpl.getRecordedDurationSec()
+    override fun allNotesOff() = activeImpl.allNotesOff()
+    override fun startMetronome(bpm: Int, beatsPerBar: Int, onBeat: (Int) -> Unit) =
+        activeImpl.startMetronome(bpm, beatsPerBar, onBeat)
+    override fun updateMetronome(bpm: Int, beatsPerBar: Int) = activeImpl.updateMetronome(bpm, beatsPerBar)
+    override fun stopMetronome() = activeImpl.stopMetronome()
+    override fun setSpeakerOptimization(enabled: Boolean) = activeImpl.setSpeakerOptimization(enabled)
+    override fun isSpeakerOptimizationEnabled(): Boolean = activeImpl.isSpeakerOptimizationEnabled()
+    override fun prewarmSongAudio(song: SongItem, transpose: Int) = activeImpl.prewarmSongAudio(song, transpose)
+    override fun startSongPlayback(
+        song: SongItem,
+        loopStartBar: Int,
+        loopEndBar: Int,
+        speed: Double,
+        transpose: Int,
+        mutedStems: Set<StemKind>,
+        onProgress: (bar: Int, beat: Int, rawChord: String?) -> Unit
+    ) = activeImpl.startSongPlayback(song, loopStartBar, loopEndBar, speed, transpose, mutedStems, onProgress)
+
+    override fun updateSongPlaybackParams(
+        loopStartBar: Int,
+        loopEndBar: Int,
+        speed: Double,
+        transpose: Int,
+        mutedStems: Set<StemKind>
+    ) = activeImpl.updateSongPlaybackParams(loopStartBar, loopEndBar, speed, transpose, mutedStems)
+
+    override fun stopSongPlayback() = activeImpl.stopSongPlayback()
+    override fun loadBundledSamplesAsync(context: Context) = activeImpl.loadBundledSamplesAsync(context)
+    override fun pluckFrequency(freqHz: Double, durationSec: Double, gain: Double, brightness: Double) =
+        activeImpl.pluckFrequency(freqHz, durationSec, gain, brightness)
+    override fun pluckMidi(midi: Int, durationSec: Double, gain: Double) = activeImpl.pluckMidi(midi, durationSec, gain)
+    override fun pluckLeadMidi(midi: Int, durationSec: Double, gain: Double) = activeImpl.pluckLeadMidi(midi, durationSec, gain)
+    override fun playBassMidi(midi: Int, durationSec: Double, gain: Double) = activeImpl.playBassMidi(midi, durationSec, gain)
+    override fun strumMidiNotes(midis: List<Int>, gain: Double, upstroke: Boolean) =
+        activeImpl.strumMidiNotes(midis, gain, upstroke)
+    override fun auditionCppFxRiff() = activeImpl.auditionCppFxRiff()
+    override fun playSuccessChime() = activeImpl.playSuccessChime()
+    override fun playDrumHit(type: String) = activeImpl.playDrumHit(type)
+    override fun generateSyntheticGuitarFrame(freqHz: Double, sr: Int, count: Int): ShortArray =
+        activeImpl.generateSyntheticGuitarFrame(freqHz, sr, count)
+    override fun startMicrophoneStream(sr: Int, enableAec: Boolean, onPcmFrame: (ShortArray, Int) -> Unit): Boolean =
+        activeImpl.startMicrophoneStream(sr, enableAec, onPcmFrame)
+    override fun startFxPracticeRecorder(onLevelUpdate: (Float) -> Unit): Boolean =
+        activeImpl.startFxPracticeRecorder(onLevelUpdate)
+    override fun playLastRecordedTake() = activeImpl.playLastRecordedTake()
+    override fun stopMicrophoneStream() = activeImpl.stopMicrophoneStream()
+    override fun onAppBackgrounded() = activeImpl.onAppBackgrounded()
+    override fun setGuitarTimbreMode(mode: Int) = activeImpl.setGuitarTimbreMode(mode)
+    override fun getGuitarTimbreMode(): Int = activeImpl.getGuitarTimbreMode()
+    override fun readDiagnostics(): AudioEngineDiagnostics = activeImpl.readDiagnostics()
+    override fun syncOtaSamplePack(context: Context, studioBaseUrl: String): Result<String> =
+        activeImpl.syncOtaSamplePack(context, studioBaseUrl)
+    override fun shutdown() = activeImpl.shutdown()
+}
+
+object GuitarAudioEngineFactory {
+    fun create(context: Context, preferNative: Boolean = true): GuitarAudioEngine {
+        return SwitchableGuitarAudioEngine(context.applicationContext, preferNative)
     }
 }

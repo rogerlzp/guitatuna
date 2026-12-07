@@ -59,16 +59,22 @@ data class TabEvent(
 
 data class TabMeasure(val events: List<TabEvent>)
 
-data class LeadStemEvent(val ms: Long, val midis: List<Int>, val velocity: Double = 0.92)
+data class LeadStemEvent(
+    val ms: Long,
+    val midis: List<Int>,
+    val velocity: Double = 0.92,
+    val durMs: Long = 0L
+)
 data class GuitarStemEvent(
     val ms: Long,
     val midis: List<Int>,
     val chord: String,
     val upstroke: Boolean = false,
     val isChuck: Boolean = false,
-    val velocity: Double = 0.92
+    val velocity: Double = 0.92,
+    val durMs: Long = 0L
 )
-data class BassStemEvent(val ms: Long, val midi: Int, val velocity: Double = 0.92)
+data class BassStemEvent(val ms: Long, val midi: Int, val velocity: Double = 0.92, val durMs: Long = 0L)
 data class DrumStemEvent(val ms: Long, val type: String, val velocity: Double = 0.90)
 
 data class SongStems(
@@ -100,7 +106,10 @@ data class SongItem(
     val chordPro: String,
     val totalMs: Long,
     val tabMeasures: List<TabMeasure>,
-    val stems: SongStems
+    val stems: SongStems,
+    val qualityTier: String = "L2",
+    val preferNylon: Boolean = false,
+    val sourceReference: String = ""
 )
 
 data class CatalogBundle(
@@ -362,7 +371,8 @@ object CatalogRepository {
                     LeadStemEvent(
                         ms = lo.optLong("ms", 0L),
                         midis = jsonIntList(lo.optJSONArray("midis")),
-                        velocity = lo.optDouble("velocity", 0.92).coerceIn(0.2, 1.0)
+                        velocity = lo.optDouble("velocity", 0.92).coerceIn(0.2, 1.0),
+                        durMs = lo.optLong("dur_ms", 0L)
                     )
                 },
                 guitar = (0 until guitarArr.length()).map { k ->
@@ -373,7 +383,8 @@ object CatalogRepository {
                         chord = go.optString("chord", "C"),
                         upstroke = go.optBoolean("upstroke", false),
                         isChuck = go.optBoolean("is_chuck", false),
-                        velocity = go.optDouble("velocity", 0.92).coerceIn(0.2, 1.0)
+                        velocity = go.optDouble("velocity", 0.92).coerceIn(0.2, 1.0),
+                        durMs = go.optLong("dur_ms", 0L)
                     )
                 },
                 bass = (0 until bassArr.length()).map { k ->
@@ -381,7 +392,8 @@ object CatalogRepository {
                     BassStemEvent(
                         ms = bo.optLong("ms", 0L),
                         midi = bo.optInt("midi", 40),
-                        velocity = bo.optDouble("velocity", 0.92).coerceIn(0.2, 1.0)
+                        velocity = bo.optDouble("velocity", 0.92).coerceIn(0.2, 1.0),
+                        durMs = bo.optLong("dur_ms", 0L)
                     )
                 },
                 drums = (0 until drumsArr.length()).map { k ->
@@ -416,7 +428,10 @@ object CatalogRepository {
                 chordPro = o.optString("chordpro", ""),
                 totalMs = o.optLong("total_ms", 8000L),
                 tabMeasures = measures,
-                stems = stems
+                stems = stems,
+                qualityTier = o.optString("quality_tier", "L2"),
+                preferNylon = o.optBoolean("prefer_nylon", false),
+                sourceReference = o.optString("source_reference", "")
             )
         }
 
