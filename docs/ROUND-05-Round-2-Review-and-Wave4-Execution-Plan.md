@@ -166,8 +166,8 @@ Microphone PCM                 Playback Reference
 3. 采用 player/song/session 等分组策略切分训练集、验证集和测试集，禁止切片级随机切分造成泄漏。
 4. 冻结 holdout 测试集及其版本标识，禁止根据 holdout 结果反复调参。
 5. 建立真实手机录音集，至少包含：
-   - 伴奏 בלבד / accompaniment only：播放伴奏，无近端吉他演奏；
-   - 吉他 בלבד / guitar only：近端吉他演奏，无伴奏播放；
+   - 仅伴奏 / accompaniment only：播放伴奏，无近端吉他演奏；
+   - 仅吉他 / guitar only：近端吉他演奏，无伴奏播放；
    - 伴奏 + 吉他 / accompaniment + guitar：播放伴奏同时真实演奏。
 6. 明确现有 `verifyTargetChord` 规则基线，冻结规则版本和参数。
 7. 统一离线与在线评估指标，记录输入条件、设备、采样率、时延和失败样本。
