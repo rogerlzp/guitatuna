@@ -50,3 +50,34 @@
    - 真机待测清单：[round-04-device-report.md](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/round-04-device-report.md)（当前无连接真机，标记“未验证”）
    - 测试安装包：[DaishuTuner-v3.4.0-beta3-round4-debug.apk](file:///Users/zhengpingli/work/guitatuna/releases/DaishuTuner-v3.4.0-beta3-round4-debug.apk)
    - 盲听与整曲试听包：[music-qa-round04-audition-bundle.zip](file:///Users/zhengpingli/work/guitatuna/releases/music-qa-round04-audition-bundle.zip)（含 `round-00-baseline`、`round-03r`、`round-04` 及 `listening-kit-01` / `listening-kit-02`）
+
+---
+
+## 五、Round 5（音频听感破壁版，Rubric v2 口径）：`round-04 → round-05`（`94.22 → 96.04 / 100`）
+
+> 继 Round 4 将客观 Rubric v2 推至 `94.22` 后，团队通过独立 AI 多模态盲听（Kit #1 6W/0L、Kit #2 5W/5L）定位出客观指标尚未充分暴露的 4 项真实听感短板（声场偏窄、let-ring 下主伴黏连、LRA 动态偏平/单层尼龙、古典独奏 0:08 突兀摇滚碎音镲），在 Round 5 完成定向破壁优化与低端机 `O(1)` 性能回血，随后经由 **100% 盲听 Kit #3（`R4 vs R5 + 隐藏 R0`，25 段 / 10 首）** 交叉验收通过。
+
+| 阶段 / 数据集 | 全集 (18 首) | 开发集 (12 首) | 留出集 (6 首) | 硬门槛通过率 | 耳机响度极差 | 主机渲染速度 | AI 多模态盲听对比 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`round-03r` 基线** ([round-03r-baseline.md](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/round-03r-baseline.md)) | 83.63 | 83.51 | 83.89 | `0 / 18` FAIL | `3.72 LU` | — | — |
+| **`round-04`** ([round-04-audit.md](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/round-04-audit.md)) | 94.22 | 94.81 | 93.05 | `18 / 18` PASS | `0.29 LU` | `110.3x RT` | Kit #2 `5W / 5L (50%)`, `rho=0.091` |
+| **`round-05` 终版** ([round-05-audit.md](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/round-05-audit.md)) | **96.04** (`+1.82`) | **96.34** (`+1.53`) | **95.45** (`+2.40`) | **`18 / 18` PASS** | **`0.18 LU`** | **`154–156x RT`** | **Kit #3 `8W / 2L (80%)`, `rho=0.4633` (`p=0.03964`)** |
+
+### Round 5 四大听感修复与性能回血
+1. **Layer 1（C++17 引擎）**：[MixingBus.cpp](file:///Users/zhengpingli/work/guitatuna/android-app/app/src/main/cpp/engine/src/MixingBus.cpp) 新增单声道零相消 Schroeder 全通反对称立体声展宽（`stereo_corr_hi260 0.919..0.961 → 0.850..0.925`）、放宽 Stage 2 胶水压缩并重塑稀疏 `O(1)` 循环单调队列限幅 + 无分支连续 FIR 缓冲区（`110.3x → 154–156x RT`，`allocs=0`）；[AudioEngineCore.cpp](file:///Users/zhengpingli/work/guitatuna/android-app/app/src/main/cpp/engine/src/AudioEngineCore.cpp) 重调主伴比例与实时 `-1.5 dB` 主旋律闪避让位（全 18 曲 `Lead-Gtr` 全面转正至 `+0.93..+6.90 dB`，`Dim 5: 11.43 → 12.99`）；[WaveguideStringVoice.cpp](file:///Users/zhengpingli/work/guitatuna/android-app/app/src/main/cpp/engine/src/WaveguideStringVoice.cpp) 落地 60 ms RMS 匹配余弦衔接与柔化贝斯衰减（钢弦 `T30 3.553s`、尼龙 `3.279s`、贝斯 `4.375s`）。
+2. **Layer 3（`.gbank V1.3`）**：[build_cc0_gbank_v1.py](file:///Users/zhengpingli/work/guitatuna/data/scripts/build_cc0_gbank_v1.py) 扩充为 **123 个 CC0 音区**（`2,803,324` 字节，`2737.6 KB < 2.89 MB`），尼龙升级为 14 锚点 × 双力度层（指肉暖音 / 指甲亮音）。
+3. **Layer 4（编曲规则与动态弧线）**：[build_seed_catalog.py](file:///Users/zhengpingli/work/guitatuna/data/scripts/build_seed_catalog.py) 按分类/乐器通用路由 `classical_solo` / `gentle_folk` / `acoustic_kit` 鼓组轮廓（消除古典 0:08 摇滚碎音镲违和感，零留出集特判）；[ai_groove_arranger.py](file:///Users/zhengpingli/work/guitatuna/studio-backend/ai_groove_arranger.py) 扩展段落对比与 4 小节呼吸弧线，并重算 [loudness_trims.json](file:///Users/zhengpingli/work/guitatuna/data/catalog/loudness_trims.json)。
+4. **交付与归档资产**：
+   - 执行与下一阶段路线图：[ROUND-05-PLAN.md](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/ROUND-05-PLAN.md)
+   - Round 4 AI 盲听诊断报告：[round-04-ai-blind-listening.md](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/round-04-ai-blind-listening.md)
+   - Round 5 终验报告与数据：[round-05-audit.md](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/round-05-audit.md)、[round-05-metrics.json](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/round-05-metrics.json)
+   - 盲听包 #3 与 AI 盲听表：[listening-kit-03/ai_blind_scores.csv](file:///Users/zhengpingli/work/guitatuna/artifacts/music-qa/listening-kit-03/ai_blind_scores.csv)（AI 多模态盲听评审；人类待填表 [score_sheet.csv](file:///Users/zhengpingli/work/guitatuna/artifacts/music-qa/listening-kit-03/score_sheet.csv) 保留空白）
+   - 真机待测清单：[round-05-device-report.md](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/round-05-device-report.md)（未验证）
+   - 测试安装包：[DaishuTuner-v3.4.0-beta4-round5-debug.apk](file:///Users/zhengpingli/work/guitatuna/releases/DaishuTuner-v3.4.0-beta4-round5-debug.apk)（Android JVM `31/31` 全绿）
+   - 试听交付压缩包：[music-qa-round05-audition-bundle.zip](file:///Users/zhengpingli/work/guitatuna/releases/music-qa-round05-audition-bundle.zip)（含 `round-04`、`round-05` 全曲耳机/外放与 `listening-kit-03`）
+
+### 下一步主线切换：方向 B（产品增长与 AI 核心壁垒）
+Round 5 封版（`tag: round-05`）后，后续工程将从音频底层转向 [ROUND-05-PLAN.md](file:///Users/zhengpingli/work/guitatuna/docs/music-qa/ROUND-05-PLAN.md) 第二部分规划的 **方向 B**（待选定首优先级后启动）：
+- **B1**：合法曲库规模化流水线（18 首 → 100–200+ 首 + 自动 `loudness_trim` + Rubric v2 门禁）；
+- **B2**：Wave 4 外放参考谱减 + 端侧轻量 CNN 多音识别升级（边放伴奏边弹不误判）；
+- **B3**：Android `WorkManager` 间隔复习提醒与召回/内测基建。
