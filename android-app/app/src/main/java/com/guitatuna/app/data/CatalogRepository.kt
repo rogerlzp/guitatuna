@@ -110,7 +110,8 @@ data class SongItem(
     val stems: SongStems,
     val qualityTier: String = "L2",
     val preferNylon: Boolean = false,
-    val sourceReference: String = ""
+    val sourceReference: String = "",
+    val loudnessTrimDb: Float = 0f
 )
 
 data class CatalogBundle(
@@ -123,6 +124,9 @@ object CatalogRepository {
 
     private const val SYNC_CACHE_FILE = "synced_catalog.json"
     private const val USER_IMPORTED_FILE = "user_imported_songs.json"
+
+    @Volatile
+    var cachedChordChromaMap: Map<String, DoubleArray> = emptyMap()
 
     fun loadCatalog(context: Context): CatalogBundle {
         val baseBundle = run {
@@ -433,10 +437,12 @@ object CatalogRepository {
                 stems = stems,
                 qualityTier = o.optString("quality_tier", "L2"),
                 preferNylon = o.optBoolean("prefer_nylon", false),
-                sourceReference = o.optString("source_reference", "")
+                sourceReference = o.optString("source_reference", ""),
+                loudnessTrimDb = o.optDouble("loudness_trim_db", 0.0).toFloat().coerceIn(-6f, 6f)
             )
         }
 
+        cachedChordChromaMap = chords.associate { it.symbol to it.chroma }
         return CatalogBundle(tunings, chords, songs)
     }
 

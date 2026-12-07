@@ -67,6 +67,9 @@ object NativeGuitarEngineBridge {
     external fun nativeStopSong(handle: Long)
     external fun nativeSetSpeakerOptimization(handle: Long, enabled: Boolean)
     external fun nativeSetGuitarTimbre(handle: Long, mode: Int)
+    external fun nativeSetMasterTrimDb(handle: Long, db: Float)
+    // [0]=xrunCount, [1]=framesPerBurst, [2]=avgCallbackUs, [3]=maxCallbackUs
+    external fun nativeGetStreamStats(handle: Long, outStats4: LongArray)
 
     external fun nativeRegisterWavZone(
         handle: Long,

@@ -35,10 +35,11 @@ class Gpl1GoldenExportTest {
 
         val bundle = CatalogRepository.parseCatalogJson(catalogFile.readText(Charsets.UTF_8))
         assertEquals("Expected 18 songs in catalog.json", 18, bundle.songs.size)
+        val chordMap = bundle.chords.associate { it.symbol to it.chroma }
 
         val songsManifest = JSONArray()
         bundle.songs.forEach { song ->
-            val plan = PlaybackPlanCompiler.compile(song)
+            val plan = PlaybackPlanCompiler.compile(song, chordMap)
             assertTrue("Song ${song.id} produced empty plan", plan.eventCount > 0)
             assertEquals(
                 "Song ${song.id} byte length mismatch",

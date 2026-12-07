@@ -116,10 +116,20 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
     private val voiceQueue = ConcurrentLinkedQueue<StereoVoice>()
     private val sampleRate = AcousticGuitarSynthesizer.DEFAULT_SAMPLE_RATE
     private val mixerWakeLock = Object()
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler: Handler? = try {
+        Handler(Looper.getMainLooper())
+    } catch (_: Throwable) {
+        null
+    }
     private val metronomeClock = SampleAccurateMetronomeClock(sampleRate)
     private val songSequencer = SongBackingSequencer()
     private val masteringProcessor = MobileMasteringProcessor(sampleRate)
+
+    @Volatile
+    private var masterTrimDb: Float = 0f
+
+    @Volatile
+    private var masterTrimGain: Float = 1f
 
     private val accentClickPcm = AcousticGuitarSynthesizer.synthesizeMetronomeClick(true, sampleRate)
     private val normalClickPcm = AcousticGuitarSynthesizer.synthesizeMetronomeClick(false, sampleRate)
@@ -215,6 +225,14 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
 
     override fun isSpeakerOptimizationEnabled(): Boolean = masteringProcessor.speakerOptimizationEnabled
 
+    override fun setMasterTrimDb(db: Float) {
+        val clamped = db.coerceIn(-6f, 6f)
+        masterTrimDb = clamped
+        masterTrimGain = if (kotlin.math.abs(clamped) < 1e-6f) 1f else 10.0.pow(clamped / 20.0).toFloat()
+    }
+
+    internal fun getMasterTrimDbForTest(): Float = masterTrimDb
+
     override fun prewarmSongAudio(song: SongItem, transpose: Int) {
         enqueueAsync {
             if (songVoiceCache.size > 160) {
@@ -272,6 +290,7 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
         mutedStems: Set<StemKind>,
         onProgress: (bar: Int, beat: Int, rawChord: String?) -> Unit
     ) {
+        setMasterTrimDb(song.loudnessTrimDb)
         prewarmSongAudio(song, transpose)
         lastReportedBar = -1
         lastReportedBeat = -1
@@ -294,6 +313,7 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
     override fun stopSongPlayback() {
         songSequencer.stop()
         songProgressListener = null
+        setMasterTrimDb(0f)
         allNotesOff()
     }
 
@@ -559,7 +579,7 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
                             val rawCh = songSequencer.currentRawChord()
                             val progListener = songProgressListener
                             if (progListener != null) {
-                                mainHandler.post { progListener(curBar, curBeat, rawCh) }
+                                mainHandler?.post { progListener(curBar, curBeat, rawCh) }
                             }
                         }
                     }
@@ -573,7 +593,7 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
                                 addVoiceWithChoke(StereoVoice(clickPcm, 0.0f, 0, startOffset = i))
                                 val listener = metronomeBeatListener
                                 if (listener != null) {
-                                    mainHandler.post { listener(beat) }
+                                    mainHandler?.post { listener(beat) }
                                 }
                             }
                         }
@@ -648,6 +668,14 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
                         v.startOffset = 0
                         if (v.cursor >= v.pcmMono.size || (v.isChoking && v.chokeGain <= 0.0001f)) {
                             iter.remove()
+                        }
+                    }
+
+                    val trimG = masterTrimGain
+                    if (trimG != 1f) {
+                        for (i in 0 until blockFrames) {
+                            mixL[i] *= trimG
+                            mixR[i] *= trimG
                         }
                     }
 

@@ -8,6 +8,7 @@ import com.guitatuna.app.core.PlaybackPlanCompiler
 import com.guitatuna.app.core.StemKind
 import com.guitatuna.app.core.SwitchableGuitarAudioEngine
 import com.guitatuna.app.data.BassStemEvent
+import com.guitatuna.app.data.CatalogRepository
 import com.guitatuna.app.data.DrumStemEvent
 import com.guitatuna.app.data.GuitarStemEvent
 import com.guitatuna.app.data.LeadStemEvent
@@ -267,5 +268,37 @@ class GuitarAudioEngineContractTest {
         }
         assertTrue("Monophonic lead must target channel 8", monoLeadCh8)
         assertTrue("Ride cymbal should pan stereo right", rideRightPan)
+    }
+
+    @Test
+    fun testCatalogLoudnessTrimParsingAndFallbackTrimClamping() {
+        val json = """
+            {
+              "tunings": [],
+              "chords": [],
+              "songs": [
+                {"id": "s_with_trim", "loudness_trim_db": -3.25},
+                {"id": "s_clamp_hi", "loudness_trim_db": 12.0},
+                {"id": "s_default"}
+              ]
+            }
+        """.trimIndent()
+        val bundle = CatalogRepository.parseCatalogJson(json)
+        assertEquals(3, bundle.songs.size)
+        assertEquals(-3.25f, bundle.songs[0].loudnessTrimDb, 1e-4f)
+        assertEquals(6.0f, bundle.songs[1].loudnessTrimDb, 1e-4f)
+        assertEquals(0.0f, bundle.songs[2].loudnessTrimDb, 1e-4f)
+
+        val engine = AndroidGuitarAudioEngine()
+        try {
+            engine.setMasterTrimDb(-9.5f)
+            assertEquals(-6.0f, engine.getMasterTrimDbForTest(), 1e-4f)
+            engine.startSongPlayback(bundle.songs[0], 1, 1, 1.0, 0, emptySet()) { _, _, _ -> }
+            assertEquals(-3.25f, engine.getMasterTrimDbForTest(), 1e-4f)
+            engine.stopSongPlayback()
+            assertEquals(0.0f, engine.getMasterTrimDbForTest(), 1e-4f)
+        } finally {
+            engine.shutdown()
+        }
     }
 }

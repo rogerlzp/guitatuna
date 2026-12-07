@@ -1,5 +1,6 @@
 package com.guitatuna.app.core
 
+import com.guitatuna.app.data.CatalogRepository
 import com.guitatuna.app.data.SongItem
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -21,6 +22,8 @@ object PlaybackPlanCompiler {
     const val HEADER_BYTES = 32
     const val RECORD_BYTES = 16
     const val MAX_PLAN_EVENTS = 16384
+    // Mirrors AudioEngineCore.cpp:551 (`rawDur = durationTicks * secPerTick * 1.06`)
+    private const val ENGINE_DURATION_STRETCH = 1.06
 
     data class CompiledSongPlan(
         val gpl1Bytes: ByteArray,
@@ -72,7 +75,10 @@ object PlaybackPlanCompiler {
         return max(0, (ms * ticksPerMs).roundToInt())
     }
 
-    fun compile(song: SongItem): CompiledSongPlan {
+    fun compile(
+        song: SongItem,
+        chordChromaMap: Map<String, DoubleArray> = CatalogRepository.cachedChordChromaMap
+    ): CompiledSongPlan {
         val bpm = song.bpm.coerceIn(40, 240)
         val beatsPerBar = song.beatsPerBar.coerceAtLeast(1)
         val totalBars = song.tabMeasures.size.coerceAtLeast(1)
@@ -96,26 +102,72 @@ object PlaybackPlanCompiler {
         }
 
         val preferNylonFlag = if (song.preferNylon) 1 else 0
+        val guitarList = song.stems.guitar.sortedBy { it.ms }
 
-        // Collect chord-change ticks to clamp sustain strictly before next harmony change
-        val chordChangeTicks = ArrayList<Int>(32)
+        // Collect chord-change ticks & pitch-class sets for harmony-aware let-ring
+        val chordChanges = ArrayList<Pair<Int, String>>(32)
         var prevChord: String? = null
         song.tabMeasures.forEachIndexed { mIdx, measure ->
             measure.events.forEach { ev ->
                 val ch = ev.chord
                 if (!ch.isNullOrEmpty() && ch != prevChord) {
                     val chTick = msToTick((mIdx * beatsPerBar + (ev.beat - 1.0)) * msPerBeat, bpm, ppq)
-                    chordChangeTicks.add(chTick)
+                    chordChanges.add(chTick to ch)
                     prevChord = ch
                 }
             }
         }
-        chordChangeTicks.add(totalTicks)
+        chordChanges.add(totalTicks to "")
+
+        val chordChangePcs: List<Pair<Int, Set<Int>>> = chordChanges.map { (chTick, chSym) ->
+            val chroma = if (chSym.isNotEmpty()) chordChromaMap[chSym] else null
+            val pcs = if (chroma != null && chroma.size == 12 && chroma.any { it > 0.01 }) {
+                (0 until 12).filter { chroma[it] > 0.01 }.toSet()
+            } else if (chSym.isNotEmpty()) {
+                guitarList
+                    .filter { ev ->
+                        !ev.isChuck &&
+                            msToTick(ev.ms.toDouble(), bpm, ppq) in chTick until (chTick + ppq)
+                    }
+                    .flatMap { it.midis }
+                    .map { ((it % 12) + 12) % 12 }
+                    .toSet()
+            } else {
+                emptySet()
+            }
+            chTick to pcs
+        }
+
         val guardTicks = msToTick(40.0, bpm, ppq)
-        fun clampDurationTicks(startTick: Int, rawTicks: Int): Int {
-            val nextChg = chordChangeTicks.firstOrNull { it > startTick + guardTicks } ?: totalTicks
-            val maxAllow = max(ppq / 10, ((nextChg - startTick - guardTicks) * 100) / 106)
-            return min(rawTicks, maxAllow)
+        val tail25Ticks = msToTick(25.0, bpm, ppq)
+        fun encodeDurationTicks(targetTicks: Int): Int {
+            return max(ppq / 10, (targetTicks.toDouble() / ENGINE_DURATION_STRETCH).roundToInt())
+        }
+
+        fun clampGuitarLetRingDurationTicks(startTick: Int, rawTicks: Int, midiNote: Int): Int {
+            val pc = ((midiNote % 12) + 12) % 12
+            var desiredEnd = startTick + rawTicks
+            val firstIdx = chordChangePcs.indexOfFirst { it.first > startTick + guardTicks }
+            if (firstIdx >= 0) {
+                var crossed = 0
+                for (idx in firstIdx until chordChangePcs.size) {
+                    val (cTick, pcs) = chordChangePcs[idx]
+                    if (cTick >= desiredEnd) break
+                    if (pcs.isNotEmpty() && pc in pcs && crossed < 2 && idx < chordChangePcs.lastIndex) {
+                        crossed += 1
+                    } else {
+                        desiredEnd = min(desiredEnd, cTick + tail25Ticks)
+                        break
+                    }
+                }
+            }
+            return encodeDurationTicks(max(ppq / 10, desiredEnd - startTick))
+        }
+
+        fun clampBassDurationTicks(startTick: Int, rawTicks: Int): Int {
+            val nextChg = chordChangePcs.firstOrNull { it.first > startTick + guardTicks }?.first ?: totalTicks
+            val targetTicks = min(rawTicks, max(ppq / 10, nextChg - startTick))
+            return encodeDurationTicks(targetTicks)
         }
 
         // 2. Lead stem (monophonic solo uses channel 8 so HAMMER_PULL legatoTo() triggers reliably)
@@ -152,7 +204,6 @@ object PlaybackPlanCompiler {
         }
 
         // 3. Guitar stem: support pre-arranged rich groove (arpeggio/upstroke/chuck) OR legacy strum enrichment
-        val guitarList = song.stems.guitar.sortedBy { it.ms }
         val hasPreArrangedGroove = guitarList.any { it.upstroke || it.isChuck || it.midis.size in 1..2 }
         if (hasPreArrangedGroove) {
             guitarList.forEach { ev ->
@@ -185,9 +236,9 @@ object PlaybackPlanCompiler {
                     }
                     val pan = ((-0.50f + (6 - strCh) * 0.184f).coerceIn(-0.50f, 0.42f) * 127f).roundToInt()
                     val durTicks = if (ev.durMs > 0L) {
-                        clampDurationTicks(baseTick, msToTick(ev.durMs.toDouble(), bpm, ppq).coerceAtLeast(ppq / 4))
+                        clampGuitarLetRingDurationTicks(baseTick, msToTick(ev.durMs.toDouble(), bpm, ppq).coerceAtLeast(ppq / 4), m)
                     } else {
-                        clampDurationTicks(baseTick, (ppq * 1.5).roundToInt())
+                        clampGuitarLetRingDurationTicks(baseTick, (ppq * 1.5).roundToInt(), m)
                     }
                     events.add(
                         RawEvent(
@@ -227,7 +278,7 @@ object PlaybackPlanCompiler {
                         events.add(
                             RawEvent(
                                 tick = noteTick,
-                                durationTicks = clampDurationTicks(noteTick, rawChordTicks),
+                                durationTicks = clampGuitarLetRingDurationTicks(noteTick, rawChordTicks, midi.coerceIn(0, 127)),
                                 stem = 1,
                                 stringChannel = strCh,
                                 midiNote = midi.coerceIn(0, 127),
@@ -255,7 +306,7 @@ object PlaybackPlanCompiler {
                     events.add(
                         RawEvent(
                             tick = noteTick,
-                            durationTicks = clampDurationTicks(noteTick, ppq * 2),
+                            durationTicks = clampGuitarLetRingDurationTicks(noteTick, ppq * 2, midi.coerceIn(0, 127)),
                             stem = 1, // GUITAR
                             stringChannel = strCh,
                             midiNote = midi.coerceIn(0, 127),
@@ -299,7 +350,7 @@ object PlaybackPlanCompiler {
                         events.add(
                             RawEvent(
                                 tick = uTick,
-                                durationTicks = clampDurationTicks(uTick, ppq),
+                                durationTicks = clampGuitarLetRingDurationTicks(uTick, ppq, midi.coerceIn(0, 127)),
                                 stem = 1,
                                 stringChannel = strCh,
                                 midiNote = midi.coerceIn(0, 127),
@@ -328,7 +379,7 @@ object PlaybackPlanCompiler {
             events.add(
                 RawEvent(
                     tick = bTick,
-                    durationTicks = clampDurationTicks(bTick, rawBassTicks),
+                    durationTicks = clampBassDurationTicks(bTick, rawBassTicks),
                     stem = 2, // BASS
                     stringChannel = 7,
                     midiNote = ev.midi.coerceIn(0, 127),

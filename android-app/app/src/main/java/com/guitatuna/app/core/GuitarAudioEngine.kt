@@ -23,7 +23,9 @@ data class AudioEngineDiagnostics(
     val realSamplesActive: Boolean,
     val samplePackSource: String,
     val guitarTimbreMode: Int,
-    val outputRoute: String
+    val outputRoute: String,
+    val callbackAvgUs: Long = 0L,
+    val callbackMaxUs: Long = 0L
 )
 
 /**
@@ -94,6 +96,7 @@ interface GuitarAudioEngine {
     fun onAppBackgrounded() {}
     fun setGuitarTimbreMode(mode: Int) {}
     fun getGuitarTimbreMode(): Int = 0
+    fun setMasterTrimDb(db: Float) {}
     fun readDiagnostics(): AudioEngineDiagnostics
     fun switchEngineBackend(context: Context, preferNative: Boolean): Boolean = false
     fun syncOtaSamplePack(context: Context, studioBaseUrl: String): Result<String> =
@@ -197,6 +200,7 @@ class SwitchableGuitarAudioEngine(
     override fun onAppBackgrounded() = activeImpl.onAppBackgrounded()
     override fun setGuitarTimbreMode(mode: Int) = activeImpl.setGuitarTimbreMode(mode)
     override fun getGuitarTimbreMode(): Int = activeImpl.getGuitarTimbreMode()
+    override fun setMasterTrimDb(db: Float) = activeImpl.setMasterTrimDb(db)
     override fun readDiagnostics(): AudioEngineDiagnostics = activeImpl.readDiagnostics()
     override fun syncOtaSamplePack(context: Context, studioBaseUrl: String): Result<String> =
         activeImpl.syncOtaSamplePack(context, studioBaseUrl)

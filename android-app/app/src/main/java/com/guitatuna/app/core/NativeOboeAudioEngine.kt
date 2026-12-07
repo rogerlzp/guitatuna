@@ -63,6 +63,7 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     private val compiledPlanCache = ConcurrentHashMap<String, PlaybackPlanCompiler.CompiledSongPlan>()
     private val transportStats = LongArray(8)
     private val diagStats = LongArray(12)
+    private val streamStats = LongArray(4)
 
     @Volatile
     private var streamStarted = false
@@ -78,6 +79,9 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
 
     @Volatile
     private var guitarTimbreMode = 0 // 0=Auto, 1=Nylon, 2=Steel
+
+    @Volatile
+    private var masterTrimDb = 0f
 
     @Volatile
     private var samplePackSource = "Pending"
@@ -230,6 +234,7 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
                 if (streamStarted) {
                     NativeGuitarEngineBridge.nativeSetSpeakerOptimization(h, speakerOptEnabled)
                     NativeGuitarEngineBridge.nativeSetGuitarTimbre(h, guitarTimbreMode)
+                    NativeGuitarEngineBridge.nativeSetMasterTrimDb(h, masterTrimDb)
                 }
             } else if (streamPaused) {
                 NativeGuitarEngineBridge.nativeResumeStream(h)
@@ -270,10 +275,19 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
 
     override fun getGuitarTimbreMode(): Int = guitarTimbreMode
 
+    override fun setMasterTrimDb(db: Float) {
+        val safe = db.coerceIn(-6f, 6f)
+        masterTrimDb = safe
+        withReadHandle(Unit) { h ->
+            NativeGuitarEngineBridge.nativeSetMasterTrimDb(h, safe)
+        }
+    }
+
     override fun readDiagnostics(): AudioEngineDiagnostics {
         var filled = false
         withReadHandle(Unit) { h ->
             NativeGuitarEngineBridge.nativeReadDiagnostics(h, diagStats)
+            NativeGuitarEngineBridge.nativeGetStreamStats(h, streamStats)
             filled = true
         }
         if (!filled) {
@@ -330,7 +344,9 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
             realSamplesActive = diagStats[10] != 0L,
             samplePackSource = samplePackSource,
             guitarTimbreMode = guitarTimbreMode,
-            outputRoute = outputRouteLabel
+            outputRoute = outputRouteLabel,
+            callbackAvgUs = streamStats[2],
+            callbackMaxUs = streamStats[3]
         )
     }
 
@@ -434,6 +450,7 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
         lastReportedSongBeat = -1
         songProgressListener = onProgress
         songRunning = true
+        setMasterTrimDb(song.loudnessTrimDb)
         wakeForAudio()
         withReadHandle(Unit) { h ->
             NativeGuitarEngineBridge.nativeStartSongPlan(
@@ -470,6 +487,7 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     override fun stopSongPlayback() {
         songRunning = false
         songProgressListener = null
+        setMasterTrimDb(0f)
         withReadHandle(Unit) { h -> NativeGuitarEngineBridge.nativeStopSong(h) }
     }
 

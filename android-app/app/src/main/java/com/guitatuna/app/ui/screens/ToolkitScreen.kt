@@ -248,6 +248,7 @@ fun ToolkitScreen(
                         "Actual Sample Rate" to "${diagSnapshot.sampleRateHz} Hz",
                         "Burst / Buffer / Cap" to "${diagSnapshot.framesPerBurst} / ${diagSnapshot.bufferSizeFrames} / ${diagSnapshot.bufferCapacityFrames} frames",
                         "XRun Count (Tunes)" to "${diagSnapshot.xrunCount} (${diagSnapshot.bufferTuneCount} auto-tunes)",
+                        "RT Callback (Avg/Max)" to "${diagSnapshot.callbackAvgUs} / ${diagSnapshot.callbackMaxUs} µs",
                         "Sample Bank" to "${diagSnapshot.loadedZones} Zones · ${diagSnapshot.samplePackSource}",
                         "Output Route" to diagSnapshot.outputRoute
                     ).forEach { (k, v) ->
