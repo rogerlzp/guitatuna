@@ -10,13 +10,21 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -34,7 +42,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,10 +65,12 @@ import com.guitatuna.app.ui.ResponsiveSpec
 import com.guitatuna.app.ui.rememberResponsiveSpec
 import com.guitatuna.app.ui.screens.CourseScreen
 import com.guitatuna.app.ui.screens.LibraryScreen
+import com.guitatuna.app.ui.screens.ProfileScreen
 import com.guitatuna.app.ui.screens.SongDetailScreen
 import com.guitatuna.app.ui.screens.ToolkitScreen
 import com.guitatuna.app.ui.screens.TunerScreen
 import com.guitatuna.app.ui.screens.VirtualGuitarScreen
+import com.guitatuna.app.ui.screens.WelcomeSplashOverlay
 
 private val GuitaDarkColorScheme = darkColorScheme(
     primary = Color(0xFF10B981),
@@ -75,6 +87,9 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var audioEngine: GuitarAudioEngine
     private val pendingDeepLinkIntent = mutableStateOf<Intent?>(null)
+    private var sessionForegroundStartMs: Long = 0L
+    private var currentActiveTabName: String = "tuner"
+    private val visitedTabs = HashSet<String>()
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -92,21 +107,43 @@ class MainActivity : ComponentActivity() {
         audioEngine = GuitarAudioEngineFactory.create(this)
         audioEngine.loadBundledSamplesAsync(this)
         val learnerRepo = LearnerRepository(this)
-        val initialLearnerState = learnerRepo.load()
+        val initialLearnerState = learnerRepo.incrementSessionCount()
+        if (initialLearnerState.profile.preferredTimbreMode > 0) {
+            audioEngine.setGuitarTimbreMode(initialLearnerState.profile.preferredTimbreMode)
+        }
         ReviewReminderScheduler.syncSchedule(this, initialLearnerState)
         pendingDeepLinkIntent.value = intent
+
+        val launchedFromReminder = intent?.getBooleanExtra(ReviewReminderScheduler.EXTRA_DEEP_LINK_FROM_REMINDER, false) == true
+        val initialTab = if (!launchedFromReminder &&
+            initialLearnerState.profile.hasCompletedWelcome &&
+            initialLearnerState.profile.lastActiveTab in setOf("tuner", "library", "course", "toolkit")
+        ) {
+            initialLearnerState.profile.lastActiveTab
+        } else {
+            "tuner"
+        }
+        currentActiveTabName = initialTab
+        visitedTabs.clear()
+        visitedTabs.add(initialTab)
+
+        OpsTelemetryClient.init(
+            context = this,
+            learnerId = initialLearnerState.profile.learnerId,
+            createdAtMs = initialLearnerState.profile.createdAtMs,
+            sessionIndex = initialLearnerState.profile.sessionCount,
+            analyticsOptIn = initialLearnerState.profile.analyticsOptIn
+        )
+        val launchSource = if (launchedFromReminder) "reminder_notification" else "launcher"
         OpsTelemetryClient.track(
             "app_launch",
             mapOf(
                 "cold_start" to true,
-                "launch_source" to if (intent?.getBooleanExtra(ReviewReminderScheduler.EXTRA_DEEP_LINK_FROM_REMINDER, false) == true) {
-                    "reminder_notification"
-                } else {
-                    "launcher"
-                },
+                "launch_source" to launchSource,
                 "learner_id" to initialLearnerState.profile.learnerId
             )
         )
+        OpsTelemetryClient.trackSessionStart(entrySource = launchSource, initialTab = initialTab)
         val initialCatalog = CatalogRepository.loadCatalog(this)
 
         val navTabs = listOf(
@@ -122,19 +159,43 @@ class MainActivity : ComponentActivity() {
                 val spec = rememberResponsiveSpec()
                 var catalog by remember { mutableStateOf(initialCatalog) }
                 var learnerState by remember { mutableStateOf(initialLearnerState) }
-                var currentTab by remember { mutableStateOf("tuner") }
-                var previousTabBeforePlay by remember { mutableStateOf("tuner") }
-                var selectedTuningId by remember { mutableStateOf("guitar_standard") }
-                var guitarInstrument by remember { mutableStateOf(InstrumentPreset.STEEL_GUITAR) }
+                var currentTab by remember { mutableStateOf(initialTab) }
+                var previousTabBeforePlay by remember { mutableStateOf(initialTab) }
+                val initialTuning = tuningIdForInstrument(initialLearnerState.profile.instrument)
+                var selectedTuningId by remember { mutableStateOf(initialTuning) }
+                var guitarInstrument by remember {
+                    mutableStateOf(
+                        if (initialLearnerState.profile.instrument == "classical") {
+                            InstrumentPreset.NYLON_GUITAR
+                        } else {
+                            InstrumentPreset.fromTuning(
+                                initialCatalog.tunings.find { it.id == initialTuning },
+                                initialLearnerState.profile.preferredTimbreMode
+                            )
+                        }
+                    )
+                }
                 var guitarCapo by remember { mutableIntStateOf(0) }
                 var guitarInitialSong by remember { mutableStateOf<SongItem?>(null) }
                 var guitarPreferLandscape by remember { mutableStateOf(true) }
                 var activeSong by remember { mutableStateOf<SongItem?>(null) }
                 var activeLaunchConfig by remember { mutableStateOf<PracticeLaunchConfig?>(null) }
+                var showProfile by remember { mutableStateOf(false) }
+                var showSplash by remember { mutableStateOf(!launchedFromReminder) }
+                var splashForceFirstRun by remember { mutableStateOf(!initialLearnerState.profile.hasCompletedWelcome) }
 
                 val selectTab: (String) -> Unit = { next ->
+                    if (next != currentTab) {
+                        OpsTelemetryClient.track(
+                            "tab_switched",
+                            mapOf("from_tab" to currentTab, "to_tab" to next)
+                        )
+                    }
+                    currentActiveTabName = next
+                    visitedTabs.add(next)
                     if (next != "play") {
                         previousTabBeforePlay = next
+                        learnerState = learnerRepo.updateProfile(lastActiveTab = next)
                     }
                     if (next == "play" && currentTab != "play") {
                         val curTuning = catalog.tunings.find { it.id == selectedTuningId }
@@ -143,8 +204,8 @@ class MainActivity : ComponentActivity() {
                     currentTab = next
                 }
 
-                LaunchedEffect(currentTab, activeSong, guitarPreferLandscape) {
-                    requestedOrientation = if (currentTab == "play" && activeSong == null) {
+                LaunchedEffect(currentTab, activeSong, guitarPreferLandscape, showProfile) {
+                    requestedOrientation = if (!showProfile && currentTab == "play" && activeSong == null) {
                         if (guitarPreferLandscape) {
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         } else {
@@ -171,6 +232,8 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 learnerState.resumePointer?.nextSuggestedBpmRatio ?: 0.75
                             }
+                            showSplash = false
+                            showProfile = false
                             activeSong = matchedSong
                             activeLaunchConfig = PracticeLaunchConfig(
                                 entry = "reminder_deeplink",
@@ -189,11 +252,14 @@ class MainActivity : ComponentActivity() {
                     pendingDeepLinkIntent.value = null
                 }
 
-                BackHandler(enabled = activeSong != null) {
+                BackHandler(enabled = showProfile) {
+                    showProfile = false
+                }
+                BackHandler(enabled = !showProfile && activeSong != null) {
                     activeSong = null
                     activeLaunchConfig = null
                 }
-                BackHandler(enabled = activeSong == null && currentTab == "play") {
+                BackHandler(enabled = !showProfile && activeSong == null && currentTab == "play") {
                     currentTab = previousTabBeforePlay
                 }
 
@@ -205,115 +271,53 @@ class MainActivity : ComponentActivity() {
                         .navigationBarsPadding(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    val isFullScreenStage = activeSong != null || currentTab == "play"
-                    if (spec.useSideRail) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            if (!isFullScreenStage) {
-                                NavigationRail(
-                                    containerColor = Color(0xFF0F1522),
-                                    modifier = Modifier.fillMaxHeight()
-                                ) {
-                                    navTabs.forEach { (tabKey, iconTxt, title) ->
-                                        NavigationRailItem(
-                                            selected = currentTab == tabKey,
-                                            onClick = { selectTab(tabKey) },
-                                            icon = { Text(iconTxt, fontSize = 17.sp) },
-                                            label = {
-                                                Text(
-                                                    text = title,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = if (currentTab == tabKey) FontWeight.ExtraBold else FontWeight.Medium
-                                                )
-                                            },
-                                            colors = NavigationRailItemDefaults.colors(
-                                                selectedTextColor = Color(0xFF10B981),
-                                                unselectedTextColor = Color(0xFF64748B),
-                                                indicatorColor = Color(0x2810B981)
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-
-                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                MainContentStage(
-                                    spec = spec,
-                                    activeSong = activeSong,
-                                    activeLaunchConfig = activeLaunchConfig,
-                                    currentTab = currentTab,
-                                    catalog = catalog,
-                                    learnerState = learnerState,
-                                    learnerRepo = learnerRepo,
-                                    selectedTuningId = selectedTuningId,
-                                    guitarInstrument = guitarInstrument,
-                                    guitarCapo = guitarCapo,
-                                    guitarInitialSong = guitarInitialSong,
-                                    guitarPreferLandscape = guitarPreferLandscape,
-                                    audioEngine = audioEngine,
-                                    onLearnerStateChanged = {
-                                        learnerState = it
-                                        ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
-                                    },
-                                    onTuningSelected = { selectedTuningId = it },
-                                    onCatalogSynced = { catalog = it },
-                                    onOpenSong = { song, cfg ->
-                                        activeSong = song
-                                        activeLaunchConfig = cfg
-                                    },
-                                    onCloseSong = {
-                                        activeSong = null
-                                        activeLaunchConfig = null
-                                        learnerState = learnerRepo.load()
-                                    },
-                                    onSwitchTab = { selectTab(it) },
-                                    onOpenVirtualGuitar = { preset, tId, capoVal, song ->
-                                        if (currentTab != "play") {
-                                            previousTabBeforePlay = currentTab
-                                        }
-                                        guitarInstrument = preset
-                                        selectedTuningId = tId
-                                        guitarCapo = capoVal
-                                        guitarInitialSong = song
-                                        currentTab = "play"
-                                    },
-                                    onToggleGuitarOrientation = {
-                                        guitarPreferLandscape = !guitarPreferLandscape
-                                    },
-                                    onExitVirtualGuitar = {
-                                        currentTab = previousTabBeforePlay
-                                    },
-                                    onJumpToTuning = { targetTuning ->
-                                        selectedTuningId = targetTuning
-                                        activeSong = null
-                                        activeLaunchConfig = null
-                                        selectTab("tuner")
-                                    }
-                                )
-                            }
-                        }
-                    } else {
-                        Scaffold(
-                            containerColor = Color(0xFF0B0F17),
-                            bottomBar = {
+                    val isFullScreenStage = activeSong != null || currentTab == "play" || showProfile
+                    val currentTabTitle = navTabs.firstOrNull { it.first == currentTab }?.third ?: "调音台"
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (showProfile) {
+                            ProfileScreen(
+                                spec = spec,
+                                catalog = catalog,
+                                learnerState = learnerState,
+                                learnerRepo = learnerRepo,
+                                audioEngine = audioEngine,
+                                onLearnerStateChanged = {
+                                    learnerState = it
+                                    ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
+                                },
+                                onCatalogChanged = { catalog = it },
+                                onOpenSongWithConfig = { song, cfg ->
+                                    showProfile = false
+                                    activeSong = song
+                                    activeLaunchConfig = cfg
+                                },
+                                onReplayWelcome = {
+                                    showProfile = false
+                                    splashForceFirstRun = true
+                                    showSplash = true
+                                },
+                                onBack = { showProfile = false }
+                            )
+                        } else if (spec.useSideRail) {
+                            Row(modifier = Modifier.fillMaxSize()) {
                                 if (!isFullScreenStage) {
-                                    NavigationBar(
+                                    NavigationRail(
                                         containerColor = Color(0xFF0F1522),
-                                        tonalElevation = 0.dp
+                                        modifier = Modifier.fillMaxHeight()
                                     ) {
                                         navTabs.forEach { (tabKey, iconTxt, title) ->
-                                            NavigationBarItem(
+                                            NavigationRailItem(
                                                 selected = currentTab == tabKey,
                                                 onClick = { selectTab(tabKey) },
-                                                icon = { Text(iconTxt, fontSize = 16.sp) },
+                                                icon = { Text(iconTxt, fontSize = 17.sp) },
                                                 label = {
                                                     Text(
                                                         text = title,
-                                                        fontSize = 10.sp,
-                                                        fontWeight = if (currentTab == tabKey) FontWeight.ExtraBold else FontWeight.Medium,
-                                                        maxLines = 1
+                                                        fontSize = 11.sp,
+                                                        fontWeight = if (currentTab == tabKey) FontWeight.ExtraBold else FontWeight.Medium
                                                     )
                                                 },
-                                                colors = NavigationBarItemDefaults.colors(
+                                                colors = NavigationRailItemDefaults.colors(
                                                     selectedTextColor = Color(0xFF10B981),
                                                     unselectedTextColor = Color(0xFF64748B),
                                                     indicatorColor = Color(0x2810B981)
@@ -322,67 +326,208 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                            }
-                        ) { innerPadding ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(innerPadding)
-                            ) {
-                                MainContentStage(
-                                    spec = spec,
-                                    activeSong = activeSong,
-                                    activeLaunchConfig = activeLaunchConfig,
-                                    currentTab = currentTab,
-                                    catalog = catalog,
-                                    learnerState = learnerState,
-                                    learnerRepo = learnerRepo,
-                                    selectedTuningId = selectedTuningId,
-                                    guitarInstrument = guitarInstrument,
-                                    guitarCapo = guitarCapo,
-                                    guitarInitialSong = guitarInitialSong,
-                                    guitarPreferLandscape = guitarPreferLandscape,
-                                    audioEngine = audioEngine,
-                                    onLearnerStateChanged = {
-                                        learnerState = it
-                                        ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
-                                    },
-                                    onTuningSelected = { selectedTuningId = it },
-                                    onCatalogSynced = { catalog = it },
-                                    onOpenSong = { song, cfg ->
-                                        activeSong = song
-                                        activeLaunchConfig = cfg
-                                    },
-                                    onCloseSong = {
-                                        activeSong = null
-                                        activeLaunchConfig = null
-                                        learnerState = learnerRepo.load()
-                                    },
-                                    onSwitchTab = { selectTab(it) },
-                                    onOpenVirtualGuitar = { preset, tId, capoVal, song ->
-                                        if (currentTab != "play") {
-                                            previousTabBeforePlay = currentTab
-                                        }
-                                        guitarInstrument = preset
-                                        selectedTuningId = tId
-                                        guitarCapo = capoVal
-                                        guitarInitialSong = song
-                                        currentTab = "play"
-                                    },
-                                    onToggleGuitarOrientation = {
-                                        guitarPreferLandscape = !guitarPreferLandscape
-                                    },
-                                    onExitVirtualGuitar = {
-                                        currentTab = previousTabBeforePlay
-                                    },
-                                    onJumpToTuning = { targetTuning ->
-                                        selectedTuningId = targetTuning
-                                        activeSong = null
-                                        activeLaunchConfig = null
-                                        selectTab("tuner")
+
+                                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    if (!isFullScreenStage) {
+                                        TopBrandAvatarBar(
+                                            spec = spec,
+                                            tabTitle = currentTabTitle,
+                                            avatarEmoji = learnerState.profile.avatarEmoji,
+                                            displayName = learnerState.profile.displayName,
+                                            onOpenProfile = { showProfile = true }
+                                        )
                                     }
-                                )
+                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        MainContentStage(
+                                            spec = spec,
+                                            activeSong = activeSong,
+                                            activeLaunchConfig = activeLaunchConfig,
+                                            currentTab = currentTab,
+                                            catalog = catalog,
+                                            learnerState = learnerState,
+                                            learnerRepo = learnerRepo,
+                                            selectedTuningId = selectedTuningId,
+                                            guitarInstrument = guitarInstrument,
+                                            guitarCapo = guitarCapo,
+                                            guitarInitialSong = guitarInitialSong,
+                                            guitarPreferLandscape = guitarPreferLandscape,
+                                            audioEngine = audioEngine,
+                                            onLearnerStateChanged = {
+                                                learnerState = it
+                                                ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
+                                            },
+                                            onTuningSelected = { selectedTuningId = it },
+                                            onCatalogSynced = { catalog = it },
+                                            onOpenSong = { song, cfg ->
+                                                activeSong = song
+                                                activeLaunchConfig = cfg
+                                            },
+                                            onCloseSong = {
+                                                activeSong = null
+                                                activeLaunchConfig = null
+                                                learnerState = learnerRepo.load()
+                                            },
+                                            onSwitchTab = { selectTab(it) },
+                                            onOpenVirtualGuitar = { preset, tId, capoVal, song ->
+                                                if (currentTab != "play") {
+                                                    previousTabBeforePlay = currentTab
+                                                }
+                                                guitarInstrument = preset
+                                                selectedTuningId = tId
+                                                guitarCapo = capoVal
+                                                guitarInitialSong = song
+                                                currentTab = "play"
+                                            },
+                                            onToggleGuitarOrientation = {
+                                                guitarPreferLandscape = !guitarPreferLandscape
+                                            },
+                                            onExitVirtualGuitar = {
+                                                currentTab = previousTabBeforePlay
+                                            },
+                                            onJumpToTuning = { targetTuning ->
+                                                selectedTuningId = targetTuning
+                                                activeSong = null
+                                                activeLaunchConfig = null
+                                                selectTab("tuner")
+                                            }
+                                        )
+                                    }
+                                }
                             }
+                        } else {
+                            Scaffold(
+                                containerColor = Color(0xFF0B0F17),
+                                bottomBar = {
+                                    if (!isFullScreenStage) {
+                                        NavigationBar(
+                                            containerColor = Color(0xFF0F1522),
+                                            tonalElevation = 0.dp
+                                        ) {
+                                            navTabs.forEach { (tabKey, iconTxt, title) ->
+                                                NavigationBarItem(
+                                                    selected = currentTab == tabKey,
+                                                    onClick = { selectTab(tabKey) },
+                                                    icon = { Text(iconTxt, fontSize = 16.sp) },
+                                                    label = {
+                                                        Text(
+                                                            text = title,
+                                                            fontSize = 10.sp,
+                                                            fontWeight = if (currentTab == tabKey) FontWeight.ExtraBold else FontWeight.Medium,
+                                                            maxLines = 1
+                                                        )
+                                                    },
+                                                    colors = NavigationBarItemDefaults.colors(
+                                                        selectedTextColor = Color(0xFF10B981),
+                                                        unselectedTextColor = Color(0xFF64748B),
+                                                        indicatorColor = Color(0x2810B981)
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            ) { innerPadding ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(innerPadding)
+                                ) {
+                                    if (!isFullScreenStage) {
+                                        TopBrandAvatarBar(
+                                            spec = spec,
+                                            tabTitle = currentTabTitle,
+                                            avatarEmoji = learnerState.profile.avatarEmoji,
+                                            displayName = learnerState.profile.displayName,
+                                            onOpenProfile = { showProfile = true }
+                                        )
+                                    }
+                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        MainContentStage(
+                                            spec = spec,
+                                            activeSong = activeSong,
+                                            activeLaunchConfig = activeLaunchConfig,
+                                            currentTab = currentTab,
+                                            catalog = catalog,
+                                            learnerState = learnerState,
+                                            learnerRepo = learnerRepo,
+                                            selectedTuningId = selectedTuningId,
+                                            guitarInstrument = guitarInstrument,
+                                            guitarCapo = guitarCapo,
+                                            guitarInitialSong = guitarInitialSong,
+                                            guitarPreferLandscape = guitarPreferLandscape,
+                                            audioEngine = audioEngine,
+                                            onLearnerStateChanged = {
+                                                learnerState = it
+                                                ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
+                                            },
+                                            onTuningSelected = { selectedTuningId = it },
+                                            onCatalogSynced = { catalog = it },
+                                            onOpenSong = { song, cfg ->
+                                                activeSong = song
+                                                activeLaunchConfig = cfg
+                                            },
+                                            onCloseSong = {
+                                                activeSong = null
+                                                activeLaunchConfig = null
+                                                learnerState = learnerRepo.load()
+                                            },
+                                            onSwitchTab = { selectTab(it) },
+                                            onOpenVirtualGuitar = { preset, tId, capoVal, song ->
+                                                if (currentTab != "play") {
+                                                    previousTabBeforePlay = currentTab
+                                                }
+                                                guitarInstrument = preset
+                                                selectedTuningId = tId
+                                                guitarCapo = capoVal
+                                                guitarInitialSong = song
+                                                currentTab = "play"
+                                            },
+                                            onToggleGuitarOrientation = {
+                                                guitarPreferLandscape = !guitarPreferLandscape
+                                            },
+                                            onExitVirtualGuitar = {
+                                                currentTab = previousTabBeforePlay
+                                            },
+                                            onJumpToTuning = { targetTuning ->
+                                                selectedTuningId = targetTuning
+                                                activeSong = null
+                                                activeLaunchConfig = null
+                                                selectTab("tuner")
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (showSplash) {
+                            WelcomeSplashOverlay(
+                                isFirstRun = splashForceFirstRun,
+                                splashSoundEnabled = learnerState.profile.splashSoundEnabled,
+                                initialInstrument = learnerState.profile.instrument,
+                                audioEngine = audioEngine,
+                                onFinished = { chosenInst, targetTab, completedOnboarding ->
+                                    val updated = learnerRepo.updateProfile(
+                                        instrument = chosenInst,
+                                        hasCompletedWelcome = true
+                                    )
+                                    learnerState = updated
+                                    val targetTuning = tuningIdForInstrument(chosenInst)
+                                    selectedTuningId = targetTuning
+                                    val tPreset = initialCatalog.tunings.find { it.id == targetTuning }
+                                    guitarInstrument = if (chosenInst == "classical") {
+                                        audioEngine.setGuitarTimbreMode(1)
+                                        InstrumentPreset.NYLON_GUITAR
+                                    } else {
+                                        InstrumentPreset.fromTuning(tPreset, updated.profile.preferredTimbreMode)
+                                    }
+                                    if (completedOnboarding && targetTab.isNotBlank()) {
+                                        selectTab(targetTab)
+                                    }
+                                    showSplash = false
+                                    splashForceFirstRun = false
+                                }
+                            )
                         }
                     }
                 }
@@ -390,7 +535,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        sessionForegroundStartMs = System.currentTimeMillis()
+    }
+
     override fun onStop() {
+        if (sessionForegroundStartMs > 0L) {
+            val durSec = ((System.currentTimeMillis() - sessionForegroundStartMs) / 1000L).toInt().coerceAtLeast(0)
+            if (durSec >= 1) {
+                OpsTelemetryClient.trackSessionEnd(
+                    activeDurationSec = durSec,
+                    lastTab = currentActiveTabName,
+                    tabsVisitedCount = visitedTabs.size.coerceAtLeast(1)
+                )
+            }
+            sessionForegroundStartMs = 0L
+        }
         if (::audioEngine.isInitialized) {
             audioEngine.onAppBackgrounded()
         }
@@ -445,7 +606,17 @@ private fun MainContentStage(
             onLearnerStateChanged = onLearnerStateChanged,
             launchConfig = activeLaunchConfig,
             onBack = onCloseSong,
-            onJumpToTuning = onJumpToTuning
+            onJumpToTuning = onJumpToTuning,
+            onOpenInVirtualGuitar = {
+                val preset = when {
+                    activeSong.instrument == "ukulele" -> InstrumentPreset.UKULELE
+                    activeSong.preferNylon -> InstrumentPreset.NYLON_GUITAR
+                    else -> InstrumentPreset.STEEL_GUITAR
+                }
+                val tId = activeSong.tuningId.ifBlank { preset.defaultTuningId }
+                onCloseSong()
+                onOpenVirtualGuitar(preset, tId, activeSong.capo, activeSong)
+            }
         )
     } else {
         when (currentTab) {
@@ -501,6 +672,17 @@ private fun MainContentStage(
                             initialMode = PracticeMode.WAIT
                         )
                     )
+                },
+                onRecordVirtualPractice = { songId, songTitle, hitRate, bestCombo, durSec ->
+                    onLearnerStateChanged(
+                        learnerRepo.recordVirtualGuitarPractice(
+                            songId = songId,
+                            songTitle = songTitle,
+                            hitRatePercent = hitRate,
+                            bestCombo = bestCombo,
+                            durationSec = durSec
+                        )
+                    )
                 }
             )
 
@@ -511,7 +693,16 @@ private fun MainContentStage(
                 audioEngine = audioEngine,
                 learnerState = learnerState,
                 onCatalogSynced = onCatalogSynced,
-                onOpenSongWithConfig = { song, cfg -> onOpenSong(song, cfg) }
+                onOpenSongWithConfig = { song, cfg -> onOpenSong(song, cfg) },
+                onOpenSongInVirtualGuitar = { song ->
+                    val preset = when {
+                        song.instrument == "ukulele" -> InstrumentPreset.UKULELE
+                        song.preferNylon -> InstrumentPreset.NYLON_GUITAR
+                        else -> InstrumentPreset.STEEL_GUITAR
+                    }
+                    val tId = song.tuningId.ifBlank { preset.defaultTuningId }
+                    onOpenVirtualGuitar(preset, tId, song.capo, song)
+                }
             )
 
             "course" -> CourseScreen(
@@ -530,6 +721,78 @@ private fun MainContentStage(
                 spec = spec,
                 chords = catalog.chords,
                 audioEngine = audioEngine
+            )
+        }
+    }
+}
+
+private fun tuningIdForInstrument(instrument: String): String {
+    return when (instrument) {
+        "ukulele" -> "ukulele_standard"
+        "bass" -> "bass_4_standard"
+        else -> "guitar_standard"
+    }
+}
+
+@Composable
+private fun TopBrandAvatarBar(
+    spec: ResponsiveSpec,
+    tabTitle: String,
+    avatarEmoji: String,
+    displayName: String,
+    onOpenProfile: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF0B0F17))
+            .padding(horizontal = spec.horizontalPadding, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "袋鼠调音",
+                color = Color(0xFFF8FAFC),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Text(
+                text = "· $tabTitle",
+                color = Color(0xFF64748B),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFF131A26))
+                .border(1.dp, Color(0xFF223047), RoundedCornerShape(20.dp))
+                .clickable(onClick = onOpenProfile)
+                .padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x2810B981)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(avatarEmoji, fontSize = 13.sp)
+            }
+            Text(
+                text = displayName.ifBlank { "我的" },
+                color = Color(0xFFE2E8F0),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
             )
         }
     }

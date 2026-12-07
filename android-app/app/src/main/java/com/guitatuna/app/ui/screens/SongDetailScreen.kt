@@ -57,8 +57,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.guitatuna.app.core.GuitarAudioEngine
+import com.guitatuna.app.core.AutoTempoState
 import com.guitatuna.app.core.ChordDetectorEngine
+import com.guitatuna.app.core.GuitarAudioEngine
+import com.guitatuna.app.core.HighwayHitState
+import com.guitatuna.app.core.NoteHighwayEngine
 import com.guitatuna.app.core.OnlineScoreFollower
 import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.core.PosterAndHomeworkHelper
@@ -68,6 +71,7 @@ import com.guitatuna.app.data.CatalogRepository
 import com.guitatuna.app.data.ChordVoicing
 import com.guitatuna.app.data.SongItem
 import com.guitatuna.app.data.TuningPreset
+import com.guitatuna.app.learner.EvidenceSource
 import com.guitatuna.app.learner.LearnerEngine
 import com.guitatuna.app.learner.LearnerRepository
 import com.guitatuna.app.learner.LearnerState
@@ -78,6 +82,7 @@ import com.guitatuna.app.learner.PracticeMode
 import com.guitatuna.app.learner.ReviewReminderScheduler
 import com.guitatuna.app.learner.ScoredChordEvent
 import com.guitatuna.app.ui.ResponsiveSpec
+import com.guitatuna.app.ui.components.NoteHighwayView
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -112,7 +117,8 @@ fun SongDetailScreen(
     onLearnerStateChanged: (LearnerState) -> Unit,
     launchConfig: PracticeLaunchConfig? = null,
     onBack: () -> Unit,
-    onJumpToTuning: (String) -> Unit
+    onJumpToTuning: (String) -> Unit,
+    onOpenInVirtualGuitar: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
@@ -222,6 +228,19 @@ fun SongDetailScreen(
     var gameNextChord by remember { mutableStateOf<String?>(null) }
     var waitStepText by remember { mutableStateOf("1 / 1") }
     var sessionStartedAtMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var lastBeatAnchorMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var lastBeatTrackBar by remember { mutableIntStateOf(initialSec.barStart) }
+    var lastBeatTrackBeat by remember { mutableIntStateOf(1) }
+    var loopAttemptCount by remember { mutableIntStateOf(0) }
+    var loopHitCount by remember { mutableIntStateOf(0) }
+    var autoTempoState by remember { mutableStateOf(AutoTempoState()) }
+    val highwayBlocks = remember(song.id, loopStartBar, loopEndBar, transpose, simplify) {
+        NoteHighwayEngine.buildSongHighway(song, loopStartBar, loopEndBar, transpose, simplify)
+    }
+    val highwayHitStates = remember { mutableStateMapOf<Int, HighwayHitState>() }
+    var highwayCurrentBeat by remember(loopStartBar, song.beatsPerBar) {
+        mutableDoubleStateOf((loopStartBar - 1) * song.beatsPerBar.toDouble())
+    }
     val scoredEvents = remember { mutableStateListOf<ScoredChordEvent>() }
     var lastAttemptResult by remember { mutableStateOf<PracticeAttempt?>(null) }
 
@@ -367,11 +386,31 @@ fun SongDetailScreen(
         audioEngine.prewarmSongAudio(song, transpose)
     }
 
+    LaunchedEffect(isPlaying, speed, currentBar, currentBeat, practiceMode) {
+        if (practiceMode == PracticeMode.WAIT) {
+            val step = scoreFollower.currentStep()
+            if (step != null) {
+                highwayCurrentBeat = (step.bar - 1) * song.beatsPerBar + (step.beat - 1.0)
+            }
+            return@LaunchedEffect
+        }
+        if (!isPlaying) return@LaunchedEffect
+        val baseBeat = (currentBar - 1) * song.beatsPerBar + (currentBeat - 1).coerceAtLeast(0).toDouble()
+        val beatsPerSec = (song.bpm * speed.coerceAtLeast(0.4)) / 60.0
+        val startSliceMs = System.currentTimeMillis()
+        while (isPlaying) {
+            val elapsedSec = (System.currentTimeMillis() - startSliceMs) / 1000.0
+            highwayCurrentBeat = baseBeat + elapsedSec * beatsPerSec
+            delay(33L)
+        }
+    }
+
     LaunchedEffect(isPlaying) {
         if (!isPlaying) {
             audioEngine.stopSongPlayback()
             return@LaunchedEffect
         }
+        lastBeatAnchorMs = System.currentTimeMillis()
         audioEngine.startSongPlayback(
             song = song,
             loopStartBar = loopStartBar,
@@ -380,6 +419,21 @@ fun SongDetailScreen(
             transpose = transpose,
             mutedStems = currentMutedStems()
         ) { bar, beat, rawChord ->
+            val prevBar = lastBeatTrackBar
+            if (bar != lastBeatTrackBar || beat != lastBeatTrackBeat) {
+                lastBeatAnchorMs = System.currentTimeMillis()
+                lastBeatTrackBar = bar
+                lastBeatTrackBeat = beat
+            }
+            if (bar == loopStartBar && prevBar > loopStartBar && autoTempoState.enabled && loopAttemptCount > 0) {
+                val loopAcc = loopHitCount.toDouble() / loopAttemptCount
+                val nextAuto = NoteHighwayEngine.evaluateLoopForAutoTempo(autoTempoState, loopAcc)
+                autoTempoState = nextAuto
+                speed = nextAuto.currentSpeed
+                loopAttemptCount = 0
+                loopHitCount = 0
+                highwayHitStates.clear()
+            }
             currentBar = bar
             currentBeat = beat
             if (practiceMode != PracticeMode.WAIT && !rawChord.isNullOrEmpty()) {
@@ -417,9 +471,11 @@ fun SongDetailScreen(
         diag: String = "高置信校验通过",
         confidence: Double = 0.86,
         offsetMs: Int = 0,
-        changeLatencyMs: Int = 620
+        changeLatencyMs: Int = 620,
+        evidenceSource: EvidenceSource = EvidenceSource.MICROPHONE
     ) {
         gameTotal += 1
+        loopAttemptCount += 1
         gameTimingBadge = timingTag
         gameDiagTip = diag
         val prevCh = scoredEvents.lastOrNull()?.targetChord
@@ -431,11 +487,22 @@ fun SongDetailScreen(
                 detectedChord = played,
                 confidence = confidence,
                 rawOffsetMs = offsetMs + learnerState.calibration.roundTripLatencyMs,
-                changeLatencyMs = changeLatencyMs
+                changeLatencyMs = changeLatencyMs,
+                evidenceSource = evidenceSource
             )
         )
+        val curBlock = highwayBlocks.firstOrNull { it.barIndex == currentBar - 1 }
+        if (curBlock != null) {
+            highwayHitStates[curBlock.id] = when {
+                !hit -> HighwayHitState.MISSED
+                timingTag == "EARLY" -> HighwayHitState.HIT_EARLY
+                timingTag == "LATE" -> HighwayHitState.HIT_LATE
+                else -> HighwayHitState.HIT_PERFECT
+            }
+        }
         if (hit) {
             gameHits += 1
+            loopHitCount += 1
             gameCombo += 1
             val timingBonus = if (timingTag == "PERFECT") 25 else 0
             val pts = 100 + gameCombo * 15 + timingBonus
@@ -478,9 +545,14 @@ fun SongDetailScreen(
             mapOf("song_id" to song.id, "section_id" to currentSection.sectionId, "mode" to practiceMode.name)
         )
         sessionStartedAtMs = System.currentTimeMillis()
+        lastBeatAnchorMs = sessionStartedAtMs
         val ok = audioEngine.startMicrophoneStream(22050, enableAec = !isHeadsetConnected) { pcm, len ->
             if (practiceMode != PracticeMode.WAIT && lastJudgedBar == currentBar) return@startMicrophoneStream
-            val rawOffsetMs = ((System.currentTimeMillis() % beatMs).toInt()) - (beatMs / 2)
+            val rawOffsetMs = NoteHighwayEngine.computeBeatPhaseOffsetMs(
+                System.currentTimeMillis(),
+                lastBeatAnchorMs,
+                beatMs
+            )
             val refLen = if (!isHeadsetConnected) audioEngine.readRecentReferencePcm(refBuf, refBuf.size) else 0
             val verified = if (refLen > 0) {
                 ChordDetectorEngine.verifyTargetChordWithReference(
@@ -972,6 +1044,19 @@ fun SongDetailScreen(
                             .clickable { showCalibDialog = true }
                             .padding(horizontal = 9.dp, vertical = 5.dp)
                     )
+
+                    Text(
+                        text = "🎸 虚拟吉他试弹",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFDE68A),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0x28F59E0B))
+                            .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenInVirtualGuitar)
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -1456,7 +1541,31 @@ fun SongDetailScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
+                        if (highwayBlocks.isNotEmpty()) {
+                            NoteHighwayView(
+                                blocks = highwayBlocks,
+                                currentBeat = highwayCurrentBeat,
+                                hitStates = highwayHitStates,
+                                lookaheadBeats = song.beatsPerBar.toDouble(),
+                                trackHeight = 68.dp,
+                                autoTempoState = autoTempoState,
+                                onToggleAutoTempo = {
+                                    val nextEnabled = !autoTempoState.enabled
+                                    autoTempoState = if (nextEnabled) {
+                                        speed = 0.70
+                                        AutoTempoState(
+                                            enabled = true,
+                                            currentSpeed = 0.70,
+                                            lastAdjustmentMessage = "Auto-Tempo 已开启（70% 起步，命中 ≥85% 自动提速）"
+                                        )
+                                    } else {
+                                        AutoTempoState(enabled = false, currentSpeed = speed)
+                                    }
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1528,7 +1637,7 @@ fun SongDetailScreen(
                             )
 
                             Text(
-                                text = "🎸 模拟正确扫弦",
+                                text = "🎸 演示扫弦(不入账)",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF042F2E),
@@ -1544,10 +1653,16 @@ fun SongDetailScreen(
                                             syncWaitStepDisplay()
                                             gameHits += 1; gameTotal += 1; gameCombo += 1
                                             gameScore += 120 + gameCombo * 15
-                                            gameFeedback = "✨ 等你模式步进成功 (${adv.recordedEvent?.changeLatencyMs ?: 520}ms)"
+                                            gameFeedback = "✨ 演示步进 (${adv.recordedEvent?.changeLatencyMs ?: 520}ms，不计入真实掌握度)"
                                             if (adv.completed) finalizeSectionAttempt()
                                         } else {
-                                            recordJudge(true, gameTargetChord, "PERFECT", "模拟扫弦校验通过（置信度 88%）")
+                                            recordJudge(
+                                                true,
+                                                gameTargetChord,
+                                                "PERFECT",
+                                                "演示扫弦（已标记为 SIMULATED，不污染真实掌握度）",
+                                                evidenceSource = EvidenceSource.SIMULATED
+                                            )
                                         }
                                     }
                                     .padding(horizontal = 12.dp, vertical = 9.dp)

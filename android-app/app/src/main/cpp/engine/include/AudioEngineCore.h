@@ -143,6 +143,7 @@ private:
     std::atomic<int64_t> snapTailQuiet_{1};
     std::atomic<int64_t> snapSampleRate_{kDefaultSampleRate};
     std::atomic<int32_t> snapLoadedZones_{0};
+    std::atomic<uint64_t> rtEpoch_{0};
     std::atomic<int32_t> snapRealSamplesActive_{0};
     std::atomic<float> masterTrimDb_{0.0f};
     bool masterTrimAppliedOnce_{false};

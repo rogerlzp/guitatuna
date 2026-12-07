@@ -21,6 +21,7 @@ struct SampleZoneData {
 
 struct SampleBankStorage {
     uint64_t retiredAtSample{0};
+    uint64_t retiredAtEpoch{0};
     std::vector<SampleZoneData> zones;
 };
 
@@ -30,7 +31,7 @@ public:
     ~SampleBank();
 
     // Non-RT operations: append/replace zones and atomically publish a new snapshot.
-    void clear(uint64_t currentSampleCounter = 0) noexcept;
+    void clear(uint64_t currentSampleCounter = 0, uint64_t currentRtEpoch = 0) noexcept;
     void beginBatch();
     bool addPcmZoneToBatch(
         uint8_t midiNote,
@@ -44,7 +45,7 @@ public:
         uint8_t articulation = 0,
         int16_t fineTuneCents = 0
     );
-    void commitBatch(uint64_t currentSampleCounter);
+    void commitBatch(uint64_t currentSampleCounter, uint64_t currentRtEpoch = 0);
 
     bool registerPcmZone(
         uint8_t midiNote,
@@ -55,12 +56,13 @@ public:
         uint8_t rrIndex = 0,
         uint8_t articulation = 0,
         int16_t fineTuneCents = 0,
-        uint64_t currentSampleCounter = 0
+        uint64_t currentSampleCounter = 0,
+        uint64_t currentRtEpoch = 0
     );
-    bool loadGbankV1(const uint8_t* data, size_t len, uint64_t currentSampleCounter = 0);
+    bool loadGbankV1(const uint8_t* data, size_t len, uint64_t currentSampleCounter = 0, uint64_t currentRtEpoch = 0);
 
-    // Safe non-RT reclamation of retired snapshots after active voices or >3s epoch pass.
-    void reclaimRetired(uint64_t currentSampleCounter, int32_t activeVoices, int32_t sampleRate) noexcept;
+    // Safe non-RT reclamation of retired snapshots after >=10s horizon and >=2 RT epochs pass.
+    void reclaimRetired(uint64_t currentSampleCounter, int32_t activeVoices, int32_t sampleRate, uint64_t currentRtEpoch = 0) noexcept;
 
     // RT-safe read-only lookup (lock-free atomic pointer acquire).
     const SampleZoneData* findZone(
@@ -76,7 +78,7 @@ public:
     int32_t zoneCount() const noexcept;
 
 private:
-    void publishBuilder(uint64_t currentSampleCounter);
+    void publishBuilder(uint64_t currentSampleCounter, uint64_t currentRtEpoch = 0);
 
     std::atomic<const SampleBankStorage*> activeStorage_{nullptr};
     std::vector<SampleZoneData> builderZones_;

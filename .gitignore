@@ -31,4 +31,5 @@ releases/
 .env
 *.local
 studio-backend/tmp_uploads/
+studio-backend/generated_packs/
 artifacts/

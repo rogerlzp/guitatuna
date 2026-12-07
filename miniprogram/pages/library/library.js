@@ -120,6 +120,22 @@ Page({
     this.setData({ filteredSongs: result });
   },
 
+  syncIncrementalPack(e) {
+    const packId = (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.packId) || "pack_starter_core";
+    if (!app.syncCatalogPackFromStudio) return;
+    wx.showLoading({ title: "拉取曲包中..." });
+    app.syncCatalogPackFromStudio(packId, (err, data) => {
+      wx.hideLoading();
+      if (err) {
+        wx.showToast({ title: "曲包同步失败", icon: "none" });
+        return;
+      }
+      this.applyFilters();
+      wx.showToast({ title: `已更新 ${(data && data.song_count) || 0} 首曲目`, icon: "success" });
+    });
+  },
+  },
+
   openImportModal() {
     this.setData({ showImportModal: true });
   },

@@ -111,7 +111,18 @@ data class SongItem(
     val qualityTier: String = "L2",
     val preferNylon: Boolean = false,
     val sourceReference: String = "",
-    val loudnessTrimDb: Float = 0f
+    val loudnessTrimDb: Float = 0f,
+    val sourceType: String = "builtin_pd",
+    val reviewState: String = "VERIFIED",
+    val isPrivateImport: Boolean = false
+)
+
+data class CatalogPackMeta(
+    val packId: String,
+    val title: String,
+    val songCount: Int,
+    val sizeBytes: Int,
+    val sha256: String
 )
 
 data class CatalogBundle(
@@ -177,7 +188,7 @@ object CatalogRepository {
             title = title,
             artist = artist,
             category = "我的导入",
-            license = "本地个人练习导谱",
+            license = "本地个人私有导谱（禁止公开分发）",
             instrument = "guitar",
             tuningId = "guitar_standard",
             arrangedKey = key,
@@ -189,12 +200,15 @@ object CatalogRepository {
             hasBarre = chordsOut.any { it in listOf("F", "Bm", "B", "F#m") },
             chords = chordsOut,
             simplifiedChords = chordsOut.map { if (it == "F") "Fmaj7" else if (it == "Bm") "Bm7" else it },
-            tags = listOf("我的导入", "双行网谱"),
-            summary = "手机本地一键解析入库 · ${key}调 · Capo ${capo}品",
+            tags = listOf("我的导入", "双行网谱", "私有草稿"),
+            summary = "手机本地一键解析入库 · ${key}调 · Capo ${capo}品（支持真琴跟弹与全屏虚拟弹奏）",
             chordPro = chordPro,
             totalMs = (barChords.size * 4 * msPerBeat).toLong(),
             tabMeasures = measures,
-            stems = SongStems(emptyList(), guitarStems, emptyList(), drumStems)
+            stems = SongStems(emptyList(), guitarStems, emptyList(), drumStems),
+            sourceType = "user_text_tab",
+            reviewState = "PRIVATE_DRAFT",
+            isPrivateImport = true
         )
 
         try {
@@ -221,6 +235,9 @@ object CatalogRepository {
                 put("summary", song.summary)
                 put("chordpro", song.chordPro)
                 put("total_ms", song.totalMs)
+                put("source_type", song.sourceType)
+                put("review_state", song.reviewState)
+                put("is_private_import", true)
             }
             val nextArr = JSONArray().apply {
                 put(obj)
@@ -231,6 +248,30 @@ object CatalogRepository {
         }
 
         return song
+    }
+
+    fun deleteUserImportedSong(context: Context, songId: String): Boolean {
+        val file = File(context.filesDir, USER_IMPORTED_FILE)
+        if (!file.exists()) return false
+        return try {
+            val arr = JSONArray(file.readText(Charsets.UTF_8))
+            val nextArr = JSONArray()
+            var removed = false
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optString("id") == songId) {
+                    removed = true
+                } else {
+                    nextArr.put(obj)
+                }
+            }
+            if (removed) {
+                file.writeText(nextArr.toString(), Charsets.UTF_8)
+            }
+            removed
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun loadUserImportedSongs(context: Context): List<SongItem> {
@@ -264,6 +305,82 @@ object CatalogRepository {
             val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val parsed = parseCatalogJson(body)
             File(context.filesDir, SYNC_CACHE_FILE).writeText(body, Charsets.UTF_8)
+            Result.success(parsed)
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 方向 B1 增量曲包 OTA：获取服务端分包元数据列表
+     */
+    fun fetchCatalogPackMeta(baseUrl: String): Result<List<CatalogPackMeta>> {
+        return try {
+            val cleanUrl = baseUrl.trim().trimEnd('/') + "/api/catalog/pack/meta"
+            val conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 4500
+                readTimeout = 4500
+            }
+            val code = conn.responseCode
+            if (code != 200) return Result.failure(IllegalStateException("HTTP $code"))
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val root = JSONObject(body)
+            val arr = root.optJSONArray("packs") ?: JSONArray()
+            val list = (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                CatalogPackMeta(
+                    packId = o.optString("pack_id"),
+                    title = o.optString("title", "曲包"),
+                    songCount = o.optInt("song_count", 0),
+                    sizeBytes = o.optInt("size_bytes", 0),
+                    sha256 = o.optString("sha256", "")
+                )
+            }
+            Result.success(list)
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * 增量下载单个曲包并合入本地缓存（按 song.id 去重保留现有其他分包）
+     */
+    fun syncCatalogPackFromStudio(context: Context, baseUrl: String, packId: String): Result<CatalogBundle> {
+        return try {
+            val cleanUrl = baseUrl.trim().trimEnd('/') + "/api/catalog/pack/$packId"
+            val conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 4500
+                readTimeout = 4500
+            }
+            val code = conn.responseCode
+            if (code != 200) return Result.failure(IllegalStateException("HTTP $code"))
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val packJson = JSONObject(body)
+            val incomingSongsArr = packJson.optJSONArray("songs") ?: JSONArray()
+            val currentBaseJson = run {
+                val cached = File(context.filesDir, SYNC_CACHE_FILE)
+                if (cached.exists()) cached.readText(Charsets.UTF_8)
+                else context.assets.open("catalog.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            }
+            val mergedRoot = JSONObject(currentBaseJson)
+            val existingArr = mergedRoot.optJSONArray("songs") ?: JSONArray()
+            val byId = LinkedHashMap<String, JSONObject>()
+            for (i in 0 until existingArr.length()) {
+                val o = existingArr.getJSONObject(i)
+                byId[o.optString("id")] = o
+            }
+            for (i in 0 until incomingSongsArr.length()) {
+                val o = incomingSongsArr.getJSONObject(i)
+                byId[o.optString("id")] = o
+            }
+            val nextSongsArr = JSONArray()
+            byId.values.forEach { nextSongsArr.put(it) }
+            mergedRoot.put("songs", nextSongsArr)
+            val mergedStr = mergedRoot.toString()
+            val parsed = parseCatalogJson(mergedStr)
+            File(context.filesDir, SYNC_CACHE_FILE).writeText(mergedStr, Charsets.UTF_8)
             Result.success(parsed)
         } catch (e: Throwable) {
             Result.failure(e)
@@ -438,7 +555,11 @@ object CatalogRepository {
                 qualityTier = o.optString("quality_tier", "L2"),
                 preferNylon = o.optBoolean("prefer_nylon", false),
                 sourceReference = o.optString("source_reference", ""),
-                loudnessTrimDb = o.optDouble("loudness_trim_db", 0.0).toFloat().coerceIn(-6f, 6f)
+                loudnessTrimDb = o.optDouble("loudness_trim_db", 0.0).toFloat().coerceIn(-6f, 6f),
+                sourceType = o.optString("source_type", "builtin_pd"),
+                reviewState = o.optString("review_state", "VERIFIED"),
+                isPrivateImport = o.optBoolean("is_private_import", false) ||
+                    o.optString("review_state", "VERIFIED") == "PRIVATE_DRAFT"
             )
         }
 

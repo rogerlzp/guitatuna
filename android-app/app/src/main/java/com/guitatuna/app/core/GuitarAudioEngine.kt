@@ -113,6 +113,14 @@ interface GuitarAudioEngine {
     fun switchEngineBackend(context: Context, preferNative: Boolean): Boolean = false
     fun syncOtaSamplePack(context: Context, studioBaseUrl: String): Result<String> =
         Result.failure(UnsupportedOperationException("OTA 仅原生引擎支持"))
+    fun syncHdSamplePack(
+        context: Context,
+        studioBaseUrl: String,
+        onProgress: (Int) -> Unit = {}
+    ): Result<String> = Result.failure(UnsupportedOperationException("高清音色包仅原生引擎支持"))
+    fun clearOtaSamplePackAndRestoreBundled(context: Context): Result<String> =
+        Result.failure(UnsupportedOperationException("仅原生引擎支持"))
+    fun isHdPackActive(): Boolean = false
 
     fun shutdown()
 }
@@ -227,6 +235,14 @@ class SwitchableGuitarAudioEngine(
     override fun referenceSampleRateHz(): Int = activeImpl.referenceSampleRateHz()
     override fun syncOtaSamplePack(context: Context, studioBaseUrl: String): Result<String> =
         activeImpl.syncOtaSamplePack(context, studioBaseUrl)
+    override fun syncHdSamplePack(
+        context: Context,
+        studioBaseUrl: String,
+        onProgress: (Int) -> Unit
+    ): Result<String> = activeImpl.syncHdSamplePack(context, studioBaseUrl, onProgress)
+    override fun clearOtaSamplePackAndRestoreBundled(context: Context): Result<String> =
+        activeImpl.clearOtaSamplePackAndRestoreBundled(context)
+    override fun isHdPackActive(): Boolean = activeImpl.isHdPackActive()
     override fun shutdown() = activeImpl.shutdown()
 }
 

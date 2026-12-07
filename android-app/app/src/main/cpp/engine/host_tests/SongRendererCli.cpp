@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
         else if (arg == "--out-wav") outWavPath = argv[++i];
         else if (arg == "--metrics-json") metricsJsonPath = argv[++i];
         else if (arg == "--speaker") speakerOpt = (std::atoi(argv[++i]) != 0);
-        else if (arg == "--timbre") timbreMode = std::clamp(std::atoi(argv[++i]), 0, 2);
+        else if (arg == "--timbre") timbreMode = std::clamp(std::atoi(argv[++i]), 0, 4);
         else if (arg == "--mute-mask") muteMask = std::clamp(std::atoi(argv[++i]), 0, 15);
         else if (arg == "--seconds") seconds = std::atof(argv[++i]);
         else if (arg == "--sample-rate") sampleRate = std::clamp(std::atoi(argv[++i]), 16000, 96000);
@@ -96,7 +96,7 @@ int main(int argc, char** argv) {
     }
 
     if (outWavPath.empty() || (!impulseTest && gpl1Path.empty())) {
-        std::fprintf(stderr, "Usage: guitar_song_renderer [--gpl1 <plan.gpl1> | --impulse-test 1] --out-wav <out.wav> [--gbank <gbank>] [--speaker 0|1] [--timbre 0|1|2] [--mute-mask 0..15] [--seconds S] [--bypass-dynamics 0|1] [--master-trim-db DB] [--metrics-json <metrics.json>]\n");
+        std::fprintf(stderr, "Usage: guitar_song_renderer [--gpl1 <plan.gpl1> | --impulse-test 1] --out-wav <out.wav> [--gbank <gbank>] [--speaker 0|1] [--timbre 0..4] [--mute-mask 0..15] [--seconds S] [--bypass-dynamics 0|1] [--master-trim-db DB] [--metrics-json <metrics.json>]\n");
         return 2;
     }
 

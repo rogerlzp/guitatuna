@@ -78,7 +78,8 @@ fun LibraryScreen(
     audioEngine: GuitarAudioEngine,
     learnerState: LearnerState,
     onCatalogSynced: (CatalogBundle) -> Unit,
-    onOpenSongWithConfig: (SongItem, PracticeLaunchConfig) -> Unit
+    onOpenSongWithConfig: (SongItem, PracticeLaunchConfig) -> Unit,
+    onOpenSongInVirtualGuitar: (SongItem) -> Unit = {}
 ) {
     val context = LocalContext.current
     var keyword by remember { mutableStateOf("") }
@@ -482,6 +483,18 @@ fun LibraryScreen(
                                 Text("${song.artist} · ${song.category}", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
                             }
                             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (song.isPrivateImport) {
+                                    Text(
+                                        text = "🔒 私有草稿",
+                                        color = Color(0xFF93C5FD),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(Color(0x283B82F6))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
                                 if (song.qualityTier == "L3") {
                                     Text(
                                         text = "★ L3 逐音精修",
@@ -561,6 +574,35 @@ fun LibraryScreen(
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "🎙️ 真琴跟弹",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF34D399),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0x2210B981))
+                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                            Text(
+                                text = "🎸 全屏虚拟连弹 →",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFDE68A),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0x28F59E0B))
+                                    .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(8.dp))
+                                    .clickable { onOpenSongInVirtualGuitar(song) }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
                         }
 
                         if (adapted.adaptationReason != null) {

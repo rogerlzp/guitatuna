@@ -82,7 +82,15 @@ object LearnerSerializer {
         appendNullableKv(sb, "accountId", p.accountId); sb.append(',')
         appendKv(sb, "reminderEnabled", p.reminderEnabled); sb.append(',')
         appendKv(sb, "reminderHour", p.reminderHour); sb.append(',')
-        appendKv(sb, "onboardingAnswered", p.onboardingAnswered)
+        appendKv(sb, "onboardingAnswered", p.onboardingAnswered); sb.append(',')
+        appendKv(sb, "displayName", p.displayName); sb.append(',')
+        appendKv(sb, "avatarEmoji", p.avatarEmoji); sb.append(',')
+        appendKv(sb, "splashSoundEnabled", p.splashSoundEnabled); sb.append(',')
+        appendKv(sb, "analyticsOptIn", p.analyticsOptIn); sb.append(',')
+        appendKv(sb, "hasCompletedWelcome", p.hasCompletedWelcome); sb.append(',')
+        appendKv(sb, "lastActiveTab", p.lastActiveTab); sb.append(',')
+        appendKv(sb, "sessionCount", p.sessionCount); sb.append(',')
+        appendKv(sb, "preferredTimbreMode", p.preferredTimbreMode)
         sb.append('}')
     }
 
@@ -134,7 +142,8 @@ object LearnerSerializer {
         appendKv(sb, "date", d.date); sb.append(',')
         appendKv(sb, "minutes", d.minutes); sb.append(',')
         appendKv(sb, "sessions", d.sessions); sb.append(',')
-        appendKv(sb, "goalMet", d.goalMet)
+        appendKv(sb, "goalMet", d.goalMet); sb.append(',')
+        appendKv(sb, "virtualGuitarMinutes", d.virtualGuitarMinutes)
         sb.append('}')
     }
 
@@ -177,7 +186,8 @@ object LearnerSerializer {
             appendIssue(sb, iss)
         }
         sb.append("],")
-        appendKv(sb, "userDisputed", a.userDisputed)
+        appendKv(sb, "userDisputed", a.userDisputed); sb.append(',')
+        appendKv(sb, "evidenceSource", a.evidenceSource.name)
         sb.append('}')
     }
 
@@ -272,7 +282,15 @@ object LearnerSerializer {
             accountId = m["accountId"] as? String,
             reminderEnabled = m["reminderEnabled"] as? Boolean ?: false,
             reminderHour = asInt(m["reminderHour"], 20),
-            onboardingAnswered = m["onboardingAnswered"] as? Boolean ?: false
+            onboardingAnswered = m["onboardingAnswered"] as? Boolean ?: false,
+            displayName = (m["displayName"] as? String)?.takeIf { it.isNotBlank() } ?: "琴友",
+            avatarEmoji = (m["avatarEmoji"] as? String)?.takeIf { it.isNotBlank() } ?: "🎸",
+            splashSoundEnabled = m["splashSoundEnabled"] as? Boolean ?: true,
+            analyticsOptIn = m["analyticsOptIn"] as? Boolean ?: true,
+            hasCompletedWelcome = m["hasCompletedWelcome"] as? Boolean ?: false,
+            lastActiveTab = (m["lastActiveTab"] as? String)?.takeIf { it.isNotBlank() } ?: "tuner",
+            sessionCount = asInt(m["sessionCount"], 0).coerceAtLeast(0),
+            preferredTimbreMode = asInt(m["preferredTimbreMode"], 0).coerceIn(0, 4)
         )
     }
 
@@ -330,7 +348,8 @@ object LearnerSerializer {
             date = m["date"] as? String ?: "",
             minutes = asInt(m["minutes"], 0),
             sessions = asInt(m["sessions"], 0),
-            goalMet = m["goalMet"] as? Boolean ?: false
+            goalMet = m["goalMet"] as? Boolean ?: false,
+            virtualGuitarMinutes = asInt(m["virtualGuitarMinutes"], 0)
         )
     }
 
@@ -352,6 +371,8 @@ object LearnerSerializer {
         val mode = PracticeMode.values().firstOrNull { it.name == modeName } ?: PracticeMode.SLOW
         val primary = (m["primaryIssue"] as? Map<*, *>)?.let { parseIssue(it) }
         val issues = (m["issues"] as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.let { im -> parseIssue(im) } } ?: emptyList()
+        val srcName = m["evidenceSource"] as? String ?: EvidenceSource.MICROPHONE.name
+        val src = EvidenceSource.values().firstOrNull { it.name == srcName } ?: EvidenceSource.MICROPHONE
         return PracticeAttempt(
             attemptId = m["attemptId"] as? String ?: "",
             timestampMs = asLong(m["timestampMs"], 0L),
@@ -370,7 +391,8 @@ object LearnerSerializer {
             confidence = asDouble(m["confidence"], 0.0),
             primaryIssue = primary,
             issues = issues,
-            userDisputed = m["userDisputed"] as? Boolean ?: false
+            userDisputed = m["userDisputed"] as? Boolean ?: false,
+            evidenceSource = src
         )
     }
 

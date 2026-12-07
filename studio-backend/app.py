@@ -36,6 +36,7 @@ import ai_transcriber  # noqa: E402
 import audio_stretch  # noqa: E402
 import beat_downbeat_tracker  # noqa: E402
 import build_seed_catalog  # noqa: E402
+import catalog_ota  # noqa: E402
 import gp_parser  # noqa: E402
 import sample_pack_builder  # noqa: E402
 import score_importer  # noqa: E402
@@ -117,6 +118,17 @@ class SongSaveRequest(BaseModel):
     chordpro: str
     alphatex: str = ""
     tab_measures: list = []
+    visibility: str = "private"
+    review_state: str = "PRIVATE_DRAFT"
+    source_type: str = "studio_author"
+
+
+def _stamp_private_provenance(record: dict, source_type: str, confidence_status: str = "HEURISTIC_ESTIMATED") -> dict:
+    return catalog_ota.stamp_private_provenance(record, source_type, confidence_status)
+
+
+def build_catalog_packs(songs: list) -> list[dict]:
+    return catalog_ota.build_catalog_packs(songs)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -207,6 +219,30 @@ def get_full_catalog():
     }
 
 
+@app.get("/api/catalog/pack/meta")
+def get_catalog_pack_meta():
+    """增量曲包 OTA 元数据索引（含包体积与 SHA-256 校验，供端侧按需拉取）"""
+    songs = read_json(CATALOG_DIR / "songs.json", [])
+    return catalog_ota.build_pack_meta_payload(songs)
+
+
+@app.get("/api/catalog/pack/{pack_id}")
+def get_catalog_pack(pack_id: str):
+    """下载单个增量曲包，带 SHA-256 完整性校验码"""
+    songs = read_json(CATALOG_DIR / "songs.json", [])
+    pack = catalog_ota.get_catalog_pack_by_id(songs, pack_id)
+    if pack is None:
+        raise HTTPException(status_code=404, detail=f"未找到曲包: {pack_id}")
+    return pack
+
+
+@app.get("/api/private/songs")
+def get_private_draft_songs():
+    """返回用户/制谱师私有草稿曲谱（与公开公版曲库严格隔离）"""
+    private_songs = catalog_ota.load_private_draft_songs(CATALOG_DIR)
+    return {"ok": True, "count": len(private_songs), "songs": private_songs}
+
+
 @app.post("/api/ai/demo-audio")
 def create_demo_and_transcribe(req: DemoAudioRequest):
     """一键合成真实感木吉他音频，并立即运行 AI 自动扒和弦、BPM 节拍打轴与六线谱生成"""
@@ -220,7 +256,7 @@ def create_demo_and_transcribe(req: DemoAudioRequest):
         beats_per_bar=cfg["beats_per_bar"],
     )
     result["audio_data_url"] = "data:audio/wav;base64," + base64.b64encode(wav_bytes).decode("ascii")
-    return result
+    return _stamp_private_provenance(result, source_type="ai_demo_transcribe", confidence_status="HEURISTIC_ESTIMATED")
 
 
 @app.post("/api/ai/transcribe")
@@ -244,7 +280,7 @@ async def upload_and_transcribe(
             lyrics_text=lyrics,
             beats_per_bar=beats_per_bar,
         )
-        return result
+        return _stamp_private_provenance(result, source_type="ai_audio_transcribe", confidence_status="HEURISTIC_ESTIMATED")
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"AI 音频解析失败: {exc}") from exc
 
@@ -254,7 +290,8 @@ def import_web_text_tab(req: TextTabImportRequest):
     """将网上复制的『上行和弦+下行歌词』纯文本谱或 ChordPro 一键解析为结构化谱面"""
     if not req.raw_text.strip():
         raise HTTPException(status_code=400, detail="粘贴内容不能为空")
-    return score_importer.parse_web_text_tab(req.raw_text, req.title, req.artist)
+    parsed = score_importer.parse_web_text_tab(req.raw_text, req.title, req.artist)
+    return _stamp_private_provenance(parsed, source_type="user_text_tab", confidence_status="USER_IMPORTED_UNVERIFIED")
 
 
 @app.post("/api/import/musicxml")
@@ -264,7 +301,8 @@ async def import_musicxml_file(score_file: UploadFile = File(...)):
     if not raw:
         raise HTTPException(status_code=400, detail="上传乐谱为空")
     try:
-        return score_importer.parse_musicxml_bytes(raw, score_file.filename or "score.xml")
+        parsed = score_importer.parse_musicxml_bytes(raw, score_file.filename or "score.xml")
+        return _stamp_private_provenance(parsed, source_type="user_musicxml", confidence_status="PARSED_SCORE_UNVERIFIED")
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"MusicXML 解析失败: {exc}") from exc
 
@@ -276,7 +314,8 @@ async def import_guitar_pro_file(gp_file: UploadFile = File(...)):
     if not raw:
         raise HTTPException(status_code=400, detail="上传 GP 文件为空")
     try:
-        return gp_parser.parse_gp_bytes(raw, gp_file.filename or "score.gp5")
+        parsed = gp_parser.parse_gp_bytes(raw, gp_file.filename or "score.gp5")
+        return _stamp_private_provenance(parsed, source_type="user_guitar_pro", confidence_status="PARSED_SCORE_UNVERIFIED")
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"GP 二进制解析失败: {exc}") from exc
 
@@ -337,6 +376,7 @@ def save_or_update_song(payload: SongSaveRequest):
         tab_measures, payload.bpm, payload.beats_per_bar, tuning_midis
     )
 
+    is_public_verified = payload.visibility == "public" and payload.review_state == "VERIFIED"
     song_record = {
         "id": song_id,
         "title": payload.title,
@@ -360,8 +400,14 @@ def save_or_update_song(payload: SongSaveRequest):
         "chordpro": payload.chordpro,
         "alphatex": payload.alphatex,
         "tab_measures": tab_measures,
+        "source_type": payload.source_type,
+        "review_state": payload.review_state if is_public_verified else "PRIVATE_DRAFT",
+        "is_public_catalog": is_public_verified,
         **derived,
     }
+
+    if not is_public_verified:
+        return catalog_ota.save_private_draft_song(CATALOG_DIR, song_record)
 
     replaced = False
     for idx, existing in enumerate(songs):
@@ -378,6 +424,7 @@ def save_or_update_song(payload: SongSaveRequest):
 
     return {
         "ok": True,
+        "scope": "public_catalog",
         "song": song_record,
         "miniprogram_bundle_version": bundle_ver,
         "total_songs": len(songs),
@@ -443,6 +490,78 @@ def download_sample_pack():
         path=str(gbank_path),
         media_type="application/octet-stream",
         filename="guitar_v1.gbank",
+    )
+
+
+def _hd_pack_paths():
+    packs_dir = ROOT_DIR / "studio-backend" / "generated_packs"
+    return packs_dir / "guitar_hd_v2.gbank", packs_dir / "MANIFEST_HD.json"
+
+
+@app.get("/api/audio/sample-pack/catalog")
+def get_sample_pack_catalog():
+    """列出基础轻量音色包与可选高清扩展包目录"""
+    lite_meta = get_sample_pack_meta()
+    hd_gbank, hd_manifest_path = _hd_pack_paths()
+    hd_entry = None
+    if hd_gbank.exists():
+        hd_blob = hd_gbank.read_bytes()
+        hd_man = json.loads(hd_manifest_path.read_text(encoding="utf-8")) if hd_manifest_path.exists() else {}
+        hd_entry = {
+            "pack_id": "hd_v2",
+            "pack_name": hd_man.get("pack_name", "guitar_hd_v2.gbank"),
+            "pack_version": hd_man.get("pack_version", "2.0.0-hd"),
+            "codec": hd_man.get("codec", "IMA_ADPCM_4BIT"),
+            "entry_count": hd_man.get("entry_count", 0),
+            "size_bytes": len(hd_blob),
+            "size_mb": round(len(hd_blob) / (1024 * 1024), 2),
+            "sha256": hashlib.sha256(hd_blob).hexdigest(),
+            "download_url": "/api/audio/sample-pack/hd/download",
+            "available": True,
+        }
+    return {
+        "ok": True,
+        "packs": [
+            {**lite_meta, "pack_id": "lite_v1", "available": True},
+            hd_entry or {"pack_id": "hd_v2", "available": False},
+        ],
+    }
+
+
+@app.get("/api/audio/sample-pack/hd/meta")
+def get_hd_sample_pack_meta():
+    """可选高清音色扩展包元数据与 SHA-256 校验接口"""
+    hd_gbank, hd_manifest_path = _hd_pack_paths()
+    if not hd_gbank.exists():
+        raise HTTPException(status_code=404, detail="guitar_hd_v2.gbank 尚未构建，请运行 data/scripts/build_hd_gbank_v2.py")
+    blob = hd_gbank.read_bytes()
+    man = json.loads(hd_manifest_path.read_text(encoding="utf-8")) if hd_manifest_path.exists() else {}
+    return {
+        "ok": True,
+        "pack_id": "hd_v2",
+        "pack_name": man.get("pack_name", "guitar_hd_v2.gbank"),
+        "pack_version": man.get("pack_version", "2.0.0-hd"),
+        "codec": man.get("codec", "IMA_ADPCM_4BIT"),
+        "entry_count": man.get("entry_count", 0),
+        "size_bytes": len(blob),
+        "size_mb": round(len(blob) / (1024 * 1024), 2),
+        "sha256": hashlib.sha256(blob).hexdigest(),
+        "download_url": "/api/audio/sample-pack/hd/download",
+    }
+
+
+@app.get("/api/audio/sample-pack/hd/download")
+def download_hd_sample_pack():
+    """Android 端侧可选高清 `.gbank` 扩展包按需下载接口"""
+    hd_gbank, _ = _hd_pack_paths()
+    if not hd_gbank.exists():
+        raise HTTPException(status_code=404, detail="guitar_hd_v2.gbank 尚未构建")
+    sha = hashlib.sha256(hd_gbank.read_bytes()).hexdigest()
+    return FileResponse(
+        path=str(hd_gbank),
+        media_type="application/octet-stream",
+        filename="guitar_hd_v2.gbank",
+        headers={"X-Pack-Sha256": sha},
     )
 
 

@@ -34,7 +34,8 @@ enum class ArticulationId : uint8_t {
     VIBRATO = 5,
     HAMMER_PULL = 6,
     HARMONIC = 7,
-    PALM_MUTE = 8
+    PALM_MUTE = 8,
+    FRET_NOISE = 9
 };
 
 enum class DrumPieceId : uint8_t {
@@ -57,13 +58,17 @@ enum InstrumentId : uint8_t {
     INSTR_NYLON_GUITAR = 0,
     INSTR_FINGER_BASS = 1,
     INSTR_PERCUSSION = 2,
-    INSTR_STEEL_GUITAR = 3
+    INSTR_STEEL_GUITAR = 3,
+    INSTR_ELECTRIC_CLEAN = 4,
+    INSTR_ELECTRIC_DRIVE = 5
 };
 
 enum GuitarTimbreMode : uint8_t {
     TIMBRE_AUTO = 0,
     TIMBRE_NYLON = 1,
-    TIMBRE_STEEL = 2
+    TIMBRE_STEEL = 2,
+    TIMBRE_ELECTRIC_CLEAN = 3,
+    TIMBRE_ELECTRIC_DRIVE = 4
 };
 
 constexpr uint8_t EVENT_FLAG_PREFER_NYLON = 1u << 0;

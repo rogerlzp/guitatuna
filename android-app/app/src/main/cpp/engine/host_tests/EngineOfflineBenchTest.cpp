@@ -407,7 +407,8 @@ void testRealBundledGbankAssetIfPresent(const std::string& gbankPath) {
     std::fseek(f, 0, SEEK_END);
     const long sz = std::ftell(f);
     std::fseek(f, 0, SEEK_SET);
-    assert(sz > 32 && sz < 2900000);
+    const bool isHdPack = (gbankPath.find("_hd_") != std::string::npos || gbankPath.find("hd_v") != std::string::npos);
+    assert(sz > 32 && sz < (isHdPack ? 28000000L : 2900000L));
     std::vector<uint8_t> bytes(static_cast<size_t>(sz));
     const size_t readN = std::fread(bytes.data(), 1, bytes.size(), f);
     std::fclose(f);
@@ -573,6 +574,45 @@ void testTruePeakLimiterAndMasterTrim() {
                 osPeak, osPeakDb);
 }
 
+void testElectricDualCabIrConvolution() {
+    for (uint8_t mode : {static_cast<uint8_t>(TIMBRE_ELECTRIC_CLEAN), static_cast<uint8_t>(TIMBRE_ELECTRIC_DRIVE)}) {
+        AudioEngineCore eng;
+        eng.prepare(48000);
+        eng.setSpeakerOptimization(false);
+        eng.setGuitarTimbreMode(mode);
+
+        std::vector<EventRecord> evs(4);
+        const uint8_t chord[4] = {45, 52, 57, 61};
+        for (int i = 0; i < 4; ++i) {
+            evs[i].tick = i * 40;
+            evs[i].durationTicks = 960;
+            evs[i].stem = static_cast<uint8_t>(StemId::GUITAR);
+            evs[i].stringChannel = static_cast<uint8_t>(5 - i);
+            evs[i].midiNote = chord[i];
+            evs[i].velocity = 105;
+        }
+        const auto gpl = buildGpl1Plan(120, 4, 2, evs);
+        assert(eng.loadPlaybackPlanGpl1(gpl.data(), gpl.size(), 1, 2, 1.0, 0, 0));
+
+        const int32_t frames = 48000;
+        std::vector<float> out(frames * 2, 0.0f);
+        resetRealtimeAllocCount();
+        for (int32_t off = 0; off < frames; off += 256) {
+            eng.renderInterleavedStereo(out.data() + off * 2, std::min(256, frames - off));
+        }
+        assert(getRealtimeAllocCount() == 0);
+
+        float peak = 0.0f;
+        for (float s : out) {
+            assert(std::isfinite(s));
+            peak = std::max(peak, std::abs(s));
+        }
+        assert(peak > 0.04f && peak <= 0.8913f);
+        std::printf("[PASS] Electric Dual-Cab IR Convolver mode=%u (peak=%.4f <= -1.0 dBTP, allocs=0)\n",
+                    static_cast<unsigned>(mode), peak);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -591,6 +631,7 @@ int main(int argc, char** argv) {
     testThirtySecondZeroAllocPolyphonicAndExport(outWavPath);
     testRealBundledGbankAssetIfPresent(gbankPath);
     testTruePeakLimiterAndMasterTrim();
+    testElectricDualCabIrConvolution();
     std::printf("ALL GUITAR ENGINE HOST BENCH TESTS PASSED\n");
     return 0;
 }

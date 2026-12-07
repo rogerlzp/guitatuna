@@ -12,6 +12,7 @@ struct BiquadFilter {
 
     void reset() noexcept { z1 = 0.0f; z2 = 0.0f; }
     void setPeakingEq(double freqHz, double q, double gainDb, double sampleRate) noexcept;
+    void setLowPass(double freqHz, double q, double sampleRate) noexcept;
     void setHighPass(double freqHz, double q, double sampleRate) noexcept;
     void setKWeightStage1(double sampleRate) noexcept;
     void setKWeightStage2(double sampleRate) noexcept;
@@ -24,12 +25,19 @@ struct BiquadFilter {
     }
 };
 
+enum class GuitarCabMode : uint8_t {
+    ACOUSTIC_BODY = 0,
+    ELECTRIC_CLEAN_2X12 = 1,
+    ELECTRIC_DRIVE_4X12 = 2
+};
+
 /**
- * Multi-bus mastering and guitar body bus processor.
- * - Guitar Bus: 95Hz HPF (clears room for bass/kick) + 1024-pt zero-alloc partitioned FFT
- *               Dreadnought Short Body IR Convolver (stereo XY early wood resonance) + 8-modal EQ.
+ * Multi-bus mastering and guitar body/cabinet bus processor.
+ * - Acoustic Guitar Bus: 108Hz HPF + zero-latency stereo wood chamber + 8-modal EQ + stereo imager.
+ * - Electric Guitar Bus: preamp + optional asymmetric tube drive + zero-alloc 1024-pt partitioned FFT
+ *                        2x12 Clean / 4x12 Drive Cabinet IR Convolver + speaker cone LPF.
  * - Master Bus: Mobile Speaker psychoacoustic bass exciter (optional), 4-ch Hadamard FDN Reverb,
- *               2.5:1 glue compressor, C1 smooth soft-knee limiter.
+ *               2.5:1 glue compressor, 4x polyphase lookahead true-peak limiter.
  */
 class MixingBus {
 public:
@@ -51,6 +59,12 @@ public:
     bool isSpeakerOptimizationEnabled() const noexcept { return speakerOptEnabled_; }
     void setRealGuitarSamplesActive(bool active) noexcept { realGuitarSamplesActive_ = active; }
     bool isRealGuitarSamplesActive() const noexcept { return realGuitarSamplesActive_; }
+    void setGuitarCabMode(uint8_t mode) noexcept {
+        cabMode_ = (mode <= static_cast<uint8_t>(GuitarCabMode::ELECTRIC_DRIVE_4X12))
+            ? static_cast<GuitarCabMode>(mode)
+            : GuitarCabMode::ACOUSTIC_BODY;
+    }
+    uint8_t getGuitarCabMode() const noexcept { return static_cast<uint8_t>(cabMode_); }
     void setDynamicsBypassForTest(bool bypass) noexcept { dynamicsBypassForTest_ = bypass; }
     bool isDynamicsBypassedForTest() const noexcept { return dynamicsBypassForTest_; }
     void setMasterTrimDb(float db, bool immediate = false) noexcept;
@@ -81,13 +95,24 @@ private:
         int32_t frameCount
     ) noexcept;
     void prepareBodyIrFft(double sampleRate) noexcept;
-    void processFftPartitionZeroAlloc() noexcept;
+    void prepareElectricCabIrsFft(double sampleRate) noexcept;
+    void processFftPartitionZeroAlloc(
+        const std::array<float, kFftSize>& ir0LRe,
+        const std::array<float, kFftSize>& ir0LIm,
+        const std::array<float, kFftSize>& ir1LRe,
+        const std::array<float, kFftSize>& ir1LIm,
+        const std::array<float, kFftSize>& ir0RRe,
+        const std::array<float, kFftSize>& ir0RIm,
+        const std::array<float, kFftSize>& ir1RRe,
+        const std::array<float, kFftSize>& ir1RIm
+    ) noexcept;
 
     bool prepared_{false};
     int32_t sampleRate_{kDefaultSampleRate};
     bool speakerOptEnabled_{true};
     bool realGuitarSamplesActive_{false};
     bool dynamicsBypassForTest_{false};
+    GuitarCabMode cabMode_{GuitarCabMode::ACOUSTIC_BODY};
 
     // Guitar stereo body bus filters (8 modal + 105Hz HPF + studio EQ strip + mono-compatible stereo imager)
     BiquadFilter gtrHpfL_, gtrHpfR_;
@@ -132,12 +157,28 @@ private:
     int32_t chamberPos_{0};
     BiquadFilter chamberLpL_, chamberLpR_;
 
-    // Pre-allocated partitioned FFT Body IR Convolver (kept for offline parity / zero runtime heap allocations)
+    // Pre-allocated partitioned FFT Body / Electric Dual-Cab IR Convolver (strictly zero heap allocations)
     // Partitions: P=2 (512 * 2 = 1024 taps)
     std::array<float, kFftSize> irSpecLRe0_{}, irSpecLIm0_{};
     std::array<float, kFftSize> irSpecLRe1_{}, irSpecLIm1_{};
     std::array<float, kFftSize> irSpecRRe0_{}, irSpecRIm0_{};
     std::array<float, kFftSize> irSpecRIm1_{}, irSpecRRe1_{};
+
+    std::array<float, kFftSize> cabCleanIrSpecLRe0_{}, cabCleanIrSpecLIm0_{};
+    std::array<float, kFftSize> cabCleanIrSpecLRe1_{}, cabCleanIrSpecLIm1_{};
+    std::array<float, kFftSize> cabCleanIrSpecRRe0_{}, cabCleanIrSpecRIm0_{};
+    std::array<float, kFftSize> cabCleanIrSpecRRe1_{}, cabCleanIrSpecRIm1_{};
+
+    std::array<float, kFftSize> cabDriveIrSpecLRe0_{}, cabDriveIrSpecLIm0_{};
+    std::array<float, kFftSize> cabDriveIrSpecLRe1_{}, cabDriveIrSpecLIm1_{};
+    std::array<float, kFftSize> cabDriveIrSpecRRe0_{}, cabDriveIrSpecRIm0_{};
+    std::array<float, kFftSize> cabDriveIrSpecRRe1_{}, cabDriveIrSpecRIm1_{};
+
+    BiquadFilter cabHpfL_, cabHpfR_;
+    BiquadFilter cabMidPushL_, cabMidPushR_;
+    BiquadFilter cabDcL_, cabDcR_;
+    BiquadFilter cabCleanLpL_, cabCleanLpR_;
+    BiquadFilter cabDriveLpL_, cabDriveLpR_;
 
     std::array<float, kPartLen> convInL_{}, convInR_{};
     std::array<float, kPartLen> convOutQueueL_{}, convOutQueueR_{};

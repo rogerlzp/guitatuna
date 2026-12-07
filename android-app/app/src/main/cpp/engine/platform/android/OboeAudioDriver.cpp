@@ -161,7 +161,7 @@ void OboeAudioDriver::controlLoop() {
         bool doReconnect = false;
         {
             std::unique_lock<std::mutex> lk(controlMutex_);
-            controlCv_.wait(lk, [&]() {
+            controlCv_.wait_for(lk, std::chrono::milliseconds(80), [&]() {
                 return workerExit_ ||
                        pendingBufferTune_.load(std::memory_order_acquire) ||
                        reconnectRequested_.load(std::memory_order_acquire);
@@ -292,7 +292,7 @@ oboe::DataCallbackResult OboeAudioDriver::onAudioReady(
     int64_t prevMax = cbMaxUs_.load(std::memory_order_relaxed);
     while (elapsedUs > prevMax && !cbMaxUs_.compare_exchange_weak(prevMax, elapsedUs, std::memory_order_relaxed)) {}
 
-    // Strictly lock-free inside RT callback: only record xrun delta & notify control thread
+    // Strictly lock-free inside RT callback: only record xrun delta & flag (no futex/notify_one syscalls)
     if (audioStream) {
         const auto xruns = audioStream->getXRunCount();
         if (xruns && xruns.value() > lastXRunCount_) {
@@ -300,7 +300,6 @@ oboe::DataCallbackResult OboeAudioDriver::onAudioReady(
             lastXRunCount_ = xruns.value();
             core_.addXruns(delta);
             pendingBufferTune_.store(true, std::memory_order_release);
-            controlCv_.notify_one();
         }
     }
     return oboe::DataCallbackResult::Continue;
@@ -309,6 +308,7 @@ oboe::DataCallbackResult OboeAudioDriver::onAudioReady(
 void OboeAudioDriver::onErrorAfterClose(oboe::AudioStream* /*audioStream*/, oboe::Result error) {
     if (closing_.load(std::memory_order_acquire)) return;
     if (error == oboe::Result::ErrorDisconnected) {
+        std::lock_guard<std::mutex> lk(controlMutex_);
         reconnectRequested_.store(true, std::memory_order_release);
         controlCv_.notify_one();
     }

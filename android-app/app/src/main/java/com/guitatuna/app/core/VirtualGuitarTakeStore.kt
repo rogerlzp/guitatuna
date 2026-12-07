@@ -1,6 +1,9 @@
 package com.guitatuna.app.core
 
 import android.content.Context
+import android.content.Intent
+import android.widget.Toast
+import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -242,5 +245,23 @@ object VirtualGuitarTakeStore {
         val pcm = renderTakeToPcm16(take, sampleRate)
         outFile.writeBytes(encodePcm16ToWavBytes(pcm, sampleRate))
         return outFile
+    }
+
+    fun shareTakeWav(context: Context, take: VirtualGuitarTake, sampleRate: Int = 22050) {
+        try {
+            val wavFile = exportTakeToWavFile(context, take, sampleRate)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", wavFile)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "audio/wav"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "袋鼠调音录音：${take.name}")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(sendIntent, "分享吉他录音 (.wav)")
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(chooser)
+        } catch (t: Throwable) {
+            Toast.makeText(context, "分享失败: ${t.message ?: "请先保存录音"}", Toast.LENGTH_SHORT).show()
+        }
     }
 }

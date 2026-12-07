@@ -1,6 +1,7 @@
 package com.guitatuna.app.core
 
 import com.guitatuna.app.data.SongItem
+import com.guitatuna.app.learner.EvidenceSource
 import com.guitatuna.app.learner.ScoredChordEvent
 import com.guitatuna.app.learner.SongSection
 
@@ -42,18 +43,23 @@ class OnlineScoreFollower(
     private var stepEnteredAtMs: Long = startTimeMs
     private val collectedEvents = ArrayList<ScoredChordEvent>()
 
+    @Synchronized
     fun currentStep(): ScoreStep? = steps.getOrNull(currentStepIndex)
 
+    @Synchronized
     fun nextStep(): ScoreStep? = steps.getOrNull(currentStepIndex + 1)
 
+    @Synchronized
     fun progressRatio(): Float {
         if (steps.isEmpty()) return 1f
         if (isCompleted) return 1f
         return (currentStepIndex.toFloat() / steps.size.toFloat()).coerceIn(0f, 1f)
     }
 
+    @Synchronized
     fun events(): List<ScoredChordEvent> = collectedEvents.toList()
 
+    @Synchronized
     fun reset(nowMs: Long = System.currentTimeMillis()) {
         currentStepIndex = 0
         isCompleted = steps.isEmpty()
@@ -61,6 +67,7 @@ class OnlineScoreFollower(
         collectedEvents.clear()
     }
 
+    @Synchronized
     fun onVerifiedChord(
         result: ChordDetectorEngine.VerifiedChordResult,
         nowMs: Long = System.currentTimeMillis(),
@@ -141,6 +148,7 @@ class OnlineScoreFollower(
     /**
      * 用于演示/自测或无法开启麦克风时手动确认当前步骤推进
      */
+    @Synchronized
     fun confirmCurrentStep(
         nowMs: Long = System.currentTimeMillis(),
         simulatedLatencyMs: Int? = null
@@ -157,7 +165,8 @@ class OnlineScoreFollower(
             detectedChord = cur.expectedChord,
             confidence = 0.88,
             rawOffsetMs = 0,
-            changeLatencyMs = lat
+            changeLatencyMs = lat,
+            evidenceSource = EvidenceSource.SIMULATED
         )
         collectedEvents.add(ev)
         currentStepIndex += 1

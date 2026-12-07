@@ -79,6 +79,19 @@ void BiquadFilter::setPeakingEq(double freqHz, double q, double gainDb, double s
     a2 = static_cast<float>((1.0 - alpha / a) / a0);
 }
 
+void BiquadFilter::setLowPass(double freqHz, double q, double sampleRate) noexcept {
+    if (freqHz >= sampleRate * 0.45) return;
+    const double w0 = 2.0 * kPi * freqHz / sampleRate;
+    const double alpha = std::sin(w0) / (2.0 * q);
+    const double cosw = std::cos(w0);
+    const double a0 = 1.0 + alpha;
+    b0 = static_cast<float>((1.0 - cosw) * 0.5 / a0);
+    b1 = static_cast<float>((1.0 - cosw) / a0);
+    b2 = b0;
+    a1 = static_cast<float>((-2.0 * cosw) / a0);
+    a2 = static_cast<float>((1.0 - alpha) / a0);
+}
+
 void BiquadFilter::setHighPass(double freqHz, double q, double sampleRate) noexcept {
     if (freqHz >= sampleRate * 0.45) return;
     const double w0 = 2.0 * kPi * freqHz / sampleRate;
@@ -196,6 +209,103 @@ void MixingBus::prepareBodyIrFft(double sampleRate) noexcept {
     computePartition(irR.data() + kPartLen, irSpecRRe1_, irSpecRIm1_);
 }
 
+void MixingBus::prepareElectricCabIrsFft(double sampleRate) noexcept {
+    struct CabTapMode { double freq; double decay; double amp; };
+    // American 2x12 open-back clean sparkle cab
+    static constexpr CabTapMode kCleanModes[7] = {
+        {126.0, 34.0, 0.22},
+        {240.0, 44.0, 0.14},
+        {430.0, 62.0, -0.07},
+        {960.0, 74.0, 0.16},
+        {2150.0, 108.0, 0.21},
+        {3550.0, 145.0, 0.16},
+        {5100.0, 195.0, 0.08}
+    };
+    // British 4x12 closed-back warm rock drive cab
+    static constexpr CabTapMode kDriveModes[7] = {
+        {106.0, 32.0, 0.25},
+        {195.0, 42.0, 0.18},
+        {740.0, 68.0, 0.21},
+        {1480.0, 86.0, 0.17},
+        {1960.0, 102.0, 0.23},
+        {2980.0, 132.0, 0.18},
+        {4150.0, 175.0, 0.08}
+    };
+
+    auto buildCabSet = [&](
+        const CabTapMode (&modes)[7],
+        double earlyTapMs,
+        std::array<float, kFftSize>& outLRe0,
+        std::array<float, kFftSize>& outLIm0,
+        std::array<float, kFftSize>& outLRe1,
+        std::array<float, kFftSize>& outLIm1,
+        std::array<float, kFftSize>& outRRe0,
+        std::array<float, kFftSize>& outRIm0,
+        std::array<float, kFftSize>& outRRe1,
+        std::array<float, kFftSize>& outRIm1
+    ) {
+        const int32_t onsetSamples = std::max<int32_t>(16, static_cast<int32_t>(sampleRate * 0.0006));
+        std::array<float, kIrLen> irL{};
+        std::array<float, kIrLen> irR{};
+        const int32_t tapSample = std::clamp<int32_t>(
+            static_cast<int32_t>(sampleRate * earlyTapMs), 8, kIrLen - 32
+        );
+        for (int32_t i = 0; i < kIrLen; ++i) {
+            const double t = static_cast<double>(i) / sampleRate;
+            const double fadeIn = (i < onsetSamples)
+                ? 0.5 * (1.0 - std::cos(kPi * i / onsetSamples)) : 1.0;
+            const double fadeOut = (i >= kIrLen - 160)
+                ? 0.5 * (1.0 + std::cos(kPi * (i - (kIrLen - 160)) / 160.0)) : 1.0;
+            const double win = fadeIn * fadeOut;
+            double sumL = (i == 0) ? 0.24 : 0.0;
+            double sumR = (i == 0) ? 0.22 : 0.0;
+            for (size_t m = 0; m < 7; ++m) {
+                const double env = std::exp(-t * modes[m].decay);
+                const double phL = 2.0 * kPi * modes[m].freq * t + 0.22 * static_cast<double>(m);
+                const double phR = phL + 0.31 * static_cast<double>(m + 1);
+                sumL += modes[m].amp * env * std::cos(phL) * 0.14;
+                sumR += modes[m].amp * env * std::cos(phR) * 0.14;
+            }
+            if (i >= tapSample && i < tapSample + 5) {
+                sumL += 0.035;
+                sumR -= 0.030;
+            }
+            irL[i] = static_cast<float>(sumL * win);
+            irR[i] = static_cast<float>(sumR * win);
+        }
+        auto normalizeIr = [](std::array<float, kIrLen>& ir) {
+            double e = 0.0;
+            for (float v : ir) e += static_cast<double>(v) * static_cast<double>(v);
+            const double s = e > 1e-9 ? (1.0 / std::sqrt(e)) : 1.0;
+            for (float& v : ir) v = static_cast<float>(v * s);
+        };
+        normalizeIr(irL);
+        normalizeIr(irR);
+
+        auto computePartition = [&](const float* halfIr, std::array<float, kFftSize>& outRe, std::array<float, kFftSize>& outIm) {
+            std::fill(outRe.begin(), outRe.end(), 0.0f);
+            std::fill(outIm.begin(), outIm.end(), 0.0f);
+            for (int32_t i = 0; i < kPartLen; ++i) outRe[i] = halfIr[i];
+            fft1024(outRe.data(), outIm.data(), false);
+        };
+        computePartition(irL.data(), outLRe0, outLIm0);
+        computePartition(irL.data() + kPartLen, outLRe1, outLIm1);
+        computePartition(irR.data(), outRRe0, outRIm0);
+        computePartition(irR.data() + kPartLen, outRRe1, outRIm1);
+    };
+
+    buildCabSet(
+        kCleanModes, 0.0022,
+        cabCleanIrSpecLRe0_, cabCleanIrSpecLIm0_, cabCleanIrSpecLRe1_, cabCleanIrSpecLIm1_,
+        cabCleanIrSpecRRe0_, cabCleanIrSpecRIm0_, cabCleanIrSpecRRe1_, cabCleanIrSpecRIm1_
+    );
+    buildCabSet(
+        kDriveModes, 0.0017,
+        cabDriveIrSpecLRe0_, cabDriveIrSpecLIm0_, cabDriveIrSpecLRe1_, cabDriveIrSpecLIm1_,
+        cabDriveIrSpecRRe0_, cabDriveIrSpecRIm0_, cabDriveIrSpecRRe1_, cabDriveIrSpecRIm1_
+    );
+}
+
 void MixingBus::prepare(int32_t sampleRate) {
     sampleRate_ = sampleRate > 0 ? sampleRate : kDefaultSampleRate;
     const double sr = static_cast<double>(sampleRate_);
@@ -268,6 +378,18 @@ void MixingBus::prepare(int32_t sampleRate) {
     kOut2R_.setKWeightStage2(sr);
 
     prepareBodyIrFft(sr);
+    prepareElectricCabIrsFft(sr);
+
+    cabHpfL_.setHighPass(82.0, 0.707, sr);
+    cabHpfR_.setHighPass(82.0, 0.707, sr);
+    cabMidPushL_.setPeakingEq(860.0, 0.9, 4.2, sr);
+    cabMidPushR_.setPeakingEq(860.0, 0.9, 4.2, sr);
+    cabDcL_.setHighPass(28.0, 0.707, sr);
+    cabDcR_.setHighPass(28.0, 0.707, sr);
+    cabCleanLpL_.setLowPass(5800.0, 0.75, sr);
+    cabCleanLpR_.setLowPass(5800.0, 0.75, sr);
+    cabDriveLpL_.setLowPass(4650.0, 0.80, sr);
+    cabDriveLpR_.setLowPass(4650.0, 0.80, sr);
 
     bassLpCoeff_ = static_cast<float>(1.0 - std::exp(-2.0 * kPi * 170.0 / sr));
     excHpCoeff_ = static_cast<float>(1.0 / (1.0 + 2.0 * kPi * 200.0 / sr));
@@ -381,6 +503,17 @@ void MixingBus::resetState() noexcept {
     std::fill(prevInSpecRIm_.begin(), prevInSpecRIm_.end(), 0.0f);
     convPos_ = 0;
 
+    cabHpfL_.reset();
+    cabHpfR_.reset();
+    cabMidPushL_.reset();
+    cabMidPushR_.reset();
+    cabDcL_.reset();
+    cabDcR_.reset();
+    cabCleanLpL_.reset();
+    cabCleanLpR_.reset();
+    cabDriveLpL_.reset();
+    cabDriveLpR_.reset();
+
     lp1State_ = lp2State_ = excHpState_ = excHpPrevIn_ = excLpState_ = 0.0f;
     spkHpStateL_ = spkHpPrevL_ = spkHpStateR_ = spkHpPrevR_ = 0.0f;
     for (size_t c = 0; c < 4; ++c) {
@@ -444,7 +577,16 @@ float MixingBus::smoothMasterLimit(float x) noexcept {
     return (x >= 0.0f) ? compressed : -compressed;
 }
 
-void MixingBus::processFftPartitionZeroAlloc() noexcept {
+void MixingBus::processFftPartitionZeroAlloc(
+    const std::array<float, kFftSize>& ir0LRe,
+    const std::array<float, kFftSize>& ir0LIm,
+    const std::array<float, kFftSize>& ir1LRe,
+    const std::array<float, kFftSize>& ir1LIm,
+    const std::array<float, kFftSize>& ir0RRe,
+    const std::array<float, kFftSize>& ir0RIm,
+    const std::array<float, kFftSize>& ir1RRe,
+    const std::array<float, kFftSize>& ir1RIm
+) noexcept {
     auto convolveChannel = [&](
         const std::array<float, kPartLen>& inBuf,
         std::array<float, kFftSize>& prevRe,
@@ -485,15 +627,66 @@ void MixingBus::processFftPartitionZeroAlloc() noexcept {
     };
 
     convolveChannel(convInL_, prevInSpecLRe_, prevInSpecLIm_,
-                    irSpecLRe0_, irSpecLIm0_, irSpecLRe1_, irSpecLIm1_,
+                    ir0LRe, ir0LIm, ir1LRe, ir1LIm,
                     convOutQueueL_, convOverlapL_);
     convolveChannel(convInR_, prevInSpecRRe_, prevInSpecRIm_,
-                    irSpecRRe0_, irSpecRIm0_, irSpecRRe1_, irSpecRIm1_,
+                    ir0RRe, ir0RIm, ir1RRe, ir1RIm,
                     convOutQueueR_, convOverlapR_);
 }
 
 void MixingBus::processGuitarBus(float* gtrL, float* gtrR, int32_t frameCount, bool applyHpf) noexcept {
     if (frameCount <= 0) return;
+
+    if (cabMode_ != GuitarCabMode::ACOUSTIC_BODY) {
+        const bool isDrive = (cabMode_ == GuitarCabMode::ELECTRIC_DRIVE_4X12);
+        const float driveBiasOff = std::tanh(0.14f * 3.4f);
+        for (int32_t i = 0; i < frameCount; ++i) {
+            float inL = applyHpf ? cabHpfL_.process(gtrL[i]) : gtrL[i];
+            float inR = applyHpf ? cabHpfR_.process(gtrR[i]) : gtrR[i];
+            if (isDrive) {
+                inL = cabMidPushL_.process(inL);
+                inR = cabMidPushR_.process(inR);
+                inL = (std::tanh((inL * 1.45f + 0.14f) * 3.4f) - driveBiasOff) * 0.48f;
+                inR = (std::tanh((inR * 1.45f + 0.14f) * 3.4f) - driveBiasOff) * 0.48f;
+                inL = cabDcL_.process(inL);
+                inR = cabDcR_.process(inR);
+            } else {
+                inL = std::tanh(inL * 1.15f) * 0.92f;
+                inR = std::tanh(inR * 1.15f) * 0.92f;
+            }
+
+            convInL_[convPos_] = inL;
+            convInR_[convPos_] = inR;
+            const float cabOutL = convOutQueueL_[convPos_];
+            const float cabOutR = convOutQueueR_[convPos_];
+            ++convPos_;
+            if (convPos_ >= kPartLen) {
+                if (isDrive) {
+                    processFftPartitionZeroAlloc(
+                        cabDriveIrSpecLRe0_, cabDriveIrSpecLIm0_, cabDriveIrSpecLRe1_, cabDriveIrSpecLIm1_,
+                        cabDriveIrSpecRRe0_, cabDriveIrSpecRIm0_, cabDriveIrSpecRRe1_, cabDriveIrSpecRIm1_
+                    );
+                } else {
+                    processFftPartitionZeroAlloc(
+                        cabCleanIrSpecLRe0_, cabCleanIrSpecLIm0_, cabCleanIrSpecLRe1_, cabCleanIrSpecLIm1_,
+                        cabCleanIrSpecRRe0_, cabCleanIrSpecRIm0_, cabCleanIrSpecRRe1_, cabCleanIrSpecRIm1_
+                    );
+                }
+                convPos_ = 0;
+            }
+
+            const float blendedL = 0.84f * cabOutL + 0.16f * inL;
+            const float blendedR = 0.84f * cabOutR + 0.16f * inR;
+            const float coneL = isDrive ? cabDriveLpL_.process(blendedL) : cabCleanLpL_.process(blendedL);
+            const float coneR = isDrive ? cabDriveLpR_.process(blendedR) : cabCleanLpR_.process(blendedR);
+            const float mid = 0.5f * (coneL + coneR);
+            const float side = 0.5f * (coneL - coneR) * 1.18f;
+            gtrL[i] = mid + side;
+            gtrR[i] = mid - side;
+        }
+        return;
+    }
+
     const bool realActive = realGuitarSamplesActive_;
     // 6 prime early-reflection taps (0.7ms..7.1ms, strictly zero 512-sample block lag -> zero comb slapback)
     static constexpr int32_t kTapL[6] = {31, 73, 131, 193, 269, 347};

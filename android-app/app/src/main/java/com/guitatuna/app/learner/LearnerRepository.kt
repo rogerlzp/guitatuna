@@ -53,7 +53,16 @@ class LearnerRepository(context: Context) {
         onboardingAnswered: Boolean? = null,
         reminderEnabled: Boolean? = null,
         reminderHour: Int? = null,
-        targetSongId: String? = null
+        targetSongId: String? = null,
+        displayName: String? = null,
+        avatarEmoji: String? = null,
+        splashSoundEnabled: Boolean? = null,
+        analyticsOptIn: Boolean? = null,
+        hasCompletedWelcome: Boolean? = null,
+        lastActiveTab: String? = null,
+        preferredTimbreMode: Int? = null,
+        weeklyTargetMinutes: Int? = null,
+        handedness: String? = null
     ): LearnerState {
         synchronized(lock) {
             val cur = load()
@@ -66,7 +75,16 @@ class LearnerRepository(context: Context) {
                 onboardingAnswered = onboardingAnswered ?: cur.profile.onboardingAnswered,
                 reminderEnabled = reminderEnabled ?: cur.profile.reminderEnabled,
                 reminderHour = (reminderHour ?: cur.profile.reminderHour).coerceIn(8, 21),
-                targetSongId = targetSongId ?: cur.profile.targetSongId
+                targetSongId = targetSongId ?: cur.profile.targetSongId,
+                displayName = displayName?.trim()?.take(16)?.ifEmpty { "琴友" } ?: cur.profile.displayName,
+                avatarEmoji = avatarEmoji?.takeIf { it.isNotBlank() } ?: cur.profile.avatarEmoji,
+                splashSoundEnabled = splashSoundEnabled ?: cur.profile.splashSoundEnabled,
+                analyticsOptIn = analyticsOptIn ?: cur.profile.analyticsOptIn,
+                hasCompletedWelcome = hasCompletedWelcome ?: cur.profile.hasCompletedWelcome,
+                lastActiveTab = lastActiveTab?.takeIf { it.isNotBlank() } ?: cur.profile.lastActiveTab,
+                preferredTimbreMode = (preferredTimbreMode ?: cur.profile.preferredTimbreMode).coerceIn(0, 4),
+                weeklyTargetMinutes = (weeklyTargetMinutes ?: cur.profile.weeklyTargetMinutes).coerceIn(15, 360),
+                handedness = handedness?.takeIf { it == "left" || it == "right" } ?: cur.profile.handedness
             )
 
             var nextSkills = cur.skills
@@ -75,6 +93,34 @@ class LearnerRepository(context: Context) {
             }
 
             return saveLocked(cur.copy(profile = nextProfile, skills = nextSkills))
+        }
+    }
+
+    fun incrementSessionCount(): LearnerState {
+        synchronized(lock) {
+            val cur = load()
+            val nextProfile = cur.profile.copy(sessionCount = (cur.profile.sessionCount + 1).coerceAtLeast(1))
+            return saveLocked(cur.copy(profile = nextProfile))
+        }
+    }
+
+    fun exportStateJson(): String {
+        synchronized(lock) {
+            return LearnerSerializer.toJson(load())
+        }
+    }
+
+    fun resetLocalData(): LearnerState {
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            val fresh = LearnerState(
+                profile = LearnerProfile(
+                    learnerId = "ds_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                    createdAtMs = now,
+                    hasCompletedWelcome = true
+                )
+            )
+            return saveLocked(fresh)
         }
     }
 
@@ -127,12 +173,21 @@ class LearnerRepository(context: Context) {
     ): LearnerState {
         synchronized(lock) {
             val cur = load()
+            val hasOnlySimulatedEvents =
+                (attempt.evidenceSource == EvidenceSource.SIMULATED && events.isEmpty()) ||
+                (events.isNotEmpty() && events.all { it.evidenceSource == EvidenceSource.SIMULATED })
+            if (hasOnlySimulatedEvents) {
+                return cur
+            }
+
             val now = attempt.timestampMs
             val today = LearnerEngine.formatDateUtc8(now)
             val nextSkills = LinkedHashMap(cur.skills)
 
             if (attempt.confidence >= 0.55) {
-                val validEvents = events.filter { it.confidence >= 0.55 }
+                val validEvents = events.filter {
+                    it.evidenceSource == EvidenceSource.MICROPHONE && it.confidence >= 0.55
+                }
                 val byChord = validEvents.groupBy { it.targetChord }
                 byChord.forEach { (ch, grp) ->
                     val sid = LearnerEngine.chordSymbolToSkillId(ch)
@@ -273,6 +328,72 @@ class LearnerRepository(context: Context) {
             return saveLocked(
                 cur.copy(
                     skills = nextSkills,
+                    sessions = (cur.sessions + sess).takeLast(60),
+                    dailyLogs = nextDaily
+                )
+            )
+        }
+    }
+
+    /**
+     * 记录全屏虚拟吉他连弹练习（记入 virtualGuitarMinutes 与学习日志，不污染真琴 SkillState 掌握度）
+     */
+    fun recordVirtualGuitarPractice(
+        songId: String,
+        songTitle: String,
+        hitRatePercent: Int,
+        bestCombo: Int,
+        durationSec: Int
+    ): LearnerState {
+        synchronized(lock) {
+            val cur = load()
+            val now = System.currentTimeMillis()
+            val today = LearnerEngine.formatDateUtc8(now)
+            val minsToAdd = max(1, (durationSec / 60.0).roundToInt())
+            val prevLog = cur.dailyLogs[today] ?: DailyLog(today, 0, 0, false)
+            val dailyTarget = max(5, cur.profile.weeklyTargetMinutes / 5)
+            val nextMins = prevLog.minutes + minsToAdd
+            val nextDaily = LinkedHashMap(cur.dailyLogs).apply {
+                put(
+                    today,
+                    prevLog.copy(
+                        minutes = nextMins,
+                        sessions = prevLog.sessions + 1,
+                        goalMet = nextMins >= dailyTarget,
+                        virtualGuitarMinutes = prevLog.virtualGuitarMinutes + minsToAdd
+                    )
+                )
+            }
+            val att = PracticeAttempt(
+                attemptId = "vg_${now}",
+                timestampMs = now,
+                songId = songId,
+                songTitle = songTitle,
+                arrangementId = "vg_stage",
+                sectionId = "sec_play_along",
+                sectionLabel = "全屏拟真连弹 · 最高连击 $bestCombo",
+                bpmRatio = 1.0,
+                mode = PracticeMode.WAIT,
+                chordAccuracy = (hitRatePercent.coerceIn(0, 100) / 100.0),
+                changeLatencyMs = 0,
+                timingMeanMs = 0.0,
+                timingStdMs = 0.0,
+                completion = 1.0,
+                confidence = 1.0,
+                primaryIssue = null,
+                issues = emptyList(),
+                userDisputed = false,
+                evidenceSource = EvidenceSource.VIRTUAL_GUITAR
+            )
+            val sess = PracticeSession(
+                sessionId = "sess_vg_$now",
+                startedAtMs = now - durationSec.coerceAtLeast(15) * 1000L,
+                durationSec = durationSec.coerceAtLeast(15),
+                entry = "virtual_guitar_stage",
+                attempts = listOf(att)
+            )
+            return saveLocked(
+                cur.copy(
                     sessions = (cur.sessions + sess).takeLast(60),
                     dailyLogs = nextDaily
                 )

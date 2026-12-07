@@ -266,7 +266,7 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     }
 
     override fun setGuitarTimbreMode(mode: Int) {
-        val safe = mode.coerceIn(0, 2)
+        val safe = mode.coerceIn(0, 4)
         guitarTimbreMode = safe
         withReadHandle(Unit) { h ->
             NativeGuitarEngineBridge.nativeSetGuitarTimbre(h, safe)
@@ -397,6 +397,88 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
         } catch (e: Throwable) {
             Result.failure(e)
         }
+    }
+
+    override fun syncHdSamplePack(
+        context: Context,
+        studioBaseUrl: String,
+        onProgress: (Int) -> Unit
+    ): Result<String> {
+        return try {
+            val base = studioBaseUrl.trim().trimEnd('/')
+            val conn = (URL("$base/api/audio/sample-pack/hd/download").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 6000
+                readTimeout = 45000
+            }
+            val code = conn.responseCode
+            if (code != 200) {
+                return Result.failure(IllegalStateException("HTTP $code（请确认工作台服务已启动并已生成高清包）"))
+            }
+            val totalBytes = conn.contentLengthLong.coerceAtLeast(1L)
+            val baos = ByteArrayOutputStream()
+            val buf = ByteArray(16384)
+            var downloaded = 0L
+            var lastPct = -1
+            conn.inputStream.use { input ->
+                while (true) {
+                    val r = input.read(buf)
+                    if (r < 0) break
+                    baos.write(buf, 0, r)
+                    downloaded += r
+                    val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99)
+                    if (pct != lastPct) {
+                        lastPct = pct
+                        onProgress(pct)
+                    }
+                }
+            }
+            val bytes = baos.toByteArray()
+            if (bytes.size < 1024 * 1024) {
+                return Result.failure(IllegalStateException("高清音色包体积异常 (${bytes.size} bytes)"))
+            }
+            val loaded = withReadHandle(false) { h ->
+                NativeGuitarEngineBridge.nativeLoadGbank(h, bytes)
+            }
+            if (!loaded) {
+                return Result.failure(IllegalArgumentException("高清音色包 CRC32 或 GBNK 校验失败，已保持当前音源"))
+            }
+            val otaDir = File(context.applicationContext.filesDir, "ota_audio").apply { mkdirs() }
+            val tmpFile = File(otaDir, "active.gbank.tmp")
+            val finalFile = File(otaDir, "active.gbank")
+            tmpFile.writeBytes(bytes)
+            if (finalFile.exists()) finalFile.delete()
+            tmpFile.renameTo(finalFile)
+            samplePackSource = "HD:active.gbank (${bytes.size / (1024 * 1024)} MB)"
+            onProgress(100)
+            val zones = readDiagnostics().loadedZones
+            Result.success("高清音色扩展包已启用：$zones 音区（含电吉他双箱体采样）")
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }
+
+    override fun clearOtaSamplePackAndRestoreBundled(context: Context): Result<String> {
+        return try {
+            val otaFile = File(context.applicationContext.filesDir, "ota_audio/active.gbank")
+            if (otaFile.exists()) otaFile.delete()
+            val bytes = context.applicationContext.assets.open("samples/guitar_v1.gbank").use { it.readBytes() }
+            val ok = withReadHandle(false) { h ->
+                NativeGuitarEngineBridge.nativeLoadGbank(h, bytes)
+            }
+            if (!ok) return Result.failure(IllegalStateException("内置音源恢复失败"))
+            samplePackSource = "APK:guitar_v1.gbank (${bytes.size / 1024} KB)"
+            val zones = readDiagnostics().loadedZones
+            Result.success("已恢复内置轻量版（$zones 音区），空间已释放")
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }
+
+    override fun isHdPackActive(): Boolean {
+        val zones = readDiagnostics().loadedZones
+        return zones >= 150 || samplePackSource.startsWith("HD:") ||
+            File(appContext.filesDir, "ota_audio/active.gbank").let { it.exists() && it.length() > 6L * 1024L * 1024L }
     }
 
     override fun hasRecordedTake(): Boolean = (recordedTakePcm?.size ?: 0) > 1024

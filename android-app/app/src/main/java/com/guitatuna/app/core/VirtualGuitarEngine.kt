@@ -3,6 +3,7 @@ package com.guitatuna.app.core
 import com.guitatuna.app.data.ChordVoicing
 import com.guitatuna.app.data.SongItem
 import com.guitatuna.app.data.TuningPreset
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -21,8 +22,10 @@ enum class InstrumentPreset(
 ) {
     STEEL_GUITAR("steel_guitar", "民谣钢弦", "🎸", "guitar", "guitar_standard", 2, false, 6),
     NYLON_GUITAR("nylon_guitar", "古典尼龙", "🌿", "guitar", "guitar_standard", 1, false, 6),
+    ELECTRIC_CLEAN("electric_clean", "电琴清音", "⚡", "guitar", "guitar_standard", 3, false, 6),
+    ELECTRIC_DRIVE("electric_drive", "电琴过载", "🔥", "guitar", "guitar_standard", 4, false, 6),
     UKULELE("ukulele", "尤克里里", "🏝️", "ukulele", "ukulele_standard", 1, false, 4),
-    BASS("bass", "四弦贝斯", "⚡", "bass", "bass_standard_4", 0, true, 4);
+    BASS("bass", "四弦贝斯", "🔊", "bass", "bass_standard_4", 0, true, 4);
 
     companion object {
         fun byId(id: String): InstrumentPreset =
@@ -32,7 +35,12 @@ enum class InstrumentPreset(
             return when (tuning?.instrument) {
                 "ukulele" -> UKULELE
                 "bass" -> BASS
-                else -> if (currentTimbreMode == 1) NYLON_GUITAR else STEEL_GUITAR
+                else -> when (currentTimbreMode) {
+                    1 -> NYLON_GUITAR
+                    3 -> ELECTRIC_CLEAN
+                    4 -> ELECTRIC_DRIVE
+                    else -> STEEL_GUITAR
+                }
             }
         }
     }
@@ -493,5 +501,48 @@ object VirtualGuitarEngine {
                 combo = 0
             ) to false
         }
+    }
+
+    /**
+     * 指板推弦半音计算：垂直拉动超过 28% 弦距死区后，线性过渡至最大 +2.0 半音（大二度推弦）
+     */
+    fun computePitchBendSemitones(deltaY: Float, stringSpacingPx: Float): Double {
+        val spacing = stringSpacingPx.coerceAtLeast(24f)
+        val ratio = abs(deltaY) / spacing
+        if (ratio <= 0.28f) return 0.0
+        val norm = ((ratio - 0.28f) / (1.35f - 0.28f)).coerceIn(0f, 1f).toDouble()
+        return ((norm * 2.0) * 100.0).roundToInt() / 100.0
+    }
+}
+
+data class LooperTrack(
+    val bpm: Int,
+    val bars: Int = 4,
+    val beatsPerBar: Int = 4,
+    val events: List<RecordedPluckEvent> = emptyList()
+)
+
+object VirtualGuitarLooperEngine {
+    fun loopDurationMs(bpm: Int, bars: Int = 4, beatsPerBar: Int = 4): Long {
+        val safeBpm = bpm.coerceIn(45, 180)
+        val beatMs = 60_000.0 / safeBpm
+        return (beatMs * bars.coerceIn(1, 16) * beatsPerBar.coerceIn(2, 8)).roundToInt().toLong()
+    }
+
+    fun normalizeEventOffsetForLoop(rawOffsetMs: Long, loopDurationMs: Long): Long {
+        val dur = loopDurationMs.coerceAtLeast(400L)
+        return ((rawOffsetMs % dur) + dur) % dur
+    }
+
+    fun mergeOverdub(
+        existing: List<RecordedPluckEvent>,
+        incoming: List<RecordedPluckEvent>,
+        loopDurationMs: Long
+    ): List<RecordedPluckEvent> {
+        val dur = loopDurationMs.coerceAtLeast(400L)
+        val wrapped = incoming.map { ev ->
+            ev.copy(offsetMs = normalizeEventOffsetForLoop(ev.offsetMs, dur))
+        }
+        return (existing + wrapped).sortedBy { it.offsetMs }
     }
 }

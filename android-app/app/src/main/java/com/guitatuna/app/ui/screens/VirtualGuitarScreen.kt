@@ -70,7 +70,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.guitatuna.app.core.GuitarAudioEngine
+import com.guitatuna.app.core.HighwayHitState
 import com.guitatuna.app.core.InstrumentPreset
+import com.guitatuna.app.core.NoteHighwayEngine
 import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.core.PlayAlongMode
 import com.guitatuna.app.core.PlayAlongPattern
@@ -79,11 +81,13 @@ import com.guitatuna.app.core.PlayAlongStep
 import com.guitatuna.app.core.RecordedPluckEvent
 import com.guitatuna.app.core.StrokeAction
 import com.guitatuna.app.core.VirtualGuitarEngine
+import com.guitatuna.app.core.VirtualGuitarLooperEngine
 import com.guitatuna.app.core.VirtualGuitarTake
 import com.guitatuna.app.core.VirtualGuitarTakeStore
 import com.guitatuna.app.data.ChordVoicing
 import com.guitatuna.app.data.SongItem
 import com.guitatuna.app.data.TuningPreset
+import com.guitatuna.app.ui.components.NoteHighwayView
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -127,7 +131,8 @@ fun VirtualGuitarScreen(
     isLandscapePreferred: Boolean,
     onToggleOrientation: () -> Unit,
     onExit: () -> Unit,
-    onOpenSongInPractice: (SongItem) -> Unit
+    onOpenSongInPractice: (SongItem) -> Unit,
+    onRecordVirtualPractice: (songId: String, songTitle: String, hitRatePercent: Int, bestCombo: Int, durationSec: Int) -> Unit = { _, _, _, _, _ -> }
 ) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
@@ -197,6 +202,9 @@ fun VirtualGuitarScreen(
     var playAlongStats by remember { mutableStateOf(PlayAlongSessionStats()) }
     var lastHitFeedback by remember { mutableStateOf("") }
     var stepHitThisBeat by remember { mutableStateOf(false) }
+    var playAlongStartedAtMs by remember { mutableLongStateOf(0L) }
+    var playAlongLoggedUpToHits by remember { mutableIntStateOf(0) }
+    val playAlongHitStates = remember { mutableStateMapOf<Int, HighwayHitState>() }
 
     val activeProgression = remember(selectedSong, selectedProgressionIdx) {
         val song = selectedSong
@@ -231,6 +239,12 @@ fun VirtualGuitarScreen(
         playAlongSteps[playAlongStats.currentStepIndex.coerceIn(0, playAlongSteps.lastIndex)]
     } else null
 
+    val playAlongHighwayBlocks = remember(playAlongSteps, selectedPattern) {
+        NoteHighwayEngine.buildPlayAlongHighway(playAlongSteps, selectedPattern)
+    }
+    val playAlongBeatPerStep = selectedPattern.beatsPerBar.toDouble() / selectedPattern.stepsPerBar.coerceAtLeast(1)
+    val playAlongCurrentBeat = playAlongStats.currentStepIndex * playAlongBeatPerStep
+
     // Effective chord frets on fretboard
     val effectiveChordSymbol = activePlayAlongStep?.chordSymbol ?: activeChordSymbol
     val activeChordFretsLowToHigh = remember(effectiveChordSymbol, instrument, stringCount, chords, activePlayAlongStep) {
@@ -257,6 +271,13 @@ fun VirtualGuitarScreen(
     var isRecordingMic by remember { mutableStateOf(false) }
     var micLevel by remember { mutableFloatStateOf(0f) }
     var hasMicTake by remember { mutableStateOf(audioEngine.hasRecordedTake()) }
+
+    // 4-Bar Looper Overdub state
+    var looperMode by remember { mutableIntStateOf(0) } // 0=idle, 1=recording 4-bar loop, 2=loop playing + overdub
+    var looperStartMs by remember { mutableLongStateOf(0L) }
+    val looperEvents = remember { mutableStateListOf<RecordedPluckEvent>() }
+    val looperPendingOverdub = remember { mutableStateListOf<RecordedPluckEvent>() }
+    var looperLoopDurationMs by remember { mutableLongStateOf(VirtualGuitarLooperEngine.loopDurationMs(90, 4, 4)) }
 
     // Modals
     var showInstrumentDialog by remember { mutableStateOf(false) }
@@ -320,11 +341,72 @@ fun VirtualGuitarScreen(
     // Cleanup on leave
     DisposableEffect(Unit) {
         onDispose {
+            if (playAlongStats.totalHits >= 4 && playAlongStats.totalHits > playAlongLoggedUpToHits) {
+                val durSec = ((System.currentTimeMillis() - playAlongStartedAtMs) / 1000L).toInt().coerceAtLeast(15)
+                onRecordVirtualPractice(
+                    selectedSong?.id ?: "vg_prog_$selectedProgressionIdx",
+                    selectedSong?.title ?: "和弦连弹练习",
+                    playAlongStats.hitRatePercent,
+                    playAlongStats.bestCombo,
+                    durSec
+                )
+            }
+            looperMode = 0
             playAlongRunning = false
             isPlayingTake = false
             audioEngine.stopMetronome()
             if (isRecordingMic) audioEngine.stopMicrophoneStream()
             audioEngine.allNotesOff()
+        }
+    }
+
+    // 4-Bar Looper playback + overdub cycle
+    LaunchedEffect(looperMode, looperLoopDurationMs) {
+        if (looperMode == 1) {
+            delay(looperLoopDurationMs)
+            if (looperMode == 1) {
+                if (looperEvents.isEmpty()) {
+                    looperMode = 0
+                } else {
+                    looperMode = 2
+                }
+            }
+        } else if (looperMode == 2) {
+            while (looperMode == 2) {
+                val cycleStart = System.currentTimeMillis()
+                val snapshot = looperEvents.sortedBy { it.offsetMs }
+                var prevOffset = 0L
+                for (ev in snapshot) {
+                    if (looperMode != 2) break
+                    val waitMs = (ev.offsetMs - prevOffset).coerceAtLeast(0L)
+                    if (waitMs > 0L) delay(waitMs)
+                    prevOffset = ev.offsetMs
+                    audioEngine.pluckString(
+                        stringNum = ev.stringNum,
+                        midi = ev.midi,
+                        durationSec = 1.55,
+                        gain = ev.gain * 0.86,
+                        warmth = ev.warmth,
+                        isBass = ev.isBass
+                    )
+                    val now = System.currentTimeMillis()
+                    stringPluckTimes[ev.stringNum] = now
+                    animNowMs = now
+                }
+                val spent = System.currentTimeMillis() - cycleStart
+                val rem = (looperLoopDurationMs - spent).coerceAtLeast(20L)
+                delay(rem)
+                if (looperPendingOverdub.isNotEmpty()) {
+                    val merged = VirtualGuitarLooperEngine.mergeOverdub(
+                        looperEvents.toList(),
+                        looperPendingOverdub.toList(),
+                        looperLoopDurationMs
+                    )
+                    looperEvents.clear()
+                    looperEvents.addAll(merged)
+                    looperPendingOverdub.clear()
+                }
+            }
         }
     }
 
@@ -345,19 +427,35 @@ fun VirtualGuitarScreen(
         if (resolvedFret < 0) return // muted string in chord voicing
 
         val midi = VirtualGuitarEngine.midiForStringFret(st.midi, resolvedFret, capo)
-        val warmth = VirtualGuitarEngine.warmthForPluckPosition(
+        val baseWarmth = VirtualGuitarEngine.warmthForPluckPosition(
             normBridgeRatio = bridgeNormX,
             isNylon = instrument == InstrumentPreset.NYLON_GUITAR || instrument == InstrumentPreset.UKULELE,
             isBass = instrument.isBass
         )
+        val warmth = when (instrument) {
+            InstrumentPreset.ELECTRIC_CLEAN -> (baseWarmth * 0.72).coerceIn(0.08, 0.25)
+            InstrumentPreset.ELECTRIC_DRIVE -> (baseWarmth * 0.56).coerceIn(0.08, 0.20)
+            else -> baseWarmth
+        }
+        val effectiveGain = when (instrument) {
+            InstrumentPreset.ELECTRIC_DRIVE -> (gain * 1.18).coerceIn(0.10, 0.90)
+            InstrumentPreset.ELECTRIC_CLEAN -> (gain * 1.05).coerceIn(0.10, 0.85)
+            else -> gain
+        }
+        val durationSec = if (instrument == InstrumentPreset.ELECTRIC_CLEAN || instrument == InstrumentPreset.ELECTRIC_DRIVE) 2.05 else 1.70
         audioEngine.pluckString(
             stringNum = st.stringNum,
             midi = midi,
-            durationSec = 1.70,
-            gain = gain,
+            durationSec = durationSec,
+            gain = effectiveGain,
             warmth = warmth,
             isBass = instrument.isBass
         )
+        OpsTelemetryClient.trackFirstSoundIfNeeded("virtual_guitar_pluck")
+        if (instrument == InstrumentPreset.ELECTRIC_DRIVE && st.stringNum >= 4) {
+            // 电吉他过载泛音功率和弦五度叠加
+            audioEngine.pluckLeadMidi((midi + 7).coerceIn(24, 96), 1.15, effectiveGain * 0.34)
+        }
         val now = System.currentTimeMillis()
         stringPluckTimes[st.stringNum] = now
         animNowMs = now
@@ -375,7 +473,7 @@ fun VirtualGuitarScreen(
                     stringNum = st.stringNum,
                     fret = resolvedFret,
                     midi = midi,
-                    gain = gain,
+                    gain = effectiveGain,
                     warmth = warmth,
                     isBass = instrument.isBass,
                     chordSymbol = if (playMode != GuitarPlayMode.SOLO) effectiveChordSymbol else null
@@ -383,19 +481,36 @@ fun VirtualGuitarScreen(
             )
         }
 
+        if (looperMode == 1 || looperMode == 2) {
+            val looperEv = RecordedPluckEvent(
+                offsetMs = VirtualGuitarLooperEngine.normalizeEventOffsetForLoop(now - looperStartMs, looperLoopDurationMs),
+                stringNum = st.stringNum,
+                fret = resolvedFret,
+                midi = midi,
+                gain = effectiveGain,
+                warmth = warmth,
+                isBass = instrument.isBass,
+                chordSymbol = if (playMode != GuitarPlayMode.SOLO) effectiveChordSymbol else null
+            )
+            if (looperMode == 1) looperEvents.add(looperEv) else looperPendingOverdub.add(looperEv)
+        }
+
         if (!isFromPlayAlongDemo && playMode == GuitarPlayMode.PLAY_ALONG && playAlongRunning && playAlongSteps.isNotEmpty()) {
             if (playAlongMode == PlayAlongMode.WAIT_STEP) {
+                val curIdx = playAlongStats.currentStepIndex.coerceIn(0, playAlongSteps.lastIndex)
                 val (nextStats, hit) = VirtualGuitarEngine.advanceWaitStep(
                     stats = playAlongStats,
                     steps = playAlongSteps,
                     playedStringNum = st.stringNum
                 )
                 playAlongStats = nextStats
+                if (hit) playAlongHitStates[curIdx] = HighwayHitState.HIT_PERFECT
                 lastHitFeedback = if (hit) "✓ 命中 ${st.stringNum}弦" else "目标 ${activePlayAlongStep?.label ?: ""}"
             } else {
                 val cur = activePlayAlongStep
                 if (cur != null && !stepHitThisBeat && VirtualGuitarEngine.evaluateUserAction(cur, playedStringNum = st.stringNum)) {
                     stepHitThisBeat = true
+                    playAlongHitStates[cur.globalIndex] = HighwayHitState.HIT_PERFECT
                     val nextCombo = playAlongStats.combo + 1
                     playAlongStats = playAlongStats.copy(
                         totalHits = playAlongStats.totalHits + 1,
@@ -405,6 +520,42 @@ fun VirtualGuitarScreen(
                     lastHitFeedback = "✓ 踩点命中! Combo x$nextCombo"
                 }
             }
+        }
+    }
+
+    fun triggerPitchBend(stringIdx: Int, fret: Int, semitones: Double) {
+        if (stringIdx !in stringsLowToHigh.indices) return
+        val st = stringsLowToHigh[stringIdx]
+        val baseMidi = VirtualGuitarEngine.midiForStringFret(st.midi, fret, capo)
+        val bentHz = 440.0 * Math.pow(2.0, ((baseMidi + semitones) - 69.0) / 12.0)
+        audioEngine.pluckFrequency(bentHz, 1.35, 0.42, 0.992)
+        val now = System.currentTimeMillis()
+        stringPluckTimes[st.stringNum] = now
+        animNowMs = now
+        lastTouchFlash = ActiveTouchFlash(
+            stringIdx = stringIdx,
+            fret = fret,
+            noteName = "↗ 推弦 +${((semitones * 10.0).roundToInt() / 10.0)}st",
+            atMs = now
+        )
+    }
+
+    fun triggerSlapChuck() {
+        audioEngine.playDrumHit("rim")
+        val lowSt = stringsLowToHigh.firstOrNull()
+        if (lowSt != null) {
+            audioEngine.pluckString(
+                stringNum = lowSt.stringNum,
+                midi = lowSt.midi + capo,
+                durationSec = 0.09,
+                gain = 0.24,
+                warmth = 0.48,
+                isBass = instrument.isBass
+            )
+            val now = System.currentTimeMillis()
+            stringPluckTimes[lowSt.stringNum] = now
+            animNowMs = now
+            lastTouchFlash = ActiveTouchFlash(0, 0, "🤜 拍弦切音", now)
         }
     }
 
@@ -599,6 +750,10 @@ fun VirtualGuitarScreen(
                 "virtual_guitar_take_saved",
                 mapOf("instrument_id" to instrument.id, "events" to take.events.size, "duration_ms" to durationMs)
             )
+            OpsTelemetryClient.trackFirstMeaningfulActionIfNeeded(
+                actionType = "virtual_guitar_take_saved",
+                extra = mapOf("instrument_id" to instrument.id, "events" to take.events.size)
+            )
             Toast.makeText(context, "已保存录音 (${take.events.size} 音)", Toast.LENGTH_SHORT).show()
         } else {
             isPlayingTake = false
@@ -620,7 +775,8 @@ fun VirtualGuitarScreen(
             playAlongRunning &&
             playAlongMode == PlayAlongMode.WAIT_STEP
         ) {
-            val curStep = playAlongSteps.getOrNull(playAlongStats.currentStepIndex)
+            val curIdx = playAlongStats.currentStepIndex.coerceIn(0, playAlongSteps.lastIndex.coerceAtLeast(0))
+            val curStep = playAlongSteps.getOrNull(curIdx)
             if (curStep != null && (curStep.action == StrokeAction.STRUM_DOWN || curStep.action == StrokeAction.STRUM_UP)) {
                 val (nextStats, hit) = VirtualGuitarEngine.advanceWaitStep(
                     stats = playAlongStats,
@@ -629,9 +785,13 @@ fun VirtualGuitarScreen(
                     playedStrumUp = upstroke
                 )
                 playAlongStats = nextStats
+                if (hit) playAlongHitStates[curIdx] = HighwayHitState.HIT_PERFECT
                 lastHitFeedback = if (hit) "✓ 扫弦连续命中!" else "目标 ${curStep.label}"
             }
         }
+    }
+    val livePitchBend by rememberUpdatedState { strIdx: Int, fret: Int, semitones: Double ->
+        triggerPitchBend(strIdx, fret, semitones)
     }
 
     // Root full-screen container
@@ -727,6 +887,43 @@ fun VirtualGuitarScreen(
                 onClick = { showTakeLibrary = true }
             )
 
+            // 4 小节 Looper 循环叠录开关
+            HudChip(
+                text = when (looperMode) {
+                    1 -> "🔁 录循环中"
+                    2 -> "🔁 叠录(${looperEvents.size})"
+                    else -> "🔁 循环"
+                },
+                bg = when (looperMode) {
+                    1 -> Color(0xFFD97706)
+                    2 -> Color(0xFF059669)
+                    else -> Color(0xFF172033)
+                },
+                fg = Color.White,
+                onClick = {
+                    when (looperMode) {
+                        0 -> {
+                            looperEvents.clear()
+                            looperPendingOverdub.clear()
+                            looperLoopDurationMs = VirtualGuitarLooperEngine.loopDurationMs(metroBpm, 4, 4)
+                            looperStartMs = System.currentTimeMillis()
+                            looperMode = 1
+                            if (!metroRunning) metroRunning = true
+                            Toast.makeText(context, "开始 4 小节 Looper 录循环（${metroBpm} BPM）", Toast.LENGTH_SHORT).show()
+                        }
+                        1 -> {
+                            looperMode = if (looperEvents.isNotEmpty()) 2 else 0
+                        }
+                        else -> {
+                            looperMode = 0
+                            looperEvents.clear()
+                            looperPendingOverdub.clear()
+                            Toast.makeText(context, "已清空 Looper 循环", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            )
+
             HudChip(
                 text = if (isLandscapePreferred) "🔄 竖屏" else "🔄 横屏",
                 bg = Color(0xFF172033),
@@ -816,10 +1013,26 @@ fun VirtualGuitarScreen(
                     bg = if (playAlongRunning) Color(0xFFDC2626) else Color(0xFF10B981),
                     fg = if (playAlongRunning) Color.White else Color(0xFF042F2E),
                     onClick = {
-                        playAlongRunning = !playAlongRunning
                         if (playAlongRunning) {
+                            playAlongRunning = false
+                            if (playAlongStats.totalHits >= 4 && playAlongStats.totalHits > playAlongLoggedUpToHits) {
+                                val durSec = ((System.currentTimeMillis() - playAlongStartedAtMs) / 1000L).toInt().coerceAtLeast(15)
+                                playAlongLoggedUpToHits = playAlongStats.totalHits
+                                onRecordVirtualPractice(
+                                    selectedSong?.id ?: "vg_prog_$selectedProgressionIdx",
+                                    selectedSong?.title ?: "和弦连弹练习",
+                                    playAlongStats.hitRatePercent,
+                                    playAlongStats.bestCombo,
+                                    durSec
+                                )
+                            }
+                        } else {
+                            playAlongRunning = true
+                            playAlongStartedAtMs = System.currentTimeMillis()
+                            playAlongLoggedUpToHits = 0
+                            playAlongHitStates.clear()
                             playAlongStats = PlayAlongSessionStats()
-                            lastHitFeedback = "跟着发光弦/箭头连续拨响吧！"
+                            lastHitFeedback = "跟着滚动轨道与发光弦连续拨响吧！"
                         }
                     }
                 )
@@ -868,54 +1081,70 @@ fun VirtualGuitarScreen(
                     )
                 }
 
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    GuitarBodyAndFretboardStage(
-                        instrument = instrument,
-                        stringsLowToHigh = stringsLowToHigh,
-                        capo = capo,
-                        playMode = playMode,
-                        fretWindow = fretWindow,
-                        activeChordSymbol = effectiveChordSymbol,
-                        activeChordFretsLowToHigh = activeChordFretsLowToHigh,
-                        heldSoloFrets = heldSoloFrets,
-                        playbackGlowFrets = playbackGlowFrets,
-                        stringPluckTimes = stringPluckTimes,
-                        animNowMs = animNowMs,
-                        activePlayAlongStep = if (playAlongRunning) activePlayAlongStep else null,
-                        lastTouchFlash = lastTouchFlash,
-                        isLandscape = true,
-                        onSwitchFretWindow = { fretWindowIdx = (fretWindowIdx + 1) % 3 },
-                        onQuickStrumDown = { triggerFullChordStrum(upstroke = false, gain = 0.38) },
-                        onQuickStrumUp = { triggerFullChordStrum(upstroke = true, gain = 0.31) },
-                        onMuteAll = {
-                            audioEngine.allNotesOff()
-                            stringPluckTimes.clear()
-                            lastTouchFlash = ActiveTouchFlash(0, 0, "✋ 切音静音", System.currentTimeMillis())
-                        },
-                        pointerStateHolder = { fretSpanFraction, pointerEventModifier ->
-                            Modifier.pointerInput(stringsLowToHigh.size, playMode, fretWindow) {
-                                handleGuitarMultiTouch(
-                                    widthPx = size.width.toFloat(),
-                                    heightPx = size.height.toFloat(),
-                                    fretSpanFraction = fretSpanFraction,
-                                    stringsCount = liveStrings.size.coerceAtLeast(1),
-                                    startFret = liveFretWin.startFret,
-                                    fretCount = liveFretWin.fretCount,
-                                    isSoloMode = livePlayMode == GuitarPlayMode.SOLO,
-                                    onFretHoldChanged = { strIdx, fretOrNull ->
-                                        if (fretOrNull == null) heldSoloFrets.remove(strIdx)
-                                        else heldSoloFrets[strIdx] = fretOrNull
-                                    },
-                                    onPluck = { strIdx, fretOverride, gain, bridgeRatio ->
-                                        livePluck(strIdx, fretOverride, gain, bridgeRatio)
-                                    },
-                                    onStrumGestureEnd = { upstroke ->
-                                        liveStrumEnd(upstroke)
-                                    }
-                                )
-                            }.then(pointerEventModifier)
-                        }
-                    )
+                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    if (playMode == GuitarPlayMode.PLAY_ALONG && playAlongHighwayBlocks.isNotEmpty()) {
+                        NoteHighwayView(
+                            blocks = playAlongHighwayBlocks,
+                            currentBeat = playAlongCurrentBeat,
+                            hitStates = playAlongHitStates,
+                            lookaheadBeats = 4.0,
+                            trackHeight = 52.dp,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        GuitarBodyAndFretboardStage(
+                            instrument = instrument,
+                            stringsLowToHigh = stringsLowToHigh,
+                            capo = capo,
+                            playMode = playMode,
+                            fretWindow = fretWindow,
+                            activeChordSymbol = effectiveChordSymbol,
+                            activeChordFretsLowToHigh = activeChordFretsLowToHigh,
+                            heldSoloFrets = heldSoloFrets,
+                            playbackGlowFrets = playbackGlowFrets,
+                            stringPluckTimes = stringPluckTimes,
+                            animNowMs = animNowMs,
+                            activePlayAlongStep = if (playAlongRunning) activePlayAlongStep else null,
+                            lastTouchFlash = lastTouchFlash,
+                            isLandscape = true,
+                            onSwitchFretWindow = { fretWindowIdx = (fretWindowIdx + 1) % 3 },
+                            onQuickStrumDown = { triggerFullChordStrum(upstroke = false, gain = 0.38) },
+                            onQuickStrumUp = { triggerFullChordStrum(upstroke = true, gain = 0.31) },
+                            onSlapChuck = { triggerSlapChuck() },
+                            onMuteAll = {
+                                audioEngine.allNotesOff()
+                                stringPluckTimes.clear()
+                                lastTouchFlash = ActiveTouchFlash(0, 0, "✋ 切音静音", System.currentTimeMillis())
+                            },
+                            pointerStateHolder = { fretSpanFraction, pointerEventModifier ->
+                                Modifier.pointerInput(stringsLowToHigh.size, playMode, fretWindow) {
+                                    handleGuitarMultiTouch(
+                                        widthPx = size.width.toFloat(),
+                                        heightPx = size.height.toFloat(),
+                                        fretSpanFraction = fretSpanFraction,
+                                        stringsCount = liveStrings.size.coerceAtLeast(1),
+                                        startFret = liveFretWin.startFret,
+                                        fretCount = liveFretWin.fretCount,
+                                        isSoloMode = livePlayMode == GuitarPlayMode.SOLO,
+                                        onFretHoldChanged = { strIdx, fretOrNull ->
+                                            if (fretOrNull == null) heldSoloFrets.remove(strIdx)
+                                            else heldSoloFrets[strIdx] = fretOrNull
+                                        },
+                                        onPluck = { strIdx, fretOverride, gain, bridgeRatio ->
+                                            livePluck(strIdx, fretOverride, gain, bridgeRatio)
+                                        },
+                                        onPitchBend = { strIdx, fret, semi ->
+                                            livePitchBend(strIdx, fret, semi)
+                                        },
+                                        onStrumGestureEnd = { upstroke ->
+                                            liveStrumEnd(upstroke)
+                                        }
+                                    )
+                                }.then(pointerEventModifier)
+                            }
+                        )
+                    }
                 }
             }
         } else {
@@ -934,6 +1163,17 @@ fun VirtualGuitarScreen(
                             activeChordSymbol = ch
                             if (autoStrumOnChordTap) triggerFullChordStrum(upstroke = false, gain = 0.34)
                         }
+                    )
+                }
+
+                if (playMode == GuitarPlayMode.PLAY_ALONG && playAlongHighwayBlocks.isNotEmpty()) {
+                    NoteHighwayView(
+                        blocks = playAlongHighwayBlocks,
+                        currentBeat = playAlongCurrentBeat,
+                        hitStates = playAlongHitStates,
+                        lookaheadBeats = 4.0,
+                        trackHeight = 56.dp,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                     )
                 }
 
@@ -956,6 +1196,7 @@ fun VirtualGuitarScreen(
                         onSwitchFretWindow = { fretWindowIdx = (fretWindowIdx + 1) % 3 },
                         onQuickStrumDown = { triggerFullChordStrum(upstroke = false, gain = 0.38) },
                         onQuickStrumUp = { triggerFullChordStrum(upstroke = true, gain = 0.31) },
+                        onSlapChuck = { triggerSlapChuck() },
                         onMuteAll = {
                             audioEngine.allNotesOff()
                             stringPluckTimes.clear()
@@ -977,6 +1218,9 @@ fun VirtualGuitarScreen(
                                     },
                                     onPluck = { strIdx, fretOverride, gain, bridgeRatio ->
                                         livePluck(strIdx, fretOverride, gain, bridgeRatio)
+                                    },
+                                    onPitchBend = { strIdx, fret, semi ->
+                                        livePitchBend(strIdx, fret, semi)
                                     },
                                     onStrumGestureEnd = { upstroke ->
                                         liveStrumEnd(upstroke)
@@ -1246,6 +1490,19 @@ fun VirtualGuitarScreen(
                                             .clickable {
                                                 val wav = VirtualGuitarTakeStore.exportTakeToWavFile(context, take)
                                                 Toast.makeText(context, "已导出: ${wav.name} (${wav.length() / 1024} KB)", Toast.LENGTH_LONG).show()
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                    Text(
+                                        text = "📤 分享",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFFDE68A),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0x28F59E0B))
+                                            .clickable {
+                                                VirtualGuitarTakeStore.shareTakeWav(context, take)
                                             }
                                             .padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
@@ -1676,6 +1933,7 @@ private fun GuitarBodyAndFretboardStage(
     onSwitchFretWindow: () -> Unit,
     onQuickStrumDown: () -> Unit,
     onQuickStrumUp: () -> Unit,
+    onSlapChuck: () -> Unit,
     onMuteAll: () -> Unit,
     pointerStateHolder: (Float, Modifier) -> Modifier
 ) {
@@ -2010,6 +2268,7 @@ private fun GuitarBodyAndFretboardStage(
                 listOf(
                     "↓ 下扫" to onQuickStrumDown,
                     "↑ 上挑" to onQuickStrumUp,
+                    "🤜 拍弦" to onSlapChuck,
                     "✋ 切音" to onMuteAll
                 ).forEach { (lbl, act) ->
                     Text(
@@ -2063,6 +2322,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.handleGu
     isSoloMode: Boolean,
     onFretHoldChanged: (Int, Int?) -> Unit,
     onPluck: (stringIdx: Int, fretOverride: Int?, gain: Double, bridgeRatio: Float) -> Unit,
+    onPitchBend: (stringIdx: Int, fret: Int, semitones: Double) -> Unit,
     onStrumGestureEnd: (upstroke: Boolean) -> Unit
 ) {
     val nutX = widthPx * 0.055f
@@ -2070,6 +2330,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.handleGu
     val topPad = heightPx * 0.13f
     val botPad = heightPx * 0.87f
     val spanY = (botPad - topPad).coerceAtLeast(1f)
+    val stringSpacingPx = spanY / (stringsCount - 1).coerceAtLeast(1)
     val fretW = ((neckEndX - nutX) / fretCount.coerceAtLeast(1)).coerceAtLeast(1f)
 
     fun yToStringIdx(y: Float): Int {
@@ -2086,6 +2347,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.handleGu
 
     awaitPointerEventScope {
         val heldByPointer = HashMap<PointerId, Pair<Int, Int>>()
+        val heldAnchorY = HashMap<PointerId, Float>()
+        val heldLastBendQuarter = HashMap<PointerId, Int>()
         val strumLastStr = HashMap<PointerId, Triple<Int, Float, Long>>()
         val strumDirectionAccum = HashMap<PointerId, Float>()
 
@@ -2104,6 +2367,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.handleGu
                         val fret = xToFret(pos.x)
                         if (isSoloMode) {
                             heldByPointer[id] = strIdx to fret
+                            heldAnchorY[id] = pos.y
+                            heldLastBendQuarter[id] = 0
                             onFretHoldChanged(strIdx, fret)
                             onPluck(strIdx, fret, 0.44, 0.28f)
                         } else {
@@ -2122,11 +2387,22 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.handleGu
                     if (inFretboard && isSoloMode) {
                         val prev = heldByPointer[id]
                         val fret = xToFret(pos.x)
-                        if (prev == null || prev.first != strIdx || prev.second != fret) {
+                        val anchorY = heldAnchorY[id] ?: pos.y
+                        val bendSemis = VirtualGuitarEngine.computePitchBendSemitones(pos.y - anchorY, stringSpacingPx)
+                        if (prev != null && prev.second == fret && bendSemis >= 0.45) {
+                            // 同品垂直拉弦 -> 推弦 Pitch Bend
+                            val quarter = (bendSemis * 2.0).roundToInt()
+                            if (quarter != (heldLastBendQuarter[id] ?: 0)) {
+                                heldLastBendQuarter[id] = quarter
+                                onPitchBend(prev.first, prev.second, bendSemis)
+                            }
+                        } else if (prev == null || (prev.first != strIdx && bendSemis < 0.35) || prev.second != fret) {
                             if (prev != null && prev.first != strIdx) {
                                 onFretHoldChanged(prev.first, null)
                             }
                             heldByPointer[id] = strIdx to fret
+                            heldAnchorY[id] = pos.y
+                            heldLastBendQuarter[id] = 0
                             onFretHoldChanged(strIdx, fret)
                             onPluck(strIdx, fret, 0.36, 0.28f)
                         }
@@ -2156,6 +2432,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.handleGu
                 } else if (!change.pressed && change.previousPressed) {
                     // Pointer Up
                     val held = heldByPointer.remove(id)
+                    heldAnchorY.remove(id)
+                    heldLastBendQuarter.remove(id)
                     if (held != null) {
                         onFretHoldChanged(held.first, null)
                     }

@@ -59,4 +59,59 @@ App({
       },
     });
   },
+
+  /**
+   * 增量曲包 OTA：获取曲包元数据索引（解除 2MB 主包体积限制）
+   */
+  fetchCatalogPackMeta(callback) {
+    wx.request({
+      url: `${this.globalData.studioApiUrl}/api/catalog/pack/meta`,
+      method: "GET",
+      timeout: 5000,
+      success: (res) => {
+        if (res.statusCode === 200 && res.data && Array.isArray(res.data.packs)) {
+          if (callback) callback(null, res.data);
+        } else if (callback) {
+          callback(new Error("曲包元数据返回格式异常"));
+        }
+      },
+      fail: (err) => {
+        if (callback) callback(err);
+      },
+    });
+  },
+
+  /**
+   * 按需下载单个增量曲包并合入本地缓存
+   */
+  syncCatalogPackFromStudio(packId, callback) {
+    wx.request({
+      url: `${this.globalData.studioApiUrl}/api/catalog/pack/${packId}`,
+      method: "GET",
+      timeout: 8000,
+      success: (res) => {
+        if (res.statusCode === 200 && res.data && Array.isArray(res.data.songs)) {
+          const existing = this.globalData.catalog.songs || [];
+          const byId = {};
+          existing.forEach((s) => { byId[s.id] = s; });
+          res.data.songs.forEach((s) => { byId[s.id] = s; });
+          const merged = Object.values(byId);
+          this.globalData.catalog.songs = merged;
+          try {
+            wx.setStorageSync("gt_synced_songs", merged);
+            wx.setStorageSync("gt_ota_packs_v1", {
+              ...(wx.getStorageSync("gt_ota_packs_v1") || {}),
+              [packId]: res.data.sha256 || "",
+            });
+          } catch (e) {}
+          if (callback) callback(null, res.data);
+        } else if (callback) {
+          callback(new Error("增量曲包下载失败"));
+        }
+      },
+      fail: (err) => {
+        if (callback) callback(err);
+      },
+    });
+  },
 });

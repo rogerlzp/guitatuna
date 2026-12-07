@@ -145,7 +145,9 @@ bool AudioEngineCore::loadPlaybackPlanGpl1(
 void AudioEngineCore::pushSampleStatusCommandLocked() noexcept {
     const bool hasRealGuitar =
         sampleBank_.hasInstrument(INSTR_NYLON_GUITAR) ||
-        sampleBank_.hasInstrument(INSTR_STEEL_GUITAR);
+        sampleBank_.hasInstrument(INSTR_STEEL_GUITAR) ||
+        sampleBank_.hasInstrument(INSTR_ELECTRIC_CLEAN) ||
+        sampleBank_.hasInstrument(INSTR_ELECTRIC_DRIVE);
     snapLoadedZones_.store(sampleBank_.zoneCount(), std::memory_order_relaxed);
     snapRealSamplesActive_.store(hasRealGuitar ? 1 : 0, std::memory_order_relaxed);
 
@@ -156,14 +158,16 @@ void AudioEngineCore::pushSampleStatusCommandLocked() noexcept {
     sampleBank_.reclaimRetired(
         static_cast<uint64_t>(std::max<int64_t>(0, snapSampleCounter_.load(std::memory_order_relaxed))),
         static_cast<int32_t>(snapActiveVoices_.load(std::memory_order_relaxed)),
-        sampleRate_
+        sampleRate_,
+        rtEpoch_.load(std::memory_order_acquire)
     );
 }
 
 bool AudioEngineCore::loadGbankV1(const uint8_t* data, size_t len) {
     std::lock_guard<std::mutex> lock(nonRtMutex_);
     const uint64_t curCounter = static_cast<uint64_t>(std::max<int64_t>(0, snapSampleCounter_.load(std::memory_order_relaxed)));
-    const bool ok = sampleBank_.loadGbankV1(data, len, curCounter);
+    const uint64_t curEpoch = rtEpoch_.load(std::memory_order_acquire);
+    const bool ok = sampleBank_.loadGbankV1(data, len, curCounter, curEpoch);
     if (ok) {
         pushSampleStatusCommandLocked();
     }
@@ -173,7 +177,8 @@ bool AudioEngineCore::loadGbankV1(const uint8_t* data, size_t len) {
 bool AudioEngineCore::registerWavZone(uint8_t midiNote, const float* pcmMono, int32_t frames, int32_t sampleRate) {
     std::lock_guard<std::mutex> lock(nonRtMutex_);
     const uint64_t curCounter = static_cast<uint64_t>(std::max<int64_t>(0, snapSampleCounter_.load(std::memory_order_relaxed)));
-    const bool ok = sampleBank_.registerPcmZone(midiNote, pcmMono, frames, sampleRate, INSTR_NYLON_GUITAR, 0, 0, 0, curCounter);
+    const uint64_t curEpoch = rtEpoch_.load(std::memory_order_acquire);
+    const bool ok = sampleBank_.registerPcmZone(midiNote, pcmMono, frames, sampleRate, INSTR_NYLON_GUITAR, 0, 0, 0, curCounter, curEpoch);
     if (ok) {
         pushSampleStatusCommandLocked();
     }
@@ -205,14 +210,16 @@ bool AudioEngineCore::addWavZoneBatch(
 void AudioEngineCore::commitWavBatch() {
     std::lock_guard<std::mutex> lock(nonRtMutex_);
     const uint64_t curCounter = static_cast<uint64_t>(std::max<int64_t>(0, snapSampleCounter_.load(std::memory_order_relaxed)));
-    sampleBank_.commitBatch(curCounter);
+    const uint64_t curEpoch = rtEpoch_.load(std::memory_order_acquire);
+    sampleBank_.commitBatch(curCounter, curEpoch);
     pushSampleStatusCommandLocked();
 }
 
 void AudioEngineCore::clearSampleBank() {
     std::lock_guard<std::mutex> lock(nonRtMutex_);
     const uint64_t curCounter = static_cast<uint64_t>(std::max<int64_t>(0, snapSampleCounter_.load(std::memory_order_relaxed)));
-    sampleBank_.clear(curCounter);
+    const uint64_t curEpoch = rtEpoch_.load(std::memory_order_acquire);
+    sampleBank_.clear(curCounter, curEpoch);
     pushSampleStatusCommandLocked();
 }
 
@@ -234,6 +241,15 @@ uint8_t AudioEngineCore::resolveGuitarInstrumentLockedOrRt(bool preferNylon) con
         return sampleBank_.hasInstrument(INSTR_NYLON_GUITAR) ? INSTR_NYLON_GUITAR : INSTR_STEEL_GUITAR;
     }
     if (timbreMode_ == TIMBRE_STEEL) {
+        return sampleBank_.hasInstrument(INSTR_STEEL_GUITAR) ? INSTR_STEEL_GUITAR : INSTR_NYLON_GUITAR;
+    }
+    if (timbreMode_ == TIMBRE_ELECTRIC_CLEAN) {
+        if (sampleBank_.hasInstrument(INSTR_ELECTRIC_CLEAN)) return INSTR_ELECTRIC_CLEAN;
+        return sampleBank_.hasInstrument(INSTR_STEEL_GUITAR) ? INSTR_STEEL_GUITAR : INSTR_NYLON_GUITAR;
+    }
+    if (timbreMode_ == TIMBRE_ELECTRIC_DRIVE) {
+        if (sampleBank_.hasInstrument(INSTR_ELECTRIC_DRIVE)) return INSTR_ELECTRIC_DRIVE;
+        if (sampleBank_.hasInstrument(INSTR_ELECTRIC_CLEAN)) return INSTR_ELECTRIC_CLEAN;
         return sampleBank_.hasInstrument(INSTR_STEEL_GUITAR) ? INSTR_STEEL_GUITAR : INSTR_NYLON_GUITAR;
     }
     if (preferNylon && sampleBank_.hasInstrument(INSTR_NYLON_GUITAR)) {
@@ -518,8 +534,15 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
             break;
         }
         case CmdType::SET_GUITAR_TIMBRE: {
-            const uint8_t m = std::min<uint8_t>(cmd.channel, static_cast<uint8_t>(TIMBRE_STEEL));
+            const uint8_t m = std::min<uint8_t>(cmd.channel, static_cast<uint8_t>(TIMBRE_ELECTRIC_DRIVE));
             timbreMode_ = static_cast<GuitarTimbreMode>(m);
+            if (timbreMode_ == TIMBRE_ELECTRIC_CLEAN) {
+                mixingBus_.setGuitarCabMode(static_cast<uint8_t>(GuitarCabMode::ELECTRIC_CLEAN_2X12));
+            } else if (timbreMode_ == TIMBRE_ELECTRIC_DRIVE) {
+                mixingBus_.setGuitarCabMode(static_cast<uint8_t>(GuitarCabMode::ELECTRIC_DRIVE_4X12));
+            } else {
+                mixingBus_.setGuitarCabMode(static_cast<uint8_t>(GuitarCabMode::ACOUSTIC_BODY));
+            }
             break;
         }
         default:
@@ -762,6 +785,7 @@ void AudioEngineCore::renderInterleavedStereo(float* outInterleavedLR, int32_t n
         renderSubBlock(outInterleavedLR + offset * 2, chunk);
         offset += chunk;
     }
+    rtEpoch_.fetch_add(1, std::memory_order_release);
 }
 
 void AudioEngineCore::renderGuitarBusImpulseResponse(float* outInterleavedLR, int32_t numFrames, float amplitude) noexcept {

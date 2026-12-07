@@ -40,6 +40,13 @@ enum class RecommendationSlot {
     PREFERENCE_HOT
 }
 
+enum class EvidenceSource {
+    MICROPHONE,
+    SELF_REPORT,
+    SIMULATED,
+    VIRTUAL_GUITAR
+}
+
 data class LearnerProfile(
     val learnerId: String,
     val instrument: String = "guitar",
@@ -52,7 +59,15 @@ data class LearnerProfile(
     val accountId: String? = null,
     val reminderEnabled: Boolean = false,
     val reminderHour: Int = 20,
-    val onboardingAnswered: Boolean = false
+    val onboardingAnswered: Boolean = false,
+    val displayName: String = "琴友",
+    val avatarEmoji: String = "🎸",
+    val splashSoundEnabled: Boolean = true,
+    val analyticsOptIn: Boolean = true,
+    val hasCompletedWelcome: Boolean = false,
+    val lastActiveTab: String = "tuner",
+    val sessionCount: Int = 0,
+    val preferredTimbreMode: Int = 0
 )
 
 data class SkillNode(
@@ -135,7 +150,8 @@ data class PracticeAttempt(
     val confidence: Double,
     val primaryIssue: PracticeIssue?,
     val issues: List<PracticeIssue>,
-    val userDisputed: Boolean = false
+    val userDisputed: Boolean = false,
+    val evidenceSource: EvidenceSource = EvidenceSource.MICROPHONE
 )
 
 data class PracticeSession(
@@ -164,7 +180,8 @@ data class DailyLog(
     val date: String,
     val minutes: Int,
     val sessions: Int,
-    val goalMet: Boolean
+    val goalMet: Boolean,
+    val virtualGuitarMinutes: Int = 0
 )
 
 data class DeviceCalibration(
@@ -221,7 +238,8 @@ data class ScoredChordEvent(
     val detectedChord: String,
     val confidence: Double,
     val rawOffsetMs: Int,
-    val changeLatencyMs: Int
+    val changeLatencyMs: Int,
+    val evidenceSource: EvidenceSource = EvidenceSource.MICROPHONE
 )
 
 data class LearnerState(

@@ -96,16 +96,17 @@ SampleBank::~SampleBank() {
     retiredStorages_.clear();
 }
 
-void SampleBank::reclaimRetired(uint64_t currentSampleCounter, int32_t activeVoices, int32_t sampleRate) noexcept {
+void SampleBank::reclaimRetired(uint64_t currentSampleCounter, int32_t activeVoices, int32_t sampleRate, uint64_t currentRtEpoch) noexcept {
     if (retiredStorages_.empty()) return;
-    const uint64_t safeHorizon = static_cast<uint64_t>(std::max(8000, sampleRate)) * 3ULL;
+    const uint64_t safeHorizon = static_cast<uint64_t>(std::max(8000, sampleRate)) * 10ULL;
     auto it = retiredStorages_.begin();
     while (it != retiredStorages_.end()) {
         SampleBankStorage* old = *it;
+        const bool epochSafe = (currentRtEpoch == 0) || (currentRtEpoch >= old->retiredAtEpoch + 2ULL);
         const bool elapsedEnough =
             (currentSampleCounter >= old->retiredAtSample) &&
             ((currentSampleCounter - old->retiredAtSample) >= safeHorizon);
-        if (activeVoices == 0 || elapsedEnough) {
+        if (epochSafe && (activeVoices == 0 || elapsedEnough)) {
             delete old;
             it = retiredStorages_.erase(it);
         } else {
@@ -114,29 +115,29 @@ void SampleBank::reclaimRetired(uint64_t currentSampleCounter, int32_t activeVoi
     }
 }
 
-void SampleBank::publishBuilder(uint64_t currentSampleCounter) {
+void SampleBank::publishBuilder(uint64_t currentSampleCounter, uint64_t currentRtEpoch) {
     auto* next = new SampleBankStorage();
     next->zones = builderZones_;
     const SampleBankStorage* prev = activeStorage_.exchange(next, std::memory_order_acq_rel);
     if (prev) {
         auto* mutPrev = const_cast<SampleBankStorage*>(prev);
         mutPrev->retiredAtSample = currentSampleCounter;
+        mutPrev->retiredAtEpoch = currentRtEpoch;
         retiredStorages_.push_back(mutPrev);
     }
-    // Never delete proactively if voices could still reference prev; reclaimRetired handles safe deletion.
     if (retiredStorages_.size() > 32) {
-        delete retiredStorages_.front();
-        retiredStorages_.erase(retiredStorages_.begin());
+        reclaimRetired(currentSampleCounter, 1, kDefaultSampleRate, currentRtEpoch);
     }
 }
 
-void SampleBank::clear(uint64_t currentSampleCounter) noexcept {
+void SampleBank::clear(uint64_t currentSampleCounter, uint64_t currentRtEpoch) noexcept {
     builderZones_.clear();
     auto* empty = new SampleBankStorage();
     const SampleBankStorage* prev = activeStorage_.exchange(empty, std::memory_order_acq_rel);
     if (prev) {
         auto* mutPrev = const_cast<SampleBankStorage*>(prev);
         mutPrev->retiredAtSample = currentSampleCounter;
+        mutPrev->retiredAtEpoch = currentRtEpoch;
         retiredStorages_.push_back(mutPrev);
     }
 }
@@ -186,8 +187,8 @@ bool SampleBank::addPcmZoneToBatch(
     return true;
 }
 
-void SampleBank::commitBatch(uint64_t currentSampleCounter) {
-    publishBuilder(currentSampleCounter);
+void SampleBank::commitBatch(uint64_t currentSampleCounter, uint64_t currentRtEpoch) {
+    publishBuilder(currentSampleCounter, currentRtEpoch);
 }
 
 bool SampleBank::registerPcmZone(
@@ -199,16 +200,17 @@ bool SampleBank::registerPcmZone(
     uint8_t rrIndex,
     uint8_t articulation,
     int16_t fineTuneCents,
-    uint64_t currentSampleCounter
+    uint64_t currentSampleCounter,
+    uint64_t currentRtEpoch
 ) {
     if (!addPcmZoneToBatch(midiNote, pcm, frames, sampleRate, instrumentId, 0, 127, rrIndex, articulation, fineTuneCents)) {
         return false;
     }
-    publishBuilder(currentSampleCounter);
+    publishBuilder(currentSampleCounter, currentRtEpoch);
     return true;
 }
 
-bool SampleBank::loadGbankV1(const uint8_t* data, size_t len, uint64_t currentSampleCounter) {
+bool SampleBank::loadGbankV1(const uint8_t* data, size_t len, uint64_t currentSampleCounter, uint64_t currentRtEpoch) {
     if (!data || len < sizeof(GbankHeader)) return false;
 
     GbankHeader hdr{};
@@ -274,7 +276,7 @@ bool SampleBank::loadGbankV1(const uint8_t* data, size_t len, uint64_t currentSa
     }
 
     builderZones_ = std::move(loaded);
-    publishBuilder(currentSampleCounter);
+    publishBuilder(currentSampleCounter, currentRtEpoch);
     return true;
 }
 
@@ -291,6 +293,7 @@ const SampleZoneData* SampleBank::findZone(
 
     const SampleZoneData* best = nullptr;
     double bestScore = 1e9;
+    const uint8_t desiredRr = static_cast<uint8_t>(rrSeed & 3u);
     const uint8_t desiredRr2 = static_cast<uint8_t>(rrSeed & 1u);
 
     for (const auto& z : storage->zones) {
@@ -306,8 +309,18 @@ const SampleZoneData* SampleBank::findZone(
         }
 
         double score = dist + velPenalty;
-        if (z.articulation != articulation) score += 0.25;
-        if ((z.rrIndex & 1u) != desiredRr2) score += 0.12;
+        if (z.articulation != articulation) {
+            const bool strictArt =
+                (articulation == static_cast<uint8_t>(ArticulationId::PALM_MUTE)) ||
+                (articulation == static_cast<uint8_t>(ArticulationId::FRET_NOISE));
+            score += strictArt ? 1.50 : 0.25;
+        }
+        const uint8_t rrMatch = (z.rrIndex >= 2) ? desiredRr : desiredRr2;
+        if ((z.rrIndex & 3u) != rrMatch && (z.rrIndex & 1u) != desiredRr2) {
+            score += 0.12;
+        } else if (z.rrIndex != rrMatch) {
+            score += 0.05;
+        }
         if (score < bestScore) {
             bestScore = score;
             best = &z;

@@ -219,6 +219,10 @@ fun TunerScreen(
                     "tuner_session_complete",
                     mapOf("tuning_id" to selectedTuningId, "locked_strings" to tunedMap.size)
                 )
+                OpsTelemetryClient.trackFirstMeaningfulActionIfNeeded(
+                    actionType = "tuned_3_strings",
+                    extra = mapOf("tuning_id" to selectedTuningId, "locked_strings" to tunedMap.size)
+                )
             }
             if (pitchTrainMode && !pitchDrillRecorded && res.stabilityPercent >= 85) {
                 pitchDrillRecorded = true
@@ -272,6 +276,7 @@ fun TunerScreen(
             isBass = selectedInstrument.isBass
         )
         triggerCompatibleHaptic(context)
+        OpsTelemetryClient.trackFirstSoundIfNeeded("tuner_reference_pluck")
         OpsTelemetryClient.track(
             "reference_pluck",
             mapOf(
