@@ -379,6 +379,14 @@ def build_l3_flagship_songs(tuning_midis: List[int], voicing_map: Dict[str, List
             drum_profile=sp["drum_profile"],
         )
 
+        # Round 4 C3: top-voice melody accents on dev-set solo/nylon pieces
+        if sp["id"] in ("pd_romance_amor", "pd_greensleeves"):
+            for lev in lead_events:
+                lev["velocity"] = round(min(0.98, float(lev.get("velocity", 0.85)) + 0.08), 3)
+            for gev in arranged["stems"]["guitar"]:
+                if not gev.get("is_chuck"):
+                    gev["velocity"] = round(max(0.28, float(gev.get("velocity", 0.65)) - 0.04), 3)
+
         songs.append({
             "id": sp["id"],
             "title": sp["title"],

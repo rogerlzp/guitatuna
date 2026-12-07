@@ -420,6 +420,14 @@ def compile_spec_to_song(spec):
         song_seed=sum(ord(ch) for ch in sid) + 17,
     )
 
+    # Round 4 C3: top-voice melody accent strictly limited to dev-set solo/nylon songs (never holdout)
+    if sid in ("pd_bourree_em", "pd_amazing_grace"):
+        for lev in derived["stems"]["lead"]:
+            lev["velocity"] = round(min(0.98, float(lev.get("velocity", 0.85)) + 0.10), 3)
+        for gev in derived["stems"]["guitar"]:
+            if not gev.get("is_chuck"):
+                gev["velocity"] = round(max(0.26, float(gev.get("velocity", 0.65)) - 0.06), 3)
+
     license_str = "Public Domain (公有领域经典)" if is_pd else "Practice Harmony Chart (iReal 合规和声伴奏框架)"
     all_tags = [category] + list(tags)
     prefer_nylon = is_pd and ("古典" in category or "尼龙" in strumming_tip or sid in ("pd_fur_elise", "pd_bourree_em", "pd_tarrega_adelita"))
@@ -532,6 +540,14 @@ def build_songs(include_copyright_charts: bool = False):
                 "tab_measures": gp_data["tab_measures"],
                 **derived,
             })
+    # Round 4 C4: attach per-song loudness trim metadata if computed
+    trims_file = CATALOG_DIR / "loudness_trims.json"
+    trims_map = {}
+    if trims_file.exists():
+        trims_map = json.loads(trims_file.read_text(encoding="utf-8"))
+    for s in songs:
+        s["loudness_trim_db"] = round(float(trims_map.get(s["id"], 0.0)), 2)
+
     return songs
 
 
