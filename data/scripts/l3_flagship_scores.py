@@ -327,7 +327,7 @@ def build_l3_flagship_songs(tuning_midis: List[int], voicing_map: Dict[str, List
                 if 0 <= s_idx < n_strings:
                     midi = tuning_midis[s_idx] + fret_num
                     ev_ms = round(bar_start_ms + (beat_pos - 1.0) * ms_per_beat)
-                    vel_base = 0.80 if role == "intro" else (0.91 if role == "chorus" else 0.84)
+                    vel_base = 0.70 if role == "intro" else (0.96 if role == "chorus" else 0.81)
                     # Continuous expressive phrase-arc dynamics (beat weight + 4-bar climax/cadence + ornament shaping)
                     beat_frac = abs(beat_pos - round(beat_pos))
                     if beat_frac > 0.15:
@@ -350,7 +350,7 @@ def build_l3_flagship_songs(tuning_midis: List[int], voicing_map: Dict[str, List
                         vel_base -= 0.08
                     if dur_beats >= 2.0:
                         vel_base += 0.03
-                    vel = round(max(0.56, min(0.98, vel_base)), 3)
+                    vel = round(max(0.50, min(0.98, vel_base)), 3)
                     lead_events.append({
                         "ms": ev_ms,
                         "midis": [midi],
@@ -379,8 +379,14 @@ def build_l3_flagship_songs(tuning_midis: List[int], voicing_map: Dict[str, List
             drum_profile=sp["drum_profile"],
         )
 
-        # Round 4 C3: top-voice melody accents on dev-set solo/nylon pieces
-        if sp["id"] in ("pd_romance_amor", "pd_greensleeves"):
+        # Round 4/5 C3: top-voice melody accents on dev-set solo/nylon pieces
+        if sp["id"] == "pd_romance_amor":
+            for lev in lead_events:
+                lev["velocity"] = round(min(0.98, float(lev.get("velocity", 0.85)) + 0.04), 3)
+            for gev in arranged["stems"]["guitar"]:
+                if not gev.get("is_chuck"):
+                    gev["velocity"] = round(max(0.28, float(gev.get("velocity", 0.65)) - 0.04), 3)
+        elif sp["id"] == "pd_greensleeves":
             for lev in lead_events:
                 lev["velocity"] = round(min(0.98, float(lev.get("velocity", 0.85)) + 0.08), 3)
             for gev in arranged["stems"]["guitar"]:

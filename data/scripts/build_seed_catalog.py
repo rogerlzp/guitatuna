@@ -210,6 +210,7 @@ def generate_stems_and_sync(
     measure_roles=None,
     instrument="guitar",
     song_seed=42,
+    drum_profile="acoustic_kit",
 ):
     n_strings = len(tuning_midis)
     ms_per_beat = 60000.0 / max(40, int(bpm))
@@ -252,7 +253,7 @@ def generate_stems_and_sync(
                     ev_midis.append(tuning_midis[s_idx] + n["fret"])
             if ev_midis:
                 role = role_info.get("role", "verse")
-                vel_base = 0.80 if role == "intro" else (0.91 if role == "chorus" else 0.84)
+                vel_base = 0.70 if role == "intro" else (0.96 if role == "chorus" else 0.81)
                 beat_v = float(ev.get("beat", 1.0))
                 if abs(beat_v - 1.0) < 0.05:
                     vel_base += 0.06
@@ -269,7 +270,7 @@ def generate_stems_and_sync(
                     vel_base -= 0.06
                 elif tech_str == "v":
                     vel_base += 0.04
-                vel = round(max(0.56, min(0.98, vel_base)), 3)
+                vel = round(max(0.50, min(0.98, vel_base)), 3)
                 dur_ms = round(max(0.25, float(ev.get("dur", 1.0))) * ms_per_beat)
                 lead_events.append({"ms": ev_ms, "midis": ev_midis, "velocity": vel, "dur_ms": dur_ms})
 
@@ -283,6 +284,7 @@ def generate_stems_and_sync(
         chord_voicing_map=voicing_map,
         humanize_ms=4.5,
         seed=song_seed,
+        drum_profile=drum_profile,
     )
 
     return {
@@ -410,6 +412,14 @@ def compile_spec_to_song(spec):
 
     has_barre = any(c in SIMP_LOOKUP for c in used_chords)
     simplified_chords = [SIMP_LOOKUP.get(c, c) for c in used_chords]
+    prefer_nylon = is_pd and ("古典" in category or "尼龙" in strumming_tip or sid in ("pd_fur_elise", "pd_bourree_em", "pd_tarrega_adelita"))
+    if prefer_nylon and ("古典" in category):
+        drum_profile = "classical_solo"
+    elif (not prefer_nylon) and ("经典金曲" in category):
+        drum_profile = "gentle_folk"
+    else:
+        drum_profile = "acoustic_kit"
+
     derived = generate_stems_and_sync(
         tab_measures,
         bpm,
@@ -418,6 +428,7 @@ def compile_spec_to_song(spec):
         measure_roles=measure_roles,
         instrument=inst,
         song_seed=sum(ord(ch) for ch in sid) + 17,
+        drum_profile=drum_profile,
     )
 
     # Round 4 C3: top-voice melody accent strictly limited to dev-set solo/nylon songs (never holdout)
@@ -430,7 +441,6 @@ def compile_spec_to_song(spec):
 
     license_str = "Public Domain (公有领域经典)" if is_pd else "Practice Harmony Chart (iReal 合规和声伴奏框架)"
     all_tags = [category] + list(tags)
-    prefer_nylon = is_pd and ("古典" in category or "尼龙" in strumming_tip or sid in ("pd_fur_elise", "pd_bourree_em", "pd_tarrega_adelita"))
 
     return {
         "id": sid,

@@ -312,7 +312,9 @@ def arrange_structured_song(
             "arpeggio_68" if beats_per_bar == 6 else ("arpeggio_34" if beats_per_bar == 3 else "folk_strum")
         )
         is_turnaround = (bar_idx + 1) % 4 == 0
-        dyn_scale = float(mspec.get("dyn_scale", 0.82 if role == "intro" else (0.92 if role == "verse" else 0.98)))
+        base_dyn = 0.62 if role == "intro" else (0.78 if role == "verse" else 1.00)
+        bar_phrase = (0.95 + 0.03 * (bar_idx % 4)) if (bar_idx % 4) < 3 else 0.92
+        dyn_scale = float(mspec.get("dyn_scale", base_dyn * bar_phrase))
 
         def chord_for_beat(beat_off: float) -> tuple[str, List[int]]:
             active_ch = ch2 if (ch2 and beat_off >= mid_beat_off) else ch1
