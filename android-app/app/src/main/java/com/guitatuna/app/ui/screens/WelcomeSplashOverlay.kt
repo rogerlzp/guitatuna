@@ -77,11 +77,14 @@ object SplashGuitarMotif {
     )
 
     val CRISP_CADD9_NOTES: List<MotifNote> = listOf(
-        MotifNote(stringNum = 5, midi = 60, delayMs = 140L, gain = 0.56), // C4
-        MotifNote(stringNum = 3, midi = 67, delayMs = 225L, gain = 0.60), // G4
-        MotifNote(stringNum = 2, midi = 74, delayMs = 310L, gain = 0.64), // D5
-        MotifNote(stringNum = 1, midi = 76, delayMs = 405L, gain = 0.70)  // E5
+        MotifNote(stringNum = 5, midi = 60, delayMs = 180L, gain = 0.56), // C4
+        MotifNote(stringNum = 3, midi = 67, delayMs = 380L, gain = 0.60), // G4
+        MotifNote(stringNum = 2, midi = 74, delayMs = 590L, gain = 0.64), // D5
+        MotifNote(stringNum = 1, midi = 76, delayMs = 820L, gain = 0.70)  // E5
     )
+
+    fun recommendedStageDurationMs(isFirstRun: Boolean): Long =
+        if (isFirstRun) 2800L else 2200L
 
     fun shouldPlaySplashAudio(userEnabled: Boolean, ringerMode: Int): Boolean {
         // AudioManager.RINGER_MODE_NORMAL == 2
@@ -257,6 +260,7 @@ private fun BrandSoundStage(
     }
 
     val titleAlpha = remember { Animatable(0f) }
+    val stageFadeOut = remember { Animatable(1f) }
     val stringPluckTimes = remember { mutableStateMapOf<Int, Long>() }
     var animNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var finished by remember { mutableStateOf(false) }
@@ -288,13 +292,19 @@ private fun BrandSoundStage(
         }
     }
 
-    // 60fps 阻尼弦振动动画驱动
+    // 60fps 阻尼弦振动动画驱动 + 尾声柔和淡出
     LaunchedEffect(Unit) {
         val start = System.currentTimeMillis()
-        val totalMs = if (isFirstRun) 1450L else 950L
+        val totalMs = SplashGuitarMotif.recommendedStageDurationMs(isFirstRun)
+        val fadeWindowMs = 320L
+        var fadingStarted = false
         while (!finished) {
             val elapsed = System.currentTimeMillis() - start
             animNowMs = System.currentTimeMillis()
+            if (!fadingStarted && elapsed >= totalMs - fadeWindowMs) {
+                fadingStarted = true
+                stageFadeOut.animateTo(0f, tween(fadeWindowMs.toInt(), easing = FastOutSlowInEasing))
+            }
             if (elapsed >= totalMs) {
                 finished = true
                 onSkipOrAdvance(false)
@@ -307,6 +317,7 @@ private fun BrandSoundStage(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .alpha(stageFadeOut.value)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -413,7 +424,16 @@ private fun BrandSoundStage(
             )
         }
 
-        // 右下角柔和跳过胶囊
+        // 底部轻触进入提示 + 右下角跳过胶囊
+        Text(
+            text = "轻触任意处立即进入",
+            color = Color(0xFF64748B),
+            fontSize = 11.sp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 10.dp)
+        )
+
         Text(
             text = if (isFirstRun) "轻点跳过 ›" else "跳过 ›",
             color = Color(0xFF94A3B8),

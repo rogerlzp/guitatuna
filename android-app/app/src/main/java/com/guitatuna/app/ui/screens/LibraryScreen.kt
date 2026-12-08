@@ -179,7 +179,8 @@ fun LibraryScreen(
                         context = context,
                         rawText = pasteBody,
                         title = pasteTitle.ifBlank { "自定义导入热歌" },
-                        artist = pasteArtist.ifBlank { "本地导入" }
+                        artist = pasteArtist.ifBlank { "本地导入" },
+                        chordCatalog = chords
                     )
                     val refreshed = CatalogRepository.loadCatalog(context)
                     onCatalogSynced(refreshed)
@@ -481,11 +482,68 @@ fun LibraryScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "当前歌单共 ${filtered.size} 首知名金曲（点右上角「➕ 导谱」可粘贴任意网谱入库）",
+            text = "当前歌单共 ${filtered.size} 首曲目（找不到想弹的歌？点上方「一键粘贴导谱」30 秒入库）",
             color = Color(0xFF94A3B8),
             fontSize = 11.sp
         )
         Spacer(modifier = Modifier.height(8.dp))
+
+        if (filtered.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF131A26))
+                    .border(1.dp, Color(0xFF2B394F), RoundedCornerShape(14.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val queryLabel = keyword.trim().ifBlank { "当前筛选条件" }
+                Text(
+                    text = "没有找到「$queryLabel」的内置公版曲目",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "我们不堆盗版流行曲库；你可以从网上复制任意双行歌词和弦谱，立即生成带 Lv.1–Lv.4 与伴奏的私有练琴谱（仅存本机）。",
+                    color = Color(0xFF94A3B8),
+                    fontSize = 11.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "📋 立即粘贴《${keyword.trim().ifBlank { "我想弹的歌" }}》导谱",
+                        color = Color(0xFF042F2E),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color(0xFF34D399))
+                            .clickable {
+                                if (keyword.isNotBlank()) pasteTitle = keyword.trim()
+                                showPasteDialog = true
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                    Text(
+                        text = "重置筛选",
+                        color = Color(0xFFCBD5E1),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color(0xFF1E293B))
+                            .clickable {
+                                keyword = ""
+                                catFilter = "全部"
+                                instFilter = "all"
+                                selectedChords.clear()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+            }
+        }
 
         filtered.chunked(spec.songGridColumns).forEach { rowItems ->
             Row(

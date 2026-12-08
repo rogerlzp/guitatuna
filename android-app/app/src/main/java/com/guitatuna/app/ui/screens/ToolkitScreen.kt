@@ -62,7 +62,8 @@ import kotlin.math.roundToInt
 fun ToolkitScreen(
     spec: ResponsiveSpec,
     chords: List<ChordVoicing>,
-    audioEngine: GuitarAudioEngine
+    audioEngine: GuitarAudioEngine,
+    isLeftHanded: Boolean = false
 ) {
     val timeSigs = listOf("4/4" to 4, "3/4" to 3, "6/8" to 6)
     var bpm by remember { mutableIntStateOf(90) }
@@ -169,7 +170,7 @@ fun ToolkitScreen(
             .padding(horizontal = spec.horizontalPadding, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Audio Engine Diagnostics & Timbre / OTA 管理面板 (AE-106)
+        // 吉他音色切换卡片（Release 隐藏工程诊断参数）
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -182,35 +183,51 @@ fun ToolkitScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { diagExpanded = !diagExpanded },
+                    .clickable(enabled = BuildConfig.ENABLE_DEV_TOOLS) { diagExpanded = !diagExpanded },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("🩺 Audio Engine Diagnostics · 引擎诊断与音色", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
                     Text(
-                        text = "${diagSnapshot.activeEngine} · ${diagSnapshot.sampleRateHz}Hz · ${diagSnapshot.loadedZones} 音区 · ${diagSnapshot.outputRoute}",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 11.sp
+                        text = if (BuildConfig.ENABLE_DEV_TOOLS) "🩺 Audio Engine Diagnostics · 引擎诊断与音色" else "🎸 吉他与箱体音色切换",
+                        color = Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 14.sp
+                    )
+                    if (BuildConfig.ENABLE_DEV_TOOLS) {
+                        Text(
+                            text = "${diagSnapshot.activeEngine} · ${diagSnapshot.sampleRateHz}Hz · ${diagSnapshot.loadedZones} 音区 · ${diagSnapshot.outputRoute}",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 11.sp
+                        )
+                    } else {
+                        Text(
+                            text = "按当前曲风或练琴喜好随时切换原声钢弦、古典尼龙与电箱体音色",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+                if (BuildConfig.ENABLE_DEV_TOOLS) {
+                    Text(
+                        text = if (diagExpanded) "收起 ▲" else "展开详情 ▼",
+                        color = Color(0xFF38BDF8),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
                     )
                 }
-                Text(
-                    text = if (diagExpanded) "收起 ▲" else "展开详情 ▼",
-                    color = Color(0xFF38BDF8),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
             }
 
-            // 吉他音色模式切换（Steel V1.1 / Nylon V1 / 自动按曲风）
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf(
-                    0 to "🎸 自动音色 (按曲风)",
-                    2 to "✨ 民谣钢弦 Steel V1.1",
-                    1 to "🌿 古典尼龙 Nylon V1"
+                    0 to "🎸 自动音色",
+                    2 to "✨ 民谣钢弦",
+                    1 to "🌿 古典尼龙",
+                    3 to "⚡ 电琴清音",
+                    4 to "🔥 电琴过载"
                 ).forEach { (m, label) ->
                     val sel = timbreMode == m
                     Text(
@@ -231,7 +248,7 @@ fun ToolkitScreen(
                 }
             }
 
-            if (diagExpanded) {
+            if (BuildConfig.ENABLE_DEV_TOOLS && diagExpanded) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -729,7 +746,7 @@ fun ToolkitScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "📖 和弦指法字典 (${spec.chordGridColumns}列自适应)",
+                    text = if (isLeftHanded) "📖 和弦指法字典（左手镜像）" else "📖 和弦指法字典",
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp
@@ -783,6 +800,19 @@ fun ToolkitScreen(
                             Text(chord.nameZh, color = Color(0xFF94A3B8), fontSize = 11.sp)
                             Spacer(modifier = Modifier.height(6.dp))
 
+                            val maxFret = chord.frets.maxOrNull() ?: 4
+                            val minPosFret = chord.frets.filter { it > 0 }.minOrNull() ?: 1
+                            val baseFret = if (maxFret <= 4) 1 else minPosFret
+                            val orderedIndices = if (isLeftHanded) chord.frets.indices.reversed().toList() else chord.frets.indices.toList()
+
+                            if (baseFret > 1) {
+                                Text(
+                                    text = "起始把位：第 ${baseFret} 品 (Fr)",
+                                    color = Color(0xFFFDE68A),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -791,7 +821,8 @@ fun ToolkitScreen(
                                     .padding(6.dp),
                                 horizontalArrangement = Arrangement.SpaceEvenly
                             ) {
-                                chord.frets.forEachIndexed { idx, fretVal ->
+                                orderedIndices.forEach { idx ->
+                                    val fretVal = chord.frets[idx]
                                     val finger = chord.fingers.getOrElse(idx) { 0 }
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text(
@@ -803,7 +834,7 @@ fun ToolkitScreen(
                                             color = Color(0xFFCBD5E1),
                                             fontSize = 9.sp
                                         )
-                                        for (f in 1..4) {
+                                        for (f in baseFret..(baseFret + 3)) {
                                             Box(
                                                 contentAlignment = Alignment.Center,
                                                 modifier = Modifier

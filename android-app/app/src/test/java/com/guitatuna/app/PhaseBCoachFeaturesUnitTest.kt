@@ -5,9 +5,15 @@ import com.guitatuna.app.core.ChordDetectorEngine
 import com.guitatuna.app.core.CoachPhrasingEngine
 import com.guitatuna.app.core.DiagnosisFacts
 import com.guitatuna.app.core.OnDeviceChordCnnVerifier
+import com.guitatuna.app.core.OnlineScoreFollower
 import com.guitatuna.app.core.SongPlayLevel
 import com.guitatuna.app.core.TeacherAdvice
 import com.guitatuna.app.core.TransitionBottleneckTracker
+import com.guitatuna.app.data.CatalogRepository
+import com.guitatuna.app.data.SongItem
+import com.guitatuna.app.data.SongStems
+import com.guitatuna.app.learner.SongSection
+import com.guitatuna.app.ui.screens.SplashGuitarMotif
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -142,5 +148,66 @@ class PhaseBCoachFeaturesUnitTest {
         } finally {
             OnDeviceChordCnnVerifier.installGlobalInstance(null)
         }
+    }
+
+    @Test
+    fun testPhaseDRealImportedMeasuresAndMicroLoopBarBoundsAndSplashTiming() {
+        val (measures, stems) = CatalogRepository.buildRealMeasuresAndStems(
+            chordsOut = listOf("C", "G", "Am", "F"),
+            bpm = 120
+        )
+        assertEquals(4, measures.size)
+        assertEquals(8, stems.guitar.size)
+        assertEquals(4, stems.bass.size)
+        assertTrue(stems.guitar[0].midis != stems.guitar[4].midis)
+        assertTrue(stems.bass[0].midi != stems.bass[2].midi)
+
+        val dummySong = SongItem(
+            id = "test_song",
+            title = "Test",
+            artist = "Test",
+            category = "Pop",
+            license = "PD",
+            instrument = "guitar",
+            tuningId = "guitar_standard_6",
+            arrangedKey = "C",
+            capo = 0,
+            bpm = 120,
+            timeSignature = "4/4",
+            beatsPerBar = 4,
+            difficultyLabel = "L1",
+            hasBarre = false,
+            chords = listOf("C", "G", "Am", "F"),
+            simplifiedChords = listOf("C", "G", "Am", "F"),
+            tags = emptyList(),
+            summary = "",
+            chordPro = "",
+            totalMs = 8000L,
+            tabMeasures = measures,
+            stems = stems
+        )
+        val section = SongSection(
+            sectionId = "sec_1",
+            label = "Verse",
+            barStart = 1,
+            barEnd = 4,
+            sectionSkills = emptyList(),
+            hardestChange = null,
+            chords = listOf("C", "G", "Am", "F")
+        )
+        val follower = OnlineScoreFollower.buildForSection(
+            song = dummySong,
+            section = section,
+            transpose = 0,
+            simplify = false,
+            baseKey = "C",
+            barStart = 3,
+            barEnd = 4
+        )
+        assertEquals(listOf(3, 4), follower.steps.map { it.bar })
+        assertEquals(listOf("Am", "F"), follower.steps.map { it.expectedChord })
+
+        assertEquals(2800L, SplashGuitarMotif.recommendedStageDurationMs(true))
+        assertEquals(2200L, SplashGuitarMotif.recommendedStageDurationMs(false))
     }
 }

@@ -186,16 +186,21 @@ class OnlineScoreFollower(
     }
 
     companion object {
+        @JvmOverloads
         fun buildForSection(
             song: SongItem,
             section: SongSection,
             transpose: Int,
             simplify: Boolean,
-            baseKey: String
+            baseKey: String,
+            barStart: Int? = null,
+            barEnd: Int? = null
         ): OnlineScoreFollower {
             val steps = ArrayList<ScoreStep>()
             var prevChord: String? = null
-            for (barNum in section.barStart..section.barEnd) {
+            val effStart = (barStart ?: section.barStart).coerceAtLeast(1)
+            val effEnd = (barEnd ?: section.barEnd).coerceAtLeast(effStart)
+            for (barNum in effStart..effEnd) {
                 val measure = song.tabMeasures.getOrNull(barNum - 1) ?: continue
                 val chordEvents = measure.events.filter { !it.chord.isNullOrEmpty() }
                 if (chordEvents.isEmpty()) continue

@@ -766,57 +766,70 @@ fun ProfileScreen(
                         Text(hdStatusMsg, color = Color(0xFFCBD5E1), fontSize = 10.sp)
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SmallPillButton(
-                            text = if (hdDownloading) "下载中…" else if (hdPackActive) "🔄 重新拉取高清包" else "⬇ 下载高清音色包",
-                            bg = Color(0x2810B981),
-                            fg = Color(0xFF34D399)
+                    if (BuildConfig.ENABLE_DEV_TOOLS) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (hdDownloading) return@SmallPillButton
-                            hdDownloading = true
-                            hdProgressPct = 0
-                            hdStatusMsg = ""
-                            scope.launch {
-                                val res = withContext(Dispatchers.IO) {
-                                    audioEngine.syncHdSamplePack(context, hdServerUrl) { pct ->
-                                        hdProgressPct = pct
-                                    }
-                                }
-                                hdDownloading = false
-                                res.onSuccess { msg ->
-                                    hdPackActive = audioEngine.isHdPackActive()
-                                    hdZonesCount = audioEngine.readDiagnostics().loadedZones
-                                    hdStatusMsg = msg
-                                    OpsTelemetryClient.track("profile_action", mapOf("action" to "hd_pack_download_ok"))
-                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                }.onFailure { err ->
-                                    hdStatusMsg = "下载未完成：${err.message ?: "请检查服务地址"}"
-                                    OpsTelemetryClient.track("profile_action", mapOf("action" to "hd_pack_download_fail"))
-                                }
-                            }
-                        }
-
-                        if (hdPackActive) {
-                            SmallPillButton(text = "🧹 恢复轻量内置版", bg = Color(0xFF1E293B), fg = Color(0xFFFBBF24)) {
+                            SmallPillButton(
+                                text = if (hdDownloading) "下载中…" else if (hdPackActive) "🔄 重新拉取高清包" else "⬇ 下载高清音色包",
+                                bg = Color(0x2810B981),
+                                fg = Color(0xFF34D399)
+                            ) {
+                                if (hdDownloading) return@SmallPillButton
+                                hdDownloading = true
+                                hdProgressPct = 0
+                                hdStatusMsg = ""
                                 scope.launch {
                                     val res = withContext(Dispatchers.IO) {
-                                        audioEngine.clearOtaSamplePackAndRestoreBundled(context)
+                                        audioEngine.syncHdSamplePack(context, hdServerUrl) { pct ->
+                                            hdProgressPct = pct
+                                        }
                                     }
+                                    hdDownloading = false
                                     res.onSuccess { msg ->
                                         hdPackActive = audioEngine.isHdPackActive()
                                         hdZonesCount = audioEngine.readDiagnostics().loadedZones
                                         hdStatusMsg = msg
-                                        OpsTelemetryClient.track("profile_action", mapOf("action" to "hd_pack_restore_lite"))
+                                        OpsTelemetryClient.track("profile_action", mapOf("action" to "hd_pack_download_ok"))
                                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    }.onFailure { err ->
+                                        hdStatusMsg = "下载未完成：${err.message ?: "请检查服务地址"}"
+                                        OpsTelemetryClient.track("profile_action", mapOf("action" to "hd_pack_download_fail"))
+                                    }
+                                }
+                            }
+
+                            if (hdPackActive) {
+                                SmallPillButton(text = "🧹 恢复轻量内置版", bg = Color(0xFF1E293B), fg = Color(0xFFFBBF24)) {
+                                    scope.launch {
+                                        val res = withContext(Dispatchers.IO) {
+                                            audioEngine.clearOtaSamplePackAndRestoreBundled(context)
+                                        }
+                                        res.onSuccess { msg ->
+                                            hdPackActive = audioEngine.isHdPackActive()
+                                            hdZonesCount = audioEngine.readDiagnostics().loadedZones
+                                            hdStatusMsg = msg
+                                            OpsTelemetryClient.track("profile_action", mapOf("action" to "hd_pack_restore_lite"))
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
                                     }
                                 }
                             }
                         }
+                    } else {
+                        Text(
+                            text = "云端高清包 HTTPS 分发通道筹备中（当前已内置 123 音区 CC0 吉他音色库）",
+                            color = Color(0xFF64748B),
+                            fontSize = 10.sp
+                        )
+                    }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
                         Text(
                             text = if (showHdUrlEditor) "收起地址" else "服务地址",
                             color = Color(0xFF64748B),

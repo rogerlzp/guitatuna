@@ -52,6 +52,7 @@ fun NoteHighwayView(
     hitStates: Map<Int, HighwayHitState> = emptyMap(),
     lookaheadBeats: Double = 4.0,
     trackHeight: Dp = 66.dp,
+    beatsPerBar: Int = 4,
     autoTempoState: AutoTempoState? = null,
     onToggleAutoTempo: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -71,8 +72,9 @@ fun NoteHighwayView(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val safeBpb = beatsPerBar.coerceAtLeast(1).toDouble()
                 Text(
-                    text = "🛣️ 动态滚动轨道 · 第 ${(currentBeat / 4.0).toInt() + 1} 小节",
+                    text = "🛣️ 动态滚动轨道 · 第 ${(currentBeat / safeBpb).toInt() + 1} 小节",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF93C5FD)

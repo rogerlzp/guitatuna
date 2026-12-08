@@ -80,6 +80,8 @@ import com.guitatuna.app.learner.PracticeIssue
 import com.guitatuna.app.learner.PracticeLaunchConfig
 import com.guitatuna.app.core.AdaptiveArrangementEngine
 import com.guitatuna.app.core.BottleneckRecommendation
+import com.guitatuna.app.core.CoachPhrasingEngine
+import com.guitatuna.app.core.DiagnosisFacts
 import com.guitatuna.app.core.SongPlayLevel
 import com.guitatuna.app.core.TransitionBottleneckTracker
 import com.guitatuna.app.learner.PracticeMode
@@ -220,8 +222,33 @@ fun SongDetailScreen(
         song.arrangedKey.removeSuffix("m"), transpose, false, false, "C"
     ) + if (isMinorKey) "m" else ""
 
-    val parsedScore = remember(song.chordPro, transpose, simplify, toDegree, displayedKey) {
-        ScoreTheoryEngine.parseChordPro(song.chordPro, transpose, simplify, toDegree, displayedKey)
+    val parsedScore = remember(song.chordPro, transpose, simplify, toDegree, displayedKey, playLevel) {
+        val rawParsed = ScoreTheoryEngine.parseChordPro(song.chordPro, transpose, simplify, toDegree, displayedKey)
+        if (playLevel == SongPlayLevel.L4_ORIGINAL_GROOVE || toDegree) {
+            rawParsed
+        } else {
+            val mappedChords = rawParsed.usedChords.map {
+                AdaptiveArrangementEngine.simplifyChordForLevel(it, playLevel)
+            }.distinct()
+            val mappedBlocks = rawParsed.blocks.map { block ->
+                val mappedTokens = block.tokens.map { tk ->
+                    if (tk.displayChord.isBlank()) {
+                        tk
+                    } else {
+                        val disp = AdaptiveArrangementEngine.simplifyChordForLevel(tk.displayChord, playLevel)
+                        val rawLookup = tk.lookupChord.ifBlank { tk.displayChord }
+                        val lookup = if (playLevel == SongPlayLevel.L1_ROOT_PULSE) {
+                            AdaptiveArrangementEngine.extractBassRoot(rawLookup)
+                        } else {
+                            AdaptiveArrangementEngine.simplifyChordForLevel(rawLookup, playLevel)
+                        }
+                        ScoreTheoryEngine.TokenPair(disp, lookup, tk.lyric)
+                    }
+                }
+                ScoreTheoryEngine.ScoreBlock(block.isSection, block.sectionTitle, mappedTokens)
+            }
+            ScoreTheoryEngine.ParsedScore(mappedBlocks, mappedChords)
+        }
     }
 
     var gameMicOn by remember { mutableStateOf(false) }
@@ -259,14 +286,23 @@ fun SongDetailScreen(
     val scoredEvents = remember { mutableStateListOf<ScoredChordEvent>() }
     var lastAttemptResult by remember { mutableStateOf<PracticeAttempt?>(null) }
 
-    var scoreFollower by remember(song.id, currentSection.sectionId, transpose, simplify, displayedKey) {
+    var scoreFollower by remember(song.id, currentSection.sectionId, loopStartBar, loopEndBar, transpose, simplify, displayedKey) {
         mutableStateOf(
-            OnlineScoreFollower.buildForSection(song, currentSection, transpose, simplify, displayedKey)
+            OnlineScoreFollower.buildForSection(
+                song = song,
+                section = currentSection,
+                transpose = transpose,
+                simplify = simplify,
+                baseKey = displayedKey,
+                barStart = loopStartBar,
+                barEnd = loopEndBar
+            )
         )
     }
 
-    // 10秒设备延迟校准状态
+    // 设备往返延迟 4 拍实测状态
     var showCalibDialog by remember { mutableStateOf(false) }
+    var pendingCalibAfterPermission by remember { mutableStateOf(false) }
     var calibRoute by remember { mutableStateOf(learnerState.calibration.audioRoute) }
     var calibRunning by remember { mutableStateOf(false) }
     var calibSamples by remember { mutableStateOf(listOf<Int>()) }
@@ -303,7 +339,15 @@ fun SongDetailScreen(
         currentBar = sec.barStart
         scoredEvents.clear()
         lastAttemptResult = null
-        scoreFollower = OnlineScoreFollower.buildForSection(song, sec, transpose, simplify, displayedKey)
+        scoreFollower = OnlineScoreFollower.buildForSection(
+            song = song,
+            section = sec,
+            transpose = transpose,
+            simplify = simplify,
+            baseKey = displayedKey,
+            barStart = loopStartBar,
+            barEnd = loopEndBar
+        )
         syncWaitStepDisplay()
     }
 
@@ -595,20 +639,47 @@ fun SongDetailScreen(
             if (!verified.silent && verified.confidence >= 0.62) {
                 val now = System.currentTimeMillis()
                 if (practiceMode == PracticeMode.WAIT) {
+                    val stepBefore = scoreFollower.currentStep()
                     val adv = scoreFollower.onVerifiedChord(verified, now)
                     if (adv.advanced) {
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            val stepBar = stepBefore?.bar ?: currentBar
+                            highwayBlocks.firstOrNull { it.barIndex == stepBar - 1 }?.let { blk ->
+                                highwayHitStates[blk.id] = HighwayHitState.HIT_PERFECT
+                            }
+                            val latMs = adv.recordedEvent?.changeLatencyMs ?: 0
+                            val bn = bottleneckTracker.recordTransition(
+                                bar = stepBar,
+                                fromChord = adv.recordedEvent?.prevChord,
+                                toChord = adv.recordedEvent?.targetChord ?: gameTargetChord,
+                                hit = true,
+                                changeLatencyMs = latMs,
+                                totalBars = totalBars
+                            )
+                            if (bn != null) recommendedBottleneck = bn
                             syncWaitStepDisplay()
                             gameHits += 1
                             gameTotal += 1
                             gameCombo += 1
                             gameScore += 120 + gameCombo * 15
                             gameTimingBadge = verified.timingTag
-                            gameFeedback = "✨ 等你模式命中！切换耗时 ${adv.recordedEvent?.changeLatencyMs ?: 0}ms"
+                            gameFeedback = "✨ 等你模式命中！切换耗时 ${latMs}ms"
                             gameDiagTip = if (adv.completed) "🎉 本段已完成，正在生成单点诊断！" else "请接着按 [${adv.currentTargetChord}]"
                             if (adv.completed) {
                                 finalizeSectionAttempt()
                             }
+                        }
+                    } else if (!verified.targetMatched && verified.hasOnset && stepBefore != null) {
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            val bn = bottleneckTracker.recordTransition(
+                                bar = stepBefore.bar,
+                                fromChord = stepBefore.prevChord,
+                                toChord = stepBefore.expectedChord,
+                                hit = false,
+                                changeLatencyMs = 1500,
+                                totalBars = totalBars
+                            )
+                            if (bn != null) recommendedBottleneck = bn
                         }
                     }
                 } else {
@@ -639,7 +710,17 @@ fun SongDetailScreen(
     val micPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) startGameMic()
+        val runCalib = pendingCalibAfterPermission
+        pendingCalibAfterPermission = false
+        if (granted) {
+            if (runCalib) {
+                calibRunning = true
+                calibSamples = emptyList()
+                calibStatus = "校准中：听到提示音后请清脆拍手或拨响 1 弦（共 4 次）"
+            } else {
+                startGameMic()
+            }
+        }
     }
 
     fun startDelayCalibration() {
@@ -814,11 +895,16 @@ fun SongDetailScreen(
                     enabled = !calibRunning,
                     onClick = {
                         val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                        if (hasPerm) startDelayCalibration()
-                        else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        if (hasPerm) {
+                            pendingCalibAfterPermission = false
+                            startDelayCalibration()
+                        } else {
+                            pendingCalibAfterPermission = true
+                            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
                     }
                 ) {
-                    Text(if (calibRunning) "校准中..." else "开始 10 秒实测")
+                    Text(if (calibRunning) "校准中..." else "开始 4 拍实测")
                 }
             },
             dismissButton = {
@@ -1231,7 +1317,11 @@ fun SongDetailScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (simplify) Color(0x3310B981) else Color(0xFF1C2536))
-                            .clickable { simplify = !simplify }
+                            .clickable {
+                                val nextSimple = !simplify
+                                simplify = nextSimple
+                                playLevel = if (nextSimple) SongPlayLevel.L2_SIMPLE_OPEN_CHORD else SongPlayLevel.L4_ORIGINAL_GROOVE
+                            }
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     )
 
@@ -1258,21 +1348,6 @@ fun SongDetailScreen(
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
-
-                    Text(
-                        text = if (speakerOpt) "🔊 外放增强 ON" else "🎧 耳机直通",
-                        fontSize = 11.sp,
-                        color = if (speakerOpt) Color(0xFF38BDF8) else Color(0xFFCBD5E1),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (speakerOpt) Color(0x2838BDF8) else Color(0xFF1C2536))
-                            .clickable {
-                                val next = !speakerOpt
-                                speakerOpt = next
-                                audioEngine.setSpeakerOptimization(next)
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
                 }
             }
 
@@ -1370,7 +1445,10 @@ fun SongDetailScreen(
                                             modifier = Modifier
                                                 .padding(end = 3.dp, bottom = 3.dp)
                                                 .clickable(enabled = tk.lookupChord.isNotEmpty()) {
-                                                    chords.find { it.symbol == tk.lookupChord }?.let {
+                                                    val targetChordObj = chords.find {
+                                                        it.instrument == song.instrument && it.symbol == tk.lookupChord
+                                                    } ?: chords.find { it.symbol == tk.lookupChord }
+                                                    targetChordObj?.let {
                                                         audioEngine.strumMidiNotes(it.midiNotes, 0.30)
                                                         selectedPopupChord = it
                                                     }
@@ -1504,7 +1582,8 @@ fun SongDetailScreen(
                                                 measure.events.forEach { ev ->
                                                     val found = ev.notes.find { it.stringNum == strNum }
                                                     val textVal = if (found != null) {
-                                                        val fVal = (found.fret + transpose).coerceAtLeast(0)
+                                                        val shifted = found.fret + transpose
+                                                        val fVal = if (shifted < 0) shifted + 12 else shifted
                                                         val techSym = when (found.tech) {
                                                             "h" -> "⌒h"
                                                             "p" -> "⌒p"
@@ -1646,6 +1725,7 @@ fun SongDetailScreen(
                                 hitStates = highwayHitStates,
                                 lookaheadBeats = song.beatsPerBar.toDouble(),
                                 trackHeight = 68.dp,
+                                beatsPerBar = song.beatsPerBar,
                                 autoTempoState = autoTempoState,
                                 onToggleAutoTempo = {
                                     val nextEnabled = !autoTempoState.enabled
@@ -1790,9 +1870,9 @@ fun SongDetailScreen(
                                         PosterAndHomeworkHelper.generateAndSharePracticePoster(
                                             context = context,
                                             songTitle = song.title,
-                                            score = gameScore.coerceAtLeast(880),
+                                            score = gameScore,
                                             accuracy = acc,
-                                            combo = gameCombo.coerceAtLeast(5),
+                                            combo = gameCombo,
                                             diagnosisTip = lastAttemptResult?.primaryIssue?.detail ?: gameDiagTip,
                                             completedDays = learnerState.streakDays(LearnerEngine.formatDateUtc8(System.currentTimeMillis())).coerceAtLeast(1)
                                         )
@@ -1801,10 +1881,31 @@ fun SongDetailScreen(
                             )
                         }
 
-                        // S4 & S5 单点诊断 + 1 分钟专项小练习 + 明日练琴提醒
+                        // S4 & S5 L2 老师话术改写诊断 + 1 分钟专项小练习 + 明日练琴提醒
                         val attempt = lastAttemptResult
                         val primaryIssue = attempt?.primaryIssue
                         if (attempt != null && primaryIssue != null) {
+                            val firstEvt = scoredEvents.firstOrNull { it.targetChord.isNotBlank() }
+                            val coachFacts = remember(attempt.attemptId, primaryIssue.issueCode) {
+                                DiagnosisFacts(
+                                    issueCode = primaryIssue.issueCode,
+                                    targetChord = firstEvt?.targetChord ?: gameTargetChord,
+                                    detectedChord = firstEvt?.detectedChord,
+                                    timingDeltaMs = firstEvt?.rawOffsetMs ?: 0,
+                                    bottleneckBar = firstEvt?.bar ?: currentBar,
+                                    transitionKey = if (firstEvt?.prevChord != null && firstEvt.targetChord != null) {
+                                        "${firstEvt.prevChord}->${firstEvt.targetChord}"
+                                    } else {
+                                        recommendedBottleneck?.transitionKey
+                                    },
+                                    prescriptionMinutes = 1
+                                )
+                            }
+                            val teacherAdvice = remember(coachFacts) {
+                                CoachPhrasingEngine.renderLocalTemplate(coachFacts)
+                            }
+                            var adviceHelpfulSent by remember(attempt.attemptId) { mutableStateOf<Boolean?>(null) }
+
                             Spacer(modifier = Modifier.height(14.dp))
                             Column(
                                 modifier = Modifier
@@ -1820,25 +1921,39 @@ fun SongDetailScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("🩺 本段单点诊断", color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                                    Text(
-                                        text = if (attempt.userDisputed) "已反馈误报 ✓" else "👎 这条不对",
-                                        color = if (attempt.userDisputed) Color(0xFF34D399) else Color(0xFF94A3B8),
-                                        fontSize = 11.sp,
-                                        modifier = Modifier.clickable(enabled = !attempt.userDisputed) {
-                                            val updated = learnerRepo.disputeAttempt(attempt.attemptId)
-                                            onLearnerStateChanged(updated)
-                                            lastAttemptResult = attempt.copy(userDisputed = true)
-                                            OpsTelemetryClient.submitFeedback(
-                                                category = "diagnosis_dispute",
-                                                message = "用户反馈单点诊断不准确: ${primaryIssue.issueCode}",
-                                                contextMap = mapOf("song_id" to song.id, "issue_code" to primaryIssue.issueCode)
-                                            )
-                                        }
-                                    )
+                                    Text("🎓 AI 私教诊断与处方", color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = if (adviceHelpfulSent == true) "👍 已赞" else "👍 有用",
+                                            color = if (adviceHelpfulSent == true) Color(0xFF34D399) else Color(0xFF94A3B8),
+                                            fontSize = 11.sp,
+                                            modifier = Modifier.clickable(enabled = adviceHelpfulSent == null) {
+                                                adviceHelpfulSent = true
+                                                CoachPhrasingEngine.recordAdviceFeedback(teacherAdvice, helpful = true)
+                                            }
+                                        )
+                                        Text(
+                                            text = if (attempt.userDisputed || adviceHelpfulSent == false) "已反馈误报 ✓" else "👎 这条不对",
+                                            color = if (attempt.userDisputed || adviceHelpfulSent == false) Color(0xFFFBBF24) else Color(0xFF94A3B8),
+                                            fontSize = 11.sp,
+                                            modifier = Modifier.clickable(enabled = !attempt.userDisputed && adviceHelpfulSent != false) {
+                                                adviceHelpfulSent = false
+                                                CoachPhrasingEngine.recordAdviceFeedback(teacherAdvice, helpful = false)
+                                                val updated = learnerRepo.disputeAttempt(attempt.attemptId)
+                                                onLearnerStateChanged(updated)
+                                                lastAttemptResult = attempt.copy(userDisputed = true)
+                                                OpsTelemetryClient.submitFeedback(
+                                                    category = "diagnosis_dispute",
+                                                    message = "用户反馈单点诊断不准确: ${primaryIssue.issueCode}",
+                                                    contextMap = mapOf("song_id" to song.id, "issue_code" to primaryIssue.issueCode)
+                                                )
+                                            }
+                                        )
+                                    }
                                 }
-                                Text(primaryIssue.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text(primaryIssue.detail, color = Color(0xFFCBD5E1), fontSize = 12.sp)
+                                Text(teacherAdvice.headline, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text(teacherAdvice.body, color = Color(0xFFCBD5E1), fontSize = 12.sp)
+                                Text(teacherAdvice.oneMinuteAction, color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
 
                                 Text(
                                     text = if (drillRunning) "⏹ 停止小练习 (剩 ${drillSecondsLeft}s · 第 ${drillBeat} 拍)" else "▶ ${primaryIssue.drillTitle}",
@@ -1934,15 +2049,33 @@ fun SongDetailScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val playLockedInWait = practiceMode == PracticeMode.WAIT
             Text(
-                text = if (isPlaying) "⏸ 暂停伴奏" else "▶ 播放伴奏",
-                color = Color(0xFF042F2E),
+                text = when {
+                    playLockedInWait -> "⏸ 等你模式步进中"
+                    isPlaying -> "⏸ 暂停伴奏"
+                    else -> "▶ 播放伴奏"
+                },
+                color = if (playLockedInWait) Color(0xFFCBD5E1) else Color(0xFF042F2E),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier
                     .clip(RoundedCornerShape(99.dp))
-                    .background(if (isPlaying) Color(0xFFF59E0B) else Color(0xFF10B981))
-                    .clickable { isPlaying = !isPlaying }
+                    .background(
+                        when {
+                            playLockedInWait -> Color(0xFF1E293B)
+                            isPlaying -> Color(0xFFF59E0B)
+                            else -> Color(0xFF10B981)
+                        }
+                    )
+                    .clickable {
+                        if (playLockedInWait) {
+                            isPlaying = false
+                            gameFeedback = "等你模式下请先开启麦克风按拍弹响目标和弦，或切回「慢速 60%」自由播放"
+                        } else {
+                            isPlaying = !isPlaying
+                        }
+                    }
                     .padding(horizontal = 16.dp, vertical = 9.dp)
             )
 

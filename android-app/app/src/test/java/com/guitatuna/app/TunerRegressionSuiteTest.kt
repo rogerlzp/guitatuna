@@ -261,7 +261,7 @@ class TunerRegressionSuiteTest {
         )
         assertEquals(TunerSafetyAlertLevel.DANGER_OVER_TARGET, dangerRes.level)
         assertTrue(dangerRes.triggerHapticWarning)
-        assertTrue(dangerRes.turnDirection.contains("逆时针"))
+        assertTrue(dangerRes.turnDirection.contains("调低"))
 
         // Layer 2: Octave confusion detection (+12 st harmonic)
         guard.reset()
@@ -301,5 +301,26 @@ class TunerRegressionSuiteTest {
         )
         assertEquals(TunerSafetyAlertLevel.DANGER_OVER_TARGET, newStrDanger.level)
         assertTrue(newStrDanger.warningBody.contains("无法直接测量"))
+
+        // Layer 3b: Wrong-direction guard (3 ascending samples already > +0.5 st)
+        guard.reset()
+        guard.evaluate(targetE4 * Math.pow(2.0, 0.6 / 12.0), targetE4, false, nowMs = 1000L)
+        guard.evaluate(targetE4 * Math.pow(2.0, 0.9 / 12.0), targetE4, false, nowMs = 1400L)
+        val wrongDirRes = guard.evaluate(targetE4 * Math.pow(2.0, 1.2 / 12.0), targetE4, false, nowMs = 1800L)
+        assertEquals(TunerSafetyAlertLevel.DANGER_OVER_TARGET, wrongDirRes.level)
+        assertTrue(wrongDirRes.triggerHapticWarning)
+        assertTrue(wrongDirRes.warningTitle.contains("拧反"))
+        assertTrue(wrongDirRes.turnDirection.contains("相反"))
+
+        // Layer 3c: Stalled-pitch / wrong-peg watchdog (>= 4 flat samples >= 3.5s at -2.0 st)
+        guard.reset()
+        val stalledHz = targetE4 * Math.pow(2.0, -2.0 / 12.0)
+        guard.evaluate(stalledHz, targetE4, false, nowMs = 0L)
+        guard.evaluate(stalledHz, targetE4, false, nowMs = 1200L)
+        guard.evaluate(stalledHz, targetE4, false, nowMs = 2400L)
+        val stalledRes = guard.evaluate(stalledHz, targetE4, false, nowMs = 3800L)
+        assertEquals(TunerSafetyAlertLevel.CAUTION_HIGH_TENSION, stalledRes.level)
+        assertTrue(stalledRes.triggerHapticWarning)
+        assertTrue(stalledRes.warningTitle.contains("拧错"))
     }
 }

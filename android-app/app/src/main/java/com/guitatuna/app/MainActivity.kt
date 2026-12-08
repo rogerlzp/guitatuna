@@ -509,7 +509,8 @@ class MainActivity : ComponentActivity() {
                                 onFinished = { chosenInst, targetTab, completedOnboarding ->
                                     val updated = learnerRepo.updateProfile(
                                         instrument = chosenInst,
-                                        hasCompletedWelcome = true
+                                        hasCompletedWelcome = true,
+                                        preferredTimbreMode = if (chosenInst == "classical") 1 else null
                                     )
                                     learnerState = updated
                                     val targetTuning = tuningIdForInstrument(chosenInst)
@@ -628,6 +629,7 @@ private fun MainContentStage(
                 onTuningSelected = onTuningSelected,
                 audioEngine = audioEngine,
                 learnerState = learnerState,
+                isLeftHanded = learnerState.profile.handedness == "left",
                 onUpdateProfile = { level, answered ->
                     onLearnerStateChanged(
                         learnerRepo.updateProfile(
@@ -720,7 +722,8 @@ private fun MainContentStage(
             "toolkit" -> ToolkitScreen(
                 spec = spec,
                 chords = catalog.chords,
-                audioEngine = audioEngine
+                audioEngine = audioEngine,
+                isLeftHanded = learnerState.profile.handedness == "left"
             )
         }
     }
@@ -729,7 +732,7 @@ private fun MainContentStage(
 private fun tuningIdForInstrument(instrument: String): String {
     return when (instrument) {
         "ukulele" -> "ukulele_standard"
-        "bass" -> "bass_4_standard"
+        "bass" -> "bass_standard_4"
         else -> "guitar_standard"
     }
 }

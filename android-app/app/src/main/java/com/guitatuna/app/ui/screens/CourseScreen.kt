@@ -1,9 +1,15 @@
 package com.guitatuna.app.ui.screens
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -138,8 +144,15 @@ fun CourseScreen(
     val completedDays = remember {
         mutableStateListOf<Int>().apply {
             for (d in 1..7) {
-                if (prefs.getBoolean("day_done_$d", d == 1)) add(d)
+                if (prefs.getBoolean("day_done_$d", false)) add(d)
             }
+        }
+    }
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            Toast.makeText(context, "未开启系统通知权限，可在系统设置中开启以接收定时提醒", Toast.LENGTH_SHORT).show()
         }
     }
     var selectedDay by remember { mutableIntStateOf(1) }
@@ -331,7 +344,7 @@ fun CourseScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("🔔 系统级间隔复习提醒（WorkManager）", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("🔔 每日间隔复习提醒", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                     Text(
                         text = if (remEnabled) {
                             "已启用 · 偏好 ${remHour}:00（22:00–08:00 免打扰）· 到期 ${dueReviewIds.size} 项"
@@ -352,13 +365,18 @@ fun CourseScreen(
                         .background(if (remEnabled) Color(0xFF10B981) else Color(0xFF3B82F6))
                         .clickable {
                             val next = !remEnabled
+                            if (next && Build.VERSION.SDK_INT >= 33 &&
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
                             val updated = learnerRepo.updateProfile(reminderEnabled = next)
                             onLearnerStateChanged(updated)
                             ReviewReminderScheduler.syncSchedule(context, updated)
                             OpsTelemetryClient.track("reminder_opt_in", mapOf("enabled" to next, "source" to "course_screen"))
                             Toast.makeText(
                                 context,
-                                if (next) "WorkManager 定时复习提醒已启用" else "WorkManager 复习提醒已取消",
+                                if (next) "每日定时复习提醒已启用" else "复习提醒已取消",
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -422,13 +440,14 @@ fun CourseScreen(
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFF10B981))
                     .clickable {
+                        val realPct = if (completedDays.isEmpty()) 0 else ((completedDays.size * 100) / 7).coerceIn(0, 100)
                         PosterAndHomeworkHelper.generateAndSharePracticePoster(
                             context = context,
                             songTitle = activeSpec.title,
-                            score = completedDays.size * 350 + 600,
-                            accuracy = 92,
-                            combo = completedDays.size * 4 + 6,
-                            diagnosisTip = "已完成 ${completedDays.size}/7 天核心手型与和弦转换训练，换把流畅度稳步提升！",
+                            score = completedDays.size * 350,
+                            accuracy = realPct,
+                            combo = completedDays.size,
+                            diagnosisTip = "已完成 ${completedDays.size}/7 天核心手型与和弦转换训练，稳扎稳打推进中！",
                             completedDays = completedDays.size
                         )
                     }

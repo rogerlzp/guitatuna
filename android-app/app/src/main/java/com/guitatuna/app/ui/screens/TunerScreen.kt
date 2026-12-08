@@ -107,6 +107,7 @@ fun TunerScreen(
     onTuningSelected: (String) -> Unit,
     audioEngine: GuitarAudioEngine,
     learnerState: LearnerState,
+    isLeftHanded: Boolean = false,
     onUpdateProfile: (SelfLevel?, Boolean?) -> Unit,
     onRecordPitchSkill: () -> Unit,
     onOpenSongWithConfig: (SongItem, PracticeLaunchConfig) -> Unit,
@@ -165,8 +166,12 @@ fun TunerScreen(
         label = "TunerNeedleSpring"
     )
 
-    // Sync instrument family if external tuning jump changes instrument (guitar <-> ukulele <-> bass)
     LaunchedEffect(selectedTuningId) {
+        tunedMap.clear()
+    }
+
+    // Sync instrument family or Capo/A4 immediately when tuning settings change
+    LaunchedEffect(selectedTuningId, capo, a4Hz) {
         val t = tunings.find { it.id == selectedTuningId }
         if (t != null && t.instrument != selectedInstrument.instrumentKey) {
             selectedInstrument = InstrumentPreset.fromTuning(t, audioEngine.getGuitarTimbreMode())
@@ -177,8 +182,7 @@ fun TunerScreen(
         dspEngine.reset()
         safetyGuard.reset()
         safetyAssessment = safetyGuard.evaluate(0.0, 0.0, isNewStringMode, selectedInstrument.isBass)
-        tunedMap.clear()
-        val first = currentTuning?.strings?.firstOrNull()
+        val first = currentTuning?.strings?.find { it.stringNum == activeString } ?: currentTuning?.strings?.firstOrNull()
         if (first != null) {
             val shiftedMidi = VirtualGuitarEngine.midiForStringFret(first.midi, 0, capo)
             activeString = first.stringNum
@@ -189,7 +193,7 @@ fun TunerScreen(
             inTune = false
             isLocked = false
             idleGauge = true
-            statusHint = "${selectedInstrument.labelZh} · ${currentTuning.name}" +
+            statusHint = "${selectedInstrument.labelZh} · ${currentTuning?.name ?: ""}" +
                 if (capo > 0) "（Capo ${capo}品）" else ""
         }
     }
@@ -714,6 +718,7 @@ fun TunerScreen(
                     tunedMap = tunedMap,
                     stringPluckTimes = stringPluckTimes,
                     animNowMs = animNowMs,
+                    isLeftHanded = isLeftHanded,
                     onPluckString = { st -> pluckReferenceString(st) }
                 )
             }
@@ -1265,12 +1270,15 @@ private fun InteractiveHeadstockPanel(
     tunedMap: Map<Int, Boolean>,
     stringPluckTimes: Map<Int, Long>,
     animNowMs: Long,
+    isLeftHanded: Boolean = false,
     onPluckString: (TuningStringItem) -> Unit
 ) {
     val strings = tuning.strings
     if (strings.isEmpty()) return
-    val leftStrings = if (strings.size == 6) strings.take(3).reversed() else strings.take(2).reversed()
-    val rightStrings = if (strings.size == 6) strings.drop(3) else strings.drop(2)
+    val stdLeft = if (strings.size == 6) strings.take(3).reversed() else strings.take(2).reversed()
+    val stdRight = if (strings.size == 6) strings.drop(3) else strings.drop(2)
+    val leftStrings = if (isLeftHanded) stdRight else stdLeft
+    val rightStrings = if (isLeftHanded) stdLeft else stdRight
     val latestStrings by rememberUpdatedState(strings)
     val latestOnPluck by rememberUpdatedState(onPluckString)
 

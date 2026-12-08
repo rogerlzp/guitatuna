@@ -155,7 +155,139 @@ object CatalogRepository {
         return if (imported.isEmpty()) baseBundle else baseBundle.copy(songs = imported + baseBundle.songs)
     }
 
-    fun importPastedWebTab(context: Context, rawText: String, title: String, artist: String): SongItem {
+    private fun chordRootSemitone(chordSymbol: String): Int {
+        val base = chordSymbol.substringBefore('/').trim()
+        if (base.isEmpty()) return 0
+        var pc = when (base[0].uppercaseChar()) {
+            'C' -> 0
+            'D' -> 2
+            'E' -> 4
+            'F' -> 5
+            'G' -> 7
+            'A' -> 9
+            'B' -> 11
+            else -> 0
+        }
+        if (base.length >= 2) {
+            when (base[1]) {
+                '#' -> pc = (pc + 1) % 12
+                'b' -> pc = (pc + 11) % 12
+            }
+        }
+        return pc
+    }
+
+    fun resolveChordMidiAndTabNotes(
+        chordSymbol: String,
+        chordCatalog: List<ChordVoicing> = emptyList()
+    ): Pair<List<Int>, List<TabNote>> {
+        val clean = chordSymbol.trim()
+        val matched = chordCatalog.firstOrNull {
+            it.instrument == "guitar" && it.symbol.equals(clean, ignoreCase = true)
+        } ?: chordCatalog.firstOrNull {
+            it.instrument == "guitar" && it.symbol.equals(clean.substringBefore('/'), ignoreCase = true)
+        }
+        if (matched != null && matched.midiNotes.isNotEmpty()) {
+            val notes = matched.frets.mapIndexedNotNull { idx, fret ->
+                if (fret >= 0) TabNote(stringNum = 6 - idx, fret = fret) else null
+            }.ifEmpty { listOf(TabNote(5, 0), TabNote(3, 0)) }
+            return matched.midiNotes to notes
+        }
+        val pc = chordRootSemitone(clean)
+        val bass = 40 + ((pc - 4 + 12) % 12) // E2..D#3 range
+        val lower = clean.lowercase()
+        val thirdOffset = when {
+            lower.contains("sus4") -> 5
+            lower.contains("sus2") -> 2
+            lower.contains("m") && !lower.contains("maj") -> 3
+            else -> 4
+        }
+        val midis = buildList {
+            add(bass)
+            add(bass + 7)
+            add(bass + 12)
+            add(bass + 12 + thirdOffset)
+            add(bass + 19)
+            if (lower.contains("maj7")) add(bass + 23)
+            else if (lower.contains("7")) add(bass + 22)
+        }
+        val openFrets = (pc % 5)
+        val tabNotes = listOf(TabNote(5, openFrets), TabNote(3, (openFrets + 2).coerceAtMost(5)), TabNote(2, openFrets))
+        return midis to tabNotes
+    }
+
+    fun buildRealMeasuresAndStems(
+        chordsOut: List<String>,
+        bpm: Int,
+        chordCatalog: List<ChordVoicing> = emptyList()
+    ): Pair<List<TabMeasure>, SongStems> {
+        val msPerBeat = 60000.0 / bpm.coerceIn(40, 220)
+        val barChords = chordsOut.ifEmpty { listOf("C", "G", "Am", "Fmaj7") }
+
+        val measures = ArrayList<TabMeasure>(barChords.size)
+        val guitarStems = ArrayList<GuitarStemEvent>(barChords.size * 2)
+        val bassStems = ArrayList<BassStemEvent>(barChords.size)
+        val drumStems = ArrayList<DrumStemEvent>(barChords.size * 4)
+
+        barChords.forEachIndexed { idx, ch ->
+            val (midis, tabNotes) = resolveChordMidiAndTabNotes(ch, chordCatalog)
+            val highNotes = tabNotes.takeLast(3.coerceAtMost(tabNotes.size))
+            measures.add(
+                TabMeasure(
+                    events = listOf(
+                        TabEvent(idx + 1, 1.0, 2.0, tabNotes, ch, stroke = "↓", lyric = ""),
+                        TabEvent(idx + 1, 3.0, 2.0, highNotes, null, stroke = "↑", lyric = "")
+                    )
+                )
+            )
+            val barStartMs = (idx * 4 * msPerBeat).toLong()
+            guitarStems.add(
+                GuitarStemEvent(
+                    ms = barStartMs,
+                    midis = midis,
+                    chord = ch,
+                    upstroke = false,
+                    isChuck = false,
+                    velocity = 0.88,
+                    durMs = (1.8 * msPerBeat).toLong()
+                )
+            )
+            guitarStems.add(
+                GuitarStemEvent(
+                    ms = barStartMs + (2.0 * msPerBeat).toLong(),
+                    midis = midis.takeLast(minOf(4, midis.size)),
+                    chord = ch,
+                    upstroke = true,
+                    isChuck = false,
+                    velocity = 0.72,
+                    durMs = (1.6 * msPerBeat).toLong()
+                )
+            )
+            val bassPc = chordRootSemitone(ch.substringAfter('/', ch))
+            val bassMidi = 36 + bassPc // C2..B2
+            bassStems.add(
+                BassStemEvent(
+                    ms = barStartMs,
+                    midi = bassMidi,
+                    velocity = 0.85,
+                    durMs = (3.5 * msPerBeat).toLong()
+                )
+            )
+            for (b in 0 until 4) {
+                val t = if (b == 0) "kick" else if (b == 2) "snare" else "hihat"
+                drumStems.add(DrumStemEvent(ms = barStartMs + (b * msPerBeat).toLong(), type = t))
+            }
+        }
+        return measures to SongStems(emptyList(), guitarStems, bassStems, drumStems)
+    }
+
+    fun importPastedWebTab(
+        context: Context,
+        rawText: String,
+        title: String,
+        artist: String,
+        chordCatalog: List<ChordVoicing> = emptyList()
+    ): SongItem {
         val chordsOut = ArrayList<String>()
         val capoBpm = IntArray(2)
         val chordPro = com.guitatuna.app.core.ScoreTheoryEngine.convertWebTextTabToChordPro(
@@ -165,23 +297,9 @@ object CatalogRepository {
         val bpm = capoBpm[1].coerceIn(40, 220)
         val key = chordsOut.firstOrNull()?.replace(Regex("(?:7|add9|maj7)"), "") ?: "C"
         val msPerBeat = 60000.0 / bpm
-        val barChords = chordsOut.take(8).ifEmpty { listOf("C", "G", "Am", "Fmaj7") }
+        val barChords = chordsOut.ifEmpty { listOf("C", "G", "Am", "Fmaj7") }
 
-        val measures = barChords.mapIndexed { idx, ch ->
-            TabMeasure(
-                events = listOf(
-                    TabEvent(idx + 1, 1.0, 2.0, listOf(TabNote(5, 3), TabNote(2, 1)), ch, stroke = "↓", lyric = ""),
-                    TabEvent(idx + 1, 3.0, 2.0, listOf(TabNote(3, 0), TabNote(1, 0)), null, stroke = "↑", lyric = "")
-                )
-            )
-        }
-        val guitarStems = barChords.mapIndexed { idx, ch ->
-            GuitarStemEvent((idx * 4 * msPerBeat).toLong(), listOf(48, 52, 55, 60, 64), ch)
-        }
-        val drumStems = (0 until barChords.size * 4).map { b ->
-            val t = if (b % 4 == 0) "kick" else if (b % 4 == 2) "snare" else "hihat"
-            DrumStemEvent((b * msPerBeat).toLong(), t)
-        }
+        val (measures, stems) = buildRealMeasuresAndStems(barChords, bpm, chordCatalog)
 
         val song = SongItem(
             id = "user_imp_${System.currentTimeMillis()}",
@@ -201,11 +319,11 @@ object CatalogRepository {
             chords = chordsOut,
             simplifiedChords = chordsOut.map { if (it == "F") "Fmaj7" else if (it == "Bm") "Bm7" else it },
             tags = listOf("我的导入", "双行网谱", "私有草稿"),
-            summary = "手机本地一键解析入库 · ${key}调 · Capo ${capo}品（支持真琴跟弹与全屏虚拟弹奏）",
+            summary = "手机本地一键解析入库 · ${key}调 · Capo ${capo}品（真实和弦伴奏与六线谱已持久化）",
             chordPro = chordPro,
             totalMs = (barChords.size * 4 * msPerBeat).toLong(),
             tabMeasures = measures,
-            stems = SongStems(emptyList(), guitarStems, emptyList(), drumStems),
+            stems = stems,
             sourceType = "user_text_tab",
             reviewState = "PRIVATE_DRAFT",
             isPrivateImport = true
@@ -214,6 +332,68 @@ object CatalogRepository {
         try {
             val file = File(context.filesDir, USER_IMPORTED_FILE)
             val arr = if (file.exists()) JSONArray(file.readText(Charsets.UTF_8)) else JSONArray()
+            val measuresJson = JSONArray().apply {
+                measures.forEach { m ->
+                    put(JSONObject().apply {
+                        put("events", JSONArray().apply {
+                            m.events.forEach { ev ->
+                                put(JSONObject().apply {
+                                    put("bar", ev.bar)
+                                    put("beat", ev.beat)
+                                    put("dur", ev.dur)
+                                    put("chord", ev.chord ?: JSONObject.NULL)
+                                    put("stroke", ev.stroke)
+                                    put("lyric", ev.lyric)
+                                    put("notes", JSONArray().apply {
+                                        ev.notes.forEach { n ->
+                                            put(JSONObject().apply {
+                                                put("string", n.stringNum)
+                                                put("fret", n.fret)
+                                                put("tech", n.tech)
+                                            })
+                                        }
+                                    })
+                                })
+                            }
+                        })
+                    })
+                }
+            }
+            val stemsJson = JSONObject().apply {
+                put("lead", JSONArray())
+                put("guitar", JSONArray().apply {
+                    stems.guitar.forEach { g ->
+                        put(JSONObject().apply {
+                            put("ms", g.ms)
+                            put("midis", JSONArray(g.midis))
+                            put("chord", g.chord)
+                            put("upstroke", g.upstroke)
+                            put("is_chuck", g.isChuck)
+                            put("velocity", g.velocity)
+                            put("dur_ms", g.durMs)
+                        })
+                    }
+                })
+                put("bass", JSONArray().apply {
+                    stems.bass.forEach { b ->
+                        put(JSONObject().apply {
+                            put("ms", b.ms)
+                            put("midi", b.midi)
+                            put("velocity", b.velocity)
+                            put("dur_ms", b.durMs)
+                        })
+                    }
+                })
+                put("drums", JSONArray().apply {
+                    stems.drums.forEach { d ->
+                        put(JSONObject().apply {
+                            put("ms", d.ms)
+                            put("type", d.type)
+                            put("velocity", d.velocity)
+                        })
+                    }
+                })
+            }
             val obj = JSONObject().apply {
                 put("id", song.id)
                 put("title", song.title)
@@ -235,6 +415,8 @@ object CatalogRepository {
                 put("summary", song.summary)
                 put("chordpro", song.chordPro)
                 put("total_ms", song.totalMs)
+                put("tab_measures", measuresJson)
+                put("stems", stemsJson)
                 put("source_type", song.sourceType)
                 put("review_state", song.reviewState)
                 put("is_private_import", true)
