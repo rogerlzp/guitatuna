@@ -1,0 +1,132 @@
+{
+  "generatedBy": "scripts/fetch-iers-deltat.mjs",
+  "retrievedAtUtc": "2026-12-08T02:50:03.086Z",
+  "method": "ΔT = 32.184 + (TAI-UTC) - (UT1-UTC)；取每月 1 日的 C04 行，TAI-UTC 取该 MJD 已生效台阶",
+  "licence": "未核实（C04 文件头给出的说明页 https://hpiers.obspm.fr/eoppc/eop/eopc04/eopc04.txt 返回 404，未取得使用条款原文）",
+  "sources": [
+    {
+      "id": "iers-eop-c04",
+      "url": "https://hpiers.obspm.fr/iers/eop/eopc04/eopc04_IAU2000.62-now",
+      "role": "UT1-UTC",
+      "bytes": 3696069,
+      "lines": 23702,
+      "sha256": "9d2728073aae49ee912148753402983b897266b315a67964cd46e54336094972"
+    },
+    {
+      "id": "iers-leap-second",
+      "url": "https://hpiers.obspm.fr/iers/bul/bulc/Leap_Second.dat",
+      "role": "TAI-UTC",
+      "bytes": 1352,
+      "lines": 42,
+      "sha256": "6cb6f5d4b819f2e568e25db4b0b26d89dedf031fdffb18bc94d40f4e94e268d7"
+    }
+  ],
+  "leapSecondSteps": 28,
+  "c04Rows": 23687,
+  "rows": [
+    {
+      "year": 1972,
+      "month": 1,
+      "mjd": 41317,
+      "ut1MinusUtc": -0.0454859,
+      "taiMinusUtc": 10,
+      "deltaT": 42.2294859
+    },
+    {
+      "year": 1972,
+      "month": 2,
+      "mjd": 41348,
+      "ut1MinusUtc": -0.1427668,
+      "taiMinusUtc": 10,
+      "deltaT": 42.3267668
+    },
+    {
+      "year": 1972,
+      "month": 3,
+      "mjd": 41377,
+      "ut1MinusUtc": -0.240395,
+      "taiMinusUtc": 10,
+      "deltaT": 42.424395
+    },
+    {
+      "year": 1972,
+      "month": 4,
+      "mjd": 41408,
+      "ut1MinusUtc": -0.3470731,
+      "taiMinusUtc": 10,
+      "deltaT": 42.5310731
+    },
+    {
+      "year": 1972,
+      "month": 5,
+      "mjd": 41438,
+      "ut1MinusUtc": -0.4517355,
+      "taiMinusUtc": 10,
+      "deltaT": 42.6357355
+    },
+    {
+      "year": 1972,
+      "month": 6,
+      "mjd": 41469,
+      "ut1MinusUtc": -0.5552298,
+      "taiMinusUtc": 10,
+      "deltaT": 42.7392298
+    },
+    {
+      "year": 1972,
+      "month": 7,
+      "mjd": 41499,
+      "ut1MinusUtc": 0.3621956,
+      "taiMinusUtc": 11,
+      "deltaT": 42.8218044
+    },
+    {
+      "year": 1972,
+      "month": 8,
+      "mjd": 41530,
+      "ut1MinusUtc": 0.2830859,
+      "taiMinusUtc": 11,
+      "deltaT": 42.9009141
+    },
+    {
+      "year": 1972,
+      "month": 9,
+      "mjd": 41561,
+      "ut1MinusUtc": 0.2032421,
+      "taiMinusUtc": 11,
+      "deltaT": 42.9807579
+    },
+    {
+      "year": 1972,
+      "month": 10,
+      "mjd": 41591,
+      "ut1MinusUtc": 0.1116131,
+      "taiMinusUtc": 11,
+      "deltaT": 43.0723869
+    },
+    {
+      "year": 1972,
+      "month": 11,
+      "mjd": 41622,
+      "ut1MinusUtc": 0.009315,
+      "taiMinusUtc": 11,
+      "deltaT": 43.174685
+    },
+    {
+      "year": 1972,
+      "month": 12,
+      "mjd": 41652,
+      "ut1MinusUtc": -0.0897383,
+      "taiMinusUtc": 11,
+      "deltaT": 43.2737383
+    },
+    {
+      "year": 1973,
+      "month": 1,
+      "mjd": 41683,
+      "ut1MinusUtc": 0.8105944,
+      "taiMinusUtc": 12,
+      "deltaT": 43.3734056
+    }
+  ]
+}

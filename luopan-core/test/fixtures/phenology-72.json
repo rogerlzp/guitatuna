@@ -1,0 +1,1148 @@
+{
+  "license": "混合许可，逐源说明见 sources[].license。本文件为「事实性数据表」：候名与节气归属取自公有领域古籍（《逸周书·时训解》《礼记·月令》）及其现代整理本；机器可读字形取自 MIT 许可的 lunar-javascript；其余为政府/国有事业单位/公共文化机构与党报媒体的规则性事实引用。未使用任何 CC BY-SA 整理表（含维基文库页面）。",
+  "sources": [
+    {
+      "id": "niam",
+      "title": "全国农业展览馆（中国农业博物馆）《二十四节气与七十二物候》",
+      "url": "http://agriculturalmuseum.com/detail/zh/147.html",
+      "author": "全国农业展览馆 中国农业博物馆",
+      "accessed": "2026-12-08",
+      "license": "国有事业单位网站内容；页脚标注「Copyright Reserved © 2017 全国农业展览馆 中国农业博物馆 版权所有」。非 CC/开源许可，转载需授权。",
+      "commercialUse": "有条件：可商用，但需保留出处，且不适合整表搬运（本文件仅取候名与规则性事实，不复制其散文性文字）。",
+      "excerpt": "七十二候 立春：立春之日东风解冻，又五日蛰虫始振，又五日鱼上冰（鱼陟负冰）。……小满：小满之日苦菜秀，又五日靡草死，又五日小暑至（麦秋生）。",
+      "role": "主表来源：72 候名称、节气归属与括注异文"
+    },
+    {
+      "id": "hd-gov",
+      "title": "中共海淀区委老干部局《每年四个季度 十二个月份 二十四节气 七十二物候》",
+      "url": "http://lgj.bjhd.gov.cn/qcsh/xxyd/202601/t20260123_4802860.htm",
+      "author": "张振海（作者系海淀区关工委“五老”成员）",
+      "published": "2026-01-23",
+      "accessed": "2026-12-08",
+      "license": "党政机关网站内容，依《中华人民共和国著作权法》第五条（法律法规、国家机关的公文及官方正式译文不在著作权法保护范围内）不适用著作权；页脚「版权所有：中共海淀区委老干部局」。",
+      "commercialUse": "是：可商用引用，标注出处即可。",
+      "excerpt": "《太初历》《逸周书·时训解》以五日为候，三候为气，六气为时，四时为岁。岁共七十二候。",
+      "role": "第二份独立整理本：校验候名字形差异（如「雁北向」「雉始鸲」「蛰虫培户」「豺祭兽」「天腾地降」）"
+    },
+    {
+      "id": "lunar-js",
+      "title": "lunar-javascript v1.7.8 — LunarUtil.WU_HOU / LunarUtil.JIE_QI",
+      "url": "https://github.com/6tail/lunar-javascript",
+      "author": "6tail",
+      "version": "1.7.8",
+      "accessed": "2026-12-08",
+      "license": "MIT License（见 node_modules/lunar-javascript/LICENSE）。",
+      "commercialUse": "是：MIT 允许商用、修改、再分发，只需保留版权与许可声明。",
+      "excerpt": "LunarUtil.WU_HOU 数组长度 72；LunarUtil.JIE_QI 长度 24（冬至 小寒 大寒 立春 雨水 惊蛰 春分 清明 谷雨 立夏 小满 芒种 夏至 小暑 大暑 立秋 处暑 白露 秋分 寒露 霜降 立冬 小雪 大雪）；取候逻辑 WU_HOU[(jq.index * 3 + index) % 72]。",
+      "role": "机器可读的「通行本 / 现代通用字形」七十二候表，用于生成 variants 里的通行本字形"
+    },
+    {
+      "id": "yizhou-dc",
+      "title": "《逸周书译文·卷六》（含《时训解第五十二》《月令解第五十三》原文与译文）",
+      "url": "https://www.diancang.xyz/lishizhuanji/yizhoushu/167121.html",
+      "author": "中华典藏（现代整理译注本）",
+      "accessed": "2026-12-08",
+      "license": "所录《逸周书》为西汉成书、属公有领域古籍原文；但本页的「题解」「译文」「注释」为现代编者新增的著作权内容。页面另有「版权声明」限制。",
+      "commercialUse": "古籍原文部分：可商用。页面现代译文/题解部分：不可直接搬运，仅作核对依据。",
+      "excerpt": "立春之日，东风解冻。又五日，蛰虫始振。又五日，鱼上冰。……惊蛰之日，獭祭鱼。又五日，鸿雁来。又五日，草木萌动。……雨水之日，桃始华。又五日，仓庚鸣。又五日，鹰化为鸠。",
+      "role": "今本《逸周书·时训解》原文证人 A（确认该书自身的节气顺序与候名字形，含讹字）"
+    },
+    {
+      "id": "yizhou-cz",
+      "title": "查字典诗词网《逸周书时训解第五十二》",
+      "url": "https://mipsc.chazidian.com/shi56872",
+      "author": "查字典诗词网（用户投稿）",
+      "accessed": "2026-12-08",
+      "license": "网站为用户投稿平台（页面标注「作者: wbg10 / 時間: 2025-7-12」），转载与商业使用需遵守该站规则；所录《逸周书》原文属公有领域。",
+      "commercialUse": "古籍原文部分：可商用。站点条款未取得正式授权文件，商业分发前需自行确认站点使用条款。",
+      "excerpt": "【原文】立春之日，东风解冻。又五日，蛰虫始振。……惊蛰之日，獭祭鱼。又五日，鸿雁来。又五日，草木萌动。……雨水之日，桃始华。又五日，仓庚鸣。又五日，鹰化为鸠。",
+      "role": "今本《逸周书·时训解》原文证人 B（与证人 A 逐字一致，互为独立校验）"
+    },
+    {
+      "id": "liji-yueling",
+      "title": "中国孔子网（尼山世界儒学中心）《礼记·月令》",
+      "url": "https://www.chinakongzi.org/kzsf/lsjd/liji/200705/t20070521_28767.htm",
+      "author": "尼山世界儒学中心",
+      "published": "2007-05-21",
+      "accessed": "2026-12-08",
+      "license": "公共文化机构网站转载的公有领域古籍《礼记·月令》白文本（页面末标注「文章、图片版权归原作者所有，如有侵权请联系删除」）。",
+      "commercialUse": "是：古籍白文本属公有领域，可商用；建议标注书名与出处。",
+      "excerpt": "孟春之月……东风解冻，蛰虫始振，鱼上冰，獭祭鱼，鸿鴈来。季春之月……桐始华，田鼠化为鴽，虹始见，萍始生。……仲夏之月……小暑至，螳螂生，鵙始鸣，反舌无声。季冬之月……鴈北乡，鹊始巢，雉雊，鸡乳，征鸟厉疾，水泽腹坚。",
+      "role": "《礼记·月令》系统（按月列物候，12 个月共 36 候 + 正文散见物候）的物候清单；用于 yuelingSystem 字段与候名异文核对"
+    },
+    {
+      "id": "rmrb-jieqi",
+      "title": "人民日报客户端《中秋遇见国庆，邂逅还是邀约?》",
+      "url": "https://wap.peopleapp.com/rmharticle/30017866311",
+      "author": "人民日报",
+      "accessed": "2026-12-08",
+      "license": "党报媒体报道，版权归人民日报社；仅作事实性引用（不复制原文段落）。",
+      "commercialUse": "仅事实与规则引用可商用；不得复制原文文字。",
+      "excerpt": "根据国家标准委2017年发布的《农历的编算与颁行》(GB/T 33661-2017)国家标准(由国内唯一的历书编算机构中国科学院紫金山天文台牵头起草)，我国现行农历编排规则如下……最晚的中秋节出现在公历10月6日(2025年)，靠近寒露节气，太阳视黄经195°。",
+      "role": "GB/T 33661-2017 农历编排与置闰规则；太阳视黄经与节气对应（白露 165°、寒露 195°）"
+    },
+    {
+      "id": "rmrb-dongzhi",
+      "title": "人民日报客户端《致敬冬至》",
+      "url": "https://www.peopleapp.com/rmharticle/30020409865",
+      "author": "人民日报（引中国科学院紫金山天文台计算）",
+      "accessed": "2026-12-08",
+      "license": "党报媒体报道，版权归人民日报社；仅作事实性引用。",
+      "commercialUse": "仅事实与规则引用可商用；不得复制原文文字。",
+      "excerpt": "从地球上看，太阳是在黄道上运行，冬至时运行到视黄经270°处，为距离天赤道的最南端。",
+      "role": "冬至 = 太阳视黄经 270°"
+    }
+  ],
+  "system": "时训解（按节气排列的七十二候）。候名主形采用现代整理本（全国农业展览馆《二十四节气与七十二物候》所录《逸周书·时训解》字形），非古籍断句直录。",
+  "systemNotes": [
+    {
+      "id": "shixunjie-vs-yueling",
+      "title": "《时训解》系统与《礼记·月令》系统的结构差异",
+      "detail": "《时训解》以二十四节气为纲、每节气三候，全年七十二候；《礼记·月令》以十二个月为纲、每月列物候（尼山儒学中心本合计 36 候，另有「草木黄落」「蛰虫咸俯」「天气上腾，地气下降」「冰方盛，水泽腹坚」等散见于正文）。《月令》系统本身没有 24×3 的对应关系，把七十二候排成 24×3 是现代整理本的构造。本文件以《时训解》系统为主表，另列 yuelingSystem 供对照。",
+      "sources": [
+        "niam",
+        "liji-yueling",
+        "yizhou-dc"
+      ]
+    },
+    {
+      "id": "shixunjie-received-order",
+      "title": "今本《逸周书·时训解》自身的节气顺序与通行整理本不同",
+      "detail": "中华典藏本与查字典诗词网本《时训解》原文（两份逐字一致）按「立春、惊蛰、雨水、春分、谷雨、清明……」排列，即原文把「獭祭鱼／鸿雁来／草木萌动」系于惊蛰、「桃始华／仓庚鸣／鹰化为鸠」系于雨水，把「桐始华／田鼠化为鴽／虹始见」系于谷雨、「萍始生／鸣鸠拂其羽／戴胜降于桑」系于清明。而全国农业展览馆、中共海淀区委老干部局与 lunar-javascript 三份通行整理本一律按「立春、雨水、惊蛰、春分、清明、谷雨……」排列，并把上述候名改系于雨水／惊蛰、谷雨／清明。两种归属均如实记录，本文件不裁定何者为正。",
+      "sources": [
+        "yizhou-dc",
+        "yizhou-cz",
+        "niam",
+        "hd-gov",
+        "lunar-js"
+      ]
+    },
+    {
+      "id": "hou-category",
+      "title": "物候类别（category）未取到",
+      "detail": "所取各来源均未逐候给出「气象／植物／动物／农事」分类；海淀区政府文仅笼统提到「有植物候应、动物候应、非生物候应」而未逐条对应。按任务约束不自编分类，全部置 null。",
+      "sources": [
+        "hd-gov",
+        "niam",
+        "lunar-js"
+      ]
+    }
+  ],
+  "terms": [
+    {
+      "solarTerm": "立春",
+      "solarLongitudeDeg": 315,
+      "hou": [
+        {
+          "index": 1,
+          "name": "东风解冻",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "蛰虫始振",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "鱼上冰",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "鱼陟负冰",
+              "system": "通行本 / 现代通用字形（lunar-javascript）",
+              "sourceId": "lunar-js"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "solarTerm": "雨水",
+      "solarLongitudeDeg": 330,
+      "hou": [
+        {
+          "index": 1,
+          "name": "獭祭鱼",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "鸿雁来",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "候雁北",
+              "system": "通行本 / 现代通用字形（lunar-javascript）",
+              "sourceId": "lunar-js"
+            },
+            {
+              "name": "鸿鴈来",
+              "system": "《礼记·月令》孟春（尼山儒学中心本）",
+              "sourceId": "liji-yueling"
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "name": "草木萌动",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        }
+      ]
+    },
+    {
+      "solarTerm": "惊蛰",
+      "solarLongitudeDeg": 345,
+      "hou": [
+        {
+          "index": 1,
+          "name": "桃始华",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "仓庚鸣",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "鹰化为鸠",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        }
+      ]
+    },
+    {
+      "solarTerm": "春分",
+      "solarLongitudeDeg": 0,
+      "hou": [
+        {
+          "index": 1,
+          "name": "玄鸟至",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "雷乃发声",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "始电",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        }
+      ]
+    },
+    {
+      "solarTerm": "清明",
+      "solarLongitudeDeg": 15,
+      "hou": [
+        {
+          "index": 1,
+          "name": "桐始华",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "田鼠化为鴽",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "虹始见",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        }
+      ]
+    },
+    {
+      "solarTerm": "谷雨",
+      "solarLongitudeDeg": 30,
+      "hou": [
+        {
+          "index": 1,
+          "name": "萍始生",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "鸣鸠拂其羽",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "戴胜降于桑",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        }
+      ]
+    },
+    {
+      "solarTerm": "立夏",
+      "solarLongitudeDeg": 45,
+      "hou": [
+        {
+          "index": 1,
+          "name": "蝼蝈鸣",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "蚯蚓出",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "王瓜生",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        }
+      ]
+    },
+    {
+      "solarTerm": "小满",
+      "solarLongitudeDeg": 60,
+      "hou": [
+        {
+          "index": 1,
+          "name": "苦菜秀",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "靡草死",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "小暑至",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "麦秋至",
+              "system": "通行本 / 《礼记·月令》孟夏「靡草死，麦秋至」",
+              "sourceId": "lunar-js"
+            },
+            {
+              "name": "麦秋至",
+              "system": "《礼记·月令》孟夏（尼山儒学中心本）",
+              "sourceId": "liji-yueling"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "solarTerm": "芒种",
+      "solarLongitudeDeg": 75,
+      "hou": [
+        {
+          "index": 1,
+          "name": "螳螂生",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "鵙始鸣",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "反舌无声",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        }
+      ]
+    },
+    {
+      "solarTerm": "夏至",
+      "solarLongitudeDeg": 90,
+      "hou": [
+        {
+          "index": 1,
+          "name": "鹿角解",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "蜩始鸣",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "半夏生",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        }
+      ]
+    },
+    {
+      "solarTerm": "小暑",
+      "solarLongitudeDeg": 105,
+      "hou": [
+        {
+          "index": 1,
+          "name": "温风至",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "温风始至",
+              "system": "《礼记·月令》季夏（尼山儒学中心本）",
+              "sourceId": "liji-yueling"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "name": "蟋蟀居辟",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "蟋蟀居壁",
+              "system": "通行本 / 《礼记·月令》季夏（尼山儒学中心本）",
+              "sourceId": "lunar-js"
+            },
+            {
+              "name": "蟋蟀居壁",
+              "system": "《礼记·月令》季夏（尼山儒学中心本）",
+              "sourceId": "liji-yueling"
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "name": "鹰乃学习",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "鹰始挚",
+              "system": "通行本 / 现代通用字形（lunar-javascript）",
+              "sourceId": "lunar-js"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "solarTerm": "大暑",
+      "solarLongitudeDeg": 120,
+      "hou": [
+        {
+          "index": 1,
+          "name": "腐草为蠲",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "腐草为萤",
+              "system": "通行本 / 《礼记·月令》季夏（尼山儒学中心本）",
+              "sourceId": "lunar-js"
+            },
+            {
+              "name": "腐草化为萤",
+              "system": "今本《逸周书·时训解》原文（中华典藏本）",
+              "sourceId": "yizhou-dc"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "name": "土润溽暑",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "大雨时行",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "大雨行时",
+              "system": "通行本 / 现代通用字形（lunar-javascript）",
+              "sourceId": "lunar-js"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "solarTerm": "立秋",
+      "solarLongitudeDeg": 135,
+      "hou": [
+        {
+          "index": 1,
+          "name": "凉风至",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "白露降",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "寒蝉鸣",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        }
+      ]
+    },
+    {
+      "solarTerm": "处暑",
+      "solarLongitudeDeg": 150,
+      "hou": [
+        {
+          "index": 1,
+          "name": "鹰乃祭鸟",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "鹰祭鸟",
+              "system": "海淀区政府整理本",
+              "sourceId": "hd-gov"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "name": "天地始肃",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "禾乃登",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        }
+      ]
+    },
+    {
+      "solarTerm": "白露",
+      "solarLongitudeDeg": 165,
+      "hou": [
+        {
+          "index": 1,
+          "name": "鸿雁来",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "玄鸟归",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "群鸟养羞",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        }
+      ]
+    },
+    {
+      "solarTerm": "秋分",
+      "solarLongitudeDeg": 180,
+      "hou": [
+        {
+          "index": 1,
+          "name": "雷始收声",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "蛰虫坏户",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "蛰虫坯户",
+              "system": "通行本 / 现代通用字形（lunar-javascript）",
+              "sourceId": "lunar-js"
+            },
+            {
+              "name": "蛰虫培户",
+              "system": "海淀区政府整理本",
+              "sourceId": "hd-gov"
+            },
+            {
+              "name": "蛰虫培户",
+              "system": "今本《逸周书·时训解》原文（中华典藏本）",
+              "sourceId": "yizhou-dc"
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "name": "水始涸",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        }
+      ]
+    },
+    {
+      "solarTerm": "寒露",
+      "solarLongitudeDeg": 195,
+      "hou": [
+        {
+          "index": 1,
+          "name": "鸿雁来宾",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "鸿鴈来宾",
+              "system": "《礼记·月令》季秋（尼山儒学中心本）",
+              "sourceId": "liji-yueling"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "name": "雀入大水为蛤",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "雀入水为蛤",
+              "system": "海淀区政府整理本",
+              "sourceId": "hd-gov"
+            },
+            {
+              "name": "爵入大水为蛤",
+              "system": "《礼记·月令》季秋（尼山儒学中心本）",
+              "sourceId": "liji-yueling"
+            },
+            {
+              "name": "爵入大水，化为蛤",
+              "system": "今本《逸周书·时训解》原文（中华典藏本）",
+              "sourceId": "yizhou-dc"
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "name": "菊有黄华",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "菊有黄花",
+              "system": "通行本 / 现代通用字形（lunar-javascript）",
+              "sourceId": "lunar-js"
+            },
+            {
+              "name": "鞠有黄华",
+              "system": "《礼记·月令》季秋（尼山儒学中心本）",
+              "sourceId": "liji-yueling"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "solarTerm": "霜降",
+      "solarLongitudeDeg": 210,
+      "hou": [
+        {
+          "index": 1,
+          "name": "豺乃祭兽",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "豺祭兽",
+              "system": "海淀区政府整理本",
+              "sourceId": "hd-gov"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "name": "草木黄落",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "蛰虫咸俯",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        }
+      ]
+    },
+    {
+      "solarTerm": "立冬",
+      "solarLongitudeDeg": 225,
+      "hou": [
+        {
+          "index": 1,
+          "name": "水始冰",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "地始冻",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "雉入大水为蜃",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "雉入水为蜃",
+              "system": "海淀区政府整理本",
+              "sourceId": "hd-gov"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "solarTerm": "小雪",
+      "solarLongitudeDeg": 240,
+      "hou": [
+        {
+          "index": 1,
+          "name": "虹藏不见",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "天气上腾地气下降",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "天气上升地气下降",
+              "system": "通行本 / 现代通用字形（lunar-javascript）",
+              "sourceId": "lunar-js"
+            },
+            {
+              "name": "天腾地降",
+              "system": "海淀区政府整理本",
+              "sourceId": "hd-gov"
+            },
+            {
+              "name": "天气上腾。地气下降",
+              "system": "今本《逸周书·时训解》原文（中华典藏本）",
+              "sourceId": "yizhou-dc"
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "name": "闭塞而成冬",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        }
+      ]
+    },
+    {
+      "solarTerm": "大雪",
+      "solarLongitudeDeg": 255,
+      "hou": [
+        {
+          "index": 1,
+          "name": "鹖旦不鸣",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "鹖鴠不鸣",
+              "system": "通行本（lunar-javascript）与海淀区政府整理本",
+              "sourceId": "lunar-js"
+            },
+            {
+              "name": "鴠鸟不鸣",
+              "system": "今本《逸周书·时训解》原文（中华典藏本）",
+              "sourceId": "yizhou-dc"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "name": "虎始交",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "荔挺生",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "荔挺出",
+              "system": "通行本 / 《礼记·月令》仲冬（尼山儒学中心本）",
+              "sourceId": "lunar-js"
+            },
+            {
+              "name": "荔挺出",
+              "system": "《礼记·月令》仲冬（尼山儒学中心本）",
+              "sourceId": "liji-yueling"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "solarTerm": "冬至",
+      "solarLongitudeDeg": 270,
+      "hou": [
+        {
+          "index": 1,
+          "name": "蚯蚓结",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 2,
+          "name": "麋角解",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "水泉动",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        }
+      ]
+    },
+    {
+      "solarTerm": "小寒",
+      "solarLongitudeDeg": 285,
+      "hou": [
+        {
+          "index": 1,
+          "name": "雁北乡",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "雁北向",
+              "system": "海淀区政府整理本",
+              "sourceId": "hd-gov"
+            },
+            {
+              "name": "雁北向",
+              "system": "今本《逸周书·时训解》原文（中华典藏本）",
+              "sourceId": "yizhou-dc"
+            },
+            {
+              "name": "鴈北乡",
+              "system": "《礼记·月令》季冬（尼山儒学中心本）",
+              "sourceId": "liji-yueling"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "name": "鹊始巢",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。",
+          "variants": []
+        },
+        {
+          "index": 3,
+          "name": "雉始雊",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "雉始鸲",
+              "system": "海淀区政府整理本",
+              "sourceId": "hd-gov"
+            },
+            {
+              "name": "雉始鸲",
+              "system": "今本《逸周书·时训解》原文（中华典藏本）",
+              "sourceId": "yizhou-dc"
+            },
+            {
+              "name": "雉雊",
+              "system": "《礼记·月令》季冬（尼山儒学中心本）",
+              "sourceId": "liji-yueling"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "solarTerm": "大寒",
+      "solarLongitudeDeg": 300,
+      "hou": [
+        {
+          "index": 1,
+          "name": "鸡使乳",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "鸡始乳",
+              "system": "通行本 / 现代通用字形（lunar-javascript）",
+              "sourceId": "lunar-js"
+            },
+            {
+              "name": "鸡乳",
+              "system": "《礼记·月令》季冬（尼山儒学中心本）",
+              "sourceId": "liji-yueling"
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "name": "鹫鸟厉疾",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "征鸟厉疾",
+              "system": "通行本 / 《礼记·月令》季冬（尼山儒学中心本）",
+              "sourceId": "lunar-js"
+            },
+            {
+              "name": "鸷鸟厉疾",
+              "system": "今本《逸周书·时训解》原文（中华典藏本）",
+              "sourceId": "yizhou-dc"
+            },
+            {
+              "name": "鹷鸟厉疾",
+              "system": "海淀区政府整理本",
+              "sourceId": "hd-gov"
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "name": "水泽腹坚",
+          "category": null,
+          "sourceNote": "主形据 sourceId=niam（全国农业展览馆《二十四节气与七十二物候》，转录《逸周书·时训解》）。异体字形见 variants（各本原文均无裁决，本文件不判定何者为正）。",
+          "variants": [
+            {
+              "name": "泽腹坚",
+              "system": "今本《逸周书·时训解》原文（中华典藏本）",
+              "sourceId": "yizhou-dc"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "yuelingSystem": {
+    "title": "《礼记·月令》系统的物候清单（按月，供对照，非 24×3 结构）",
+    "sourceIds": [
+      "liji-yueling"
+    ],
+    "months": [
+      {
+        "month": "孟春（正月）",
+        "candidates": [
+          "东风解冻",
+          "蛰虫始振",
+          "鱼上冰",
+          "獭祭鱼",
+          "鸿鴈来"
+        ]
+      },
+      {
+        "month": "仲春（二月）",
+        "candidates": [
+          "桃始华",
+          "仓庚鸣",
+          "鹰化为鸠",
+          "玄鸟至",
+          "雷乃发声",
+          "始电"
+        ]
+      },
+      {
+        "month": "季春（三月）",
+        "candidates": [
+          "桐始华",
+          "田鼠化为鴽",
+          "虹始见",
+          "萍始生",
+          "鸣鸠拂其羽",
+          "戴胜降于桑"
+        ]
+      },
+      {
+        "month": "孟夏（四月）",
+        "candidates": [
+          "蝼蝈鸣",
+          "蚯蚓出",
+          "王瓜生",
+          "苦菜秀",
+          "靡草死",
+          "麦秋至"
+        ]
+      },
+      {
+        "month": "仲夏（五月）",
+        "candidates": [
+          "小暑至",
+          "螳螂生",
+          "鵙始鸣",
+          "反舌无声"
+        ]
+      },
+      {
+        "month": "季夏（六月）",
+        "candidates": [
+          "温风始至",
+          "蟋蟀居壁",
+          "鹰乃学习",
+          "腐草为萤"
+        ]
+      },
+      {
+        "month": "孟秋（七月）",
+        "candidates": [
+          "凉风至",
+          "白露降",
+          "寒蝉鸣",
+          "鹰乃祭鸟"
+        ]
+      },
+      {
+        "month": "季秋（九月）",
+        "candidates": [
+          "鸿鴈来宾",
+          "爵入大水为蛤",
+          "鞠有黄华",
+          "豺乃祭兽"
+        ]
+      },
+      {
+        "month": "孟冬（十月）",
+        "candidates": [
+          "水始冰",
+          "地始冻",
+          "雉入大水为蜃",
+          "虹藏不见"
+        ]
+      },
+      {
+        "month": "仲冬（十一月）",
+        "candidates": [
+          "鹖旦不鸣",
+          "虎始交",
+          "芸始生",
+          "荔挺出",
+          "蚯蚓结",
+          "麋角解",
+          "水泉动"
+        ]
+      },
+      {
+        "month": "季冬（十二月）",
+        "candidates": [
+          "鴈北乡",
+          "鹊始巢",
+          "雉雊",
+          "鸡乳",
+          "征鸟厉疾",
+          "水泽腹坚"
+        ]
+      }
+    ]
+  },
+  "metadata": {
+    "termCount": 24,
+    "houCount": 72,
+    "solarLongitudeBasis": "节气按太阳视黄经每 15° 划分：春分 0°、清明 15°、…、冬至 270°、小寒 285°、大寒 300°、立春 315°、雨水 330°、惊蛰 345°。本项目 luopan-core/src/astro/solar-terms.ts 已采用同一口径（视黄经，含章动与光行差）。",
+    "longitudeSources": [
+      "rmrb-jieqi",
+      "rmrb-dongzhi"
+    ],
+    "generatedAt": "2026-12-08"
+  }
+}

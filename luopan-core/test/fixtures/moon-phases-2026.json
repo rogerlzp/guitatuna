@@ -1,0 +1,2162 @@
+{
+  "schemaVersion": 1,
+  "description": "2026 年主月相时刻（朔/上弦/望/下弦）权威锚点。时间为北京时间(UTC+8)本地钟面时刻，精确到分钟。",
+  "source": {
+    "primary": {
+      "name": "香港天文台 (HKO) 月相的日期及时间资料 — 官方 XML 数据文件",
+      "page": "https://www.hko.gov.hk/sc/gts/astronomy/Moon_Phase.htm",
+      "dataFile": "https://www.hko.gov.hk/tc/gts/astronomy/files/MoonPhases_2026.xml",
+      "retrievedAt": "2026-12-08 (Asia/Shanghai)",
+      "note": "页面注明：「月相的天文资料是根据英国皇家航海历书局及美国海军天文气象台提供的天文数据计算。以上的时间是香港时间，即协调世界时加 8 小时。」"
+    },
+    "crossCheck": [
+      {
+        "name": "中国科学院紫金山天文台《2026年日历资料》(编制标准 GB/T 33661-2017《农历的编算和颁行》)",
+        "url": "http://www.pmo.cas.cn/xwdt2019/kpdt2019/202203/P020251230620718707826.pdf",
+        "indexUrl": "http://www.pmo.cas.cn/xwdt2019/kpdt2019/202203/t20220309_6386774.html",
+        "timezone": "北京时间 UTC+8",
+        "table": "朔望两弦日期时刻表",
+        "retrievedAt": "2026-12-08 (Asia/Shanghai)",
+        "result": "50/50 事件命中；49 条与主源同分钟，1 条（2026-12-31 下弦）早 1 分钟（02:59 vs 03:00）"
+      },
+      {
+        "name": "国立天文台暦計算室 令和8年(2026)暦要項「朔弦望」",
+        "url": "https://eco.mtk.nao.ac.jp/koyomi/yoko/2026/rekiyou263.html",
+        "pdf": "https://eco.mtk.nao.ac.jp/koyomi/yoko/pdf/yoko2026.pdf",
+        "timezone": "中央標準時 JST = UTC+9",
+        "retrievedAt": "2026-12-08 (Asia/Shanghai)",
+        "result": "50/50 事件命中；49 条换算后与主源同分钟，1 条（2026-12-31 下弦）早 1 分钟"
+      },
+      {
+        "name": "US Naval Observatory Astronomical Applications Dept — Moon Phases for One Year",
+        "url": "https://aa.usno.navy.mil/api/moon/phases/year?year=2026",
+        "timezone": "UTC",
+        "retrievedAt": "2026-12-08 (Asia/Shanghai)",
+        "result": "50/50 事件命中；37 条与主源同分钟，13 条比主源早 1 分钟"
+      }
+    ]
+  },
+  "timezone": "主源为 UTC+8（香港时间=HKT=北京时间口径）。crossCheck 中 naoj 为 UTC+9（JST），usno 为 UTC，均已在 crossCheck.utc 字段归一化为 UTC。",
+  "deltaT": {
+    "primary_HKO": "未在页面/XML 中明示 ΔT 数值；HKO 仅声明数据来源为英国皇家航海历书局(RGO)与 USNO，输出为「协调世界时加 8 小时」的钟面时刻。",
+    "naoj": "任务给定口径为 ΔT=69 s；该数值未能在本次抓取到的暦要項 HTML/PDF 文本中原样找到，故标注为「未从原文核实」。可间接佐证：NAOJ 与紫金山全年 50 条月相互差 0 分钟（仅 UTC+9 与 UTC+8 的整点差），且两者立春 2026 均为 04:02（北京时间）。",
+    "pmo": "紫金山《2026年日历资料》PDF 未标注 ΔT 数值。",
+    "usno": "USNO 内部使用 TT/UT1 体系，ΔT 取值未公开于该接口。",
+    "gateNote": "比对门禁时必须先把各源归一到同一时区再比较；否则 JST 与 UTC+8 的整点差(1h)会被误记为模型误差。1 分钟级差异来自不同 ΔT/星历口径（传统历书族 vs USNO 族），不是引擎误差。"
+  },
+  "phaseCount": 50,
+  "phases": [
+    {
+      "date": "2026-01-03",
+      "time": "18:03",
+      "phase": "望",
+      "timezone": "UTC+8",
+      "utc": "2026-01-03T10:03Z",
+      "jdUT": "2461044.2520",
+      "rawQuote": "<PHASE P=\"2\"><Y>2026</Y><M>01</M><D>3</D><hm>18:03</hm><JD>2461044.2520</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-01-03",
+          "localTime": "18:03",
+          "utc": "2026-01-03T10:03Z",
+          "rawQuote": "一月    ３ １８ ０３    １０ ２３ ４８   １９ ３ ５２    ２６ １２ ４７   － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-01-03",
+          "localTime": "19:03",
+          "utc": "2026-01-03T10:03Z",
+          "rawQuote": "望 1月03日 19時03分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-01-03",
+          "localTime": "10:03",
+          "utc": "2026-01-03T10:03Z",
+          "rawQuote": "Full Moon 1/3/2026 10:03 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-01-10",
+      "time": "23:48",
+      "phase": "下弦",
+      "timezone": "UTC+8",
+      "utc": "2026-01-10T15:48Z",
+      "jdUT": "2461051.4919",
+      "rawQuote": "<PHASE P=\"3\"><Y>2026</Y><M>01</M><D>10</D><hm>23:48</hm><JD>2461051.4919</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-01-10",
+          "localTime": "23:48",
+          "utc": "2026-01-10T15:48Z",
+          "rawQuote": "一月    ３ １８ ０３    １０ ２３ ４８   １９ ３ ５２    ２６ １２ ４７   － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-01-11",
+          "localTime": "00:48",
+          "utc": "2026-01-10T15:48Z",
+          "rawQuote": "下弦 1月11日 0時48分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-01-10",
+          "localTime": "15:48",
+          "utc": "2026-01-10T15:48Z",
+          "rawQuote": "Last Quarter 1/10/2026 15:48 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-01-19",
+      "time": "03:52",
+      "phase": "朔",
+      "timezone": "UTC+8",
+      "utc": "2026-01-18T19:52Z",
+      "jdUT": "2461059.6611",
+      "rawQuote": "<PHASE P=\"0\"><Y>2026</Y><M>01</M><D>19</D><hm>03:52</hm><JD>2461059.6611</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-01-19",
+          "localTime": "03:52",
+          "utc": "2026-01-18T19:52Z",
+          "rawQuote": "一月    ３ １８ ０３    １０ ２３ ４８   １９ ３ ５２    ２６ １２ ４７   － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-01-19",
+          "localTime": "04:52",
+          "utc": "2026-01-18T19:52Z",
+          "rawQuote": "朔 1月19日 4時52分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-01-18",
+          "localTime": "19:52",
+          "utc": "2026-01-18T19:52Z",
+          "rawQuote": "New Moon 1/18/2026 19:52 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-01-26",
+      "time": "12:47",
+      "phase": "上弦",
+      "timezone": "UTC+8",
+      "utc": "2026-01-26T04:47Z",
+      "jdUT": "2461067.0329",
+      "rawQuote": "<PHASE P=\"1\"><Y>2026</Y><M>01</M><D>26</D><hm>12:47</hm><JD>2461067.0329</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-01-26",
+          "localTime": "12:47",
+          "utc": "2026-01-26T04:47Z",
+          "rawQuote": "一月    ３ １８ ０３    １０ ２３ ４８   １９ ３ ５２    ２６ １２ ４７   － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-01-26",
+          "localTime": "13:47",
+          "utc": "2026-01-26T04:47Z",
+          "rawQuote": "上弦 1月26日 13時47分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-01-26",
+          "localTime": "04:47",
+          "utc": "2026-01-26T04:47Z",
+          "rawQuote": "First Quarter 1/26/2026 04:47 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-02-02",
+      "time": "06:09",
+      "phase": "望",
+      "timezone": "UTC+8",
+      "utc": "2026-02-01T22:09Z",
+      "jdUT": "2461073.7564",
+      "rawQuote": "<PHASE P=\"2\"><Y>2026</Y><M>02</M><D>2</D><hm>06:09</hm><JD>2461073.7564</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-02-02",
+          "localTime": "06:09",
+          "utc": "2026-02-01T22:09Z",
+          "rawQuote": "二月    ２   ６ ０９   ９ ２０ ４３    １７ ２０ ０１   ２４ ２０ ２８   － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-02-02",
+          "localTime": "07:09",
+          "utc": "2026-02-01T22:09Z",
+          "rawQuote": "望 2月02日 7時09分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-02-01",
+          "localTime": "22:09",
+          "utc": "2026-02-01T22:09Z",
+          "rawQuote": "Full Moon 2/1/2026 22:09 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-02-09",
+      "time": "20:43",
+      "phase": "下弦",
+      "timezone": "UTC+8",
+      "utc": "2026-02-09T12:43Z",
+      "jdUT": "2461081.3633",
+      "rawQuote": "<PHASE P=\"3\"><Y>2026</Y><M>02</M><D>9</D><hm>20:43</hm><JD>2461081.3633</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-02-09",
+          "localTime": "20:43",
+          "utc": "2026-02-09T12:43Z",
+          "rawQuote": "二月    ２   ６ ０９   ９ ２０ ４３    １７ ２０ ０１   ２４ ２０ ２８   － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-02-09",
+          "localTime": "21:43",
+          "utc": "2026-02-09T12:43Z",
+          "rawQuote": "下弦 2月09日 21時43分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-02-09",
+          "localTime": "12:43",
+          "utc": "2026-02-09T12:43Z",
+          "rawQuote": "Last Quarter 2/9/2026 12:43 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-02-17",
+      "time": "20:01",
+      "phase": "朔",
+      "timezone": "UTC+8",
+      "utc": "2026-02-17T12:01Z",
+      "jdUT": "2461089.3341",
+      "rawQuote": "<PHASE P=\"0\"><Y>2026</Y><M>02</M><D>17</D><hm>20:01</hm><JD>2461089.3341</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-02-17",
+          "localTime": "20:01",
+          "utc": "2026-02-17T12:01Z",
+          "rawQuote": "二月    ２   ６ ０９   ９ ２０ ４３    １７ ２０ ０１   ２４ ２０ ２８   － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-02-17",
+          "localTime": "21:01",
+          "utc": "2026-02-17T12:01Z",
+          "rawQuote": "朔 2月17日 21時01分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-02-17",
+          "localTime": "12:01",
+          "utc": "2026-02-17T12:01Z",
+          "rawQuote": "New Moon 2/17/2026 12:01 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-02-24",
+      "time": "20:28",
+      "phase": "上弦",
+      "timezone": "UTC+8",
+      "utc": "2026-02-24T12:28Z",
+      "jdUT": "2461096.3525",
+      "rawQuote": "<PHASE P=\"1\"><Y>2026</Y><M>02</M><D>24</D><hm>20:28</hm><JD>2461096.3525</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-02-24",
+          "localTime": "20:28",
+          "utc": "2026-02-24T12:28Z",
+          "rawQuote": "二月    ２   ６ ０９   ９ ２０ ４３    １７ ２０ ０１   ２４ ２０ ２８   － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-02-24",
+          "localTime": "21:28",
+          "utc": "2026-02-24T12:28Z",
+          "rawQuote": "上弦 2月24日 21時28分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-02-24",
+          "localTime": "12:27",
+          "utc": "2026-02-24T12:27Z",
+          "rawQuote": "First Quarter 2/24/2026 12:27 UTC",
+          "diffMinutesVsPrimary": -1,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 60
+        }
+      },
+      "maxCrossSourceDiffMinutes": 1
+    },
+    {
+      "date": "2026-03-03",
+      "time": "19:38",
+      "phase": "望",
+      "timezone": "UTC+8",
+      "utc": "2026-03-03T11:38Z",
+      "jdUT": "2461103.3180",
+      "rawQuote": "<PHASE P=\"2\"><Y>2026</Y><M>03</M><D>3</D><hm>19:38</hm><JD>2461103.3180</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-03-03",
+          "localTime": "19:38",
+          "utc": "2026-03-03T11:38Z",
+          "rawQuote": "三月    ３ １９ ３８    １１ １７ ３９   １９ ９ ２３    ２６ ３ １８    － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-03-03",
+          "localTime": "20:38",
+          "utc": "2026-03-03T11:38Z",
+          "rawQuote": "望 3月03日 20時38分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-03-03",
+          "localTime": "11:38",
+          "utc": "2026-03-03T11:38Z",
+          "rawQuote": "Full Moon 3/3/2026 11:38 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-03-11",
+      "time": "17:39",
+      "phase": "下弦",
+      "timezone": "UTC+8",
+      "utc": "2026-03-11T09:39Z",
+      "jdUT": "2461111.2351",
+      "rawQuote": "<PHASE P=\"3\"><Y>2026</Y><M>03</M><D>11</D><hm>17:39</hm><JD>2461111.2351</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-03-11",
+          "localTime": "17:39",
+          "utc": "2026-03-11T09:39Z",
+          "rawQuote": "三月    ３ １９ ３８    １１ １７ ３９   １９ ９ ２３    ２６ ３ １８    － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-03-11",
+          "localTime": "18:39",
+          "utc": "2026-03-11T09:39Z",
+          "rawQuote": "下弦 3月11日 18時39分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-03-11",
+          "localTime": "09:38",
+          "utc": "2026-03-11T09:38Z",
+          "rawQuote": "Last Quarter 3/11/2026 09:38 UTC",
+          "diffMinutesVsPrimary": -1,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 60
+        }
+      },
+      "maxCrossSourceDiffMinutes": 1
+    },
+    {
+      "date": "2026-03-19",
+      "time": "09:23",
+      "phase": "朔",
+      "timezone": "UTC+8",
+      "utc": "2026-03-19T01:23Z",
+      "jdUT": "2461118.8913",
+      "rawQuote": "<PHASE P=\"0\"><Y>2026</Y><M>03</M><D>19</D><hm>09:23</hm><JD>2461118.8913</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-03-19",
+          "localTime": "09:23",
+          "utc": "2026-03-19T01:23Z",
+          "rawQuote": "三月    ３ １９ ３８    １１ １７ ３９   １９ ９ ２３    ２６ ３ １８    － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-03-19",
+          "localTime": "10:23",
+          "utc": "2026-03-19T01:23Z",
+          "rawQuote": "朔 3月19日 10時23分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-03-19",
+          "localTime": "01:23",
+          "utc": "2026-03-19T01:23Z",
+          "rawQuote": "New Moon 3/19/2026 01:23 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-03-26",
+      "time": "03:18",
+      "phase": "上弦",
+      "timezone": "UTC+8",
+      "utc": "2026-03-25T19:18Z",
+      "jdUT": "2461125.6373",
+      "rawQuote": "<PHASE P=\"1\"><Y>2026</Y><M>03</M><D>26</D><hm>03:18</hm><JD>2461125.6373</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-03-26",
+          "localTime": "03:18",
+          "utc": "2026-03-25T19:18Z",
+          "rawQuote": "三月    ３ １９ ３８    １１ １７ ３９   １９ ９ ２３    ２６ ３ １８    － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-03-26",
+          "localTime": "04:18",
+          "utc": "2026-03-25T19:18Z",
+          "rawQuote": "上弦 3月26日 4時18分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-03-25",
+          "localTime": "19:18",
+          "utc": "2026-03-25T19:18Z",
+          "rawQuote": "First Quarter 3/25/2026 19:18 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-04-02",
+      "time": "10:12",
+      "phase": "望",
+      "timezone": "UTC+8",
+      "utc": "2026-04-02T02:12Z",
+      "jdUT": "2461132.9250",
+      "rawQuote": "<PHASE P=\"2\"><Y>2026</Y><M>04</M><D>2</D><hm>10:12</hm><JD>2461132.9250</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-04-02",
+          "localTime": "10:12",
+          "utc": "2026-04-02T02:12Z",
+          "rawQuote": "四月    ２ １０ １２    １０ １２ ５２   １７ １９ ５２   ２４ １０ ３２   － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-04-02",
+          "localTime": "11:12",
+          "utc": "2026-04-02T02:12Z",
+          "rawQuote": "望 4月02日 11時12分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-04-02",
+          "localTime": "02:12",
+          "utc": "2026-04-02T02:12Z",
+          "rawQuote": "Full Moon 4/2/2026 02:12 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-04-10",
+      "time": "12:52",
+      "phase": "下弦",
+      "timezone": "UTC+8",
+      "utc": "2026-04-10T04:52Z",
+      "jdUT": "2461141.0359",
+      "rawQuote": "<PHASE P=\"3\"><Y>2026</Y><M>04</M><D>10</D><hm>12:52</hm><JD>2461141.0359</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-04-10",
+          "localTime": "12:52",
+          "utc": "2026-04-10T04:52Z",
+          "rawQuote": "四月    ２ １０ １２    １０ １２ ５２   １７ １９ ５２   ２４ １０ ３２   － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-04-10",
+          "localTime": "13:52",
+          "utc": "2026-04-10T04:52Z",
+          "rawQuote": "下弦 4月10日 13時52分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-04-10",
+          "localTime": "04:51",
+          "utc": "2026-04-10T04:51Z",
+          "rawQuote": "Last Quarter 4/10/2026 04:51 UTC",
+          "diffMinutesVsPrimary": -1,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 60
+        }
+      },
+      "maxCrossSourceDiffMinutes": 1
+    },
+    {
+      "date": "2026-04-17",
+      "time": "19:52",
+      "phase": "朔",
+      "timezone": "UTC+8",
+      "utc": "2026-04-17T11:52Z",
+      "jdUT": "2461148.3276",
+      "rawQuote": "<PHASE P=\"0\"><Y>2026</Y><M>04</M><D>17</D><hm>19:52</hm><JD>2461148.3276</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-04-17",
+          "localTime": "19:52",
+          "utc": "2026-04-17T11:52Z",
+          "rawQuote": "四月    ２ １０ １２    １０ １２ ５２   １７ １９ ５２   ２４ １０ ３２   － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-04-17",
+          "localTime": "20:52",
+          "utc": "2026-04-17T11:52Z",
+          "rawQuote": "朔 4月17日 20時52分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-04-17",
+          "localTime": "11:52",
+          "utc": "2026-04-17T11:52Z",
+          "rawQuote": "New Moon 4/17/2026 11:52 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-04-24",
+      "time": "10:32",
+      "phase": "上弦",
+      "timezone": "UTC+8",
+      "utc": "2026-04-24T02:32Z",
+      "jdUT": "2461154.9387",
+      "rawQuote": "<PHASE P=\"1\"><Y>2026</Y><M>04</M><D>24</D><hm>10:32</hm><JD>2461154.9387</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-04-24",
+          "localTime": "10:32",
+          "utc": "2026-04-24T02:32Z",
+          "rawQuote": "四月    ２ １０ １２    １０ １２ ５２   １７ １９ ５２   ２４ １０ ３２   － － －      － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-04-24",
+          "localTime": "11:32",
+          "utc": "2026-04-24T02:32Z",
+          "rawQuote": "上弦 4月24日 11時32分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-04-24",
+          "localTime": "02:32",
+          "utc": "2026-04-24T02:32Z",
+          "rawQuote": "First Quarter 4/24/2026 02:32 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-05-02",
+      "time": "01:23",
+      "phase": "望",
+      "timezone": "UTC+8",
+      "utc": "2026-05-01T17:23Z",
+      "jdUT": "2461162.5578",
+      "rawQuote": "<PHASE P=\"2\"><Y>2026</Y><M>05</M><D>2</D><hm>01:23</hm><JD>2461162.5578</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-05-02",
+          "localTime": "01:23",
+          "utc": "2026-05-01T17:23Z",
+          "rawQuote": "五月    ２   １ ２３   １０ ５ １０    １７ ４ ０１    ２３ １９ １１   ３１ １６ ４５   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-05-02",
+          "localTime": "02:23",
+          "utc": "2026-05-01T17:23Z",
+          "rawQuote": "望 5月02日 2時23分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-05-01",
+          "localTime": "17:23",
+          "utc": "2026-05-01T17:23Z",
+          "rawQuote": "Full Moon 5/1/2026 17:23 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-05-10",
+      "time": "05:10",
+      "phase": "下弦",
+      "timezone": "UTC+8",
+      "utc": "2026-05-09T21:10Z",
+      "jdUT": "2461170.7156",
+      "rawQuote": "<PHASE P=\"3\"><Y>2026</Y><M>05</M><D>10</D><hm>05:10</hm><JD>2461170.7156</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-05-10",
+          "localTime": "05:10",
+          "utc": "2026-05-09T21:10Z",
+          "rawQuote": "五月    ２   １ ２３   １０ ５ １０    １７ ４ ０１    ２３ １９ １１   ３１ １６ ４５   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-05-10",
+          "localTime": "06:10",
+          "utc": "2026-05-09T21:10Z",
+          "rawQuote": "下弦 5月10日 6時10分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-05-09",
+          "localTime": "21:10",
+          "utc": "2026-05-09T21:10Z",
+          "rawQuote": "Last Quarter 5/9/2026 21:10 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-05-17",
+      "time": "04:01",
+      "phase": "朔",
+      "timezone": "UTC+8",
+      "utc": "2026-05-16T20:01Z",
+      "jdUT": "2461177.6674",
+      "rawQuote": "<PHASE P=\"0\"><Y>2026</Y><M>05</M><D>17</D><hm>04:01</hm><JD>2461177.6674</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-05-17",
+          "localTime": "04:01",
+          "utc": "2026-05-16T20:01Z",
+          "rawQuote": "五月    ２   １ ２３   １０ ５ １０    １７ ４ ０１    ２３ １９ １１   ３１ １６ ４５   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-05-17",
+          "localTime": "05:01",
+          "utc": "2026-05-16T20:01Z",
+          "rawQuote": "朔 5月17日 5時01分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-05-16",
+          "localTime": "20:01",
+          "utc": "2026-05-16T20:01Z",
+          "rawQuote": "New Moon 5/16/2026 20:01 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-05-23",
+      "time": "19:11",
+      "phase": "上弦",
+      "timezone": "UTC+8",
+      "utc": "2026-05-23T11:11Z",
+      "jdUT": "2461184.2993",
+      "rawQuote": "<PHASE P=\"1\"><Y>2026</Y><M>05</M><D>23</D><hm>19:11</hm><JD>2461184.2993</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-05-23",
+          "localTime": "19:11",
+          "utc": "2026-05-23T11:11Z",
+          "rawQuote": "五月    ２   １ ２３   １０ ５ １０    １７ ４ ０１    ２３ １９ １１   ３１ １６ ４５   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-05-23",
+          "localTime": "20:11",
+          "utc": "2026-05-23T11:11Z",
+          "rawQuote": "上弦 5月23日 20時11分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-05-23",
+          "localTime": "11:11",
+          "utc": "2026-05-23T11:11Z",
+          "rawQuote": "First Quarter 5/23/2026 11:11 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-05-31",
+      "time": "16:45",
+      "phase": "望",
+      "timezone": "UTC+8",
+      "utc": "2026-05-31T08:45Z",
+      "jdUT": "2461192.1981",
+      "rawQuote": "<PHASE P=\"2\"><Y>2026</Y><M>05</M><D>31</D><hm>16:45</hm><JD>2461192.1981</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-05-31",
+          "localTime": "16:45",
+          "utc": "2026-05-31T08:45Z",
+          "rawQuote": "五月    ２   １ ２３   １０ ５ １０    １７ ４ ０１    ２３ １９ １１   ３１ １６ ４５   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-05-31",
+          "localTime": "17:45",
+          "utc": "2026-05-31T08:45Z",
+          "rawQuote": "望 5月31日 17時45分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-05-31",
+          "localTime": "08:45",
+          "utc": "2026-05-31T08:45Z",
+          "rawQuote": "Full Moon 5/31/2026 08:45 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-06-08",
+      "time": "18:01",
+      "phase": "下弦",
+      "timezone": "UTC+8",
+      "utc": "2026-06-08T10:01Z",
+      "jdUT": "2461200.2504",
+      "rawQuote": "<PHASE P=\"3\"><Y>2026</Y><M>06</M><D>8</D><hm>18:01</hm><JD>2461200.2504</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-06-08",
+          "localTime": "18:01",
+          "utc": "2026-06-08T10:01Z",
+          "rawQuote": "六月    － － －      ８ １８ ０１    １５ １０ ５４   ２２ ５ ５５    ３０ ７ ５７    － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-06-08",
+          "localTime": "19:01",
+          "utc": "2026-06-08T10:01Z",
+          "rawQuote": "下弦 6月08日 19時01分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-06-08",
+          "localTime": "10:00",
+          "utc": "2026-06-08T10:00Z",
+          "rawQuote": "Last Quarter 6/8/2026 10:00 UTC",
+          "diffMinutesVsPrimary": -1,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 60
+        }
+      },
+      "maxCrossSourceDiffMinutes": 1
+    },
+    {
+      "date": "2026-06-15",
+      "time": "10:54",
+      "phase": "朔",
+      "timezone": "UTC+8",
+      "utc": "2026-06-15T02:54Z",
+      "jdUT": "2461206.9543",
+      "rawQuote": "<PHASE P=\"0\"><Y>2026</Y><M>06</M><D>15</D><hm>10:54</hm><JD>2461206.9543</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-06-15",
+          "localTime": "10:54",
+          "utc": "2026-06-15T02:54Z",
+          "rawQuote": "六月    － － －      ８ １８ ０１    １５ １０ ５４   ２２ ５ ５５    ３０ ７ ５７    － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-06-15",
+          "localTime": "11:54",
+          "utc": "2026-06-15T02:54Z",
+          "rawQuote": "朔 6月15日 11時54分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-06-15",
+          "localTime": "02:54",
+          "utc": "2026-06-15T02:54Z",
+          "rawQuote": "New Moon 6/15/2026 02:54 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-06-22",
+      "time": "05:55",
+      "phase": "上弦",
+      "timezone": "UTC+8",
+      "utc": "2026-06-21T21:55Z",
+      "jdUT": "2461213.7468",
+      "rawQuote": "<PHASE P=\"1\"><Y>2026</Y><M>06</M><D>22</D><hm>05:55</hm><JD>2461213.7468</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-06-22",
+          "localTime": "05:55",
+          "utc": "2026-06-21T21:55Z",
+          "rawQuote": "六月    － － －      ８ １８ ０１    １５ １０ ５４   ２２ ５ ５５    ３０ ７ ５７    － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-06-22",
+          "localTime": "06:55",
+          "utc": "2026-06-21T21:55Z",
+          "rawQuote": "上弦 6月22日 6時55分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-06-21",
+          "localTime": "21:55",
+          "utc": "2026-06-21T21:55Z",
+          "rawQuote": "First Quarter 6/21/2026 21:55 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-06-30",
+      "time": "07:57",
+      "phase": "望",
+      "timezone": "UTC+8",
+      "utc": "2026-06-29T23:57Z",
+      "jdUT": "2461221.8310",
+      "rawQuote": "<PHASE P=\"2\"><Y>2026</Y><M>06</M><D>30</D><hm>07:57</hm><JD>2461221.8310</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-06-30",
+          "localTime": "07:57",
+          "utc": "2026-06-29T23:57Z",
+          "rawQuote": "六月    － － －      ８ １８ ０１    １５ １０ ５４   ２２ ５ ５５    ３０ ７ ５７    － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-06-30",
+          "localTime": "08:57",
+          "utc": "2026-06-29T23:57Z",
+          "rawQuote": "望 6月30日 8時57分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-06-29",
+          "localTime": "23:56",
+          "utc": "2026-06-29T23:56Z",
+          "rawQuote": "Full Moon 6/29/2026 23:56 UTC",
+          "diffMinutesVsPrimary": -1,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 60
+        }
+      },
+      "maxCrossSourceDiffMinutes": 1
+    },
+    {
+      "date": "2026-07-08",
+      "time": "03:29",
+      "phase": "下弦",
+      "timezone": "UTC+8",
+      "utc": "2026-07-07T19:29Z",
+      "jdUT": "2461229.6451",
+      "rawQuote": "<PHASE P=\"3\"><Y>2026</Y><M>07</M><D>8</D><hm>03:29</hm><JD>2461229.6451</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-07-08",
+          "localTime": "03:29",
+          "utc": "2026-07-07T19:29Z",
+          "rawQuote": "七月    － － －      ８   ３ ２９   １４ １７ ４４   ２１ １９ ０６   ２９ ２２ ３６   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-07-08",
+          "localTime": "04:29",
+          "utc": "2026-07-07T19:29Z",
+          "rawQuote": "下弦 7月08日 4時29分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-07-07",
+          "localTime": "19:29",
+          "utc": "2026-07-07T19:29Z",
+          "rawQuote": "Last Quarter 7/7/2026 19:29 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-07-14",
+      "time": "17:44",
+      "phase": "朔",
+      "timezone": "UTC+8",
+      "utc": "2026-07-14T09:44Z",
+      "jdUT": "2461236.2386",
+      "rawQuote": "<PHASE P=\"0\"><Y>2026</Y><M>07</M><D>14</D><hm>17:44</hm><JD>2461236.2386</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-07-14",
+          "localTime": "17:44",
+          "utc": "2026-07-14T09:44Z",
+          "rawQuote": "七月    － － －      ８   ３ ２９   １４ １７ ４４   ２１ １９ ０６   ２９ ２２ ３６   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-07-14",
+          "localTime": "18:44",
+          "utc": "2026-07-14T09:44Z",
+          "rawQuote": "朔 7月14日 18時44分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-07-14",
+          "localTime": "09:43",
+          "utc": "2026-07-14T09:43Z",
+          "rawQuote": "New Moon 7/14/2026 09:43 UTC",
+          "diffMinutesVsPrimary": -1,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 60
+        }
+      },
+      "maxCrossSourceDiffMinutes": 1
+    },
+    {
+      "date": "2026-07-21",
+      "time": "19:06",
+      "phase": "上弦",
+      "timezone": "UTC+8",
+      "utc": "2026-07-21T11:06Z",
+      "jdUT": "2461243.2956",
+      "rawQuote": "<PHASE P=\"1\"><Y>2026</Y><M>07</M><D>21</D><hm>19:06</hm><JD>2461243.2956</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-07-21",
+          "localTime": "19:06",
+          "utc": "2026-07-21T11:06Z",
+          "rawQuote": "七月    － － －      ８   ３ ２９   １４ １７ ４４   ２１ １９ ０６   ２９ ２２ ３６   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-07-21",
+          "localTime": "20:06",
+          "utc": "2026-07-21T11:06Z",
+          "rawQuote": "上弦 7月21日 20時06分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-07-21",
+          "localTime": "11:05",
+          "utc": "2026-07-21T11:05Z",
+          "rawQuote": "First Quarter 7/21/2026 11:05 UTC",
+          "diffMinutesVsPrimary": -1,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 60
+        }
+      },
+      "maxCrossSourceDiffMinutes": 1
+    },
+    {
+      "date": "2026-07-29",
+      "time": "22:36",
+      "phase": "望",
+      "timezone": "UTC+8",
+      "utc": "2026-07-29T14:36Z",
+      "jdUT": "2461251.4415",
+      "rawQuote": "<PHASE P=\"2\"><Y>2026</Y><M>07</M><D>29</D><hm>22:36</hm><JD>2461251.4415</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-07-29",
+          "localTime": "22:36",
+          "utc": "2026-07-29T14:36Z",
+          "rawQuote": "七月    － － －      ８   ３ ２９   １４ １７ ４４   ２１ １９ ０６   ２９ ２２ ３６   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-07-29",
+          "localTime": "23:36",
+          "utc": "2026-07-29T14:36Z",
+          "rawQuote": "望 7月29日 23時36分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-07-29",
+          "localTime": "14:36",
+          "utc": "2026-07-29T14:36Z",
+          "rawQuote": "Full Moon 7/29/2026 14:36 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-08-06",
+      "time": "10:21",
+      "phase": "下弦",
+      "timezone": "UTC+8",
+      "utc": "2026-08-06T02:21Z",
+      "jdUT": "2461258.9316",
+      "rawQuote": "<PHASE P=\"3\"><Y>2026</Y><M>08</M><D>6</D><hm>10:21</hm><JD>2461258.9316</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-08-06",
+          "localTime": "10:21",
+          "utc": "2026-08-06T02:21Z",
+          "rawQuote": "八月    － － －      ６ １０ ２１    １３ １ ３７    ２０ １０ ４６   ２８ １２ １９   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-08-06",
+          "localTime": "11:21",
+          "utc": "2026-08-06T02:21Z",
+          "rawQuote": "下弦 8月06日 11時21分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-08-06",
+          "localTime": "02:21",
+          "utc": "2026-08-06T02:21Z",
+          "rawQuote": "Last Quarter 8/6/2026 02:21 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-08-13",
+      "time": "01:37",
+      "phase": "朔",
+      "timezone": "UTC+8",
+      "utc": "2026-08-12T17:37Z",
+      "jdUT": "2461265.5672",
+      "rawQuote": "<PHASE P=\"0\"><Y>2026</Y><M>08</M><D>13</D><hm>01:37</hm><JD>2461265.5672</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-08-13",
+          "localTime": "01:37",
+          "utc": "2026-08-12T17:37Z",
+          "rawQuote": "八月    － － －      ６ １０ ２１    １３ １ ３７    ２０ １０ ４６   ２８ １２ １９   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-08-13",
+          "localTime": "02:37",
+          "utc": "2026-08-12T17:37Z",
+          "rawQuote": "朔 8月13日 2時37分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-08-12",
+          "localTime": "17:37",
+          "utc": "2026-08-12T17:37Z",
+          "rawQuote": "New Moon 8/12/2026 17:37 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-08-20",
+      "time": "10:46",
+      "phase": "上弦",
+      "timezone": "UTC+8",
+      "utc": "2026-08-20T02:46Z",
+      "jdUT": "2461272.9489",
+      "rawQuote": "<PHASE P=\"1\"><Y>2026</Y><M>08</M><D>20</D><hm>10:46</hm><JD>2461272.9489</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-08-20",
+          "localTime": "10:46",
+          "utc": "2026-08-20T02:46Z",
+          "rawQuote": "八月    － － －      ６ １０ ２１    １３ １ ３７    ２０ １０ ４６   ２８ １２ １９   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-08-20",
+          "localTime": "11:46",
+          "utc": "2026-08-20T02:46Z",
+          "rawQuote": "上弦 8月20日 11時46分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-08-20",
+          "localTime": "02:46",
+          "utc": "2026-08-20T02:46Z",
+          "rawQuote": "First Quarter 8/20/2026 02:46 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-08-28",
+      "time": "12:19",
+      "phase": "望",
+      "timezone": "UTC+8",
+      "utc": "2026-08-28T04:19Z",
+      "jdUT": "2461281.0129",
+      "rawQuote": "<PHASE P=\"2\"><Y>2026</Y><M>08</M><D>28</D><hm>12:19</hm><JD>2461281.0129</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-08-28",
+          "localTime": "12:19",
+          "utc": "2026-08-28T04:19Z",
+          "rawQuote": "八月    － － －      ６ １０ ２１    １３ １ ３７    ２０ １０ ４６   ２８ １２ １９   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-08-28",
+          "localTime": "13:19",
+          "utc": "2026-08-28T04:19Z",
+          "rawQuote": "望 8月28日 13時19分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-08-28",
+          "localTime": "04:18",
+          "utc": "2026-08-28T04:18Z",
+          "rawQuote": "Full Moon 8/28/2026 04:18 UTC",
+          "diffMinutesVsPrimary": -1,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 60
+        }
+      },
+      "maxCrossSourceDiffMinutes": 1
+    },
+    {
+      "date": "2026-09-04",
+      "time": "15:51",
+      "phase": "下弦",
+      "timezone": "UTC+8",
+      "utc": "2026-09-04T07:51Z",
+      "jdUT": "2461288.1606",
+      "rawQuote": "<PHASE P=\"3\"><Y>2026</Y><M>09</M><D>4</D><hm>15:51</hm><JD>2461288.1606</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-09-04",
+          "localTime": "15:51",
+          "utc": "2026-09-04T07:51Z",
+          "rawQuote": "九月    － － －      ４ １５ ５１    １１ １１ ２７   １９ ４ ４４    ２７ ０ ４９    － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-09-04",
+          "localTime": "16:51",
+          "utc": "2026-09-04T07:51Z",
+          "rawQuote": "下弦 9月04日 16時51分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-09-04",
+          "localTime": "07:51",
+          "utc": "2026-09-04T07:51Z",
+          "rawQuote": "Last Quarter 9/4/2026 07:51 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-09-11",
+      "time": "11:27",
+      "phase": "朔",
+      "timezone": "UTC+8",
+      "utc": "2026-09-11T03:27Z",
+      "jdUT": "2461294.9771",
+      "rawQuote": "<PHASE P=\"0\"><Y>2026</Y><M>09</M><D>11</D><hm>11:27</hm><JD>2461294.9771</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-09-11",
+          "localTime": "11:27",
+          "utc": "2026-09-11T03:27Z",
+          "rawQuote": "九月    － － －      ４ １５ ５１    １１ １１ ２７   １９ ４ ４４    ２７ ０ ４９    － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-09-11",
+          "localTime": "12:27",
+          "utc": "2026-09-11T03:27Z",
+          "rawQuote": "朔 9月11日 12時27分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-09-11",
+          "localTime": "03:27",
+          "utc": "2026-09-11T03:27Z",
+          "rawQuote": "New Moon 9/11/2026 03:27 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-09-19",
+      "time": "04:44",
+      "phase": "上弦",
+      "timezone": "UTC+8",
+      "utc": "2026-09-18T20:44Z",
+      "jdUT": "2461302.6971",
+      "rawQuote": "<PHASE P=\"1\"><Y>2026</Y><M>09</M><D>19</D><hm>04:44</hm><JD>2461302.6971</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-09-19",
+          "localTime": "04:44",
+          "utc": "2026-09-18T20:44Z",
+          "rawQuote": "九月    － － －      ４ １５ ５１    １１ １１ ２７   １９ ４ ４４    ２７ ０ ４９    － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-09-19",
+          "localTime": "05:44",
+          "utc": "2026-09-18T20:44Z",
+          "rawQuote": "上弦 9月19日 5時44分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-09-18",
+          "localTime": "20:44",
+          "utc": "2026-09-18T20:44Z",
+          "rawQuote": "First Quarter 9/18/2026 20:44 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-09-27",
+      "time": "00:49",
+      "phase": "望",
+      "timezone": "UTC+8",
+      "utc": "2026-09-26T16:49Z",
+      "jdUT": "2461310.5341",
+      "rawQuote": "<PHASE P=\"2\"><Y>2026</Y><M>09</M><D>27</D><hm>00:49</hm><JD>2461310.5341</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-09-27",
+          "localTime": "00:49",
+          "utc": "2026-09-26T16:49Z",
+          "rawQuote": "九月    － － －      ４ １５ ５１    １１ １１ ２７   １９ ４ ４４    ２７ ０ ４９    － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-09-27",
+          "localTime": "01:49",
+          "utc": "2026-09-26T16:49Z",
+          "rawQuote": "望 9月27日 1時49分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-09-26",
+          "localTime": "16:49",
+          "utc": "2026-09-26T16:49Z",
+          "rawQuote": "Full Moon 9/26/2026 16:49 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-10-03",
+      "time": "21:25",
+      "phase": "下弦",
+      "timezone": "UTC+8",
+      "utc": "2026-10-03T13:25Z",
+      "jdUT": "2461317.3924",
+      "rawQuote": "<PHASE P=\"3\"><Y>2026</Y><M>10</M><D>3</D><hm>21:25</hm><JD>2461317.3924</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-10-03",
+          "localTime": "21:25",
+          "utc": "2026-10-03T13:25Z",
+          "rawQuote": "十月    － － －      ３ ２１ ２５    １０ ２３ ５０   １９ ０ １３    ２６ １２ １２   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-10-03",
+          "localTime": "22:25",
+          "utc": "2026-10-03T13:25Z",
+          "rawQuote": "下弦 10月03日 22時25分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-10-03",
+          "localTime": "13:25",
+          "utc": "2026-10-03T13:25Z",
+          "rawQuote": "Last Quarter 10/3/2026 13:25 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-10-10",
+      "time": "23:50",
+      "phase": "朔",
+      "timezone": "UTC+8",
+      "utc": "2026-10-10T15:50Z",
+      "jdUT": "2461324.4931",
+      "rawQuote": "<PHASE P=\"0\"><Y>2026</Y><M>10</M><D>10</D><hm>23:50</hm><JD>2461324.4931</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-10-10",
+          "localTime": "23:50",
+          "utc": "2026-10-10T15:50Z",
+          "rawQuote": "十月    － － －      ３ ２１ ２５    １０ ２３ ５０   １９ ０ １３    ２６ １２ １２   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-10-11",
+          "localTime": "00:50",
+          "utc": "2026-10-10T15:50Z",
+          "rawQuote": "朔 10月11日 0時50分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-10-10",
+          "localTime": "15:50",
+          "utc": "2026-10-10T15:50Z",
+          "rawQuote": "New Moon 10/10/2026 15:50 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-10-19",
+      "time": "00:13",
+      "phase": "上弦",
+      "timezone": "UTC+8",
+      "utc": "2026-10-18T16:13Z",
+      "jdUT": "2461332.5088",
+      "rawQuote": "<PHASE P=\"1\"><Y>2026</Y><M>10</M><D>19</D><hm>00:13</hm><JD>2461332.5088</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-10-19",
+          "localTime": "00:13",
+          "utc": "2026-10-18T16:13Z",
+          "rawQuote": "十月    － － －      ３ ２１ ２５    １０ ２３ ５０   １９ ０ １３    ２６ １２ １２   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-10-19",
+          "localTime": "01:13",
+          "utc": "2026-10-18T16:13Z",
+          "rawQuote": "上弦 10月19日 1時13分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-10-18",
+          "localTime": "16:12",
+          "utc": "2026-10-18T16:12Z",
+          "rawQuote": "First Quarter 10/18/2026 16:12 UTC",
+          "diffMinutesVsPrimary": -1,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 60
+        }
+      },
+      "maxCrossSourceDiffMinutes": 1
+    },
+    {
+      "date": "2026-10-26",
+      "time": "12:12",
+      "phase": "望",
+      "timezone": "UTC+8",
+      "utc": "2026-10-26T04:12Z",
+      "jdUT": "2461340.0082",
+      "rawQuote": "<PHASE P=\"2\"><Y>2026</Y><M>10</M><D>26</D><hm>12:12</hm><JD>2461340.0082</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-10-26",
+          "localTime": "12:12",
+          "utc": "2026-10-26T04:12Z",
+          "rawQuote": "十月    － － －      ３ ２１ ２５    １０ ２３ ５０   １９ ０ １３    ２６ １２ １２   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-10-26",
+          "localTime": "13:12",
+          "utc": "2026-10-26T04:12Z",
+          "rawQuote": "望 10月26日 13時12分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-10-26",
+          "localTime": "04:12",
+          "utc": "2026-10-26T04:12Z",
+          "rawQuote": "Full Moon 10/26/2026 04:12 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-11-02",
+      "time": "04:28",
+      "phase": "下弦",
+      "timezone": "UTC+8",
+      "utc": "2026-11-01T20:28Z",
+      "jdUT": "2461346.6864",
+      "rawQuote": "<PHASE P=\"3\"><Y>2026</Y><M>11</M><D>2</D><hm>04:28</hm><JD>2461346.6864</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-11-02",
+          "localTime": "04:28",
+          "utc": "2026-11-01T20:28Z",
+          "rawQuote": "十一月   － － －      ２   ４ ２８   ９ １５ ０２    １７ １９ ４８   ２４ ２２ ５４   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-11-02",
+          "localTime": "05:28",
+          "utc": "2026-11-01T20:28Z",
+          "rawQuote": "下弦 11月02日 5時28分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-11-01",
+          "localTime": "20:28",
+          "utc": "2026-11-01T20:28Z",
+          "rawQuote": "Last Quarter 11/1/2026 20:28 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-11-09",
+      "time": "15:02",
+      "phase": "朔",
+      "timezone": "UTC+8",
+      "utc": "2026-11-09T07:02Z",
+      "jdUT": "2461354.1265",
+      "rawQuote": "<PHASE P=\"0\"><Y>2026</Y><M>11</M><D>9</D><hm>15:02</hm><JD>2461354.1265</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-11-09",
+          "localTime": "15:02",
+          "utc": "2026-11-09T07:02Z",
+          "rawQuote": "十一月   － － －      ２   ４ ２８   ９ １５ ０２    １７ １９ ４８   ２４ ２２ ５４   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-11-09",
+          "localTime": "16:02",
+          "utc": "2026-11-09T07:02Z",
+          "rawQuote": "朔 11月09日 16時02分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-11-09",
+          "localTime": "07:02",
+          "utc": "2026-11-09T07:02Z",
+          "rawQuote": "New Moon 11/9/2026 07:02 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-11-17",
+      "time": "19:48",
+      "phase": "上弦",
+      "timezone": "UTC+8",
+      "utc": "2026-11-17T11:48Z",
+      "jdUT": "2461362.3249",
+      "rawQuote": "<PHASE P=\"1\"><Y>2026</Y><M>11</M><D>17</D><hm>19:48</hm><JD>2461362.3249</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-11-17",
+          "localTime": "19:48",
+          "utc": "2026-11-17T11:48Z",
+          "rawQuote": "十一月   － － －      ２   ４ ２８   ９ １５ ０２    １７ １９ ４８   ２４ ２２ ５４   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-11-17",
+          "localTime": "20:48",
+          "utc": "2026-11-17T11:48Z",
+          "rawQuote": "上弦 11月17日 20時48分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-11-17",
+          "localTime": "11:48",
+          "utc": "2026-11-17T11:48Z",
+          "rawQuote": "First Quarter 11/17/2026 11:48 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-11-24",
+      "time": "22:54",
+      "phase": "望",
+      "timezone": "UTC+8",
+      "utc": "2026-11-24T14:54Z",
+      "jdUT": "2461369.4539",
+      "rawQuote": "<PHASE P=\"2\"><Y>2026</Y><M>11</M><D>24</D><hm>22:54</hm><JD>2461369.4539</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-11-24",
+          "localTime": "22:54",
+          "utc": "2026-11-24T14:54Z",
+          "rawQuote": "十一月   － － －      ２   ４ ２８   ９ １５ ０２    １７ １９ ４８   ２４ ２２ ５４   － － －",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-11-24",
+          "localTime": "23:54",
+          "utc": "2026-11-24T14:54Z",
+          "rawQuote": "望 11月24日 23時54分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-11-24",
+          "localTime": "14:53",
+          "utc": "2026-11-24T14:53Z",
+          "rawQuote": "Full Moon 11/24/2026 14:53 UTC",
+          "diffMinutesVsPrimary": -1,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 60
+        }
+      },
+      "maxCrossSourceDiffMinutes": 1
+    },
+    {
+      "date": "2026-12-01",
+      "time": "14:09",
+      "phase": "下弦",
+      "timezone": "UTC+8",
+      "utc": "2026-12-01T06:09Z",
+      "jdUT": "2461376.0894",
+      "rawQuote": "<PHASE P=\"3\"><Y>2026</Y><M>12</M><D>1</D><hm>14:09</hm><JD>2461376.0894</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-12-01",
+          "localTime": "14:09",
+          "utc": "2026-12-01T06:09Z",
+          "rawQuote": "十二月   － － －      １ １４ ０９    ９   ８ ５２   １７ １３ ４３   ２４ ９ ２８    ３１ ２ ５９",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-12-01",
+          "localTime": "15:09",
+          "utc": "2026-12-01T06:09Z",
+          "rawQuote": "下弦 12月01日 15時09分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-12-01",
+          "localTime": "06:08",
+          "utc": "2026-12-01T06:08Z",
+          "rawQuote": "Last Quarter 12/1/2026 06:08 UTC",
+          "diffMinutesVsPrimary": -1,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 60
+        }
+      },
+      "maxCrossSourceDiffMinutes": 1
+    },
+    {
+      "date": "2026-12-09",
+      "time": "08:52",
+      "phase": "朔",
+      "timezone": "UTC+8",
+      "utc": "2026-12-09T00:52Z",
+      "jdUT": "2461383.8693",
+      "rawQuote": "<PHASE P=\"0\"><Y>2026</Y><M>12</M><D>9</D><hm>08:52</hm><JD>2461383.8693</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-12-09",
+          "localTime": "08:52",
+          "utc": "2026-12-09T00:52Z",
+          "rawQuote": "十二月   － － －      １ １４ ０９    ９   ８ ５２   １７ １３ ４３   ２４ ９ ２８    ３１ ２ ５９",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-12-09",
+          "localTime": "09:52",
+          "utc": "2026-12-09T00:52Z",
+          "rawQuote": "朔 12月09日 9時52分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-12-09",
+          "localTime": "00:52",
+          "utc": "2026-12-09T00:52Z",
+          "rawQuote": "New Moon 12/9/2026 00:52 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-12-17",
+      "time": "13:43",
+      "phase": "上弦",
+      "timezone": "UTC+8",
+      "utc": "2026-12-17T05:43Z",
+      "jdUT": "2461392.0713",
+      "rawQuote": "<PHASE P=\"1\"><Y>2026</Y><M>12</M><D>17</D><hm>13:43</hm><JD>2461392.0713</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-12-17",
+          "localTime": "13:43",
+          "utc": "2026-12-17T05:43Z",
+          "rawQuote": "十二月   － － －      １ １４ ０９    ９   ８ ５２   １７ １３ ４３   ２４ ９ ２８    ３１ ２ ５９",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-12-17",
+          "localTime": "14:43",
+          "utc": "2026-12-17T05:43Z",
+          "rawQuote": "上弦 12月17日 14時43分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-12-17",
+          "localTime": "05:42",
+          "utc": "2026-12-17T05:42Z",
+          "rawQuote": "First Quarter 12/17/2026 05:42 UTC",
+          "diffMinutesVsPrimary": -1,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 60
+        }
+      },
+      "maxCrossSourceDiffMinutes": 1
+    },
+    {
+      "date": "2026-12-24",
+      "time": "09:28",
+      "phase": "望",
+      "timezone": "UTC+8",
+      "utc": "2026-12-24T01:28Z",
+      "jdUT": "2461398.8946",
+      "rawQuote": "<PHASE P=\"2\"><Y>2026</Y><M>12</M><D>24</D><hm>09:28</hm><JD>2461398.8946</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-12-24",
+          "localTime": "09:28",
+          "utc": "2026-12-24T01:28Z",
+          "rawQuote": "十二月   － － －      １ １４ ０９    ９   ８ ５２   １７ １３ ４３   ２４ ９ ２８    ３１ ２ ５９",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "naoj": {
+          "localDate": "2026-12-24",
+          "localTime": "10:28",
+          "utc": "2026-12-24T01:28Z",
+          "rawQuote": "望 12月24日 10時28分",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        },
+        "usno": {
+          "localDate": "2026-12-24",
+          "localTime": "01:28",
+          "utc": "2026-12-24T01:28Z",
+          "rawQuote": "Full Moon 12/24/2026 01:28 UTC",
+          "diffMinutesVsPrimary": 0,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 0
+        }
+      },
+      "maxCrossSourceDiffMinutes": 0
+    },
+    {
+      "date": "2026-12-31",
+      "time": "03:00",
+      "phase": "下弦",
+      "timezone": "UTC+8",
+      "utc": "2026-12-30T19:00Z",
+      "jdUT": "2461405.6246",
+      "rawQuote": "<PHASE P=\"3\"><Y>2026</Y><M>12</M><D>31</D><hm>03:00</hm><JD>2461405.6246</JD></PHASE>",
+      "crossCheck": {
+        "pmo": {
+          "localDate": "2026-12-31",
+          "localTime": "02:59",
+          "utc": "2026-12-30T18:59Z",
+          "rawQuote": "十二月   － － －      １ １４ ０９    ９   ８ ５２   １７ １３ ４３   ２４ ９ ２８    ３１ ２ ５９",
+          "diffMinutesVsPrimary": -1,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 60
+        },
+        "naoj": {
+          "localDate": "2026-12-31",
+          "localTime": "03:59",
+          "utc": "2026-12-30T18:59Z",
+          "rawQuote": "下弦 12月31日 3時59分",
+          "diffMinutesVsPrimary": -1,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 60
+        },
+        "usno": {
+          "localDate": "2026-12-30",
+          "localTime": "18:59",
+          "utc": "2026-12-30T18:59Z",
+          "rawQuote": "Last Quarter 12/30/2026 18:59 UTC",
+          "diffMinutesVsPrimary": -1,
+          "phaseAgrees": true,
+          "matchedWithinSeconds": 60
+        }
+      },
+      "maxCrossSourceDiffMinutes": 1
+    }
+  ],
+  "crossSourceDifferences": {
+    "summary": "四源归一到 UTC 后逐条比对；下列条目存在 1 分钟差异，其余 37 条四源完全一致。",
+    "count": 15,
+    "bySource": {
+      "pmo": 1,
+      "naoj": 1,
+      "usno": 13
+    },
+    "details": [
+      {
+        "utc": "2026-02-24T12:28Z",
+        "date": "2026-02-24",
+        "time": "20:28",
+        "phase": "上弦",
+        "source": "usno",
+        "sourceLabel": "USNO",
+        "sourceLocal": "2026-02-24 12:27",
+        "diffMinutes": -1
+      },
+      {
+        "utc": "2026-03-11T09:39Z",
+        "date": "2026-03-11",
+        "time": "17:39",
+        "phase": "下弦",
+        "source": "usno",
+        "sourceLabel": "USNO",
+        "sourceLocal": "2026-03-11 09:38",
+        "diffMinutes": -1
+      },
+      {
+        "utc": "2026-04-10T04:52Z",
+        "date": "2026-04-10",
+        "time": "12:52",
+        "phase": "下弦",
+        "source": "usno",
+        "sourceLabel": "USNO",
+        "sourceLocal": "2026-04-10 04:51",
+        "diffMinutes": -1
+      },
+      {
+        "utc": "2026-06-08T10:01Z",
+        "date": "2026-06-08",
+        "time": "18:01",
+        "phase": "下弦",
+        "source": "usno",
+        "sourceLabel": "USNO",
+        "sourceLocal": "2026-06-08 10:00",
+        "diffMinutes": -1
+      },
+      {
+        "utc": "2026-06-29T23:57Z",
+        "date": "2026-06-30",
+        "time": "07:57",
+        "phase": "望",
+        "source": "usno",
+        "sourceLabel": "USNO",
+        "sourceLocal": "2026-06-29 23:56",
+        "diffMinutes": -1
+      },
+      {
+        "utc": "2026-07-14T09:44Z",
+        "date": "2026-07-14",
+        "time": "17:44",
+        "phase": "朔",
+        "source": "usno",
+        "sourceLabel": "USNO",
+        "sourceLocal": "2026-07-14 09:43",
+        "diffMinutes": -1
+      },
+      {
+        "utc": "2026-07-21T11:06Z",
+        "date": "2026-07-21",
+        "time": "19:06",
+        "phase": "上弦",
+        "source": "usno",
+        "sourceLabel": "USNO",
+        "sourceLocal": "2026-07-21 11:05",
+        "diffMinutes": -1
+      },
+      {
+        "utc": "2026-08-28T04:19Z",
+        "date": "2026-08-28",
+        "time": "12:19",
+        "phase": "望",
+        "source": "usno",
+        "sourceLabel": "USNO",
+        "sourceLocal": "2026-08-28 04:18",
+        "diffMinutes": -1
+      },
+      {
+        "utc": "2026-10-18T16:13Z",
+        "date": "2026-10-19",
+        "time": "00:13",
+        "phase": "上弦",
+        "source": "usno",
+        "sourceLabel": "USNO",
+        "sourceLocal": "2026-10-18 16:12",
+        "diffMinutes": -1
+      },
+      {
+        "utc": "2026-11-24T14:54Z",
+        "date": "2026-11-24",
+        "time": "22:54",
+        "phase": "望",
+        "source": "usno",
+        "sourceLabel": "USNO",
+        "sourceLocal": "2026-11-24 14:53",
+        "diffMinutes": -1
+      },
+      {
+        "utc": "2026-12-01T06:09Z",
+        "date": "2026-12-01",
+        "time": "14:09",
+        "phase": "下弦",
+        "source": "usno",
+        "sourceLabel": "USNO",
+        "sourceLocal": "2026-12-01 06:08",
+        "diffMinutes": -1
+      },
+      {
+        "utc": "2026-12-17T05:43Z",
+        "date": "2026-12-17",
+        "time": "13:43",
+        "phase": "上弦",
+        "source": "usno",
+        "sourceLabel": "USNO",
+        "sourceLocal": "2026-12-17 05:42",
+        "diffMinutes": -1
+      },
+      {
+        "utc": "2026-12-30T19:00Z",
+        "date": "2026-12-31",
+        "time": "03:00",
+        "phase": "下弦",
+        "source": "pmo",
+        "sourceLabel": "紫金山天文台《2026年日历资料》",
+        "sourceLocal": "2026-12-31 02:59",
+        "diffMinutes": -1
+      },
+      {
+        "utc": "2026-12-30T19:00Z",
+        "date": "2026-12-31",
+        "time": "03:00",
+        "phase": "下弦",
+        "source": "naoj",
+        "sourceLabel": "国立天文台暦要項",
+        "sourceLocal": "2026-12-31 03:59",
+        "diffMinutes": -1
+      },
+      {
+        "utc": "2026-12-30T19:00Z",
+        "date": "2026-12-31",
+        "time": "03:00",
+        "phase": "下弦",
+        "source": "usno",
+        "sourceLabel": "USNO",
+        "sourceLocal": "2026-12-30 18:59",
+        "diffMinutes": -1
+      }
+    ]
+  },
+  "gateNote": "比对前必须先按 utc 字段归一时区（NAOJ 为 UTC+9，与主源 UTC+8 差整 1 小时）。相对主源(HKO)的容差建议 ±1 分钟；若以紫金山/NAOJ 为准，2026-12-31 下弦需特判（紫金山/NAOJ=02:59，HKO=03:00）。"
+}

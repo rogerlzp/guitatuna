@@ -1,0 +1,456 @@
+{
+  "license": "MIT",
+  "licenseDetail": [
+    {
+      "library": "lunar-javascript",
+      "version": "1.7.8 (luopan-core devDependencies 已安装)",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2018 6tail",
+      "commercialUse": "allowed",
+      "note": "机器可读藏干表位于 LunarUtil.ZHI_HIDE_GAN (lunar.js:4773-4786)，经 getYearHideGan/getMonthHideGan/getDayHideGan/getTimeHideGan 暴露；数组顺序即本气在前。许可证原文已核对。"
+    },
+    {
+      "library": "tyme4ts",
+      "version": "1.5.6",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2024 6tail",
+      "commercialUse": "allowed",
+      "note": "lib/index.ts 中 getHideHeavenStemMain/getHideHeavenStemMiddle/getHideHeavenStemResidual 与 HideHeavenStemType{MAIN=2,MIDDLE=1,RESIDUAL=0}，显式标注本气/中气/余气；逐支与 table 一致。"
+    },
+    {
+      "library": "tyme4j",
+      "version": "(Java, 同作者)",
+      "license": "MIT",
+      "commercialUse": "allowed",
+      "note": "同源 Java 实现，GitHub API 核实 SPDX MIT。"
+    },
+    {
+      "library": "古籍内容本身（渊海子平 地支藏遁歌）",
+      "license": "public-domain (成书于 1900 年前)",
+      "commercialUse": "allowed",
+      "note": "古籍文字本身不受版权约束；受约束的是现代排版/注解/软件实现，故数据以 MIT 库为准。"
+    }
+  ],
+  "sources": [
+    {
+      "id": "yuanhai-ziping-zangtun",
+      "title": "《渊海子平》地支藏遁歌（现代转录）",
+      "type": "古籍转录",
+      "url": "https://cafengshuinet.com/show_detail.php?id=534",
+      "license": "public-domain 原文 / 转录版权未明",
+      "note": "另见 https://www.dicun.com/fszs/alfs/177543.html （该本个别字句小异，如“丑宫辛癸己土同”）。歌诀只给藏干集合与押韵顺序，未分本/中/余。"
+    },
+    {
+      "id": "lunar-javascript",
+      "title": "6tail/lunar-javascript — LunarUtil.ZHI_HIDE_GAN",
+      "type": "开源库源码 (MIT)",
+      "url": "https://github.com/6tail/lunar-javascript",
+      "license": "MIT",
+      "note": "本地 node_modules/lunar-javascript/lunar.js:4773 已逐支核对。"
+    },
+    {
+      "id": "tyme4ts",
+      "title": "6tail/tyme4ts — HideHeavenStem (MAIN/MIDDLE/RESIDUAL)",
+      "type": "开源库源码 (MIT)",
+      "url": "https://github.com/6tail/tyme4ts",
+      "license": "MIT",
+      "note": "逐支核对与 table 一致，并给出本气/中气/余气归属。"
+    },
+    {
+      "id": "xifeng-ordering",
+      "title": "西风独醉《地支藏干的排序有两种，使用中要以哪个为准呢？》",
+      "type": "命理工具书解读 (二手)",
+      "url": "https://www.xifengduzui.com/?p=862/",
+      "license": "版权未明，仅作顺序差异依据",
+      "note": "说明《渊海子平》《三命通会》本气/库气/余气序 与 《子平真诠》《滴天髓阐微》人元司令分野序的差别。"
+    },
+    {
+      "id": "ditiansui",
+      "title": "《滴天髓阐微·通神论地支》任氏注",
+      "type": "古籍转录",
+      "url": "https://luckclub.cn/zhongyi/027/008",
+      "license": "public-domain 原文 / 转录版权未明",
+      "note": "原文可作排序依据：“然以本气为主，寅必先甲而后及丙，申必先庚而后及壬，余支皆然。”"
+    },
+    {
+      "id": "gbt33661",
+      "title": "GB/T 33661-2017《农历的编算和颁行》",
+      "type": "国家标准",
+      "url": "https://openstd.samr.gov.cn/bzgk/gb/newGbInfo?hcno=E107EA4DE9725EDF819F33C60A44B296",
+      "license": "官方标准文本；公开系统声明对文本有使用与再传播限制",
+      "note": "该标准只规定农历编算与表示，完全不含藏干/八字内容；藏干无国标依据。"
+    }
+  ],
+  "table": {
+    "子": [
+      "癸"
+    ],
+    "丑": [
+      "己",
+      "癸",
+      "辛"
+    ],
+    "寅": [
+      "甲",
+      "丙",
+      "戊"
+    ],
+    "卯": [
+      "乙"
+    ],
+    "辰": [
+      "戊",
+      "乙",
+      "癸"
+    ],
+    "巳": [
+      "丙",
+      "庚",
+      "戊"
+    ],
+    "午": [
+      "丁",
+      "己"
+    ],
+    "未": [
+      "己",
+      "丁",
+      "乙"
+    ],
+    "申": [
+      "庚",
+      "壬",
+      "戊"
+    ],
+    "酉": [
+      "辛"
+    ],
+    "戌": [
+      "戊",
+      "辛",
+      "丁"
+    ],
+    "亥": [
+      "壬",
+      "甲"
+    ]
+  },
+  "roles": {
+    "orderConvention": "本气在前，其后中气、余气（MAIN -> MIDDLE -> RESIDUAL）",
+    "子": {
+      "本气": "癸"
+    },
+    "丑": {
+      "本气": "己",
+      "中气": "癸",
+      "余气": "辛"
+    },
+    "寅": {
+      "本气": "甲",
+      "中气": "丙",
+      "余气": "戊"
+    },
+    "卯": {
+      "本气": "乙"
+    },
+    "辰": {
+      "本气": "戊",
+      "中气": "乙",
+      "余气": "癸"
+    },
+    "巳": {
+      "本气": "丙",
+      "中气": "庚",
+      "余气": "戊"
+    },
+    "午": {
+      "本气": "丁",
+      "中气": "己"
+    },
+    "未": {
+      "本气": "己",
+      "中气": "丁",
+      "余气": "乙"
+    },
+    "申": {
+      "本气": "庚",
+      "中气": "壬",
+      "余气": "戊"
+    },
+    "酉": {
+      "本气": "辛"
+    },
+    "戌": {
+      "本气": "戊",
+      "中气": "辛",
+      "余气": "丁"
+    },
+    "亥": {
+      "本气": "壬",
+      "中气": "甲"
+    }
+  },
+  "variants": [
+    {
+      "id": "A-benchong-first",
+      "name": "通行「本气在前」序（本文件 table 采用此版）",
+      "orderBasis": "本气 -> 中气 -> 余气",
+      "table": {
+        "子": [
+          "癸"
+        ],
+        "丑": [
+          "己",
+          "癸",
+          "辛"
+        ],
+        "寅": [
+          "甲",
+          "丙",
+          "戊"
+        ],
+        "卯": [
+          "乙"
+        ],
+        "辰": [
+          "戊",
+          "乙",
+          "癸"
+        ],
+        "巳": [
+          "丙",
+          "庚",
+          "戊"
+        ],
+        "午": [
+          "丁",
+          "己"
+        ],
+        "未": [
+          "己",
+          "丁",
+          "乙"
+        ],
+        "申": [
+          "庚",
+          "壬",
+          "戊"
+        ],
+        "酉": [
+          "辛"
+        ],
+        "戌": [
+          "戊",
+          "辛",
+          "丁"
+        ],
+        "亥": [
+          "壬",
+          "甲"
+        ]
+      },
+      "sources": [
+        "lunar-javascript",
+        "tyme4ts"
+      ],
+      "note": "与 MIT 库源码逐支一致；藏干集合与其他各家完全相同，差异只在顺序。"
+    },
+    {
+      "id": "B-yuanhai-sanming-kugu",
+      "name": "《渊海子平》《三命通会》「本气/库气/余气」序",
+      "orderBasis": "本气 -> 库气 -> 余气",
+      "table": {
+        "子": [
+          "癸"
+        ],
+        "丑": [
+          "己",
+          "辛",
+          "癸"
+        ],
+        "寅": [
+          "甲",
+          "丙",
+          "戊"
+        ],
+        "卯": [
+          "乙"
+        ],
+        "辰": [
+          "戊",
+          "癸",
+          "乙"
+        ],
+        "巳": [
+          "丙",
+          "庚",
+          "戊"
+        ],
+        "午": [
+          "丁",
+          "己"
+        ],
+        "未": [
+          "己",
+          "乙",
+          "丁"
+        ],
+        "申": [
+          "庚",
+          "壬",
+          "戊"
+        ],
+        "酉": [
+          "辛"
+        ],
+        "戌": [
+          "戊",
+          "丁",
+          "辛"
+        ],
+        "亥": [
+          "壬",
+          "甲"
+        ]
+      },
+      "source": "https://www.xifengduzui.com/?p=862/",
+      "note": "四库支（丑/辰/未/戌）的中气与余气互换。"
+    },
+    {
+      "id": "C-zangtun-song-order",
+      "name": "《渊海子平》地支藏遁歌原序（押韵序 / 人元司令分野序）",
+      "orderBasis": "歌诀押韵；对应《人元司令分野表》的进气顺序",
+      "table": {
+        "子": [
+          "癸"
+        ],
+        "丑": [
+          "癸",
+          "辛",
+          "己"
+        ],
+        "寅": [
+          "甲",
+          "丙",
+          "戊"
+        ],
+        "卯": [
+          "乙"
+        ],
+        "辰": [
+          "乙",
+          "戊",
+          "癸"
+        ],
+        "巳": [
+          "庚",
+          "丙",
+          "戊"
+        ],
+        "午": [
+          "丁",
+          "己"
+        ],
+        "未": [
+          "乙",
+          "己",
+          "丁"
+        ],
+        "申": [
+          "庚",
+          "壬",
+          "戊"
+        ],
+        "酉": [
+          "辛"
+        ],
+        "戌": [
+          "辛",
+          "丁",
+          "戊"
+        ],
+        "亥": [
+          "壬",
+          "甲"
+        ]
+      },
+      "source": "https://cafengshuinet.com/show_detail.php?id=534",
+      "note": "藏干集合与 A/B 相同，仅顺序不同；本气仍可识别（丑本气己、辰本气戊、巳本气丙、未本气己、戌本气戊）。"
+    },
+    {
+      "id": "D-some-modern-tools",
+      "name": "部分现代排盘软件序（多按天干顺序排，未严格分本/中/余）",
+      "orderBasis": "软件自行排序",
+      "table": {
+        "子": [
+          "癸"
+        ],
+        "丑": [
+          "己",
+          "癸",
+          "辛"
+        ],
+        "寅": [
+          "甲",
+          "丙",
+          "戊"
+        ],
+        "卯": [
+          "乙"
+        ],
+        "辰": [
+          "戊",
+          "乙",
+          "癸"
+        ],
+        "巳": [
+          "丙",
+          "戊",
+          "庚"
+        ],
+        "午": [
+          "丁",
+          "己"
+        ],
+        "未": [
+          "己",
+          "丁",
+          "乙"
+        ],
+        "申": [
+          "庚",
+          "壬",
+          "戊"
+        ],
+        "酉": [
+          "辛"
+        ],
+        "戌": [
+          "戊",
+          "辛",
+          "丁"
+        ],
+        "亥": [
+          "壬",
+          "甲"
+        ]
+      },
+      "sources": [
+        "https://www.8words.ai/cn/explain/zang-gan",
+        "https://zhizhou.app/method/dizhi-canggan"
+      ],
+      "note": "与 A 的差别仅在巳支第二、三位（戊/庚 vs 庚/戊），即巳的「中气/余气」标注相反。"
+    }
+  ],
+  "disputedVariants": [
+    {
+      "id": "E-zi-ran-gui",
+      "name": "「子藏壬癸」说",
+      "claim": "子藏壬、癸",
+      "claimSource": "https://github.com/1806300087/bazi-calculator （README 自称引《渊海子平》「子宫壬癸在其中」）",
+      "status": "未采信",
+      "reason": "所核到的两个《渊海子平》转录本均为「子宫癸水在其中」（单藏癸）；「子宫壬癸」疑为把《渊海子平评注》眉批的司令分野（「子宫初一日生至初十日生，当取壬水，十一日生至三十日生方取癸水」）误当成藏干表。"
+    }
+  ],
+  "notes": "table 采用「本气在前」序，与 MIT 许可的 lunar-javascript (LunarUtil.ZHI_HIDE_GAN) 及 tyme4ts (HideHeavenStemType MAIN/MIDDLE/RESIDUAL) 逐支一致；roles 字段给出本气/中气/余气归属。各家藏干集合一致，差异只在顺序，variants 字段并列保留 4 种常见排序，勿默认为唯一正确。GB/T 33661-2017 不含藏干内容，藏干无国标依据。藏干属命理范畴，不是天文/历法标准内容。"
+}

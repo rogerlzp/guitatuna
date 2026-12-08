@@ -1,0 +1,31 @@
+{
+  "name": "luopan-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "罗盘/历法核心引擎：WMM2025 磁偏角、真太阳时、节气、八字排盘（口径可切换）、结构化导出",
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\"",
+    "gen:coefficients": "python3 scripts/gen-coefficients.py",
+    "gen:astro": "node scripts/gen-astro-data.mjs",
+    "gen:culture": "node scripts/gen-culture-data.mjs",
+    "gate:all": "node scripts/gate-all.mjs",
+    "gate:all:slow": "node scripts/gate-all.mjs --with-slow",
+    "gate:jieqi": "node scripts/gate-jieqi.mjs 1900 2100",
+    "gate:mansions": "node scripts/gate-mansions.mjs",
+    "gate:export": "node scripts/gate-export.mjs",
+    "gate:engine": "node scripts/gate-engine.mjs",
+    "gate:compass": "node scripts/gate-compass.mjs",
+    "gate:culture": "node scripts/gate-culture.mjs",
+    "gate:lunar": "node scripts/gate-lunar-hko.mjs beijing-day",
+    "gate:terms": "node scripts/gate-terms-hko.mjs --term-clock utc+8",
+    "gate:lunar:best": "node scripts/gate-lunar-hko.mjs beijing-day --day-boundary historical --lmt-until-year 1929 --term-clock utc+8",
+    "gate:lunar:lmt": "node scripts/gate-lunar-hko.mjs beijing-day --day-boundary historical --lmt-until-year 1929",
+    "gate:dayboundary": "node scripts/gate-lunar-dayboundary.mjs"
+  },
+  "devDependencies": {
+    "astronomia": "^4.3.1",
+    "astronomy-engine": "^2.1.19",
+    "lunar-javascript": "^1.7.8"
+  }
+}
