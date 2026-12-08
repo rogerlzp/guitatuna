@@ -1,6 +1,8 @@
 package com.guitatuna.app
 
 import com.guitatuna.app.core.PitchDspEngine
+import com.guitatuna.app.core.TunerSafetyAlertLevel
+import com.guitatuna.app.core.TunerSafetyGuard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -234,5 +236,70 @@ class TunerRegressionSuiteTest {
             }
         }
         assertTrue(mutedChecks > 0)
+    }
+
+    @Test
+    fun testFourLayerAntiStringBreakSafetyGuard() {
+        val guard = TunerSafetyGuard()
+        val targetE4 = 329.63
+
+        // Layer 1: Standard over-tension thresholds (+2.0 st caution, +3.5 st danger)
+        val cautionRes = guard.evaluate(
+            detectedHz = targetE4 * Math.pow(2.0, 2.2 / 12.0),
+            targetHz = targetE4,
+            isNewStringMode = false,
+            nowMs = 1000L
+        )
+        assertEquals(TunerSafetyAlertLevel.CAUTION_HIGH_TENSION, cautionRes.level)
+        assertFalse(cautionRes.triggerHapticWarning)
+
+        val dangerRes = guard.evaluate(
+            detectedHz = targetE4 * Math.pow(2.0, 3.8 / 12.0),
+            targetHz = targetE4,
+            isNewStringMode = false,
+            nowMs = 3000L
+        )
+        assertEquals(TunerSafetyAlertLevel.DANGER_OVER_TARGET, dangerRes.level)
+        assertTrue(dangerRes.triggerHapticWarning)
+        assertTrue(dangerRes.turnDirection.contains("逆时针"))
+
+        // Layer 2: Octave confusion detection (+12 st harmonic)
+        guard.reset()
+        val octHigh = guard.evaluate(
+            detectedHz = targetE4 * 2.0,
+            targetHz = targetE4,
+            isNewStringMode = false,
+            nowMs = 4000L
+        )
+        assertEquals(TunerSafetyAlertLevel.OCTAVE_CONFUSION, octHigh.level)
+        assertTrue(octHigh.triggerHapticWarning)
+
+        // Layer 3: Rapid tension rate-of-change (> +2.5 st inside 1.5s while > +0.8 st above target)
+        guard.reset()
+        guard.evaluate(
+            detectedHz = targetE4 * Math.pow(2.0, -1.5 / 12.0),
+            targetHz = targetE4,
+            isNewStringMode = false,
+            nowMs = 5000L
+        )
+        val rapidRes = guard.evaluate(
+            detectedHz = targetE4 * Math.pow(2.0, 1.4 / 12.0), // +2.9 st delta inside 800ms!
+            targetHz = targetE4,
+            isNewStringMode = false,
+            nowMs = 5800L
+        )
+        assertEquals(TunerSafetyAlertLevel.DANGER_OVER_TARGET, rapidRes.level)
+        assertTrue(rapidRes.triggerHapticWarning)
+
+        // Layer 4: New-string tight threshold (+1.5 caution, +2.5 danger) & honest physical disclaimer
+        guard.reset()
+        val newStrDanger = guard.evaluate(
+            detectedHz = targetE4 * Math.pow(2.0, 2.7 / 12.0),
+            targetHz = targetE4,
+            isNewStringMode = true,
+            nowMs = 8000L
+        )
+        assertEquals(TunerSafetyAlertLevel.DANGER_OVER_TARGET, newStrDanger.level)
+        assertTrue(newStrDanger.warningBody.contains("无法直接测量"))
     }
 }

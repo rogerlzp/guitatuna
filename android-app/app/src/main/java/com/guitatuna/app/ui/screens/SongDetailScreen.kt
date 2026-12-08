@@ -78,6 +78,10 @@ import com.guitatuna.app.learner.LearnerState
 import com.guitatuna.app.learner.PracticeAttempt
 import com.guitatuna.app.learner.PracticeIssue
 import com.guitatuna.app.learner.PracticeLaunchConfig
+import com.guitatuna.app.core.AdaptiveArrangementEngine
+import com.guitatuna.app.core.BottleneckRecommendation
+import com.guitatuna.app.core.SongPlayLevel
+import com.guitatuna.app.core.TransitionBottleneckTracker
 import com.guitatuna.app.learner.PracticeMode
 import com.guitatuna.app.learner.ReviewReminderScheduler
 import com.guitatuna.app.learner.ScoredChordEvent
@@ -166,6 +170,17 @@ fun SongDetailScreen(
     }
     var transpose by remember { mutableIntStateOf(launchConfig?.initialTranspose ?: 0) }
     var simplify by remember { mutableStateOf(homework?.simplify ?: launchConfig?.initialSimplify ?: false) }
+    var playLevel by remember {
+        mutableStateOf(
+            if (homework?.simplify ?: launchConfig?.initialSimplify ?: false) {
+                SongPlayLevel.L2_SIMPLE_OPEN_CHORD
+            } else {
+                SongPlayLevel.L4_ORIGINAL_GROOVE
+            }
+        )
+    }
+    val bottleneckTracker = remember(song.id) { TransitionBottleneckTracker() }
+    var recommendedBottleneck by remember(song.id) { mutableStateOf<BottleneckRecommendation?>(null) }
     var toDegree by remember { mutableStateOf(false) }
     var autoScroll by remember { mutableStateOf(false) }
 
@@ -516,6 +531,17 @@ fun SongDetailScreen(
         } else {
             gameCombo = 0
             gameFeedback = "识别到 [$played]，当前目标为 [$gameTargetChord]"
+        }
+        val bn = bottleneckTracker.recordTransition(
+            bar = currentBar,
+            fromChord = prevCh,
+            toChord = gameTargetChord,
+            hit = hit,
+            changeLatencyMs = changeLatencyMs,
+            totalBars = totalBars
+        )
+        if (bn != null) {
+            recommendedBottleneck = bn
         }
     }
 
@@ -1057,6 +1083,77 @@ fun SongDetailScreen(
                             .clickable(onClick = onOpenInVirtualGuitar)
                             .padding(horizontal = 9.dp, vertical = 5.dp)
                     )
+                }
+
+                // Phase B2: Lv.1–Lv.4 自适应手指降维条 + 瓶颈卡点 2 小节等你微循环入口
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SongPlayLevel.entries.forEach { lv ->
+                        val active = playLevel == lv
+                        Text(
+                            text = lv.shortLabel,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (active) Color(0xFF34D399) else Color(0xFF182235))
+                                .border(1.dp, if (active) Color(0xFF34D399) else Color(0xFF283548), RoundedCornerShape(7.dp))
+                                .clickable {
+                                    playLevel = lv
+                                    simplify = lv.levelIndex <= 2
+                                    OpsTelemetryClient.track(
+                                        "play_level_switch",
+                                        mapOf("song_id" to song.id, "level" to lv.name)
+                                    )
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                recommendedBottleneck?.let { bn ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0x2E38BDF8))
+                            .border(1.dp, Color(0x8838BDF8), RoundedCornerShape(8.dp))
+                            .clickable {
+                                loopStartBar = bn.loopStartBar
+                                loopEndBar = bn.loopEndBar
+                                speed = bn.recommendedSpeed
+                                practiceMode = PracticeMode.WAIT
+                                viewMode = "game"
+                                isPlaying = false
+                                scoreFollower.reset()
+                                syncWaitStepDisplay()
+                                OpsTelemetryClient.track(
+                                    "bottleneck_microloop_started",
+                                    mapOf(
+                                        "song_id" to song.id,
+                                        "transition" to bn.transitionKey,
+                                        "loop_bars" to "${bn.loopStartBar}-${bn.loopEndBar}"
+                                    )
+                                )
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "🎯 发现转换卡点 ${bn.transitionKey}（已卡${bn.missCount}次）：点此开启第 ${bn.loopStartBar}~${bn.loopEndBar} 小节「等你微循环 0.75x」",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFBAE6FD)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))

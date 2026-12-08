@@ -171,6 +171,26 @@ object OpsTelemetryClient {
         }
     }
 
+    fun trackTunerSafetyWarning(
+        level: String,
+        tuningId: String,
+        stringNum: Int,
+        semitonesAbove: Double,
+        isNewStringMode: Boolean
+    ) {
+        val safeSemitones = ((semitonesAbove * 100.0).toInt() / 100.0)
+        track(
+            "tuner_over_tighten_warning",
+            mapOf(
+                "safety_level" to level,
+                "tuning_id" to tuningId,
+                "string_num" to stringNum,
+                "semitones_above_target" to safeSemitones,
+                "is_new_string_mode" to isNewStringMode
+            )
+        )
+    }
+
     fun track(eventName: String, props: Map<String, Any?> = emptyMap()) {
         if (!analyticsOptInFlag.get()) return
 

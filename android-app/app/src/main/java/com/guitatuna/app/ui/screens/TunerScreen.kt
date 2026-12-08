@@ -87,6 +87,9 @@ import com.guitatuna.app.ui.ResponsiveSpec
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
+import com.guitatuna.app.core.TunerSafetyAlertLevel
+import com.guitatuna.app.core.TunerSafetyAssessment
+import com.guitatuna.app.core.TunerSafetyGuard
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.min
@@ -111,6 +114,14 @@ fun TunerScreen(
 ) {
     val context = LocalContext.current
     val dspEngine = remember { PitchDspEngine(22050, 2048, 512) }
+    val safetyGuard = remember { TunerSafetyGuard() }
+    var isNewStringMode by remember { mutableStateOf(false) }
+    var safetyAssessment by remember {
+        mutableStateOf(
+            safetyGuard.evaluate(0.0, 0.0, isNewStringMode = false, isBass = false)
+        )
+    }
+    var lastSafetyAlertSentMs by remember { mutableLongStateOf(0L) }
 
     val currentTuning = tunings.find { it.id == selectedTuningId } ?: tunings.firstOrNull()
     var selectedInstrument by remember {
@@ -164,6 +175,8 @@ fun TunerScreen(
             }
         }
         dspEngine.reset()
+        safetyGuard.reset()
+        safetyAssessment = safetyGuard.evaluate(0.0, 0.0, isNewStringMode, selectedInstrument.isBass)
         tunedMap.clear()
         val first = currentTuning?.strings?.firstOrNull()
         if (first != null) {
@@ -208,6 +221,27 @@ fun TunerScreen(
         centHistory = res.centHistory ?: FloatArray(0)
         if (res.matchedString > 0) {
             activeString = res.matchedString
+        }
+        val assessed = safetyGuard.evaluate(
+            detectedHz = res.hz,
+            targetHz = res.targetHz,
+            isNewStringMode = isNewStringMode,
+            isBass = selectedInstrument.isBass
+        )
+        safetyAssessment = assessed
+        if (assessed.triggerHapticWarning) {
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastSafetyAlertSentMs > 2500L) {
+                lastSafetyAlertSentMs = nowMs
+                triggerCompatibleHaptic(context)
+                OpsTelemetryClient.trackTunerSafetyWarning(
+                    level = assessed.level.name,
+                    tuningId = selectedTuningId,
+                    stringNum = activeString,
+                    semitonesAbove = assessed.semitonesAboveTarget,
+                    isNewStringMode = isNewStringMode
+                )
+            }
         }
         if (res.locked && res.matchedString > 0) {
             val firstTimeForString = tunedMap[res.matchedString] != true
@@ -511,6 +545,68 @@ fun TunerScreen(
                 textAlign = TextAlign.Center,
                 color = if (inTune) Color(0xFF34D399) else if (overTension) Color(0xFFFB7185) else Color(0xFFCBD5E1)
             )
+
+            // Phase B1: 4 层防断弦安全护栏与新换弦保护开关
+            Spacer(modifier = Modifier.height(8.dp))
+            val safetyBgColor = when (safetyAssessment.level) {
+                TunerSafetyAlertLevel.DANGER_OVER_TARGET -> Color(0xFF450A0A)
+                TunerSafetyAlertLevel.OCTAVE_CONFUSION -> Color(0xFF3B2406)
+                TunerSafetyAlertLevel.CAUTION_HIGH_TENSION -> Color(0xFF422006)
+                else -> Color(0xFF0E1726)
+            }
+            val safetyBorderColor = when (safetyAssessment.level) {
+                TunerSafetyAlertLevel.DANGER_OVER_TARGET -> Color(0xFFF43F5E)
+                TunerSafetyAlertLevel.OCTAVE_CONFUSION -> Color(0xFFF59E0B)
+                TunerSafetyAlertLevel.CAUTION_HIGH_TENSION -> Color(0xFFFBBF24)
+                else -> Color(0xFF1E293B)
+            }
+            val safetyTitleColor = when (safetyAssessment.level) {
+                TunerSafetyAlertLevel.DANGER_OVER_TARGET -> Color(0xFFFCA5A5)
+                TunerSafetyAlertLevel.OCTAVE_CONFUSION -> Color(0xFFFDE68A)
+                TunerSafetyAlertLevel.CAUTION_HIGH_TENSION -> Color(0xFFFCD34D)
+                else -> Color(0xFF93C5FD)
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(safetyBgColor)
+                    .border(1.dp, safetyBorderColor, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "🛡️ ${safetyAssessment.warningTitle}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = safetyTitleColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = if (isNewStringMode) "🧵 新换弦保护：开" else "🧵 新换弦保护：关",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isNewStringMode) Color(0xFF042F2E) else Color(0xFF94A3B8),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (isNewStringMode) Color(0xFF34D399) else Color(0xFF1E293B))
+                            .clickable { isNewStringMode = !isNewStringMode }
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+                if (safetyAssessment.level != TunerSafetyAlertLevel.SAFE || isNewStringMode) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "${safetyAssessment.turnDirection} · ${safetyAssessment.warningBody}",
+                        fontSize = 10.sp,
+                        color = Color(0xFFE2E8F0)
+                    )
+                }
+            }
 
             // 实时音高滚动波形轨迹带 (训练推弦音准与揉弦均匀度利器！)
             Spacer(modifier = Modifier.height(10.dp))

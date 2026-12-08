@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.guitatuna.app.BuildConfig
 import com.guitatuna.app.core.GuitarAudioEngine
+import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.data.CatalogBundle
 import com.guitatuna.app.data.CatalogRepository
 import com.guitatuna.app.data.ChordVoicing
@@ -252,6 +253,51 @@ fun LibraryScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = spec.horizontalPadding, vertical = 12.dp)
     ) {
+        // Phase B2: 首屏高亮私有导谱入口（不打曲库军备竞赛，只教你弹你想弹的歌）
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF0E1D2B))
+                .border(1.dp, Color(0x6634D399), RoundedCornerShape(14.dp))
+                .clickable {
+                    OpsTelemetryClient.track("private_import_hero_click", mapOf("source" to "library_first_screen"))
+                    showPasteDialog = true
+                }
+                .padding(horizontal = 14.dp, vertical = 11.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "🎵 导入你自己的歌（AI 私教陪练）",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFECFDF5)
+                )
+                Text(
+                    text = "一键粘贴导谱 →",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF042F2E),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF34D399))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "支持双行吉他谱 / ChordPro · 仅保存在本机私有曲库，绝不上传或公开分发 · 自动适配 Lv.1–Lv.4 难度与等你模式",
+                fontSize = 11.sp,
+                color = Color(0xFFA7F3D0)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
         // 搜索 + 粘贴导谱 + 同步栏
         Row(
             modifier = Modifier.fillMaxWidth(),
