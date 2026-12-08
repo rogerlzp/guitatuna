@@ -56,11 +56,13 @@ def test_acoustic_comparator_distinguishes_match_vs_mismatch():
         + 0.18 * np.sin(2.0 * math.pi * 1176.0 * t)
     ) * np.exp(-2.2 * t)
     same = hrb.compute_acoustic_comparison(ref.astype(np.float32), ref.astype(np.float32), sr=sr)
+    assert same["acoustic_stat_similarity_score"] >= 99.0
     assert same["human_proximity_score"] >= 99.0
     assert same["ltas_mae_db"] <= 0.05
 
     bright_altered = (0.4 * np.sin(2.0 * math.pi * 3800.0 * t) * np.exp(-8.0 * t)).astype(np.float32)
     diff = hrb.compute_acoustic_comparison(ref.astype(np.float32), bright_altered, sr=sr)
+    assert diff["acoustic_stat_similarity_score"] < 70.0
     assert diff["human_proximity_score"] < 70.0
     assert diff["ltas_mae_db"] > 5.0
 

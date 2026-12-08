@@ -23,35 +23,28 @@
 
 ## 二、Stage 1 已交付：并发修复与双轨 5 乐句可信盲测工装
 
-### 2.1 `OboeAudioDriver` 参考环形缓冲无锁并发修复
-针对 OpenAI 代码审查指出的“音频回调线程写入普通 `float[]`、非 RT 线程读取无覆盖校验”的数据竞争风险，已完成根治：
+### 2.1 `SpeakerReferenceRing` 参考环形缓冲无锁并发加固（Stage 1 + Phase A3 收口）
+针对 OpenAI 代码审查指出的“音频回调线程写入普通 `float[]`、非 RT 线程读取无覆盖校验”的数据竞争与跨 ABI 无锁风险，已完成生产级抽离与 TSan 验证：
 - **改动文件**：
-  - [OboeAudioDriver.h](file:///Users/zhengpingli/work/guitatuna/android-app/app/src/main/cpp/engine/platform/android/OboeAudioDriver.h)
-  - [OboeAudioDriver.cpp](file:///Users/zhengpingli/work/guitatuna/android-app/app/src/main/cpp/engine/platform/android/OboeAudioDriver.cpp)
+  - [SpeakerReferenceRing.h](../android-app/app/src/main/cpp/engine/include/SpeakerReferenceRing.h)
+  - [OboeAudioDriver.h](../android-app/app/src/main/cpp/engine/platform/android/OboeAudioDriver.h)
+  - [OboeAudioDriver.cpp](../android-app/app/src/main/cpp/engine/platform/android/OboeAudioDriver.cpp)
 - **关键机制**：
-  - 将 `refRing_` 替换为定长 `std::atomic<uint32_t> refRingBits_[32768]`（编译期 `static_assert(std::atomic<uint32_t>::is_always_lock_free)`，全 ABI 无锁），经 `std::memcpy` 位拷贝写入单声道参考信号，`refWriteIndex_` 用 `memory_order_release` 提交；
-  - `readReferenceMono()` 在 4 次有界重试内读取 `w1 → 槽位 → std::atomic_thread_fence(acquire) → w2`，仅当 `w2 >= w1 && (w2 - startIdx) <= kRefRingSize - 4096` 时返回，数学上杜绝读写覆写撕裂与 C++ 未定义行为，同时 RT 回调严格保持零锁零分配。
-- **并发压力实测**：[EngineOfflineBenchTest.cpp](file:///Users/zhengpingli/work/guitatuna/android-app/app/src/main/cpp/engine/host_tests/EngineOfflineBenchTest.cpp) 新增 `testSpeakerRefRingConcurrencyProtocol()`，双线程 240,000 帧连续读写完成 **50–60 次连续无撕裂快照校验**，0 断言失败。
+  - 独立出可单测的生产类 `SpeakerReferenceRing`，对 `std::atomic<uint32_t>`（采样位槽）与 `std::atomic<uint64_t>`（写游标）同时做编译期 `static_assert(...::is_always_lock_free)`，并在 `writeStereoDownmix()` / `writeMono()` 中强制按 `<= kWrapGuard (4096)` 分块发布；
+  - `readRecentMono()` 在 4 次有界重试内执行 `w1 -> 槽位 -> std::atomic_thread_fence(acquire) -> w2`，仅当 `w2 >= w1 && (w2 - startIdx) <= kRingSize - kWrapGuard` 时返回，数学上杜绝读写覆写撕裂，RT 回调保持零锁零分配。
+- **并发与 TSan 实测**：
+  - [EngineOfflineBenchTest.cpp](../android-app/app/src/main/cpp/engine/host_tests/EngineOfflineBenchTest.cpp) 直接压测生产类 `SpeakerReferenceRing`（含同步起跑屏障、`>4096` 分块边界、320k 帧跨圈），完成 **80+ 次连续无撕裂快照校验**；
+  - 独立 Clang `-fsanitize=thread`（ThreadSanitizer）压测 `655,360` 帧 / `293` 次完整跨圈快照校验：**0 data races**。
 
-### 2.2 升级版「Wave 4.1 双轨 5 乐句匿名 ABX 盲测系统」
-克服初版“3 秒截断尾音 + 单一 `-16 LUFS` 压缩感 + 混合问法”的缺陷：
-- **5 段固定标准乐句（同一内容、同一速度、同一起止点）+ P6 电吉他附参考**：
-  1. **P1**：爵士单音与完整延音（`02_Jazz1-130-D_solo`）
-  2. **P2**：抒情旋律与箱体延音（`00_BN1-129-Eb_solo`）
-  3. **P3**：民谣扫弦与节奏呼吸（`00_BN1-129-Eb_comp`）
-  4. **P4**：Funk 切分闷音与尾音控制（`01_Funk1-114-Ab_comp`）
-  5. **P5**：强弱动态起伏区间（`00_BN1-129-Eb_solo` 第 `6s–18s` 高动态窗）
-  6. **[附] P6**：电吉他双箱体（`2x12 Clean` vs `4x12 Drive`）
-  - `P1–P5` 每组同时对比 4 个完全乱序匿名选项：`真人吉他手实录` / `v3.9 内置轻量版 (2.7MB)` / `v3.9 高清基线版 (15.5MB)` / `Wave 4.1 候选版 (HD 15.5MB)`。
-- **双轨 WAV 与零限幅线性响度对齐**：
-  - **测试 A（`*_detail.wav`，~4.2–5.2s）**：按真人参考波形能量低谷在自然停顿点截取并附 65ms 余弦淡出，专听拨弦清晰度/厚度/刺耳感，绝不硬切截断尾音；
-  - **测试 B（`*_phrase.wav`，~11.7–13.5s）**：完整乐句上下文，专听扫弦呼吸、力度变化、闷音及自然衰减；
-  - 同时保留 `clips_loudness_matched/`（纯线性增益对齐 `-16 LUFS`，若同组有峰值 `>0.96` 则整组同比例降增益，绝不用限幅器抹平瞬态）与 `clips_raw/`（原始电平 WAV）。
-- **独立 5 题评估与双交付包**：
-  - 交互网页：[index.html](file:///Users/zhengpingli/.gemini/antigravity/brain/6c2d5121-3668-4939-a879-ebbb5d00de92/scratch/wave41_blind_abx_kit/index.html)（含 5 道独立题目：舒服度 / 像真琴 / 扫弦动态自然度 / 刺耳发干机械 / 长期使用意愿，支持一键导出 JSON）
-  - **外发吉他手盲测包（彻底无答案）**：`wave41_guitarist_blind_test.zip`（`29,435 KB`）
-  - **OpenAI 独立音频复核包（含双轨原音 + 答案 + 前后跑分）**：`wave41_openai_independent_audit_pack.zip`（`57,218 KB`）
-  - 主理人与审计答案对照：[answer_key_仅主理人与审计看.json](file:///Users/zhengpingli/.gemini/antigravity/brain/6c2d5121-3668-4939-a879-ebbb5d00de92/scratch/wave41_blind_abx_kit/answer_key_仅主理人与审计看.json)
+### 2.2 升级版「Wave 4.1 双轨匿名盲测 + 标准 ABX 盲辨系统 (v2)」
+在首版“3 秒截断 + 单一压缩响度”基础上，进一步闭合 OpenAI Round 3 检出的 P0 数据采集与实验效度缺陷：
+- **修复 P0 双轨状态串台**：`state.answers[pid]` 严格拆分为 `{ testA: {}, testB: {} }` 独立存储，切换 `Test A / Test B` 自动恢复对应高亮点选并导出 `modeByCard` 与 `session_id`；
+- **每会话客户端独立随机化 + 一致性锚点**：音频资源按规范槽位 `v0..v3` 存储，浏览器每次打开用 `crypto.getRandomValues` 重新生成展示字母映射并导出 `client_permutation`，同卡片内 Test A/B 共用同一字母顺序；新增 `P_Consistency_Check` 复核组校验同一受测者前后作答一致性；
+- **新增阶段 2「标准 ABX 盲辨页签」**：覆盖 `P1`（真人 vs Wave 4.1）、`P3`（v3.9 HD vs Wave 4.1 HD）、`P4`（真人 vs Wave 4.1）客观辨识率检验；
+- **Split P5 与隔离 P6**：`P5_Dynamic_Expression` 使用 4 道动态专用题；`P6_Electric_Cab_Bonus` 显式隔离为独立非对照组；文案移除任何“肯定有真人”暗示；
+- **双交付包与 SHA-256 清单**（本地盲测构建目录生成）：
+  - **外发吉他手盲测包（彻底无答案 / 无真值 / 无 manifest）**：`wave41_guitarist_blind_test.zip`（`35,103 KB`，`54` 个文件）
+  - **OpenAI 独立审核包（含双轨对齐/原始 WAV + `answer_key` + `audit_manifest.json` 全文件 SHA-256）**：`wave41_openai_independent_audit_pack.zip`（`68,107 KB`，`110` 个文件）
 
 ---
 
@@ -61,29 +54,32 @@
 
 1. **计划级 `65ms` 三弦和弦簇扫弦识别（分离 Solo 与 Comping）**：
    - 实测 GuitarSet 4 曲 `65ms` 窗内 `>=3` 弦同奏簇占比：`00_BN1_comp` `31.1%`、`01_Funk1_comp` `56.2%`、`00_BN1_solo` `3.2%`、`02_Jazz1_solo` `0.0%`；
-   - 在 [EventScheduler.h](file:///Users/zhengpingli/work/guitatuna/android-app/app/src/main/cpp/engine/include/EventScheduler.h) 与 [AudioEngineCore.cpp](file:///Users/zhengpingli/work/guitatuna/android-app/app/src/main/cpp/engine/src/AudioEngineCore.cpp) 的非实时 `loadPlaybackPlanGpl1()` 预扫描中判定 `isCompingPlan`（并在实时 `triggerStrum()` 保持 `compHoldSamples_`），确保独奏曲不误伤，伴奏扫弦才触发合奏让位处理。
+   - 在 [EventScheduler.h](../android-app/app/src/main/cpp/engine/include/EventScheduler.h) 与 [AudioEngineCore.cpp](../android-app/app/src/main/cpp/engine/src/AudioEngineCore.cpp) 的非实时 `loadPlaybackPlanGpl1()` 预扫描中判定 `isCompingPlan`（并在实时 `triggerStrum()` 保持 `compHoldSamples_`），确保独奏曲不误伤，伴奏扫弦才触发合奏让位处理。
 2. **修复 `SampleBank` 跨技巧误路由 Bug + 同琴体原声 `PALM_MUTE` + 干净 `FRET_NOISE`**：
-   - 修复 [SampleBank.cpp](file:///Users/zhengpingli/work/guitatuna/android-app/app/src/main/cpp/engine/src/SampleBank.cpp) 的核心隐患：在 `v3.9` 基线中，当歌曲演奏 `MIDI 45/50/57/59/69` 等音高时，`art=0` 查询会因分数加权误命中 `guitar_hd_v2.gbank` 的 `FRET_NOISE (art=9)` 或 `PALM_MUTE (art=8)` 音区；现已严格隔离 `FRET_NOISE`，且原声吉他 `PALM_MUTE` 始终使用同一琴体的 `art=0` 采样叠加 [WaveguideStringVoice.cpp](file:///Users/zhengpingli/work/guitatuna/android-app/app/src/main/cpp/engine/src/WaveguideStringVoice.cpp) 的真实物理阻尼包络（关闭波导接力尾音，电吉他保留原生 `art=8`），消除了 `-8 dB` RMS 断层。
+   - 修复 [SampleBank.cpp](../android-app/app/src/main/cpp/engine/src/SampleBank.cpp) 的核心隐患：在 `v3.9` 基线中，当歌曲演奏 `MIDI 45/50/57/59/69` 等音高时，`art=0` 查询会因分数加权误命中 `guitar_hd_v2.gbank` 的 `FRET_NOISE (art=9)` 或 `PALM_MUTE (art=8)` 音区；现已严格隔离 `FRET_NOISE`，且原声吉他 `PALM_MUTE` 始终使用同一琴体的 `art=0` 采样叠加 [WaveguideStringVoice.cpp](../android-app/app/src/main/cpp/engine/src/WaveguideStringVoice.cpp) 的真实物理阻尼包络（关闭波导接力尾音，电吉他保留原生 `art=8`），并在 `testSampleBankExhaustiveZoneRouting()` 中覆盖 **Lite 123 音区 + HD 389 音区** 全枚举回归。
    - 解除伴奏短音 `220ms` 强行拉长限制（Comp 模式下放宽至 `85ms`，`PALM_MUTE` 至 `60ms`）。
 3. **动态 Solo `108Hz` / Comping `65Hz` 高通与 `960Hz` 多弦中频让位**：
-   - 在 [MixingBus.h](file:///Users/zhengpingli/work/guitatuna/android-app/app/src/main/cpp/engine/include/MixingBus.h) / [MixingBus.cpp](file:///Users/zhengpingli/work/guitatuna/android-app/app/src/main/cpp/engine/src/MixingBus.cpp) 中，Solo 路径保持原甜区（`108Hz HPF`），而在无鼓无贝斯的原声伴奏扫弦时段平滑混合 `65Hz` 箱体低频延展 + `960Hz (-4.6 dB)` 声墙让位，配合 `AudioEngineCore.cpp` `activeGtrVoices >= 3` 多弦合奏 `polyScale` 动态压缩密度。
-4. **编曲编译器上下文奏法路由（`PlaybackPlanCompiler.kt` & `human_reference_benchmark.py`）**：
-   - [PlaybackPlanCompiler.kt](file:///Users/zhengpingli/work/guitatuna/android-app/app/src/main/java/com/guitatuna/app/core/PlaybackPlanCompiler.kt) 对多音和弦伴奏接入自然扫弦展开微差、短切音/轻挑 `PALM_MUTE (8)` 与换把间隙 `FRET_NOISE (9)`（严格保留单音 `let-ring` 单测兼容）；
-   - [human_reference_benchmark.py](file:///Users/zhengpingli/work/guitatuna/tools/human_reference_benchmark.py) 保持评分公式零改动，增加基于音长与换和弦空档的公平奏法编译（支持 `--legacy-compile` 消融开关）。
+   - 在 [MixingBus.h](../android-app/app/src/main/cpp/engine/include/MixingBus.h) / [MixingBus.cpp](../android-app/app/src/main/cpp/engine/src/MixingBus.cpp) 中，Solo 路径保持原甜区（`108Hz HPF`），而在无鼓无贝斯的原声伴奏扫弦时段平滑混合 `65Hz` 箱体低频延展 + `960Hz (-4.6 dB)` 声墙让位，配合 `AudioEngineCore.cpp` `activeGtrVoices >= 3` 多弦合奏 `polyScale` 动态压缩密度。
+4. **编曲编译器上下文奏法路由与受控双 Renderer 基准**：
+   - [PlaybackPlanCompiler.kt](../android-app/app/src/main/java/com/guitatuna/app/core/PlaybackPlanCompiler.kt) 对多音和弦伴奏接入自然扫弦展开微差、短切音/轻挑 `PALM_MUTE (8)` 与换把间隙 `FRET_NOISE (9)`（严格保留单音 `let-ring` 单测兼容）；
+   - [human_reference_benchmark.py](../tools/human_reference_benchmark.py) 使用中性指标名称 **`acoustic_stat_similarity_score`**（明确声明仅代表频谱/包络统计相似度，**非主观听感验收**），支持 `--baseline-renderer` / `--candidate-renderer` / `--disable-palm-mute` / `--disable-fret-noise` 与完整 SHA-256 溯源记录。
 
-### 3.1 4 曲 1:1 客观基准对照（`v3.9` 基线 vs `Wave 4.1` 候选）
+### 3.1 受控 2×2 A/B/C/D 消融与 Solo 三路归因（已补全 `v3.9` vs `Wave 4.1` 真双二进制对照）
 
-| 曲目 / 汇总 | Lite V1 (`v3.9 -> W4.1`) | HD V2 (`v3.9 -> W4.1`) | 光谱余弦 (`v3.9 -> W4.1`, HD) | LTAS MAE (`v3.9 -> W4.1`, HD) | 解读 |
-| :--- | :---: | :---: | :---: | :---: | :--- |
-| **`00_BN1-129-Eb_comp` (Bossa 扫弦)** | `57.80 -> 64.44` (**`+6.64`**) | `62.02 -> 67.18` (**`+5.16`**) | `0.9310 -> 0.9477` | `5.03 -> 3.89 dB` | 中频声墙从 `+10.23` 压至 `+6.26 dB`，低频暖度从 `-7.23` 回补至 `-4.26 dB` |
-| **`01_Funk1-114-Ab_comp` (Funk 闷音)** | `67.13 -> 69.15` (**`+2.02`**) | `62.87 -> 68.59` (**`+5.72`**) | `0.9454 -> 0.9731` | `4.05 -> 2.63 dB` | 中频从 `+6.87` 降至 `+2.73 dB`，动态差稳定在 `+2.03 dB` |
-| **`02_Jazz1-130-D_solo` (Jazz 独奏)** | `71.65 -> 71.59` (`-0.06`) | `74.91 -> 72.97` (`-1.94`) | `0.9782 -> 0.9739` | `1.37 -> 1.80 dB` | 修复 `v3.9` 中 `MIDI 69 (A4)` 误触 `FRET_NOISE` 的历史 Bug |
-| **`00_BN1-129-Eb_solo` (Bossa 独奏)** | `74.36 -> 71.99` (`-2.37`) | `77.50 -> 71.82` (`-5.68`) | `0.9828 -> 0.9823` | `1.49 -> 1.86 dB` | `v3.9 HD` 原 `77.50` 含 `MIDI 57/69` 误触 `art=8/9` 伪抬分；修复后实录光谱余弦维持 **`0.9823`** |
-| **四曲均值（总览）** | **`67.73 -> 69.29`** (**`+1.56`**) | **`69.33 -> 70.14`** (**`+0.81`**) | **`0.9594 -> 0.9692`** | **`2.99 -> 2.54 dB`** | **Lite 与 HD 双双提升；MAE 全面收敛至 ~2.5 dB** |
+| 实验组合 | Lite 均值 (`acoustic_stat_similarity`) | HD 均值 | `00_BN1_solo` (HD) | `02_Jazz1_solo` (HD) | `00_BN1_comp` (HD) | `01_Funk1_comp` (HD) | 结论定位 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **A: `v3.9` 旧引擎 + 旧编译 (`--legacy-compile`)** | `67.73` | `69.33` | `77.50` | `74.91` | `62.02` | `62.87` | 含 `v3.9` `SampleBank` 误触 `art=8/9` 干扰 |
+| **B: `v3.9` 旧引擎 + W4.1 奏法编译** | `67.06` | `66.07` | `78.70` | `74.50` | `60.17` | `50.92` | 旧路由遇 `art=8` 直接掉分至 `50.92` |
+| **C: `Wave 4.1` 新引擎 + 旧编译 (`--legacy-compile`)** | **`70.80`** | **`71.48`** | `74.11` | `72.70` | **`67.26`** | **`71.85`** | **新 C++ 引擎贡献全部正向大涨（Comp `+5.24 / +8.98`）** |
+| **D: `Wave 4.1` 新引擎 + W4.1 奏法编译** | `69.29` | `70.14` | `71.82` | `72.97` | `67.18` | `68.59` | 完整候选链路（较 A `+1.56` Lite / `+0.81` HD） |
+| **Solo 消融 E: C + 仅开 `FRET_NOISE` (关 PM)** | `69.91` | `70.84` | `71.82` | `72.67` | `66.90` | `71.96` | 证实 `BN_solo` `74.11 -> 71.82` (`-2.29`) 纯因 Solo 误插微弱 `FRET_NOISE` |
+| **Solo 消融 F: C + 仅开 `PALM_MUTE` (关 FN)** | `69.68` | `70.30` | `74.11` | `73.06` | `65.77` | `68.27` | 证实关闭 FN 后 Solo 恢复 `74.11` |
+
+> **关键发现（诚实归因）**：`Wave 4.1` 在 Comping 扫弦上的统计提升完全来自 **C++ 引擎修复（`SampleBank` 隔离 + `65Hz/960Hz` + 短切音）**；而评测脚本自动插入 `FRET_NOISE` 反而使 `BN_solo` 统计分微降 `-2.29`，因此是否启用 `FRET_NOISE` 须以吉他手双轨盲测主观结论为准。
 
 ### 3.2 工程与实时性回归验证结果
-- **C++ 宿主机全套回归（Lite `2,803,324 B / 123 zones` & HD `16,260,607 B / 389 zones`）**：`ALL GUITAR ENGINE HOST BENCH TESTS PASSED`，`allocs = 0`、`exactPitch E4` 误差 `0.07 cents`、`+6 dB` True-Peak Limiter 峰值 `-1.10 dBTP <= -1.0 dBTP`、30s 四轨密集混音耗时 `~203ms`（`~147x` 实时率）。
-- **Android NDK + 单测**：`./gradlew testDebugUnitTest assembleDebug` 耗时 `20s` **`BUILD SUCCESSFUL`**（覆盖 `arm64-v8a` / `armeabi-v7a` / `x86_64` 与全量 Kotlin 单测，含 `LetRingCompilerTest`、`Gpl1GoldenExportTest` 等）。
+- **C++ 宿主机全套回归（Lite `2,803,324 B / 123 zones` & HD `16,260,607 B / 389 zones`）**：`ALL GUITAR ENGINE HOST BENCH TESTS PASSED`，`allocs = 0`、`exactPitch E4` 误差 `0.07 cents`、`+6 dB` True-Peak Limiter 峰值 `-1.10 dBTP <= -1.0 dBTP`、生产级 `SpeakerReferenceRing` 跨圈 `80+` 快照 + `SampleBank` 123/389 全音区枚举回归全过。
+- **Clang ThreadSanitizer**：`TSAN PASS: SpeakerReferenceRing 655360 frames, 293 untorn snapshots, 0 races`。
 
 ---
 
@@ -123,8 +119,8 @@
 | **主观：像真琴** | 5 乐句 Q2 像真人排序 | — | 待测 | 待 Round 1 盲测基线校准 | 待回收 |
 | **主观：扫弦自然** | P3/P4 Q3 自然度反馈 | — | 待测 | 待 Round 1 盲测基线校准 | 待回收 |
 | **主观：机械/刺耳率** | Q4 负向提及率 | — | 待测 | 应较 `v3.9` 显著下降（待基线校准） | 待回收 |
-| **客观：声学参考** | 4 曲均值（HD / Lite） | `69.33 / 67.73` | **`70.14 / 69.29`** | 不低于基线，Comp 显著提升 (`>= +4`) | **已达标** (`BN1_comp +5.16`, `Funk_comp +5.72`) |
+| **客观：统计声学参考** | `acoustic_stat_similarity_score`（HD / Lite） | `69.33 / 67.73` | **`70.14 / 69.29`**（纯新引擎 `C`: **`71.48 / 70.80`**） | 仅作频谱/包络统计对照，非主观听感签收 | **已达标** (`BN1_comp +5.16`, `Funk_comp +5.72`) |
 | **客观：光谱误差** | 6 频段 MAE（HD / Lite） | `2.99 / 3.11 dB` | **`2.54 / 2.56 dB`** | 持续下降并压至 `< 2.8 dB` | **已达标** |
 | **工程：实时性能** | 音频回调堆分配 / True-Peak | `0 allocs / -1.10 dBTP` | **`0 allocs / -1.10 dBTP`** | `allocs == 0` 且 `<= -1.0 dBTP` | **已达标** |
-| **工程：参考缓冲并发** | 跨线程读取无撕裂快照 | 存在普通数组并发竞争 | **原子位槽 + 绕圈校验通过 (`50–60` 快照)** | 零数据竞争、零撕裂 | **已达标** |
+| **工程：参考缓冲并发** | 跨线程读取与 ThreadSanitizer | 存在普通数组并发竞争 | **生产级 `SpeakerReferenceRing` + Clang TSan `0 races`（293 快照 / 655k 帧）** | 零数据竞争、零撕裂、全 ABI 无锁 | **已达标** |
 | **工程：真机 AEC** | Android 实机 `S1/S2/S3` | 仅合成单测（未签收） | 仅合成单测（待真机录制） | 真机 `S1/S2/S3` 端到端通过 | **待 Stage 4 真机实测** |

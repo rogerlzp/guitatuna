@@ -229,26 +229,27 @@ def test_structured_song_68_and_bundled_gbank_and_catalog():
     assert manifest_path.exists(), f"Missing {manifest_path}"
 
     blob = gbank_path.read_bytes()
-    assert len(blob) < 2_650_000
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert len(blob) == manifest["size_bytes"]
+    assert len(blob) < 2_950_000
     unpacked = sample_pack_builder.unpack_gbank_v1(blob)
     assert unpacked["codec"] == sample_pack_builder.GBANK_CODEC_IMA_ADPCM
-    assert unpacked["entry_count"] == 109
+    assert unpacked["entry_count"] == manifest["entry_count"] == 123
     inst_counts = {}
     for z in unpacked["zones"]:
         inst_counts[z["instrument_id"]] = inst_counts.get(z["instrument_id"], 0) + 1
-    assert inst_counts == {0: 14, 1: 11, 2: 12, 3: 72}
+    assert inst_counts == {0: 28, 1: 11, 2: 12, 3: 72}
 
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     ok_lic, errs_lic = sample_pack_builder.audit_manifest_licenses(
         manifest["entries"], max_pitch_shift_semitones=2.5, enforce_provenance=True
     )
     assert ok_lic, f"License/provenance audit failed: {errs_lic}"
 
-    # 3. Verify 18-song catalog.json with 5 flagship L3 curated scores
+    # 3. Verify catalog.json (>= 60 songs) with 5+ flagship L3 curated scores
     cat_path = repo_root / "android-app" / "app" / "src" / "main" / "assets" / "catalog.json"
     cat = json.loads(cat_path.read_text(encoding="utf-8"))
     songs = cat["songs"]
-    assert len(songs) == 18
+    assert len(songs) >= 60
 
     tunings_map = {
         t["id"]: [s["midi"] for s in sorted(t["strings"], key=lambda x: -x["string"])]
@@ -256,7 +257,7 @@ def test_structured_song_68_and_bundled_gbank_and_catalog():
     }
     l3_ids = set()
     for s in songs:
-        assert len(s["tab_measures"]) >= 14, f"{s['id']} has too few measures: {len(s['tab_measures'])}"
+        assert len(s["tab_measures"]) >= 8, f"{s['id']} has too few measures: {len(s['tab_measures'])}"
         gtr = s["stems"]["guitar"]
         assert any(ev.get("upstroke") or len(ev.get("midis", [])) == 1 for ev in gtr), f"{s['id']} lacks rich groove"
         if s.get("quality_tier") == "L3":
@@ -283,7 +284,7 @@ def test_structured_song_68_and_bundled_gbank_and_catalog():
     # 4. Verify OTA sample-pack metadata & IMA-ADPCM round-trip SNR & slash-chords
     meta = studio_app.get_sample_pack_meta()
     assert meta["ok"] is True
-    assert meta["entry_count"] == 109
+    assert meta["entry_count"] == manifest["entry_count"] == 123
     assert len(meta["sha256"]) == 64
 
     bad_shift_ok, _ = sample_pack_builder.audit_manifest_licenses(

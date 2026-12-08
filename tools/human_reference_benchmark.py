@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import hashlib
 import json
 import math
 import os
@@ -22,6 +23,38 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from scipy.signal import butter, lfilter, resample_poly
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _sha256_file(path: Optional[Path]) -> Optional[str]:
+    if path is None or not path.exists() or not path.is_file():
+        return None
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _git_head_commit() -> str:
+    try:
+        out = subprocess.check_output(
+            ["git", "rev-parse", "--short=12", "HEAD"],
+            cwd=str(REPO_ROOT),
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+        return out or "unknown"
+    except Exception:
+        return "unknown"
+
+
+def _default_clips_dir() -> str:
+    perm = REPO_ROOT / "private" / "datasets" / "guitarset_ccby" / "selected"
+    if perm.exists():
+        return str(perm)
+    return "/tmp/guitarset_ccby/selected"
 
 GPL1_MAGIC = 0x314C5047  # "GPL1" LE
 DEFAULT_PPQ = 960
@@ -122,8 +155,12 @@ def compile_notes_to_gpl1(
     human_pcm: Optional[np.ndarray] = None,
     sr: int = 48000,
     infer_articulations: bool = True,
+    infer_palm_mute: bool = True,
+    infer_fret_noise: bool = True,
 ) -> bytes:
     """将真实吉他注记编译为 C++ EngineTypes.h 100% 兼容的 GPL1 二进制播放计划。"""
+    use_pm = bool(infer_articulations and infer_palm_mute)
+    use_fn = bool(infer_articulations and infer_fret_noise)
     safe_bpm = max(40, min(240, int(round(bpm if bpm > 0 else 120.0))))
     ppq = DEFAULT_PPQ
     ticks_per_sec = safe_bpm * ppq / 60.0
@@ -158,7 +195,7 @@ def compile_notes_to_gpl1(
             clusters[-1].append(idx)
 
     note_is_palm_mute = [False] * len(sorted_notes)
-    if infer_articulations:
+    if use_pm:
         for cl in clusters:
             if len(cl) >= 2:
                 for idx in cl:
@@ -172,7 +209,7 @@ def compile_notes_to_gpl1(
 
     for cl in clusters:
         cl_t = max(0.0, float(sorted_notes[cl[0]]["onset_s"]))
-        if infer_articulations and len(cl) >= 2:
+        if use_fn and len(cl) >= 2:
             med_midi = float(np.median([float(sorted_notes[i]["midi"]) for i in cl]))
             if (
                 prev_chord_cluster_t is not None
@@ -397,7 +434,7 @@ def compute_acoustic_comparison(
     dyn_range_diff_db = float(ef["dyn_p95_p10_db"] - hf["dyn_p95_p10_db"])
     hi_flat_ratio = float(ef["hi_flatness"] / max(1e-6, hf["hi_flatness"]))
 
-    # 综合真人贴近度打分 (100 满分)
+    # 多维声学统计相似度评分 (acoustic_stat_similarity_score, 0..100; 仅作频谱/包络统计对照，非主观听感验收)
     p_ltas = min(35.0, ltas_mae_db * 4.5)
     p_cos = max(0.0, (1.0 - spec_cosine) * 60.0)
     p_flux = min(15.0, abs(math.log2(max(0.15, min(6.0, flux_ratio)))) * 10.0)
@@ -406,7 +443,11 @@ def compute_acoustic_comparison(
     score = max(0.0, min(100.0, 100.0 - p_ltas - p_cos - p_flux - p_dyn - p_tex))
 
     return {
+        "acoustic_stat_similarity_score": round(score, 2),
         "human_proximity_score": round(score, 2),
+        "metric_disclaimer": "Multi-dimensional spectral/envelope statistical similarity only; not perceptual human realism.",
+        "human_raw_lufs": round(estimate_lufs_k_weighted(human_pcm[:n], sr), 2),
+        "engine_raw_lufs": round(estimate_lufs_k_weighted(engine_pcm[:n], sr), 2),
         "spectral_cosine": round(spec_cosine, 4),
         "ltas_mae_db": round(ltas_mae_db, 2),
         "ltas_delta_db": ltas_delta_db,
@@ -454,6 +495,9 @@ def run_benchmark(
     hd_gbank: Optional[Path],
     out_dir: Path,
     infer_articulations: bool = True,
+    infer_palm_mute: bool = True,
+    infer_fret_noise: bool = True,
+    baseline_renderer_bin: Optional[Path] = None,
 ) -> Dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     meta_files = sorted(glob.glob(str(clips_dir / "*_meta.json")))
@@ -474,6 +518,8 @@ def run_benchmark(
             human_pcm=human_pcm,
             sr=sr,
             infer_articulations=infer_articulations,
+            infer_palm_mute=infer_palm_mute,
+            infer_fret_noise=infer_fret_noise,
         )
         gpl1_path = out_dir / f"{tid}.gpl1"
         gpl1_path.write_bytes(gpl1_bytes)
@@ -481,7 +527,7 @@ def run_benchmark(
         human_norm_wav = out_dir / f"{tid}_human.wav"
         write_wav_mono_pcm16(human_norm_wav, normalize_to_lufs(human_pcm, -16.0, sr), sr)
 
-        # Render with Lite V1 gbank
+        # Render with Lite V1 gbank on candidate renderer
         lite_raw_wav = out_dir / f"{tid}_engine_lite_raw.wav"
         render_with_host_cli(renderer_bin, gpl1_path, lite_gbank, lite_raw_wav, timbre=2, speaker=0)
         lite_pcm, _ = read_wav_float(lite_raw_wav, target_sr=48000)
@@ -507,6 +553,17 @@ def run_benchmark(
             write_wav_mono_pcm16(hd_norm_wav, normalize_to_lufs(hd_pcm, -16.0, sr), sr)
             item["hd_v2"] = compute_acoustic_comparison(human_pcm, hd_pcm, sr)
 
+        if baseline_renderer_bin is not None and baseline_renderer_bin.exists():
+            base_lite_raw = out_dir / f"{tid}_baseline_lite_raw.wav"
+            render_with_host_cli(baseline_renderer_bin, gpl1_path, lite_gbank, base_lite_raw, timbre=2, speaker=0)
+            base_lite_pcm, _ = read_wav_float(base_lite_raw, target_sr=48000)
+            item["baseline_lite_v1"] = compute_acoustic_comparison(human_pcm, base_lite_pcm, sr)
+            if hd_gbank is not None and hd_gbank.exists():
+                base_hd_raw = out_dir / f"{tid}_baseline_hd_raw.wav"
+                render_with_host_cli(baseline_renderer_bin, gpl1_path, hd_gbank, base_hd_raw, timbre=2, speaker=0)
+                base_hd_pcm, _ = read_wav_float(base_hd_raw, target_sr=48000)
+                item["baseline_hd_v2"] = compute_acoustic_comparison(human_pcm, base_hd_pcm, sr)
+
         results.append(item)
 
     def _agg(key: str) -> Optional[Dict[str, Any]]:
@@ -516,9 +573,11 @@ def run_benchmark(
         band_avg = {}
         for bname, _, _ in BANDS_HZ:
             band_avg[bname] = round(float(np.mean([s["ltas_delta_db"][bname] for s in sub])), 2)
+        avg_sim = round(float(np.mean([s["acoustic_stat_similarity_score"] for s in sub])), 2)
         return {
             "clip_count": len(sub),
-            "avg_proximity_score": round(float(np.mean([s["human_proximity_score"] for s in sub])), 2),
+            "avg_stat_similarity_score": avg_sim,
+            "avg_proximity_score": avg_sim,
             "avg_spectral_cosine": round(float(np.mean([s["spectral_cosine"] for s in sub])), 4),
             "avg_ltas_mae_db": round(float(np.mean([s["ltas_mae_db"] for s in sub])), 2),
             "avg_band_delta_db": band_avg,
@@ -529,10 +588,29 @@ def run_benchmark(
 
     summary = {
         "source": "GuitarSet (Zenodo #3371780 / jhartquist/guitarset, CC BY 4.0)",
+        "provenance": {
+            "git_commit": _git_head_commit(),
+            "clips_dir": str(clips_dir),
+            "candidate_renderer": str(renderer_bin),
+            "candidate_renderer_sha256": _sha256_file(renderer_bin),
+            "baseline_renderer": str(baseline_renderer_bin) if baseline_renderer_bin else None,
+            "baseline_renderer_sha256": _sha256_file(baseline_renderer_bin),
+            "lite_gbank": str(lite_gbank),
+            "lite_gbank_sha256": _sha256_file(lite_gbank),
+            "hd_gbank": str(hd_gbank) if hd_gbank else None,
+            "hd_gbank_sha256": _sha256_file(hd_gbank),
+            "compiler_flags": {
+                "infer_articulations": bool(infer_articulations),
+                "infer_palm_mute": bool(infer_articulations and infer_palm_mute),
+                "infer_fret_noise": bool(infer_articulations and infer_fret_noise),
+            },
+        },
         "lite_gbank": str(lite_gbank),
         "hd_gbank": str(hd_gbank) if hd_gbank else None,
         "summary_lite_v1": _agg("lite_v1"),
         "summary_hd_v2": _agg("hd_v2"),
+        "summary_baseline_lite_v1": _agg("baseline_lite_v1"),
+        "summary_baseline_hd_v2": _agg("baseline_hd_v2"),
         "clips": results,
     }
     (out_dir / "benchmark_metrics.json").write_text(
@@ -542,9 +620,11 @@ def run_benchmark(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="1:1 引擎 vs GuitarSet 真人吉他声学对比基准")
-    parser.add_argument("--clips-dir", default="/tmp/guitarset_ccby/selected")
+    parser = argparse.ArgumentParser(description="1:1 引擎 vs GuitarSet 真人吉他多维声学统计对比基准")
+    parser.add_argument("--clips-dir", default=_default_clips_dir())
     parser.add_argument("--renderer", default="/tmp/guitar_engine_host_build_verify/guitar_song_renderer")
+    parser.add_argument("--baseline-renderer", default="")
+    parser.add_argument("--candidate-renderer", default="")
     parser.add_argument("--lite-gbank", default="android-app/app/src/main/assets/samples/guitar_v1.gbank")
     parser.add_argument("--hd-gbank", default="")
     parser.add_argument(
@@ -552,20 +632,30 @@ def main() -> int:
         default="/Users/zhengpingli/.gemini/antigravity/brain/6c2d5121-3668-4939-a879-ebbb5d00de92/scratch/human_vs_engine_ab",
     )
     parser.add_argument("--legacy-compile", action="store_true", help="关闭 PALM_MUTE / FRET_NOISE 自动推理")
+    parser.add_argument("--disable-palm-mute", action="store_true", help="仅关闭 PALM_MUTE 推理")
+    parser.add_argument("--disable-fret-noise", action="store_true", help="仅关闭 FRET_NOISE 推理")
     args = parser.parse_args()
 
     hd_path = Path(args.hd_gbank) if args.hd_gbank else None
+    cand_bin = Path(args.candidate_renderer) if args.candidate_renderer else Path(args.renderer)
+    base_bin = Path(args.baseline_renderer) if args.baseline_renderer else None
     summary = run_benchmark(
         clips_dir=Path(args.clips_dir),
-        renderer_bin=Path(args.renderer),
+        renderer_bin=cand_bin,
         lite_gbank=Path(args.lite_gbank),
         hd_gbank=hd_path,
         out_dir=Path(args.out_dir),
         infer_articulations=not args.legacy_compile,
+        infer_palm_mute=not args.disable_palm_mute,
+        infer_fret_noise=not args.disable_fret_noise,
+        baseline_renderer_bin=base_bin,
     )
     print(json.dumps({
+        "provenance": summary["provenance"],
         "summary_lite_v1": summary["summary_lite_v1"],
         "summary_hd_v2": summary["summary_hd_v2"],
+        "summary_baseline_lite_v1": summary["summary_baseline_lite_v1"],
+        "summary_baseline_hd_v2": summary["summary_baseline_hd_v2"],
     }, ensure_ascii=False, indent=2))
     return 0
 

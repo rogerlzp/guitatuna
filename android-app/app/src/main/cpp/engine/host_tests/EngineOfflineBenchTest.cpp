@@ -1,5 +1,6 @@
 #include "AudioEngineCore.h"
 #include "RealtimeGuard.h"
+#include "SpeakerReferenceRing.h"
 #include <algorithm>
 #include <cassert>
 #include <chrono>
@@ -616,74 +617,131 @@ void testElectricDualCabIrConvolution() {
 }
 
 void testSpeakerRefRingConcurrencyProtocol() {
-    constexpr int32_t kSize = 32768;
-    constexpr int32_t kMask = kSize - 1;
-    constexpr uint64_t kGuard = 4096;
-    std::vector<std::atomic<uint32_t>> ringBits(kSize);
-    for (auto& slot : ringBits) slot.store(0u, std::memory_order_relaxed);
-    std::atomic<uint64_t> writeIdx{0};
+    auto ring = std::make_unique<SpeakerReferenceRing>();
+
+    // 1. Verify chunked writeStereoDownmix handles frames > kWrapGuard safely
+    {
+        constexpr int32_t kBigFrames = 5000;
+        std::vector<float> bigStereo(kBigFrames * 2, 0.0f);
+        for (int32_t i = 0; i < kBigFrames; ++i) {
+            bigStereo[i * 2] = static_cast<float>(i + 1);
+            bigStereo[i * 2 + 1] = static_cast<float>(i + 1);
+        }
+        ring->writeStereoDownmix(bigStereo.data(), kBigFrames);
+        std::vector<float> out(kBigFrames, 0.0f);
+        const int32_t got = ring->readRecentMono(out.data(), kBigFrames);
+        assert(got == kBigFrames);
+        for (int32_t i = 0; i < kBigFrames; ++i) {
+            assert(out[i] == static_cast<float>(i + 1));
+        }
+        ring->reset();
+    }
+
+    // 2. Multi-wrap producer/consumer collision stress test with synchronized start barrier
+    std::atomic<int> ready{0};
+    std::atomic<bool> start{false};
     std::atomic<bool> done{false};
 
-    auto f2u = [](float v) noexcept {
-        uint32_t b = 0;
-        std::memcpy(&b, &v, sizeof(b));
-        return b;
-    };
-    auto u2f = [](uint32_t b) noexcept {
-        float v = 0.0f;
-        std::memcpy(&v, &b, sizeof(v));
-        return v;
-    };
-
-    // Producer writes monotonic sample indices as float (exact for <= 16M)
     std::thread writer([&]() {
-        uint64_t total = 0;
-        while (total < 240000) {
-            const int32_t block = 192;
-            const uint64_t w = writeIdx.load(std::memory_order_relaxed);
-            for (int32_t i = 0; i < block; ++i) {
-                const float val = static_cast<float>(w + static_cast<uint64_t>(i));
-                ringBits[(w + static_cast<uint64_t>(i)) & static_cast<uint64_t>(kMask)]
-                    .store(f2u(val), std::memory_order_relaxed);
+        ready.fetch_add(1, std::memory_order_acq_rel);
+        while (!start.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+        uint64_t seq = 0;
+        std::vector<float> stereoBlock(192 * 2, 0.0f);
+        while (seq < 320000) {
+            for (int32_t i = 0; i < 192; ++i) {
+                const float val = static_cast<float>(seq + static_cast<uint64_t>(i));
+                stereoBlock[i * 2] = val;
+                stereoBlock[i * 2 + 1] = val;
             }
-            writeIdx.store(w + static_cast<uint64_t>(block), std::memory_order_release);
-            total += block;
+            ring->writeStereoDownmix(stereoBlock.data(), 192);
+            seq += 192;
         }
         done.store(true, std::memory_order_release);
     });
 
     std::vector<float> snap(8192, 0.0f);
     int32_t validSnapshots = 0;
-    while (!done.load(std::memory_order_acquire) || validSnapshots < 50) {
-        int32_t got = 0;
-        for (int attempt = 0; attempt < 4; ++attempt) {
-            const uint64_t w1 = writeIdx.load(std::memory_order_acquire);
-            if (w1 == 0) break;
-            const int32_t maxSafe = static_cast<int32_t>(std::min<uint64_t>(w1, static_cast<uint64_t>(kSize / 2)));
-            const int32_t count = std::min<int32_t>(8192, maxSafe);
-            const uint64_t startIdx = w1 - static_cast<uint64_t>(count);
-            for (int32_t i = 0; i < count; ++i) {
-                snap[i] = u2f(ringBits[(startIdx + static_cast<uint64_t>(i)) & static_cast<uint64_t>(kMask)]
-                                  .load(std::memory_order_relaxed));
+    ready.fetch_add(1, std::memory_order_acq_rel);
+    while (ready.load(std::memory_order_acquire) < 2) {
+        std::this_thread::yield();
+    }
+    start.store(true, std::memory_order_release);
+
+    while (!done.load(std::memory_order_acquire) || validSnapshots < 80) {
+        const int32_t got = ring->readRecentMono(snap.data(), 8192);
+        if (got > 1) {
+            for (int32_t i = 1; i < got; ++i) {
+                assert(snap[i] == snap[i - 1] + 1.0f);
             }
-            std::atomic_thread_fence(std::memory_order_acquire);
-            const uint64_t w2 = writeIdx.load(std::memory_order_acquire);
-            if (w2 >= w1 && (w2 - startIdx) <= static_cast<uint64_t>(kSize - kGuard)) {
-                // Every sample in validated snapshot must be strictly contiguous (+1.0 per frame)
-                for (int32_t i = 1; i < count; ++i) {
-                    assert(snap[i] == snap[i - 1] + 1.0f);
-                }
-                got = count;
-                ++validSnapshots;
-                break;
-            }
+            ++validSnapshots;
         }
-        (void)got;
     }
     writer.join();
-    assert(validSnapshots >= 50);
-    std::printf("[PASS] Atomic speaker reference ring-buffer snapshot protocol (%d untorn snapshots, 240k frames)\n",
+    assert(validSnapshots >= 80);
+    std::printf("[PASS] Production SpeakerReferenceRing barrier multi-wrap stress (%d untorn snapshots, 320k frames)\n",
                 validSnapshots);
+}
+
+void testSampleBankExhaustiveZoneRouting(const std::string& gbankPath) {
+    if (gbankPath.empty()) return;
+    FILE* f = std::fopen(gbankPath.c_str(), "rb");
+    assert(f != nullptr);
+    std::fseek(f, 0, SEEK_END);
+    long sz = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    assert(sz > 32);
+    std::vector<uint8_t> bytes(static_cast<size_t>(sz));
+    assert(std::fread(bytes.data(), 1, bytes.size(), f) == bytes.size());
+    std::fclose(f);
+
+    SampleBank bank;
+    assert(bank.loadGbankV1(bytes.data(), bytes.size(), 0, 0));
+    const int32_t zc = bank.zoneCount();
+    assert(zc == 123 || zc == 389);
+
+    const uint8_t vels[] = {32, 76, 118};
+    const double midis[] = {40.0, 45.0, 52.0, 57.0, 64.0, 67.0, 71.0};
+    for (double m : midis) {
+        for (uint8_t vel : vels) {
+            for (uint8_t rr = 0; rr < 4; ++rr) {
+                const SampleZoneData* z = bank.findZone(
+                    m, INSTR_STEEL_GUITAR, vel, rr, static_cast<uint8_t>(ArticulationId::NONE), 2.5);
+                assert(z != nullptr);
+                assert(z->instrumentId == INSTR_STEEL_GUITAR);
+                assert(z->articulation == static_cast<uint8_t>(ArticulationId::NONE));
+
+                // Acoustic steel must ignore PALM_MUTE (8) zones and fall back safely to sustained (0)
+                const SampleZoneData* zPmAcoustic = bank.findZone(
+                    m, INSTR_STEEL_GUITAR, vel, rr, static_cast<uint8_t>(ArticulationId::PALM_MUTE), 2.5);
+                assert(zPmAcoustic != nullptr);
+                assert(zPmAcoustic->articulation == static_cast<uint8_t>(ArticulationId::NONE));
+            }
+        }
+    }
+
+    if (zc == 389) {
+        const SampleZoneData* zFret = bank.findZone(
+            52.0, INSTR_STEEL_GUITAR, 70, 0, static_cast<uint8_t>(ArticulationId::FRET_NOISE), 2.5);
+        assert(zFret != nullptr && zFret->articulation == static_cast<uint8_t>(ArticulationId::FRET_NOISE));
+
+        for (uint8_t elecInstr : {INSTR_ELECTRIC_CLEAN, INSTR_ELECTRIC_DRIVE}) {
+            assert(bank.hasInstrument(elecInstr));
+            const SampleZoneData* zElec = bank.findZone(
+                52.0, elecInstr, 95, 1, static_cast<uint8_t>(ArticulationId::NONE), 2.5);
+            assert(zElec != nullptr && zElec->articulation == static_cast<uint8_t>(ArticulationId::NONE));
+
+            const SampleZoneData* zElecPm = bank.findZone(
+                45.0, elecInstr, 95, 1, static_cast<uint8_t>(ArticulationId::PALM_MUTE), 2.5);
+            assert(zElecPm != nullptr && zElecPm->articulation == static_cast<uint8_t>(ArticulationId::PALM_MUTE));
+
+            const SampleZoneData* zElecFret = bank.findZone(
+                52.0, elecInstr, 70, 0, static_cast<uint8_t>(ArticulationId::FRET_NOISE), 2.5);
+            assert(zElecFret != nullptr && zElecFret->articulation == static_cast<uint8_t>(ArticulationId::FRET_NOISE));
+        }
+    }
+    std::printf("[PASS] SampleBank exhaustive zone routing (%d zones, %s)\n", zc, gbankPath.c_str());
 }
 
 void testWave41ArticulationsAndDynamics(const std::string& gbankPath) {
@@ -775,6 +833,7 @@ int main(int argc, char** argv) {
     testTruePeakLimiterAndMasterTrim();
     testElectricDualCabIrConvolution();
     testSpeakerRefRingConcurrencyProtocol();
+    testSampleBankExhaustiveZoneRouting(gbankPath);
     testWave41ArticulationsAndDynamics(gbankPath);
     std::printf("ALL GUITAR ENGINE HOST BENCH TESTS PASSED\n");
     return 0;

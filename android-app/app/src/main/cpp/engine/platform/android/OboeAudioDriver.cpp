@@ -1,24 +1,6 @@
 #include "OboeAudioDriver.h"
 #include <algorithm>
 #include <chrono>
-#include <cstring>
-
-static_assert(sizeof(float) == sizeof(uint32_t), "float must be 32-bit");
-static_assert(std::atomic<uint32_t>::is_always_lock_free, "atomic<uint32_t> must be lock-free");
-
-namespace {
-inline uint32_t floatToBits(float v) noexcept {
-    uint32_t bits = 0;
-    std::memcpy(&bits, &v, sizeof(bits));
-    return bits;
-}
-
-inline float bitsToFloat(uint32_t bits) noexcept {
-    float v = 0.0f;
-    std::memcpy(&v, &bits, sizeof(v));
-    return v;
-}
-} // namespace
 
 namespace guitatuna::engine::android {
 
@@ -275,27 +257,7 @@ void OboeAudioDriver::readStreamStats(int64_t out4[4]) const noexcept {
 }
 
 int32_t OboeAudioDriver::readReferenceMono(float* outBuf, int32_t maxFrames) const noexcept {
-    if (!outBuf || maxFrames <= 0) return 0;
-    for (int attempt = 0; attempt < 4; ++attempt) {
-        const uint64_t w1 = refWriteIndex_.load(std::memory_order_acquire);
-        if (w1 == 0) return 0;
-        const int32_t maxSafe = static_cast<int32_t>(std::min<uint64_t>(w1, static_cast<uint64_t>(kRefRingSize / 2)));
-        const int32_t count = std::min(maxFrames, maxSafe);
-        if (count <= 0) return 0;
-        const uint64_t startIdx = w1 - static_cast<uint64_t>(count);
-        for (int32_t i = 0; i < count; ++i) {
-            const uint32_t bits = refRingBits_[(startIdx + static_cast<uint64_t>(i)) & static_cast<uint64_t>(kRefRingMask)]
-                                      .load(std::memory_order_relaxed);
-            outBuf[i] = bitsToFloat(bits);
-        }
-        std::atomic_thread_fence(std::memory_order_acquire);
-        const uint64_t w2 = refWriteIndex_.load(std::memory_order_acquire);
-        if (w2 >= w1 && (w2 - startIdx) <= static_cast<uint64_t>(kRefRingSize - kRefWrapGuard)) {
-            return count;
-        }
-    }
-    std::fill_n(outBuf, maxFrames, 0.0f);
-    return 0;
+    return refRing_.readRecentMono(outBuf, maxFrames);
 }
 
 oboe::DataCallbackResult OboeAudioDriver::onAudioReady(
@@ -307,13 +269,7 @@ oboe::DataCallbackResult OboeAudioDriver::onAudioReady(
     auto* out = static_cast<float*>(audioData);
     core_.renderInterleavedStereo(out, numFrames);
     if (out && numFrames > 0) {
-        const uint64_t w = refWriteIndex_.load(std::memory_order_relaxed);
-        for (int32_t i = 0; i < numFrames; ++i) {
-            const float mono = 0.5f * (out[i * 2] + out[i * 2 + 1]);
-            refRingBits_[(w + static_cast<uint64_t>(i)) & static_cast<uint64_t>(kRefRingMask)]
-                .store(floatToBits(mono), std::memory_order_relaxed);
-        }
-        refWriteIndex_.store(w + static_cast<uint64_t>(numFrames), std::memory_order_release);
+        refRing_.writeStereoDownmix(out, numFrames);
     }
     const auto t1 = std::chrono::steady_clock::now();
     const int64_t elapsedUs = std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();

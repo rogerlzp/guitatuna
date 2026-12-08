@@ -30,7 +30,17 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(BASE_DIR / "studio-backend"))
 import sample_pack_builder  # noqa: E402
 
-SAMPLE_SRC_ROOT = Path("/tmp/freepats_cc0")
+import os
+
+SAMPLE_SRC_ROOT = (
+    Path(os.environ["DAISHU_SAMPLE_SRC"])
+    if os.environ.get("DAISHU_SAMPLE_SRC")
+    else (
+        BASE_DIR / "private" / "datasets" / "freepats_cc0"
+        if (BASE_DIR / "private" / "datasets" / "freepats_cc0").exists()
+        else Path("/tmp/freepats_cc0")
+    )
+)
 V11_CACHE_ROOT = SAMPLE_SRC_ROOT / "v11" / "raw_cache"
 OUT_SAMPLES_DIR = BASE_DIR / "android-app" / "app" / "src" / "main" / "assets" / "samples"
 SR = 48000

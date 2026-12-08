@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AudioEngineCore.h"
+#include "SpeakerReferenceRing.h"
 #include <oboe/Oboe.h>
 #include <atomic>
 #include <condition_variable>
@@ -70,12 +71,7 @@ private:
     std::atomic<int64_t> cbMaxUs_{0};
 
     // Wave 4 lock-free speaker reference ring buffer (~682ms ring, max 341ms read @ 48kHz)
-    // Atomic bit-cast slots + sequence/wrap verification prevent C++ data races & torn snapshots.
-    static constexpr int32_t kRefRingSize = 32768;
-    static constexpr int32_t kRefRingMask = kRefRingSize - 1;
-    static constexpr uint64_t kRefWrapGuard = 4096;
-    std::atomic<uint32_t> refRingBits_[kRefRingSize]{};
-    std::atomic<uint64_t> refWriteIndex_{0};
+    guitatuna::engine::SpeakerReferenceRing refRing_;
 };
 
 } // namespace guitatuna::engine::android
