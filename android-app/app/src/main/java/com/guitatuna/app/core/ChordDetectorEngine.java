@@ -395,6 +395,7 @@ public class ChordDetectorEngine {
         double margin = secondSim >= 0.0 ? Math.max(0.0, bestSim - secondSim) : Math.max(0.0, bestSim * 0.25);
         double conf = Math.min(1.0, Math.max(0.0, 0.72 * bestSim + 0.28 * Math.min(1.0, margin * 3.0)));
         if (rms < 0.020) conf *= 0.85;
+        conf = applyConservativeCnnCheck(samples, n, sampleRate, bestChord, targetChord, conf);
 
         int calibratedOffset = rawBeatOffsetMs - calibratedLatencyMs;
         String timingTag = evaluateCalibratedTimingTag(calibratedOffset);
@@ -570,6 +571,7 @@ public class ChordDetectorEngine {
         double margin = secondScore >= 0.0 ? Math.max(0.0, bestScore - secondScore) : Math.max(0.0, bestScore * 0.25);
         double conf = Math.min(1.0, Math.max(0.0, 0.80 * bestRawDot + 0.20 * Math.min(1.0, margin * 3.5)));
         if (cancelRes.residualRms < 0.018) conf *= 0.90;
+        conf = applyConservativeCnnCheck(cleanSamples, n, sampleRate, bestChord, targetChord, conf);
 
         int calibratedOffset = rawBeatOffsetMs - calibratedLatencyMs;
         String timingTag = evaluateCalibratedTimingTag(calibratedOffset);
@@ -586,5 +588,37 @@ public class ChordDetectorEngine {
             calibratedOffset,
             cancelRes.residualRms
         );
+    }
+
+    /**
+     * 保守接入 GuitarSet 1D-CNN 校验：
+     * - 仅作候选确认/防串音兜底；
+     * - 未加载模型时 100% 透传原 DSP 置信度。
+     */
+    private static double applyConservativeCnnCheck(
+        float[] samples,
+        int length,
+        int sampleRate,
+        String bestChord,
+        String targetChord,
+        double baseConf
+    ) {
+        OnDeviceChordCnnVerifier cnn = OnDeviceChordCnnVerifier.getGlobalInstance();
+        if (cnn == null || samples == null || length < 512) {
+            return baseConf;
+        }
+        int bestCls = OnDeviceChordCnnVerifier.canonicalClassForSymbol(bestChord);
+        if (bestCls <= 0) {
+            return baseConf;
+        }
+        int tgtCls = OnDeviceChordCnnVerifier.canonicalClassForSymbol(targetChord);
+        OnDeviceChordCnnVerifier.Prediction pred = cnn.predictFromFloatSamples(samples, length, sampleRate);
+        if (pred.probs[bestCls] >= 0.22) {
+            return Math.min(0.99, baseConf + 0.08);
+        }
+        if (pred.probs[0] >= 0.65 || (tgtCls > 0 && pred.probs[tgtCls] < 0.04 && pred.topProb >= 0.72 && pred.topClass != bestCls)) {
+            return baseConf * 0.68;
+        }
+        return baseConf;
     }
 }

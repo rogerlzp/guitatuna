@@ -14,9 +14,9 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
@@ -41,8 +41,10 @@ import gp_parser  # noqa: E402
 import sample_pack_builder  # noqa: E402
 import score_importer  # noqa: E402
 import stem_separator  # noqa: E402
+import telemetry_store  # noqa: E402
 
 app = FastAPI(title="GuitaTuna Tab Studio & AI Transcriber API", version="1.0.0")
+_telemetry_store = telemetry_store.TelemetryStore()
 
 app.add_middleware(
     CORSMiddleware,
@@ -619,3 +621,94 @@ def delete_song(song_id: str):
     (CATALOG_DIR / "songs.json").write_text(json.dumps(new_songs, ensure_ascii=False, indent=2), encoding="utf-8")
     bundle_ver = sync_miniprogram_bundle()
     return {"ok": True, "miniprogram_bundle_version": bundle_ver, "total_songs": len(new_songs)}
+
+
+@app.post("/api/telemetry/events")
+def api_ingest_telemetry_events(payload: Dict[str, Any] = Body(...)):
+    """最小匿名聚合遥测接收端：兼容 OpsTelemetryClient batch/events 格式，拒绝任何音频载荷。"""
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Payload must be a JSON object")
+    if isinstance(payload.get("batch"), list):
+        events = payload["batch"]
+    elif isinstance(payload.get("events"), list):
+        raw_evs = payload["events"]
+        device_id = payload.get("device_id") or payload.get("session_id") or ""
+        app_ver = payload.get("app_version") or "unknown"
+        events = []
+        for ev in raw_evs:
+            if isinstance(ev, dict):
+                merged = dict(ev)
+                if device_id and "session_id" not in merged:
+                    merged["session_id"] = device_id
+                if "app_version" not in merged:
+                    merged["app_version"] = app_ver
+                events.append(merged)
+            else:
+                events.append(ev)
+    elif payload.get("event_name") or payload.get("event"):
+        events = [payload]
+    else:
+        raise HTTPException(status_code=400, detail="Expected 'batch' or 'events' array")
+
+    try:
+        accepted = _telemetry_store.ingest_events(events)
+        return {"ok": True, "accepted": accepted}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/telemetry/summary")
+def api_get_telemetry_summary():
+    """仅返回匿名聚合统计计数（绝无原始音频或用户画像）。"""
+    return {"ok": True, **_telemetry_store.summarize()}
+
+
+class CoachRewriteFactsRequest(BaseModel):
+    issue_code: str
+    target_chord: str
+    detected_chord: Optional[str] = None
+    timing_delta_ms: int = 0
+    bottleneck_bar: int = 1
+    transition_key: Optional[str] = None
+    prescription_minutes: int = 1
+
+
+@app.post("/api/coach/rewrite-diagnosis")
+def api_coach_rewrite_diagnosis(req: CoachRewriteFactsRequest):
+    """L2 老师话术改写接口（严格只改写结构化事实，硬护栏禁止脱离事实编造诊断）。"""
+    issue = (req.issue_code or "").strip().upper()
+    chord = (req.target_chord or "").strip() or "当前和弦"
+    bar_str = f"第 {req.bottleneck_bar} 小节" if req.bottleneck_bar > 0 else "该小节"
+    mins = max(1, min(5, int(req.prescription_minutes)))
+    pair = (req.transition_key or "").strip() or chord
+
+    if issue in ("CHORD_MISMATCH", "MUTED_STRING"):
+        det_hint = f"刚才声学特征更偏向 {req.detected_chord}，" if (req.detected_chord and req.detected_chord != chord) else ""
+        headline = f"稳住左手指型，先把 {chord} 按清澈"
+        body = f"{det_hint}{bar_str}换到 {chord} 时高频闷弦或泛音偏弱。把指尖垂直立于品丝内侧，逐弦轻拨检查共鸣。"
+        action = f"{mins} 分钟私教处方：切至 Lv.2 或「等你模式」，用 0.75x 连续按响 {bar_str}（{pair}）3 遍再放开。"
+    elif issue in ("TIMING_LATE", "SLOW_TRANSITION"):
+        delta = abs(int(req.timing_delta_ms))
+        headline = f"转换稍微慢了约 {delta}ms，重点练提前准备"
+        body = f"你在{bar_str}切换 {pair} 延迟了约 {delta}ms，属于换指路径不熟。请在上一小节最后一拍末尾就提前抬指找位。"
+        action = f"{mins} 分钟私教处方：开启 {bar_str} 的 2 小节微循环 + 0.75x 慢速，只练 {pair} 来回切换。"
+    elif issue == "TIMING_EARLY":
+        delta = abs(int(req.timing_delta_ms))
+        headline = f"稍微抢拍了 {delta}ms，跟着鼓点稳一稳"
+        body = f"你在{bar_str}切换 {chord} 略微偏早，左手反应已经足够快，只需等待强拍落下后再下扫。"
+        action = f"{mins} 分钟私教处方：保留鼓与贝斯音轨，默数四拍重音跟弹{bar_str}。"
+    else:
+        headline = f"重点打磨{bar_str}的 {chord} 连接"
+        body = f"基于你在{bar_str}的结构化练习记录：保持放松手腕，用慢速或等你模式逐个和弦过关。"
+        action = f"{mins} 分钟私教处方：用等你模式稳定通过{bar_str}的 {pair}。"
+
+    if chord.lower() not in (headline + body + action).lower():
+        raise HTTPException(status_code=500, detail="Coach rewrite guardrail failed")
+
+    return {
+        "ok": True,
+        "rewrite_only": True,
+        "headline": headline,
+        "body": body,
+        "one_minute_action": action,
+    }

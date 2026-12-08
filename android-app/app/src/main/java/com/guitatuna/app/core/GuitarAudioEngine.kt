@@ -135,6 +135,18 @@ class SwitchableGuitarAudioEngine(
 
     private val appContext = context.applicationContext
 
+    init {
+        if (OnDeviceChordCnnVerifier.getGlobalInstance() == null) {
+            try {
+                appContext.assets.open("models/chord_verifier_v1.gcnn").use { stream ->
+                    OnDeviceChordCnnVerifier.installGlobalModel(stream)
+                }
+            } catch (_: Throwable) {
+                // Model asset optional; fall back cleanly to pure DSP verifier
+            }
+        }
+    }
+
     @Volatile
     private var activeImpl: GuitarAudioEngine = createBackend(appContext, preferNative)
 
