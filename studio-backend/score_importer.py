@@ -95,6 +95,10 @@ def parse_web_text_tab(
     fallback_artist: str = "自定义导入",
 ) -> dict:
     """将任意双行网谱（吉他社 / Ultimate Guitar 风格）或 ChordPro 文本智能转换为完整结构化曲谱"""
+    if not isinstance(raw_text, str) or not raw_text.strip():
+        raise ValueError("曲谱文本为空")
+    if len(raw_text) > 200_000:
+        raise ValueError("曲谱文本超过 200000 字符限制")
     lines = raw_text.replace("\r\n", "\n").split("\n")
 
     title = fallback_title
@@ -102,6 +106,7 @@ def parse_web_text_tab(
     capo = 0
     bpm = 80
     key_sig = ""
+    warnings: List[str] = []
 
     # 扫描头部常见元信息（如 Capo: 2, 选调: G, BPM=76）
     body_lines: List[str] = []
@@ -138,12 +143,15 @@ def parse_web_text_tab(
             i += 1
             continue
 
-        # 若已经是内联 [C]歌词 格式
-        if "[" in cur_strip and "]" in cur_strip and re.search(r"\[[A-G][#b]?[^\]]*\]", cur_strip):
+        # Keep source text, but only accept complete chord tokens.
+        if "[" in cur_strip and "]" in cur_strip and re.search(r"\[[^\]]+\]", cur_strip):
             cpro_body.append(cur_strip)
-            for m in re.findall(r"\[([A-G][#b]?[^\]]*)\]", cur_strip):
-                if m not in used_chords:
-                    used_chords.append(m)
+            for token in re.findall(r"\[([^\]]+)\]", cur_strip):
+                if CHORD_TOKEN_RE.fullmatch(token):
+                    if token not in used_chords:
+                        used_chords.append(token)
+                else:
+                    warnings.append(f"unsupported_inline_token:{token}")
             i += 1
             continue
 
@@ -168,10 +176,10 @@ def parse_web_text_tab(
         cpro_body.append(cur_strip)
         i += 1
 
-    if not key_sig:
-        key_sig = used_chords[0] if used_chords else "C"
+    if not key_sig and used_chords:
+        key_sig = used_chords[0]
     if not used_chords:
-        used_chords = ["C", "G", "Am", "Fmaj7"]
+        warnings.append("no_recognized_chords_no_harmony_was_invented")
 
     header = [
         f"{{title: {title}}}",
@@ -184,33 +192,26 @@ def parse_web_text_tab(
     ]
     full_chordpro = "\n".join(header + cpro_body)
 
-    # 自动生成配套伴奏六线谱小节
-    tab_measures = []
-    for b_idx in range(min(8, max(4, len(used_chords)))):
-        ch = used_chords[b_idx % len(used_chords)]
-        tab_measures.append({
-            "events": [
-                {"bar": b_idx + 1, "beat": 1, "dur": 2, "notes": [{"string": 5, "fret": 3}, {"string": 2, "fret": 1}], "chord": ch, "lyric": ""},
-                {"bar": b_idx + 1, "beat": 3, "dur": 2, "notes": [{"string": 3, "fret": 0}, {"string": 1, "fret": 0}], "chord": None, "lyric": ""},
-            ]
-        })
-
+    # A chord chart contains no source guitar fingering. Do not synthesize tab notes.
     return {
         "title": title,
         "artist": artist,
-        "arranged_key": key_sig,
+        "arranged_key": key_sig or None,
         "capo": capo,
         "bpm": bpm,
         "time_signature": "4/4",
         "beats_per_bar": 4,
         "chords": used_chords,
         "chordpro": full_chordpro,
-        "tab_measures": tab_measures,
+        "tab_measures": [],
+        "arrangement_source": "none",
+        "parse_status": "PARSED_UNVERIFIED" if used_chords else "NEEDS_REVIEW",
+        "warnings": sorted(set(warnings)),
     }
 
 
-def midi_to_best_guitar_tab(midi_val: int) -> Dict[str, int]:
-    best = {"string": 1, "fret": 0}
+def midi_to_best_guitar_tab(midi_val: int) -> Optional[Dict[str, int]]:
+    best = None
     min_cost = 999
     for idx, open_m in enumerate(GUITAR_STD_MIDIS):
         s_num = 6 - idx
