@@ -357,19 +357,20 @@ def save_or_update_song(payload: SongSaveRequest):
     else:
         tuning_midis = [40, 45, 50, 55, 59, 64]
 
+    # Never fabricate source tab or a default C-G-Am-F harmony when the editor
+    # only contains a chord chart / lyrics. Empty tab is a valid private draft,
+    # but it cannot be published as a verified playable score.
     tab_measures = payload.tab_measures
-    if not tab_measures:
-        # 若用户只编辑了 ChordPro，自动生成基础分解小节兜底
-        default_chords = payload.chords or ["C", "G", "Am", "Fmaj7"]
-        tab_measures = [
-            {
-                "events": [
-                    {"bar": idx + 1, "beat": 1, "dur": 2, "notes": [{"string": 5, "fret": 3}, {"string": 2, "fret": 1}], "chord": ch, "lyric": ""},
-                    {"bar": idx + 1, "beat": 3, "dur": 2, "notes": [{"string": 3, "fret": 0}, {"string": 1, "fret": 0}], "chord": None, "lyric": ""},
-                ]
-            }
-            for idx, ch in enumerate(default_chords[:8])
-        ]
+    has_playable_source_tab = any(
+        bool(ev.get("notes"))
+        for measure in tab_measures
+        for ev in measure.get("events", [])
+    )
+    if payload.visibility == "public" and payload.review_state == "VERIFIED" and not has_playable_source_tab:
+        raise HTTPException(
+            status_code=422,
+            detail="公开发布需要经过人工核验的可演奏六线谱；仅有歌词/和弦图不能伪装成完整演奏谱",
+        )
 
     simp_map = {
         c["symbol"]: c["simplified_to"]
@@ -381,7 +382,10 @@ def save_or_update_song(payload: SongSaveRequest):
 
     derived = build_seed_catalog.generate_stems_and_sync(
         tab_measures, payload.bpm, payload.beats_per_bar, tuning_midis
-    )
+    ) if tab_measures else {
+        "total_ms": 0,
+        "stems": {"lead": [], "guitar": [], "bass": [], "drums": []},
+    }
 
     is_public_verified = payload.visibility == "public" and payload.review_state == "VERIFIED"
     song_record = {
@@ -407,6 +411,8 @@ def save_or_update_song(payload: SongSaveRequest):
         "chordpro": payload.chordpro,
         "alphatex": payload.alphatex,
         "tab_measures": tab_measures,
+        "arrangement_source": "source_tab" if has_playable_source_tab else "none",
+        "arrangement_status": "SOURCE_TAB_PRESENT" if has_playable_source_tab else "NO_SOURCE_TAB",
         "source_type": payload.source_type,
         "review_state": payload.review_state if is_public_verified else "PRIVATE_DRAFT",
         "is_public_catalog": is_public_verified,
