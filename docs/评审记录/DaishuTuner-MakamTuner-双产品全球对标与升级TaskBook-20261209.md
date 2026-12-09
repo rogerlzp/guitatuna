@@ -525,3 +525,88 @@ Actions run \`48296923794\`：
 - C++ Gate：仍在 CTest 的 \`GuitarEngineOfflineSuite\` 处 Segmentation Fault，独立阻断整个 workflow。
 
 本轮 Daishu Android 修复已获得构建和单测通过证据；Makam 的理论/演奏者 profile、来源授权校验与校准采样器也已通过 Android 构建和 JVM 单测。C++ Segmentation Fault 不属于本轮两个专项的改动，但在修复前整个 CI workflow 仍不能标为全绿。
+
+
+---
+
+## 11. 2026-12-09 第二轮专项实施记录
+
+本节记录 Daishu 曲谱可信性与 Makam 专业音准验证的代码改动。状态以 GitHub Actions 和真实乐器验证为准；提交代码不等于质量门禁通过。
+
+### 11.1 Daishu：移除保存时伪造六线谱/和弦
+
+发现的当前 main 风险：
+- `studio-backend/app.py::save_or_update_song` 在 `tab_measures` 为空时自动生成固定指法；
+- 当用户未提供任何和弦时，使用默认 `C / G / Am / Fmaj7`；
+- 这会将歌词/和弦图伪装成可演奏六线谱。
+
+已实施：
+- 删除自动生成固定指法与默认 C-G-Am-Fmaj7 的回退；
+- 没有六线谱的内容可以保存为私人草稿，但不能以 `public + VERIFIED` 发布为完整可演奏曲谱；
+- 无六线谱草稿不再调用伴奏编曲器，保存空 stems 和 `arrangement_source=none`；
+- 记录 `arrangement_status=NO_SOURCE_TAB` 或 `SOURCE_TAB_PRESENT`。
+
+### 11.2 Daishu：无来源和弦不得自动补 C 调伴奏
+
+修改：
+- `data/scripts/build_seed_catalog.py`：没有本小节和弦时，只允许沿用此前真实出现过的来源和弦，不再从空值补 C；
+- `studio-backend/ai_groove_arranger.py`：没有来源和弦的小节跳过和弦伴奏、贝斯和鼓组生成；在和弦边界止音阶段也不再把空和弦当作 C。
+
+验收目标：纯旋律/六线谱可以保留 Lead；没有和弦来源时不得出现 C 调 Guitar/Bass/Drums 伴奏。
+
+### 11.3 Daishu：MusicXML 失败关闭
+
+当前 MusicXML 导入器仍未完整处理多声部、`backup/forward`、休止符时值、连音/复杂节奏和同时发声的和弦音。此前虽然加了 review warning，但仍把简化事件放进 `tab_measures`，下游可能误把它当成可播放来源谱。
+
+已实施：
+- 当解析存在节奏简化风险时，保留 ChordPro/警告供人工预览，但不向下游输出可播放 `tab_measures`；
+- 显式拒绝尚未实现的 `score-timewise`，不再声称支持；
+- MXL 在读取前检查 XML 解压后大小与异常压缩比；
+- 返回 parser ID/version、source format、SHA-256，便于追踪原始输入与解析器版本。
+
+当前限制：MusicXML 仍属于“可提取信息、待人工重建/确认”的导入路径；在完整节奏/声部解析器完成前，不应宣传为无损 MusicXML 转六线谱。
+
+### 11.4 Makam：专业音准评估引擎
+
+新增 `MakamPitchValidation.kt`：
+- 输入带标注的参考频率、检测频率、音级、乐器、传统/地区、参考模式与 clarity；
+- 输出 mean bias、MAE、median absolute error、P95 absolute error、容差内比例、有效/拒绝样本数；
+- 低 clarity、非法频率和无效样本被排除并计数；
+- 单份报告强制同一乐器、同一传统/地区、同一参考模式，禁止把不同群体或理论网格/演奏者参考混成一个平均值。
+
+### 11.5 Makam：完整音级覆盖门禁
+
+新增 `MakamPerformanceCalibration.buildCompleteProfile`：
+- 要求调用方提供明确的 scale-degree manifest；
+- 实际观测的 Makam 集合必须与 manifest 完全一致；
+- 每个预期 degree 都必须有足够样本；
+- 不接受缺失音级或意外额外音级；
+- 输出的 performer profile 仍保持 `expertValidated=false`，必须有可追溯专家审核引用才能升级为专家确认。
+
+同时增加测试，验证 Performer-Calibrated profile 可以改变目标音高，但不会覆盖/污染原 Theory Grid。
+
+### 11.6 本轮新增测试覆盖
+
+- Daishu：无来源和弦的小节不得生成 C 调伴奏；
+- Daishu：MusicXML timewise 明确拒绝；
+- Daishu：MXL 高膨胀率压缩包拒绝；
+- Daishu：MusicXML 简化节奏不再输出可播放 tab，并记录 SHA-256；
+- Makam：验证 bias / MAE / median / P95 / tolerance rate；
+- Makam：混合乐器、混合参考模式的报告拒绝；
+- Makam：不完整音级集合不能构建完整 performer profile；
+- Makam：演奏者参考偏移与理论网格分离。
+
+### 11.7 尚未完成的专业验证
+
+以下项目不得标记为 PASS：
+1. Daishu MusicXML 完整节奏、声部、休止符、连音、和弦同时发声的无损解析；
+2. Daishu Android/Kotlin 端是否对 `NEEDS_REVIEW` 和 `NO_SOURCE_TAB` 做了所有播放/发布入口阻断；
+3. Daishu 真实歌曲/真实 Guitar Pro/MusicXML gold set 的精确率、召回率和人工修订率；
+4. Makam Bağlama、Turkish Oud、Arabic Oud 的真实乐器录音 hold-out；
+5. Makam 各音级、各乐派/地区、不同乐器/弦组的专家标签；
+6. Makam 53-TET / 24-TET 理论目标的专业资料逐项复核；
+7. Makam 在低音 Bam、倍频、起音、混响、噪声和不同手机麦克风下的误锁/拒判率；
+8. 专业教师/琴师签署的数据审核记录与授权/同意证明。
+
+真实乐器验证建议每个 cohort 独立报告：instrument × tradition/region × tuning preset × scale × reference mode。训练/校准集与 hold-out 测试集按 recording session 或 performer 分割，不能把同一段录音切片随机分到训练和测试两边。
+
