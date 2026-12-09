@@ -105,6 +105,10 @@ def parse_web_text_tab(
     artist = fallback_artist
     capo = 0
     bpm = 80
+    has_tempo = False
+    time_signature = "4/4"
+    beats_per_bar = 4
+    has_time_signature = False
     key_sig = ""
     warnings: List[str] = []
 
@@ -119,6 +123,17 @@ def parse_web_text_tab(
         m_bpm = re.search(r"(?:bpm|tempo|速度)\s*[:：=]?\s*(\d{2,3})", s, re.I)
         if m_bpm:
             bpm = max(40, min(220, int(m_bpm.group(1))))
+            has_tempo = True
+            continue
+        m_time = re.search(r"(?:time|拍号|节拍)\s*[:：=]?\s*(\d{1,2})\s*/\s*(\d{1,2})", s, re.I)
+        if m_time:
+            numerator, denominator = int(m_time.group(1)), int(m_time.group(2))
+            if 1 <= numerator <= 32 and denominator in (1, 2, 4, 8, 16, 32):
+                time_signature = f"{numerator}/{denominator}"
+                beats_per_bar = numerator
+                has_time_signature = True
+            else:
+                warnings.append("unsupported_time_signature_metadata")
             continue
         m_key = re.search(r"(?:^key|选调|调式)\s*[:：=]?\s*([A-G][#b]?m?)", s, re.I)
         if m_key:
@@ -180,17 +195,18 @@ def parse_web_text_tab(
         warnings.append("key_signature_not_supplied_not_inferred_from_first_chord")
     if not used_chords:
         warnings.append("no_recognized_chords_no_harmony_was_invented")
-    if not any(re.search(r"(?:bpm|tempo|速度)\s*[:：=]?\s*\d{2,3}", ln.strip(), re.I) for ln in lines):
+    if not has_tempo:
         warnings.append("tempo_defaulted_to_80_not_source_metadata")
-    warnings.append("time_signature_assumed_4_4_not_source_metadata")
+    if not has_time_signature:
+        warnings.append("time_signature_assumed_4_4_not_source_metadata")
 
     header = [
         f"{{title: {title}}}",
         f"{{artist: {artist}}}",
         *([f"{{key: {key_sig}}}"] if key_sig else []),
         f"{{capo: {capo}}}",
-        f"{{tempo: {bpm}}}",
-        "{time: 4/4}",
+        *([f"{{tempo: {bpm}}}"] if has_tempo else []),
+        *([f"{{time: {time_signature}}}"] if has_time_signature else []),
         "",
     ]
     full_chordpro = "\n".join(header + cpro_body)
@@ -202,8 +218,10 @@ def parse_web_text_tab(
         "arranged_key": key_sig or None,
         "capo": capo,
         "bpm": bpm,
-        "time_signature": "4/4",
-        "beats_per_bar": 4,
+        "tempo_source": "source_text" if has_tempo else "assumed_default",
+        "time_signature": time_signature,
+        "time_signature_source": "source_text" if has_time_signature else "assumed_default",
+        "beats_per_bar": beats_per_bar,
         "chords": used_chords,
         "chordpro": full_chordpro,
         "tab_measures": [],
