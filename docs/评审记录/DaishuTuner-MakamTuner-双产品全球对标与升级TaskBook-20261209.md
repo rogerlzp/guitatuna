@@ -521,7 +521,7 @@ Android Gate 当前仍在运行；需待 Daishu 和 Makam 两个 Gradle 工程�
 
 Actions run \`48296923794\`：
 - Python Gate：**23 passed in 4.16s**；
-- C++ Gate：仍在 CTest 的 \`GuitarEngineOfflineSuite\` 处 Segmentation Fault；
-- Android Gate：正在执行 Daishu Debug APK 与单测，尚未完成。
+- Android Gate：**PASS**。Daishu \`assembleDebug + testDebugUnitTest\` 成功（59 tests completed，0 failed）；Makam \`assembleDebug + testDebugUnitTest\` 成功；
+- C++ Gate：仍在 CTest 的 \`GuitarEngineOfflineSuite\` 处 Segmentation Fault，独立阻断整个 workflow。
 
-前一次 Android run \`48294365296\` 已确认 Daishu 与 Makam 两个 Debug APK 构建和单测全部通过；其中 Makam 新增的演奏者 profile / 校准采样器测试已被执行。当前最新 Android run 是为了验证本轮 Daishu chord semantics 与 LearnerEngine 解耦修复。
+本轮 Daishu Android 修复已获得构建和单测通过证据；Makam 的理论/演奏者 profile、来源授权校验与校准采样器也已通过 Android 构建和 JVM 单测。C++ Segmentation Fault 不属于本轮两个专项的改动，但在修复前整个 CI workflow 仍不能标为全绿。
