@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+import score_importer  # noqa: E402
+
+
+def test_text_import_does_not_invent_chords_or_tab_for_lyrics_only():
+    parsed = score_importer.parse_web_text_tab("这是只有歌词、没有和弦的内容")
+    assert parsed["chords"] == []
+    assert parsed["tab_measures"] == []
+    assert parsed["arranged_key"] is None
+    assert parsed["arrangement_source"] == "none"
+    assert parsed["parse_status"] == "NEEDS_REVIEW"
+    assert "no_recognized_chords_no_harmony_was_invented" in parsed["warnings"]
+
+
+def test_text_chord_chart_does_not_claim_generated_tab_is_source_tab():
+    parsed = score_importer.parse_web_text_tab(
+        "C        G\n第一句歌词\nAm       F\n第二句歌词"
+    )
+    assert parsed["chords"] == ["C", "G", "Am", "F"]
+    assert parsed["tab_measures"] == []
+    assert parsed["arrangement_source"] == "none"
+    assert parsed["parse_status"] == "PARSED_UNVERIFIED"
+
+
+def test_invalid_inline_chord_is_not_added_to_recognized_harmony():
+    parsed = score_importer.parse_web_text_tab("[H7]不支持的和弦标记")
+    assert parsed["chords"] == []
+    assert parsed["parse_status"] == "NEEDS_REVIEW"
+    assert "unsupported_inline_token:H7" in parsed["warnings"]
+
+
+def test_text_import_rejects_oversized_input():
+    with pytest.raises(ValueError, match="200000"):
+        score_importer.parse_web_text_tab("x" * 200_001)
+
+
+def test_musicxml_without_harmony_does_not_invent_chord():
+    xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <score-partwise version="3.1">
+      <work><work-title>Source melody</work-title></work>
+      <part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
+      <part id="P1">
+        <measure number="1">
+          <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+          <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+        </measure>
+      </part>
+    </score-partwise>"""
+    parsed = score_importer.parse_musicxml_bytes(xml)
+    assert parsed["chords"] == []
+    assert parsed["tab_measures"]
+    assert parsed["arrangement_source"] == "source_musicxml_notes"
+    assert "no_source_harmony_found_no_chords_were_invented" in parsed["warnings"]
+
+
+def test_musicxml_unplayable_pitch_is_not_mapped_to_fake_open_string():
+    xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <score-partwise version="3.1">
+      <part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
+      <part id="P1">
+        <measure number="1">
+          <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+          <note><pitch><step>C</step><octave>8</octave></pitch><duration>1</duration><type>quarter</type></note>
+        </measure>
+      </part>
+    </score-partwise>"""
+    parsed = score_importer.parse_musicxml_bytes(xml)
+    assert parsed["tab_measures"] == []
+    assert parsed["arrangement_source"] == "none"
+    assert any(w.startswith("pitch_outside_guitar_15_fret_range_measure") for w in parsed["warnings"])
+
+
+def test_musicxml_rejects_missing_meter_and_dtd():
+    missing_meter = b"""<score-partwise><part id="P1"><measure number="1"><note><rest/><duration>1</duration></note></measure></part></score-partwise>"""
+    with pytest.raises(ValueError, match="拍号"):
+        score_importer.parse_musicxml_bytes(missing_meter)
+
+    dtd = b"""<!DOCTYPE score-partwise [<!ENTITY x "boom">]><score-partwise>&x;</score-partwise>"""
+    with pytest.raises(ValueError, match="DTD"):
+        score_importer.parse_musicxml_bytes(dtd)
