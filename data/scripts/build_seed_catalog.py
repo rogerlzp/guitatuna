@@ -235,7 +235,9 @@ def generate_stems_and_sync(
             elif ch != ch1 and ch2 is None:
                 ch2 = ch
         if ch1 is None:
-            ch1 = measures_spec[-1]["ch1"] if measures_spec else "C"
+            # Carry forward only a previously sourced chord. Never invent C
+            # when the score contains melody/tab but no harmonic annotation.
+            ch1 = measures_spec[-1]["ch1"] if measures_spec else None
 
         role_info = measure_roles[m_idx] if measure_roles and m_idx < len(measure_roles) else {}
         measures_spec.append({
