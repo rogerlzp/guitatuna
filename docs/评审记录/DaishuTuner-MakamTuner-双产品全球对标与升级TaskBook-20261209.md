@@ -476,3 +476,31 @@ Makam：
 - Daishu 文本/MusicXML 导入防伪逻辑与 Python 回归测试：代码完成，Python CI 通过；
 - Makam 理论/演奏者 profile 模型、偏移应用、校准采样器与 Kotlin 回归测试：代码已提交，等待 Android Gate 实测；
 - Makam 专业真实演奏数据集、专家审核和实体乐器测试：仍待真实采集，不得宣称完成。
+
+
+### 11.6 Daishu Android 端和弦真实性修复
+
+对 \`ScoreTheoryEngine.java\` 进一步审计后发现，移动端原有 \`SIMPLIFY_MAP\` 会把：
+- \`F\` 替换成 \`Fmaj7\`；
+- \`C#m\` 替换成 \`Amaj7\`；
+- \`Gm\` 替换成 \`Em7\`；
+- 其他若干和弦也被替换成不同和声。
+
+这不是等价的指法简化，而是改变原曲和声。本轮已：
+- 移除和弦符号替换表；简化开关不再改变和弦身份；
+- 和弦符号必须通过严格 token 校验，未知 bracket token 保留为原始文本，不进入和弦集合；
+- 移动端纯歌词导入不再补 \`C/G/Am/Fmaj7\`；
+- 不再从第一个和弦推断调性；
+- 未提供 BPM 时不在 ChordPro 中伪装成来源 tempo；
+- 新增 \`DspAndTheoryUnitTest.testScoreImportNeverSubstitutesHarmonyOrInventsDefaultChords\`。
+
+将来真正的“简化和弦”必须通过独立的 voicing/fingering 结果实现，并保留原始 chord symbol 与替代指法之间的映射、可解释原因和用户确认；不能直接篡改和弦语义。
+
+### 11.7 最新 Python Gate（Actions run 48295647765）
+
+- **22 passed in 3.57s**；
+- 8 项 \`test_score_importer_truthfulness.py\` 全部通过；
+- 新增 MusicXML unsupported harmony kind 测试通过，证明不支持的和弦类型不会被降级伪装成大三和弦；
+- 验证文本导入的缺省拍号/速度会留下来源警告，不能被误认为原始谱面元数据。
+
+Android Gate 当前仍在运行；需待 Daishu 和 Makam 两个 Gradle 工程均完成后，再记录最终结果。
