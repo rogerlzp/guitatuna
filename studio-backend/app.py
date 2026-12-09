@@ -292,7 +292,10 @@ def import_web_text_tab(req: TextTabImportRequest):
     """将网上复制的『上行和弦+下行歌词』纯文本谱或 ChordPro 一键解析为结构化谱面"""
     if not req.raw_text.strip():
         raise HTTPException(status_code=400, detail="粘贴内容不能为空")
-    parsed = score_importer.parse_web_text_tab(req.raw_text, req.title, req.artist)
+    try:
+        parsed = score_importer.parse_web_text_tab(req.raw_text, req.title, req.artist)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _stamp_private_provenance(parsed, source_type="user_text_tab", confidence_status="USER_IMPORTED_UNVERIFIED")
 
 
@@ -305,8 +308,10 @@ async def import_musicxml_file(score_file: UploadFile = File(...)):
     try:
         parsed = score_importer.parse_musicxml_bytes(raw, score_file.filename or "score.xml")
         return _stamp_private_provenance(parsed, source_type="user_musicxml", confidence_status="PARSED_SCORE_UNVERIFIED")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"MusicXML 内容无法可靠解析: {exc}") from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"MusicXML 解析失败: {exc}") from exc
+        raise HTTPException(status_code=400, detail=f"MusicXML 文件无效: {exc}") from exc
 
 
 @app.post("/api/import/gp")
