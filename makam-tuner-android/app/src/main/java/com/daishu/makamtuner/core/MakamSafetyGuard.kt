@@ -32,10 +32,12 @@ class MakamSafetyGuard {
     private data class PitchSample(val tsMs: Long, val semitones: Double)
 
     private val history = ArrayDeque<PitchSample>(260)
+    private var activeCourseId: Int? = null
 
     @Synchronized
     fun reset() {
         history.clear()
+        activeCourseId = null
     }
 
     @Synchronized
@@ -45,8 +47,17 @@ class MakamSafetyGuard {
         isNewStringMode: Boolean,
         isThinSteel: Boolean = false,
         hasOctaveBamString: Boolean = false,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        courseId: Int? = null
     ): MakamSafetyAssessment {
+        // Auto mode can move between courses without stopping capture. Never let one
+        // course's pitch history influence another course's tension/stuck-peg verdict.
+        if (courseId != null) {
+            if (activeCourseId != null && activeCourseId != courseId) {
+                history.clear()
+            }
+            activeCourseId = courseId
+        }
         if (detectedHz <= 0.0 || targetHz <= 0.0 || !detectedHz.isFinite() || !targetHz.isFinite()) {
             return MakamSafetyAssessment(
                 level = MakamSafetyLevel.SAFE,
