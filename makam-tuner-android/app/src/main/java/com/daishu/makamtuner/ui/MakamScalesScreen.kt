@@ -52,6 +52,7 @@ import com.daishu.makamtuner.R
 import com.daishu.makamtuner.billing.MakamEntitlementSnapshot
 import com.daishu.makamtuner.core.MakamAudioIo
 import com.daishu.makamtuner.core.MakamTheoryCatalog
+import com.daishu.makamtuner.core.MakamIntonationProfile
 import com.daishu.makamtuner.core.MicrotonalPitchEngine
 import com.daishu.makamtuner.core.MicrotonalSystem
 import com.daishu.makamtuner.core.formatMicrotonalOffset
@@ -72,6 +73,8 @@ fun MakamScalesScreen(
 
     var selectedScaleId by remember { mutableStateOf("rast") }
     var system by remember { mutableStateOf(MicrotonalSystem.TURKISH_53_TET) }
+    // Until a sourced performer dataset is installed, keep the displayed reference explicitly theoretical.
+    val intonationProfile = remember { MakamIntonationProfile.THEORY_GRID }
     var kararMidi by remember { mutableIntStateOf(57) } // A3
     var droneActive by remember { mutableStateOf(false) }
     var micActive by remember { mutableStateOf(false) }
@@ -87,8 +90,8 @@ fun MakamScalesScreen(
     val scale = MakamTheoryCatalog.MAKAM_SCALES.firstOrNull { it.id == selectedScaleId }
         ?: MakamTheoryCatalog.MAKAM_SCALES.first()
 
-    val targets = remember(scale, kararMidi, system) {
-        scale.targetDegreesHz(kararMidi, 440.0, system)
+    val targets = remember(scale, kararMidi, system, intonationProfile) {
+        scale.targetDegreesHz(kararMidi, 440.0, system, intonationProfile)
     }
     val latestTargets by rememberUpdatedState(targets)
 
@@ -190,6 +193,12 @@ fun MakamScalesScreen(
                     )
                 }
             }
+
+            Text(
+                text = "\${intonationProfile.statusLabel} · \${intonationProfile.sourceLabel}. Real performance intonation varies by performer and tradition; no expert-reviewed performer dataset is currently bundled.",
+                color = Color(0xFFFBBF24),
+                fontSize = 10.sp
+            )
 
             // Makam Scales chips
             Row(
