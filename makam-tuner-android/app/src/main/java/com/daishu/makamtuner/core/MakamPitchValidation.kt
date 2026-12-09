@@ -15,6 +15,7 @@ data class MakamPitchValidationSample(
     val sampleId: String,
     val scaleId: String,
     val degreeIndex: Int,
+    val recordingSessionId: String,
     val instrumentId: String,
     val traditionId: String,
     val referenceMode: MakamIntonationMode,
@@ -23,12 +24,22 @@ data class MakamPitchValidationSample(
     val clarity: Double
 )
 
+data class MakamPitchValidationBucket(
+    val sampleCount: Int,
+    val meanBiasCents: Double,
+    val meanAbsoluteErrorCents: Double,
+    val p95AbsoluteErrorCents: Double,
+    val withinTolerancePercent: Double
+)
+
 data class MakamPitchValidationReport(
     val instrumentId: String,
     val traditionId: String,
     val referenceMode: MakamIntonationMode,
     val sampleCount: Int,
     val rejectedSampleCount: Int,
+    val recordingSessionCount: Int,
+    val byScaleDegree: Map<String, MakamPitchValidationBucket>,
     val meanBiasCents: Double,
     val meanAbsoluteErrorCents: Double,
     val medianAbsoluteErrorCents: Double,
@@ -54,6 +65,12 @@ object MakamPitchValidation {
         require(minClarity.isFinite() && minClarity in 0.0..1.0) { "minClarity must be in [0, 1]" }
         require(toleranceCents.isFinite() && toleranceCents > 0.0) { "toleranceCents must be positive" }
 
+        require(samples.all { it.sampleId.isNotBlank() && it.recordingSessionId.isNotBlank() }) {
+            "Every observation requires a sample ID and pseudonymous recording-session ID"
+        }
+        require(samples.map { it.sampleId }.toSet().size == samples.size) {
+            "Duplicate sample IDs are not allowed in one validation report"
+        }
         val instruments = samples.map { it.instrumentId }.toSet()
         val traditions = samples.map { it.traditionId }.toSet()
         val referenceModes = samples.map { it.referenceMode }.toSet()
@@ -68,8 +85,7 @@ object MakamPitchValidation {
         }
 
         val valid = samples.filter {
-            it.sampleId.isNotBlank() &&
-                it.scaleId.isNotBlank() &&
+            it.scaleId.isNotBlank() &&
                 it.degreeIndex > 0 &&
                 it.targetHz.isFinite() && it.targetHz > 0.0 &&
                 it.detectedHz.isFinite() && it.detectedHz > 0.0 &&
@@ -88,12 +104,32 @@ object MakamPitchValidation {
         }
         val p95Index = (ceil(0.95 * absolute.size).toInt() - 1).coerceIn(0, absolute.lastIndex)
 
+        val byScaleDegree = valid.groupBy { it.scaleId to it.degreeIndex }
+            .toSortedMap(compareBy<Pair<String, Int>> { it.first }.thenBy { it.second })
+            .mapKeys { (key, _) -> "${key.first}#${key.second}" }
+            .mapValues { (_, cohort) ->
+                val cohortErrors = cohort.map {
+                    1200.0 * ln(it.detectedHz / it.targetHz) / ln(2.0)
+                }
+                val cohortAbs = cohortErrors.map(::abs).sorted()
+                val cohortP95 = (ceil(0.95 * cohortAbs.size).toInt() - 1).coerceIn(0, cohortAbs.lastIndex)
+                MakamPitchValidationBucket(
+                    sampleCount = cohort.size,
+                    meanBiasCents = cohortErrors.average(),
+                    meanAbsoluteErrorCents = cohortAbs.average(),
+                    p95AbsoluteErrorCents = cohortAbs[cohortP95],
+                    withinTolerancePercent = cohortAbs.count { it <= toleranceCents } * 100.0 / cohortAbs.size
+                )
+            }
+
         return MakamPitchValidationReport(
             instrumentId = instruments.first(),
             traditionId = traditions.first(),
             referenceMode = referenceModes.first(),
             sampleCount = valid.size,
             rejectedSampleCount = samples.size - valid.size,
+            recordingSessionCount = valid.map { it.recordingSessionId }.toSet().size,
+            byScaleDegree = byScaleDegree,
             meanBiasCents = errors.average(),
             meanAbsoluteErrorCents = absolute.average(),
             medianAbsoluteErrorCents = medianAbs,
