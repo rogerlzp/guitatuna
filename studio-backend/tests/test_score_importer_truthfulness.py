@@ -32,6 +32,8 @@ def test_text_chord_chart_does_not_claim_generated_tab_is_source_tab():
     assert parsed["parse_status"] == "PARSED_UNVERIFIED"
     assert parsed["review_required"] is True
     assert "time_signature_assumed_4_4_not_source_metadata" in parsed["warnings"]
+    assert "{tempo:" not in parsed["chordpro"]
+    assert "{time:" not in parsed["chordpro"]
 
 
 def test_invalid_inline_chord_is_not_added_to_recognized_harmony():
@@ -108,3 +110,17 @@ def test_musicxml_unsupported_harmony_kind_is_not_flattened_to_major():
     assert parsed["chords"] == []
     assert any(w.startswith("unsupported_harmony_kind_in_measure") for w in parsed["warnings"])
     assert parsed["review_required"] is True
+
+
+def test_text_import_preserves_explicit_tempo_meter_and_key_only():
+    parsed = score_importer.parse_web_text_tab(
+        "Key: G\nBPM: 120\nTime: 3/4\nC        G\n歌词"
+    )
+    assert parsed["arranged_key"] == "G"
+    assert parsed["bpm"] == 120
+    assert parsed["tempo_source"] == "source_text"
+    assert parsed["time_signature"] == "3/4"
+    assert parsed["time_signature_source"] == "source_text"
+    assert "{key: G}" in parsed["chordpro"]
+    assert "{tempo: 120}" in parsed["chordpro"]
+    assert "{time: 3/4}" in parsed["chordpro"]
