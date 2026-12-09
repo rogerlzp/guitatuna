@@ -1,0 +1,96 @@
+{
+  "source_repo": "cuthbertLab/musicxmlTestSuite",
+  "branch": "master",
+  "files": [
+    {
+      "filename": "02a-Rests-Durations.musicxml",
+      "url": "https://raw.githubusercontent.com/cuthbertLab/musicxmlTestSuite/master/xmlFiles/02a-Rests-Durations.musicxml",
+      "bytes": 5699,
+      "sha256": "e3ea4e142675886b0b0f231d70e5e2acbd0a00f543f703543fdf140a5bc0151c"
+    },
+    {
+      "filename": "03a-Rhythm-Durations.musicxml",
+      "url": "https://raw.githubusercontent.com/cuthbertLab/musicxmlTestSuite/master/xmlFiles/03a-Rhythm-Durations.musicxml",
+      "bytes": 11749,
+      "sha256": "2ffa3b72ee544da943215c6e04a7f8d7970801dfb5765ce7515468373839122b"
+    },
+    {
+      "filename": "03b-Rhythm-Backup.musicxml",
+      "url": "https://raw.githubusercontent.com/cuthbertLab/musicxmlTestSuite/master/xmlFiles/03b-Rhythm-Backup.musicxml",
+      "bytes": 2004,
+      "sha256": "6a03c9a2f22997145f45695dc03bb2a6ef790dded508d9f8e133e02b9af58bda"
+    },
+    {
+      "filename": "03c-Rhythm-DivisionChange.musicxml",
+      "url": "https://raw.githubusercontent.com/cuthbertLab/musicxmlTestSuite/master/xmlFiles/03c-Rhythm-DivisionChange.musicxml",
+      "bytes": 2898,
+      "sha256": "9795a6ffef846fc5d38947f3123d9b635d098763600a7bf72e5f10f0ab2fed8d"
+    },
+    {
+      "filename": "03d-Rhythm-DottedDurations-Factors.musicxml",
+      "url": "https://raw.githubusercontent.com/cuthbertLab/musicxmlTestSuite/master/xmlFiles/03d-Rhythm-DottedDurations-Factors.musicxml",
+      "bytes": 7925,
+      "sha256": "1a84fcdae4bb6ee04ba19ec6a506ef40d2a85e6ad2f1996bbae398067d91ce34"
+    },
+    {
+      "filename": "03f-Rhythm-Forward.musicxml",
+      "url": "https://raw.githubusercontent.com/cuthbertLab/musicxmlTestSuite/master/xmlFiles/03f-Rhythm-Forward.musicxml",
+      "bytes": 2019,
+      "sha256": "22d6f261c21208b3690241a1f37fe3790ef2c66f42be242213279077536006c1"
+    },
+    {
+      "filename": "21a-Chord-Basic.musicxml",
+      "url": "https://raw.githubusercontent.com/cuthbertLab/musicxmlTestSuite/master/xmlFiles/21a-Chord-Basic.musicxml",
+      "bytes": 1440,
+      "sha256": "c915fc752d4e2e942489e6e499e7c85227a8d939b60957bbd384572fbac078d9"
+    },
+    {
+      "filename": "21b-Chords-TwoNotes.musicxml",
+      "url": "https://raw.githubusercontent.com/cuthbertLab/musicxmlTestSuite/master/xmlFiles/21b-Chords-TwoNotes.musicxml",
+      "bytes": 7681,
+      "sha256": "754bdda665be91eb90c3af09b4999ae9572596e2d31c7516a5ba4a49175b0327"
+    },
+    {
+      "filename": "21c-Chords-ThreeNotesDuration.musicxml",
+      "url": "https://raw.githubusercontent.com/cuthbertLab/musicxmlTestSuite/master/xmlFiles/21c-Chords-ThreeNotesDuration.musicxml",
+      "bytes": 5410,
+      "sha256": "2bf7dc831866bba8ff93aa879f44c1406258f53a6cc77d99fb312e52f7b6f278"
+    },
+    {
+      "filename": "23a-Tuplets.musicxml",
+      "url": "https://raw.githubusercontent.com/cuthbertLab/musicxmlTestSuite/master/xmlFiles/23a-Tuplets.musicxml",
+      "bytes": 12688,
+      "sha256": "4abf43cb9d119047fc138f0b4768deb5b3805cb4120b7c34c13266d7b2b66f10"
+    },
+    {
+      "filename": "33b-Spanners-Tie.musicxml",
+      "url": "https://raw.githubusercontent.com/cuthbertLab/musicxmlTestSuite/master/xmlFiles/33b-Spanners-Tie.musicxml",
+      "bytes": 1386,
+      "sha256": "748af2952913be4023f6e43993cc92668fb41f9ca4d639a80c284f85c393f70e"
+    },
+    {
+      "filename": "42a-MultiVoice-TwoVoicesOnStaff-Lyrics.musicxml",
+      "url": "https://raw.githubusercontent.com/cuthbertLab/musicxmlTestSuite/master/xmlFiles/42a-MultiVoice-TwoVoicesOnStaff-Lyrics.musicxml",
+      "bytes": 7305,
+      "sha256": "1f21a23a83b5fab73489f191085cbd51ac381887af1d5574e5ff5e932b084b25"
+    },
+    {
+      "filename": "71a-Chordnames.musicxml",
+      "url": "https://raw.githubusercontent.com/cuthbertLab/musicxmlTestSuite/master/xmlFiles/71a-Chordnames.musicxml",
+      "bytes": 4673,
+      "sha256": "770401c947622ee1b7b3ae5ae00f6b9bfd10a4b2939db8d5d2c394a16274ae50"
+    },
+    {
+      "filename": "71c-ChordsFrets.musicxml",
+      "url": "https://raw.githubusercontent.com/cuthbertLab/musicxmlTestSuite/master/xmlFiles/71c-ChordsFrets.musicxml",
+      "bytes": 11218,
+      "sha256": "ceef5a595c5b8f623e965dd691e6cbe9e09bc6f8e695b888ac27c63b396e7933"
+    },
+    {
+      "filename": "71e-TabStaves.musicxml",
+      "url": "https://raw.githubusercontent.com/cuthbertLab/musicxmlTestSuite/master/xmlFiles/71e-TabStaves.musicxml",
+      "bytes": 38580,
+      "sha256": "eb61292fba64189b3cc55688a5b2c3f8eac0bc3ed6fb63b7c888e2f43ef76c1b"
+    }
+  ]
+}

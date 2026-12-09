@@ -761,3 +761,50 @@ C++ Segmentation Fault 仍是独立的全工作流阻断项；不得通过跳过
   1. Daishu MusicXML 多声部/`backup`/`forward`/休止符/连音完整无损解析器及真实曲谱 Gold Set 评测；
   2. Makam Bağlama、Turkish Oud、Arabic Oud 真实演奏录音采集与 session-isolated hold-out 实测；
   3. 由专业乐手/琴师审核并签署 `docs/评审记录/makam-validation-kit/makam-theory-53tet-24tet-expert-audit-sheet.csv`。
+
+---
+
+## 14. 2026-12-09 MusicXML v3.0 完整时间轴解析、开源语料/实录采集验证与测试 APK 交付
+
+先记录前序远端验证：GitHub Actions Run [#48316155709](https://github.com/rogerlzp/guitatuna/actions/runs/48316155709)（对应提交 `b5ae8d79`）全量三路门禁（Python / C++ / Android & Makam）均已 **PASS**。
+
+### 14.1 DaishuTuner：MusicXML v3.0 完整时间轴解析与 Gold Set 评测
+
+- **解析器升级（`studio-backend/score_importer.py`, `parser_version = "3.0.0"`）**：
+  - 引入基于 `fractions.Fraction` 的精确有理数拍点时间轴，支持 `<divisions>` 及小节内变拍/变分度、`<backup>`、`<forward>`、`<rest/>`、`<grace/>`、`<chord/>` 同时发声、`<voice>`/`<staff>` 多声部与双谱表（五线+六线）去重、跨小节 `<tie>` 延音合并、`<time-modification>` 连音、`<staff-tuning>` 与扩展和声（含 slash bass）；
+  - 新增 `score-timewise` 自动归一化转换（`_normalize_timewise_to_partwise`）；
+  - 新增无冲突吉他多音和弦指法求解器 `assign_polyphonic_guitar_tab`（保持原生 `<technical><string>/<fret>`，对其余音高在同一拍点内分配不撞弦且把位跨度最小的 0..15 品指法；超域音高仍报错拒绝伪造空弦）；
+  - 保留安全边界：拒绝内部 `<!ENTITY`/`<!DOCTYPE ... [>` 子集，同时兼容剥离标准 MusicXML 外部 `PUBLIC` DOCTYPE 声明；无拍号文件仍 fail-closed 拒绝。
+- **真实 Gold Set 评测（`data/goldsets/musicxml/` + `tools/eval_musicxml_goldset.py`）**：
+  - 拉取 `cuthbertLab/musicxmlTestSuite`（W3C/LilyPond 回归集）15 份真实样本 + 1 份 `score-timewise` 吉他多声部样本，共 **16 份**（来源与 SHA-256 见 `data/goldsets/musicxml/PROVENANCE.json`）；
+  - 评测结果（见 `docs/评审记录/musicxml-goldset-report.md`）：可演奏吉他音域 `(bar, beat, midi, voice)` **Recall = 100.00% (174/174)**、**Precision = 100.00% (174/174)**、和弦召回率 **100.00%**、**0 伪造和弦**，无拍号片段 `71e-TabStaves.musicxml` 正确 fail-closed 拒绝。
+
+### 14.2 Makam Tuner：SymbTr 53-TET 学术语料与 Wikimedia 真实乐器实录验证
+
+- **SymbTr 53-TET 符号乐谱交叉验证（`tools/fetch_and_validate_makam_corpora.py`）**：
+  - 从 UPF CompMusic `MTG/SymbTr` 拉取全部 8 个目标调式（`rast`、`ussak`、`hicaz`、`huseyni`、`kurdi`、`segah`、`saba`、`nihavend` / `nihavent`）共 **154 首真实乐谱、56,908 个音符**，按时长加权统计相对 Karar 的 53-TET Holdrian comma 分布；
+  - 56 个理论音级核验结果（`docs/评审记录/makam-validation-kit/symbtr-53tet-corpus-audit-report.md` & `symbtr-53tet-corpus-cross-check.csv`）：**55/56 精确命中 53-TET 音位**、**1/56（`nihavend#7`: 理论 `49k` vs 语料主峰 `48k`）在 ±1 Holdrian comma 内**、**0/56 冲突**。
+- **Wikimedia Commons 真实开源乐器录音采集与声学评估**：
+  - 采集 10 份明确 CC BY-SA / Public Domain 开源录音（涵盖土耳其/阿拉伯 Oud、Bağlama/Saz、Turkish/Arabic Kanun 与 Makam 音阶示范，来源与 SHA-256 见 `docs/评审记录/makam-validation-kit/open-audio-provenance.json`），通过 `ffmpeg` 转为 22050 Hz PCM16 单声道 WAV（存放在 gitignore 的 `artifacts/makam_open_audio/`）；
+  - 使用独立于 Kotlin MPM/NSDF 的 Python YIN 基频提取器提取 **71 段稳态音调窗口**，按文件隔离 `recording_session_id` 与 `performer_id`，经 `MakamOpenAudioCorpusValidationTest` 调用 Kotlin `MicrotonalPitchEngine` + `MakamOfflineDatasetEvaluator` 输出 `docs/评审记录/makam-validation-kit/open-audio-acoustic-evaluation-report.md`：
+    - `oud_turkish` (10 窗口): MAE **0.58c**, P95 **1.22c**, 100.0% 容差内；
+    - `oud_arabic` (3 窗口): MAE **0.75c**, P95 **1.27c**, 100.0% 容差内；
+    - `baglama_long` (10 窗口): MAE **0.72c**, P95 **1.63c**, 100.0% 容差内；
+    - `baglama_ensemble` (10 窗口): MAE **2.82c**, P95 **6.56c**, 100.0% 容差内；
+    - `kanun_turkish` (3 窗口): MAE **0.51c**, P95 **0.88c**, 100.0% 容差内；
+    - `kanun_arabic` (4 窗口): MAE **1.45c**, P95 **2.66c**, 100.0% 容差内；
+    - `makam_ref_turkish` (8 窗口): MAE **0.87c**, P95 **4.01c**, 100.0% 容差内；
+    - `makam_ref_arabic` (23 窗口, 3 sessions): Median AE **0.55c**，但 `hicaz#1`（15 窗口）出现 **1 条八度跳变离群样本（-1198.47c）** 导致 Mean AE 拉高至 80.39c（14/15 命中，93.3%）。
+  - **边界说明**：`makam-theory-53tet-24tet-expert-audit-sheet.csv` 仍保持 `PENDING`；学术符号语料与开源录音交叉评估不能替代真人专业乐手实地签核。
+
+### 14.3 全门禁验证与可测 APK 打包产物（`releases/`）
+
+- **Python Gate**：`python3 -m pytest -v studio-backend/tests` — **27 passed**（含 MusicXML Gold Set 回归）。
+- **C++ Gate**：Release `ctest` (`GuitarEngineOfflineSuite`) + `guitar_engine_bench` — **全部通过**。
+- **Daishu Android Gate**：`assembleDebug testDebugUnitTest assembleRelease` — **BUILD SUCCESSFUL（62 tests, 0 failures, 0 skipped）**。
+- **Makam Android Gate**：`assembleDebug testDebugUnitTest assembleRelease` — **BUILD SUCCESSFUL（20 tests, 0 failures, 0 skipped）**。
+- **已打包 APK 产物（均位于本地 `releases/` 目录）**：
+  - `releases/DaishuTuner-v3.9.0-beta1-trust-musicxml-debug.apk`（14 MiB, SHA-256: `052674982c9a0e3d63cde83b737c1b825e9da78273a763bf9410c2d37ce24ea1`）
+  - `releases/DaishuTuner-v3.9.0-beta1-trust-musicxml-release.apk`（5.4 MiB, SHA-256: `cd7a2cc2ecd2db81bf7b0b7e86e7b29b7906596d278a5236cf905c9404fbb181`）
+  - `releases/MakamTuner-v1.0.0-beta1-validation-debug.apk`（9.2 MiB, SHA-256: `456c2a6f7eb507e378b8529cf9f1f90d204c8e9d2378ab1f90c8cd520a2be914`）
+  - `releases/MakamTuner-v1.0.0-beta1-validation-release.apk`（1.5 MiB, SHA-256: `4530aae6f8b800130c680f21fd2cf4b2da31e22e9bfd4646a3eecdad1f09280c`）

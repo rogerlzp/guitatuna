@@ -66,12 +66,12 @@ def test_musicxml_without_harmony_does_not_invent_chord():
     </score-partwise>"""
     parsed = score_importer.parse_musicxml_bytes(xml)
     assert parsed["chords"] == []
-    assert parsed["tab_measures"] == []
-    assert parsed["arrangement_source"] == "none"
-    assert parsed["parse_status"] == "NEEDS_REVIEW"
-    assert parsed["review_required"] is True
+    assert parsed["arrangement_source"] == "source_musicxml_notes"
+    assert len(parsed["tab_measures"]) == 1
+    assert parsed["tab_measures"][0]["events"][0]["notes"][0]["midi"] == 60
+    assert parsed["parse_status"] == "PARSED_UNVERIFIED"
+    assert parsed["parser_version"] == "3.0.0"
     assert parsed["source_sha256"] == hashlib.sha256(xml).hexdigest()
-    assert "rhythmic_durations_are_simplified_review_required" in parsed["warnings"]
     assert "no_source_harmony_found_no_chords_were_invented" in parsed["warnings"]
 
 
@@ -134,10 +134,10 @@ def test_text_import_preserves_explicit_tempo_meter_and_key_only():
     assert "{time: 3/4}" in parsed["chordpro"]
 
 
-def test_musicxml_timewise_is_rejected_instead_of_claimed_supported():
-    xml = b"<score-timewise><measure number='1'/></score-timewise>"
-    with pytest.raises(ValueError, match="score-partwise"):
-        score_importer.parse_musicxml_bytes(xml)
+def test_musicxml_timewise_normalizes_and_rejects_empty_timewise():
+    empty_tw = b"<score-timewise><measure number='1'/></score-timewise>"
+    with pytest.raises(ValueError, match="拍号|part"):
+        score_importer.parse_musicxml_bytes(empty_tw)
 
 
 def test_mxl_rejects_high_expansion_ratio_before_reading():

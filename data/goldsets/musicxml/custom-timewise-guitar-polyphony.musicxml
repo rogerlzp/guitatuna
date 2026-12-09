@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-timewise version="3.1">
+  <work><work-title>Timewise Polyphonic Guitar Study</work-title></work>
+  <identification><creator type="composer">Daishu Gold Fixture</creator></identification>
+  <part-list>
+    <score-part id="P1"><part-name>Acoustic Guitar</part-name></score-part>
+  </part-list>
+  <measure number="1">
+    <part id="P1">
+      <attributes>
+        <divisions>2</divisions>
+        <key><fifths>0</fifths></key>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+      </attributes>
+      <sound tempo="96"/>
+      <harmony><root><root-step>C</root-step></root><kind>major</kind></harmony>
+      <note><pitch><step>C</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>half</type></note>
+      <note><chord/><pitch><step>E</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>half</type></note>
+      <note><chord/><pitch><step>G</step><octave>3</octave></pitch><duration>4</duration><voice>1</voice><type>half</type></note>
+      <note><rest/><duration>4</duration><voice>1</voice><type>half</type></note>
+      <backup><duration>8</duration></backup>
+      <forward><duration>4</duration></forward>
+      <harmony><root><root-step>G</root-step></root><kind>dominant</kind><bass><bass-step>B</bass-step></bass></harmony>
+      <note><pitch><step>B</step><octave>2</octave></pitch><duration>4</duration><voice>2</voice><type>half</type></note>
+      <note><chord/><pitch><step>F</step><octave>3</octave></pitch><duration>4</duration><voice>2</voice><type>half</type></note>
+    </part>
+  </measure>
+</score-timewise>
