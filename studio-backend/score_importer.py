@@ -176,10 +176,13 @@ def parse_web_text_tab(
         cpro_body.append(cur_strip)
         i += 1
 
-    if not key_sig and used_chords:
-        key_sig = used_chords[0]
+    if not key_sig:
+        warnings.append("key_signature_not_supplied_not_inferred_from_first_chord")
     if not used_chords:
         warnings.append("no_recognized_chords_no_harmony_was_invented")
+    if not any(re.search(r"(?:bpm|tempo|速度)\s*[:：=]?\s*\d{2,3}", ln.strip(), re.I) for ln in lines):
+        warnings.append("tempo_defaulted_to_80_not_source_metadata")
+    warnings.append("time_signature_assumed_4_4_not_source_metadata")
 
     header = [
         f"{{title: {title}}}",
@@ -205,7 +208,8 @@ def parse_web_text_tab(
         "chordpro": full_chordpro,
         "tab_measures": [],
         "arrangement_source": "none",
-        "parse_status": "PARSED_UNVERIFIED" if used_chords else "NEEDS_REVIEW",
+        "parse_status": "PARSED_UNVERIFIED" if used_chords and not warnings else "NEEDS_REVIEW",
+        "review_required": bool(warnings),
         "warnings": sorted(set(warnings)),
     }
 
