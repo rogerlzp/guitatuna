@@ -41,6 +41,41 @@ class MakamPerformanceCalibration(
      * Uses the median per scale degree to reduce the influence of transient pitch errors.
      * Every included degree must meet the minimum sample count; partial profiles are rejected.
      */
+    /**
+     * Strict profile builder for validation/production cohorts. Every expected scale degree
+     * must be present and meet the sample floor; unexpected degrees are rejected as well.
+     */
+    @Synchronized
+    fun buildCompleteProfile(
+        expectedDegreesByScale: Map<String, Set<Int>>,
+        minSamplesPerDegree: Int = 5
+    ): MakamIntonationProfile {
+        require(expectedDegreesByScale.isNotEmpty()) { "Expected scale-degree manifest is required" }
+        require(expectedDegreesByScale.all { (scaleId, degrees) ->
+            scaleId.isNotBlank() && degrees.isNotEmpty() && degrees.all { it > 0 }
+        }) { "Expected scale-degree manifest contains invalid entries" }
+
+        val expectedScaleIds = expectedDegreesByScale.keys
+        require(observations.keys == expectedScaleIds) {
+            "Observed scale set does not match the declared validation manifest"
+        }
+        for ((scaleId, expectedDegrees) in expectedDegreesByScale) {
+            val observedDegrees = observations[scaleId]?.keys.orEmpty()
+            require(observedDegrees == expectedDegrees) {
+                "Incomplete or unexpected degrees for " + scaleId +
+                    ": expected " + expectedDegrees.sorted() + ", observed " + observedDegrees.sorted()
+            }
+            for (degree in expectedDegrees) {
+                val count = observations[scaleId]?.get(degree)?.size ?: 0
+                require(count >= minSamplesPerDegree) {
+                    "Insufficient samples for " + scaleId + " degree " + degree +
+                        ": " + count + "/" + minSamplesPerDegree
+                }
+            }
+        }
+        return buildProfile(minSamplesPerDegree)
+    }
+
     @Synchronized
     fun buildProfile(minSamplesPerDegree: Int = 5): MakamIntonationProfile {
         require(minSamplesPerDegree >= 3) { "At least three observations per degree are required" }
