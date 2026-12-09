@@ -359,4 +359,41 @@ class MakamEngineAndBillingUnitTest {
         assertTrue(pro.canUseSong(longa))
         assertTrue(free.canUseSong(harmandali.copy(isProOnly = true)))
     }
+    @Test
+    fun testSafetyHistoryIsIsolatedWhenAutoModeChangesCourse() {
+        val guard = MakamSafetyGuard()
+        val targetHz = 293.66
+        val stuckPitchHz = targetHz * 2.0.pow(0.30 / 12.0)
+
+        // A stable but off-pitch reading on course 1 should eventually raise the stuck-peg warning.
+        var sameCourseAssessment = guard.evaluate(
+            stuckPitchHz, targetHz, isNewStringMode = false,
+            nowMs = 0L, courseId = 1
+        )
+        for (ts in listOf(1000L, 2000L, 3000L, 3600L)) {
+            sameCourseAssessment = guard.evaluate(
+                stuckPitchHz, targetHz, isNewStringMode = false,
+                nowMs = ts, courseId = 1
+            )
+        }
+        assertEquals(MakamSafetyLevel.WRONG_PEG_NO_CHANGE, sameCourseAssessment.level)
+
+        // Auto matching switches to course 2. The first sample must not inherit course 1's history.
+        val switchedCourseAssessment = guard.evaluate(
+            stuckPitchHz, targetHz, isNewStringMode = false,
+            nowMs = 3700L, courseId = 2
+        )
+        assertEquals(MakamSafetyLevel.SAFE, switchedCourseAssessment.level)
+
+        // Once course 2 has accumulated its own stable history, its own warning still works.
+        var courseTwoAssessment = switchedCourseAssessment
+        for (ts in listOf(4700L, 5700L, 6700L, 7300L)) {
+            courseTwoAssessment = guard.evaluate(
+                stuckPitchHz, targetHz, isNewStringMode = false,
+                nowMs = ts, courseId = 2
+            )
+        }
+        assertEquals(MakamSafetyLevel.WRONG_PEG_NO_CHANGE, courseTwoAssessment.level)
+    }
+
 }
