@@ -30,6 +30,8 @@ def test_text_chord_chart_does_not_claim_generated_tab_is_source_tab():
     assert parsed["tab_measures"] == []
     assert parsed["arrangement_source"] == "none"
     assert parsed["parse_status"] == "PARSED_UNVERIFIED"
+    assert parsed["review_required"] is True
+    assert "time_signature_assumed_4_4_not_source_metadata" in parsed["warnings"]
 
 
 def test_invalid_inline_chord_is_not_added_to_recognized_harmony():
@@ -88,3 +90,21 @@ def test_musicxml_rejects_missing_meter_and_dtd():
     dtd = b"""<!DOCTYPE score-partwise [<!ENTITY x "boom">]><score-partwise>&x;</score-partwise>"""
     with pytest.raises(ValueError, match="DTD"):
         score_importer.parse_musicxml_bytes(dtd)
+
+
+def test_musicxml_unsupported_harmony_kind_is_not_flattened_to_major():
+    xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <score-partwise version="3.1">
+      <part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
+      <part id="P1">
+        <measure number="1">
+          <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+          <harmony><root><root-step>C</root-step></root><kind>major-minor</kind></harmony>
+          <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+        </measure>
+      </part>
+    </score-partwise>"""
+    parsed = score_importer.parse_musicxml_bytes(xml)
+    assert parsed["chords"] == []
+    assert any(w.startswith("unsupported_harmony_kind_in_measure") for w in parsed["warnings"])
+    assert parsed["review_required"] is True
