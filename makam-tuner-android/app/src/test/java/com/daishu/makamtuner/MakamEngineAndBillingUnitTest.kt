@@ -16,6 +16,7 @@ import com.daishu.makamtuner.core.MakamSongCatalog
 import com.daishu.makamtuner.core.MakamTheoryCatalog
 import com.daishu.makamtuner.core.MakamIntonationMode
 import com.daishu.makamtuner.core.MakamIntonationProfile
+import com.daishu.makamtuner.core.MakamPerformanceCalibration
 import com.daishu.makamtuner.core.MicrotonalPitchEngine
 import com.daishu.makamtuner.core.MicrotonalSystem
 import com.daishu.makamtuner.core.MicrotonalTarget
@@ -477,6 +478,47 @@ class MakamEngineAndBillingUnitTest {
             )
         }
         assertTrue("Performer recordings require documented consent", noConsent.isFailure)
+    }
+
+    @Test
+    fun testPerformanceCalibrationUsesMedianAndRequiresEnoughConsentedSamples() {
+        val calibration = MakamPerformanceCalibration(
+            sourceId = "session-2026-12-09-001",
+            sourceLabel = "Authorized Bağlama calibration session",
+            instrument = "Bağlama",
+            tradition = "Central Anatolian",
+            recordingConsentGranted = true
+        )
+        listOf(10.0, 11.0, 12.0, 13.0, 80.0).forEach {
+            calibration.record("rast", 3, it)
+        }
+        assertEquals(5, calibration.sampleCount())
+        val profile = calibration.buildProfile(minSamplesPerDegree = 5)
+        assertEquals(12.0, profile.offsetCents("rast", 3), 0.001)
+        assertFalse(profile.expertValidated)
+        assertTrue(profile.statusLabel.contains("unverified"))
+
+        val incomplete = MakamPerformanceCalibration(
+            sourceId = "session-incomplete",
+            sourceLabel = "Authorized session",
+            instrument = "Oud",
+            tradition = "Turkish",
+            recordingConsentGranted = true
+        )
+        listOf(1.0, 2.0, 3.0).forEach { incomplete.record("rast", 3, it) }
+        assertTrue("Calibration must reject insufficient per-degree samples", runCatching {
+            incomplete.buildProfile(minSamplesPerDegree = 5)
+        }.isFailure)
+
+        assertTrue("Calibration must reject missing consent", runCatching {
+            MakamPerformanceCalibration(
+                sourceId = "no-consent",
+                sourceLabel = "session",
+                instrument = "Oud",
+                tradition = "Arabic",
+                recordingConsentGranted = false
+            )
+        }.isFailure)
     }
 
 }
