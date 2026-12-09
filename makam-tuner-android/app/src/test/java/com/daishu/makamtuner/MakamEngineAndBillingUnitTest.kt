@@ -409,7 +409,12 @@ class MakamEngineAndBillingUnitTest {
         val performerProfile = MakamIntonationProfile.performerCalibrated(
             id = "performer-session-001",
             sourceLabel = "Authorized performer calibration session 001",
-            offsetsCentsByScaleDegree = mapOf("rast" to mapOf(3 to 12.5))
+            offsetsCentsByScaleDegree = mapOf("rast" to mapOf(3 to 12.5)),
+            sourceId = "recording-session-001",
+            instrument = "Bağlama",
+            tradition = "Central Anatolian",
+            sampleCount = 12,
+            recordingConsentGranted = true
         )
         val calibrated = rast.targetDegreesHz(
             kararMidi = 57, a4Hz = 440.0,
@@ -444,6 +449,34 @@ class MakamEngineAndBillingUnitTest {
             )
         }
         assertTrue(notFinite.isFailure)
+
+        val missingProvenance = runCatching {
+            MakamIntonationProfile.performerCalibrated(
+                id = "missing-source",
+                sourceLabel = "unknown",
+                offsetsCentsByScaleDegree = mapOf("rast" to mapOf(3 to 4.0)),
+                sourceId = "",
+                instrument = "Bağlama",
+                tradition = "unknown",
+                sampleCount = 1,
+                recordingConsentGranted = true
+            )
+        }
+        assertTrue("Performer offsets without traceable source must be rejected", missingProvenance.isFailure)
+
+        val noConsent = runCatching {
+            MakamIntonationProfile.performerCalibrated(
+                id = "no-consent",
+                sourceLabel = "test",
+                offsetsCentsByScaleDegree = mapOf("rast" to mapOf(3 to 4.0)),
+                sourceId = "session-2",
+                instrument = "Bağlama",
+                tradition = "Central Anatolian",
+                sampleCount = 4,
+                recordingConsentGranted = false
+            )
+        }
+        assertTrue("Performer recordings require documented consent", noConsent.isFailure)
     }
 
 }
