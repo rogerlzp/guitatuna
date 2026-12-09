@@ -22,7 +22,6 @@ public class ScoreTheoryEngine {
         "1", "#1", "2", "b3", "3", "4", "#4", "5", "b6", "6", "b7", "7"
     };
     private static final Map<String, String> FLAT_ALIAS = new HashMap<>();
-    private static final Map<String, String> SIMPLIFY_MAP = new HashMap<>();
     private static final Pattern CHORD_SPLIT_PATTERN = Pattern.compile("^([A-G][#b]?)(.*)$");
     private static final Pattern INLINE_TOKEN_PATTERN = Pattern.compile("(\\[[^\\]]+\\])");
 
@@ -33,12 +32,6 @@ public class ScoreTheoryEngine {
         FLAT_ALIAS.put("Ab", "G#");
         FLAT_ALIAS.put("Bb", "A#");
 
-        SIMPLIFY_MAP.put("F", "Fmaj7");
-        SIMPLIFY_MAP.put("Bm", "Bm7");
-        SIMPLIFY_MAP.put("B", "B7");
-        SIMPLIFY_MAP.put("F#m", "F#m7");
-        SIMPLIFY_MAP.put("C#m", "Amaj7");
-        SIMPLIFY_MAP.put("Gm", "Em7");
     }
 
     public static class TokenPair {
@@ -83,6 +76,7 @@ public class ScoreTheoryEngine {
         String sym, int semitones, boolean simplify, boolean toDegree, String baseKey
     ) {
         if (sym == null || sym.trim().isEmpty()) return "";
+        if (!STRICT_CHORD_TOKEN.matcher(sym.trim()).matches()) return sym;
         Matcher m = CHORD_SPLIT_PATTERN.matcher(sym.trim());
         if (!m.matches()) return sym;
 
@@ -94,9 +88,8 @@ public class ScoreTheoryEngine {
         idx = (idx + semitones + 120) % 12;
         String transposed = NOTES.get(idx) + suffix;
 
-        if (simplify && SIMPLIFY_MAP.containsKey(transposed)) {
-            transposed = SIMPLIFY_MAP.get(transposed);
-        }
+        // Chord-symbol simplification must never substitute a different harmony.
+        // Easier voicings belong in a separate fingering/voicing model.
 
         if (toDegree) {
             Matcher m2 = CHORD_SPLIT_PATTERN.matcher(transposed);
@@ -154,7 +147,13 @@ public class ScoreTheoryEngine {
                     pairs.add(new TokenPair(disp, look, "  "));
                 }
                 String bracketed = matcher.group(1);
-                pendingChord = bracketed.substring(1, bracketed.length() - 1);
+                String chordToken = bracketed.substring(1, bracketed.length() - 1);
+                if (STRICT_CHORD_TOKEN.matcher(chordToken).matches()) {
+                    pendingChord = chordToken;
+                } else {
+                    pendingChord = "";
+                    pairs.add(new TokenPair("", "", bracketed));
+                }
                 lastEnd = matcher.end();
             }
 
