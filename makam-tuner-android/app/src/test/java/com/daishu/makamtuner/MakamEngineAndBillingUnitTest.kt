@@ -17,6 +17,8 @@ import com.daishu.makamtuner.core.MakamTheoryCatalog
 import com.daishu.makamtuner.core.MakamIntonationMode
 import com.daishu.makamtuner.core.MakamIntonationProfile
 import com.daishu.makamtuner.core.MakamPerformanceCalibration
+import com.daishu.makamtuner.core.MakamPitchValidation
+import com.daishu.makamtuner.core.MakamPitchValidationSample
 import com.daishu.makamtuner.core.MicrotonalPitchEngine
 import com.daishu.makamtuner.core.MicrotonalSystem
 import com.daishu.makamtuner.core.MicrotonalTarget
@@ -517,6 +519,91 @@ class MakamEngineAndBillingUnitTest {
                 instrument = "Oud",
                 tradition = "Arabic",
                 recordingConsentGranted = false
+            )
+        }.isFailure)
+    }
+
+
+    @Test
+    fun testMakamPitchValidationReportsBiasMaeMedianP95AndRejections() {
+        val target = 220.0
+        fun sample(id: String, cents: Double, clarity: Double = 0.95) =
+            MakamPitchValidationSample(
+                sampleId = id,
+                scaleId = "rast",
+                degreeIndex = 3,
+                instrumentId = "baglama_short",
+                traditionId = "central_anatolian",
+                referenceMode = MakamIntonationMode.THEORY_GRID,
+                targetHz = target,
+                detectedHz = target * 2.0.pow(cents / 1200.0),
+                clarity = clarity
+            )
+
+        val report = MakamPitchValidation.evaluate(
+            listOf(
+                sample("a", 1.0),
+                sample("b", -2.0),
+                sample("c", 3.0),
+                sample("d", -4.0),
+                sample("e", 20.0),
+                sample("low-confidence", 0.0, 0.2)
+            ),
+            minClarity = 0.5,
+            toleranceCents = 5.0
+        )
+
+        assertEquals(5, report.sampleCount)
+        assertEquals(1, report.rejectedSampleCount)
+        assertEquals(3.6, report.meanBiasCents, 0.05)
+        assertEquals(6.0, report.meanAbsoluteErrorCents, 0.05)
+        assertEquals(3.0, report.medianAbsoluteErrorCents, 0.05)
+        assertEquals(20.0, report.p95AbsoluteErrorCents, 0.05)
+        assertEquals(80.0, report.withinTolerancePercent, 0.05)
+        assertEquals(MakamIntonationMode.THEORY_GRID, report.referenceMode)
+    }
+
+    @Test
+    fun testMakamPitchValidationRejectsMixedReferenceCohorts() {
+        val base = MakamPitchValidationSample(
+            sampleId = "sample-1",
+            scaleId = "rast",
+            degreeIndex = 1,
+            instrumentId = "oud_turkish",
+            traditionId = "istanbul_turkish",
+            referenceMode = MakamIntonationMode.THEORY_GRID,
+            targetHz = 220.0,
+            detectedHz = 220.0,
+            clarity = 0.9
+        )
+        val mixedInstrument = base.copy(sampleId = "sample-2", instrumentId = "baglama_short")
+        assertTrue(runCatching {
+            MakamPitchValidation.evaluate(listOf(base, mixedInstrument))
+        }.isFailure)
+
+        val mixedMode = base.copy(
+            sampleId = "sample-3",
+            referenceMode = MakamIntonationMode.PERFORMER_CALIBRATED
+        )
+        assertTrue(runCatching {
+            MakamPitchValidation.evaluate(listOf(base, mixedMode))
+        }.isFailure)
+    }
+
+    @Test
+    fun testMakamCompleteCalibrationRejectsMissingScaleDegrees() {
+        val calibration = MakamPerformanceCalibration(
+            sourceId = "complete-check",
+            sourceLabel = "Consented test recording",
+            instrument = "Bağlama",
+            tradition = "Central Anatolian",
+            recordingConsentGranted = true
+        )
+        repeat(5) { calibration.record("rast", 1, 2.0) }
+        assertTrue(runCatching {
+            calibration.buildCompleteProfile(
+                expectedDegreesByScale = mapOf("rast" to setOf(1, 2)),
+                minSamplesPerDegree = 5
             )
         }.isFailure)
     }
