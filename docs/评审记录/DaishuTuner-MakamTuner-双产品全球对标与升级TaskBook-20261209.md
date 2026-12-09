@@ -610,3 +610,34 @@ Actions run \`48296923794\`：
 
 真实乐器验证建议每个 cohort 独立报告：instrument × tradition/region × tuning preset × scale × reference mode。训练/校准集与 hold-out 测试集按 recording session 或 performer 分割，不能把同一段录音切片随机分到训练和测试两边。
 
+
+
+### 11.8 本轮代码提交与自动化证据
+
+本轮代码均已进入 `main`，当前基线：`e4dbcf100160e5bb833f51bc14af9362153a09b8`。
+
+| Commit | 交付 |
+|---|---|
+| `f0f0c94` | 保存接口删除固定指法与默认和弦回退；无谱草稿不再生成 stems |
+| `d139389` | 曲库 stems 派生不再把无和弦小节默认成 C |
+| `8fa1b96` / `5a5b881` | 编曲器无来源和弦小节跳过伴奏/贝斯/鼓组及 C 默认边界 |
+| `c2dfa1f` / `64c9315` | MusicXML 复杂节奏失败关闭、timewise 拒绝、MXL 解压限制、源 SHA-256 |
+| `a2f7eeb` | Daishu 导谱与伴奏回归测试 |
+| `dba8e33` / `e1b9c84` | Makam 专业音准评估指标；增加按 scale degree 分组与 session 覆盖统计 |
+| `2ff1cca` | 完整音级 manifest 门禁 |
+| `db2843a` / `0620478` / `363414a` / `e4dbcf1` | Makam 评估、校准、参考模式隔离和完整 profile 测试 |
+| `eac2f94` | 导谱 review_required 状态传递到 provenance |
+| `55610f3` | Makam Scales UI 支持注入显式 IntonationProfile，并显示参考来源 |
+| `8d5fd71` | 增加 API 不得伪造六线谱/和弦的静态回归断言 |
+
+自动化证据：
+- GitHub Actions run [48300389282](https://github.com/rogerlzp/guitatuna/actions/runs/48300389282) 的 Python Gate：**26 passed**（包含本轮导谱、MXL 防膨胀、timewise 拒绝、无和弦不造伴奏和 API 静态断言）。
+- GitHub Actions run [48300061873](https://github.com/rogerlzp/guitatuna/actions/runs/48300061873) 的 C++ Gate：仍因既有 `GuitarEngineOfflineSuite` Segmentation Fault 失败；与本轮 Python 导谱修改无关，必须单独修复。
+- 同一 run 的 Android job 已完成 SDK/NDK 初始化，Gradle Daishu build/test 仍在运行；Makam build/test 尚未开始。不能据此宣称 Kotlin tests 通过。
+- 最新提交 `e4dbcf1` 后的 Android build/test 仍待 GitHub Actions 完成确认。
+
+### 11.9 发布状态裁决
+
+- Daishu：**导谱可信性专项第一批 P0 已实施；Python Gate 通过；Android/Kotlin 端对所有播放入口的阻断仍需专项核验。**
+- Makam：**专业音准评估与数据模型已实施；合成/单元测试待 Android Gate 结果；真实乐器、真实演奏者与专家签核仍未完成。**
+- 双产品整体：**不得宣称本轮已达到头部专业级或全量商业发布标准。**
