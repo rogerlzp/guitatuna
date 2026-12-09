@@ -1,6 +1,8 @@
 package com.guitatuna.app.learner
 
 import com.guitatuna.app.core.ScoreTheoryEngine
+import com.guitatuna.app.core.AdaptiveArrangementEngine
+import com.guitatuna.app.core.SongPlayLevel
 import com.guitatuna.app.data.SongItem
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -363,7 +365,15 @@ object LearnerEngine {
             val semitones = -capoShift
             for (simplify in listOf(false, true)) {
                 val transformed = baseChords.map { raw ->
-                    ScoreTheoryEngine.transformChord(raw, semitones, simplify, false, song.arrangedKey)
+                    val transposed = ScoreTheoryEngine.transformChord(raw, semitones, false, false, song.arrangedKey)
+                    if (simplify) {
+                        AdaptiveArrangementEngine.simplifyChordForLevel(
+                            transposed,
+                            SongPlayLevel.L2_SIMPLE_OPEN_CHORD
+                        )
+                    } else {
+                        transposed
+                    }
                 }.distinct()
                 val unknownCount = transformed.count { it !in knownChords }
                 val barreCount = transformed.count { it in BARRE_CHORDS }
