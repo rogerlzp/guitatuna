@@ -64,7 +64,8 @@ import kotlin.math.pow
 fun MakamScalesScreen(
     audioIo: MakamAudioIo,
     entitlement: MakamEntitlementSnapshot,
-    onOpenPaywall: (String) -> Unit
+    onOpenPaywall: (String) -> Unit,
+    intonationProfile: MakamIntonationProfile = MakamIntonationProfile.THEORY_GRID
 ) {
     val context = LocalContext.current
     val lang = remember { Locale.getDefault().language.lowercase(Locale.US) }
@@ -73,8 +74,7 @@ fun MakamScalesScreen(
 
     var selectedScaleId by remember { mutableStateOf("rast") }
     var system by remember { mutableStateOf(MicrotonalSystem.TURKISH_53_TET) }
-    // Until a sourced performer dataset is installed, keep the displayed reference explicitly theoretical.
-    val intonationProfile = remember { MakamIntonationProfile.THEORY_GRID }
+    // Reference profile is injected explicitly; default remains the labelled theory grid.
     var kararMidi by remember { mutableIntStateOf(57) } // A3
     var droneActive by remember { mutableStateOf(false) }
     var micActive by remember { mutableStateOf(false) }
@@ -388,6 +388,11 @@ fun MakamScalesScreen(
                 color = Color(0xFF94A3B8),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Reference: ${intonationProfile.statusLabel} · ${intonationProfile.sourceLabel}",
+                color = Color(0xFF64748B),
+                fontSize = 10.sp
             )
             scale.degrees.forEach { deg ->
                 val profileOffsetCents = intonationProfile.offsetCents(scale.id, deg.index)
