@@ -97,3 +97,8 @@ def test_studio_app_syntax_and_ota_route_registration():
     assert "/api/catalog/pack/meta" in route_paths
     assert "/api/catalog/pack/{pack_id}" in route_paths
     assert "/api/private/songs" in route_paths
+    # The save API must not invent a default tab or C-G-Am-F harmony.
+    assert "自动生成基础分解小节兜底" not in app_src
+    assert 'payload.chords or ["C", "G", "Am", "Fmaj7"]' not in app_src
+    assert "公开发布需要经过人工核验的可演奏六线谱" in app_src
+    assert '"arrangement_source": "source_tab" if has_playable_source_tab else "none"' in app_src
