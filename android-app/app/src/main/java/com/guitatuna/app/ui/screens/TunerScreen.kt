@@ -315,7 +315,7 @@ fun TunerScreen(
         audioEngine.pluckString(
             stringNum = st.stringNum,
             midi = shiftedMidi,
-            durationSec = 1.65,
+            durationSec = 2.05,
             gain = 0.46,
             warmth = warmth,
             isBass = selectedInstrument.isBass

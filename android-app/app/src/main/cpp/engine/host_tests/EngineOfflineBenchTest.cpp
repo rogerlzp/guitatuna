@@ -420,7 +420,7 @@ void testRealBundledGbankAssetIfPresent(const std::string& gbankPath) {
     const long sz = std::ftell(f);
     std::fseek(f, 0, SEEK_SET);
     const bool isHdPack = (gbankPath.find("_hd_") != std::string::npos || gbankPath.find("hd_v") != std::string::npos);
-    CHECK(sz > 32 && sz < (isHdPack ? 28000000L : 2900000L));
+    CHECK(sz > 32 && sz < (isHdPack ? 28000000L : 6900000L));
     std::vector<uint8_t> bytes(static_cast<size_t>(sz));
     const size_t readN = std::fread(bytes.data(), 1, bytes.size(), f);
     std::fclose(f);
@@ -822,6 +822,117 @@ void testWave41ArticulationsAndDynamics(const std::string& gbankPath) {
     std::printf("[PASS] Wave 4.1 short PALM_MUTE + FRET_NOISE + sustained solo (peak=%.4f, allocs=0)\n", peak);
 }
 
+void testAcousticRealismSpectralAndSustain(const std::string& gbankPath) {
+    if (gbankPath.empty()) {
+        std::printf("[SKIP] testAcousticRealismSpectralAndSustain (no --gbank provided)\n");
+        return;
+    }
+    FILE* f = std::fopen(gbankPath.c_str(), "rb");
+    if (!f) {
+        std::fprintf(stderr, "Missing gbank at: %s\n", gbankPath.c_str());
+        CHECK(false);
+        return;
+    }
+    std::fseek(f, 0, SEEK_END);
+    const long sz = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    CHECK(sz > 32);
+    std::vector<uint8_t> bytes(static_cast<size_t>(sz));
+    const size_t readN = std::fread(bytes.data(), 1, bytes.size(), f);
+    std::fclose(f);
+    CHECK(readN == bytes.size());
+
+    auto runE2Case = [&](bool spkMode, float& outPeak, double& outLowRatio, double& outSustainRms, float& outSustainMaxStep) {
+        AudioEngineCore eng;
+        eng.prepare(48000);
+        CHECK(eng.loadGbankV1(bytes.data(), bytes.size()));
+        eng.setSpeakerOptimization(spkMode);
+        eng.setGuitarTimbreMode(static_cast<uint8_t>(TIMBRE_STEEL));
+
+        EngineCommand cmd = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
+        cmd.f0 = 82.41f; // Steel E2
+        cmd.f1 = 2.0f;   // 2.0s
+        cmd.f2 = 0.44f;  // gain
+        cmd.i0 = static_cast<int32_t>(0.20f * 65536.0f); // toneWarmth = 0.20f
+        cmd.channel = 6;
+        CHECK(eng.enqueueCommand(cmd));
+
+        constexpr int32_t kFrames = 48000 * 2;
+        std::vector<float> buf(kFrames * 2, 0.0f);
+        resetRealtimeAllocCount();
+        for (int32_t off = 0; off < kFrames; off += 256) {
+            eng.renderInterleavedStereo(buf.data() + off * 2, std::min(256, kFrames - off));
+        }
+        CHECK(getRealtimeAllocCount() == 0);
+
+        outPeak = 0.0f;
+        for (float s : buf) {
+            CHECK(std::isfinite(s));
+            outPeak = std::max(outPeak, std::abs(s));
+        }
+        CHECK(outPeak > 0.04f && outPeak <= 0.8913f);
+
+        // Compute low-body fundamental/cavity energy (70..165 Hz) via exact DFT bins over first 0.5s (N=24000, df=2 Hz)
+        constexpr int32_t kSpecFrames = 24000;
+        double totalEnergy = 0.0;
+        std::vector<double> monoSpec(kSpecFrames);
+        for (int32_t i = 0; i < kSpecFrames; ++i) {
+            const double m = 0.5 * (static_cast<double>(buf[i * 2]) + static_cast<double>(buf[i * 2 + 1]));
+            monoSpec[i] = m;
+            totalEnergy += m * m;
+        }
+        CHECK(totalEnergy > 1e-6);
+
+        double lowBodyEnergy = 0.0;
+        for (int32_t bin = 35; bin <= 82; ++bin) { // 70 Hz .. 164 Hz (within 70-165 Hz)
+            const double w = 2.0 * kPi * static_cast<double>(bin) / static_cast<double>(kSpecFrames);
+            const double coeff = 2.0 * std::cos(w);
+            double s1 = 0.0;
+            double s2 = 0.0;
+            for (int32_t n = 0; n < kSpecFrames; ++n) {
+                const double s0 = monoSpec[n] + coeff * s1 - s2;
+                s2 = s1;
+                s1 = s0;
+            }
+            const double re = s1 - s2 * std::cos(w);
+            const double im = s2 * std::sin(w);
+            lowBodyEnergy += (2.0 / static_cast<double>(kSpecFrames)) * (re * re + im * im);
+        }
+        outLowRatio = lowBodyEnergy / totalEnergy;
+
+        // Sustain at t = 1.4s..1.7s
+        constexpr int32_t kSusStart = static_cast<int32_t>(48000 * 1.4);
+        constexpr int32_t kSusEnd = static_cast<int32_t>(48000 * 1.7);
+        double susSq = 0.0;
+        outSustainMaxStep = 0.0f;
+        float prevM = 0.5f * (buf[(kSusStart - 1) * 2] + buf[(kSusStart - 1) * 2 + 1]);
+        for (int32_t i = kSusStart; i < kSusEnd; ++i) {
+            const float m = 0.5f * (buf[i * 2] + buf[i * 2 + 1]);
+            susSq += static_cast<double>(m) * static_cast<double>(m);
+            outSustainMaxStep = std::max(outSustainMaxStep, std::abs(m - prevM));
+            prevM = m;
+        }
+        outSustainRms = std::sqrt(susSq / static_cast<double>(kSusEnd - kSusStart));
+    };
+
+    float peakSpk = 0.0f, peakHp = 0.0f;
+    double lowRatioSpk = 0.0, lowRatioHp = 0.0;
+    double susRmsSpk = 0.0, susRmsHp = 0.0;
+    float susStepSpk = 0.0f, susStepHp = 0.0f;
+
+    runE2Case(true, peakSpk, lowRatioSpk, susRmsSpk, susStepSpk);
+    runE2Case(false, peakHp, lowRatioHp, susRmsHp, susStepHp);
+
+    CHECK(lowRatioSpk >= 0.08);
+    CHECK(susRmsSpk > 0.004 && susRmsHp > 0.004);
+    CHECK(susStepSpk < 0.08f && susStepHp < 0.08f);
+
+    std::printf("[PASS] Acoustic realism Steel E2: Spk(peak=%.4f, 70-165Hz=%.1f%%, susRms=%.5f, maxStep=%.5f) "
+                "HP(peak=%.4f, 70-165Hz=%.1f%%, susRms=%.5f, maxStep=%.5f)\n",
+                peakSpk, lowRatioSpk * 100.0, susRmsSpk, susStepSpk,
+                peakHp, lowRatioHp * 100.0, susRmsHp, susStepHp);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -844,6 +955,7 @@ int main(int argc, char** argv) {
     testSpeakerRefRingConcurrencyProtocol();
     testSampleBankExhaustiveZoneRouting(gbankPath);
     testWave41ArticulationsAndDynamics(gbankPath);
+    testAcousticRealismSpectralAndSustain(gbankPath);
     std::printf("ALL GUITAR ENGINE HOST BENCH TESTS PASSED\n");
     return 0;
 }

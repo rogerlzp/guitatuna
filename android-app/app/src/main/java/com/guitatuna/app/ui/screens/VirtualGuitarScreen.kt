@@ -442,7 +442,7 @@ fun VirtualGuitarScreen(
             InstrumentPreset.ELECTRIC_CLEAN -> (gain * 1.05).coerceIn(0.10, 0.85)
             else -> gain
         }
-        val durationSec = if (instrument == InstrumentPreset.ELECTRIC_CLEAN || instrument == InstrumentPreset.ELECTRIC_DRIVE) 2.05 else 1.70
+        val durationSec = if (instrument == InstrumentPreset.ELECTRIC_CLEAN || instrument == InstrumentPreset.ELECTRIC_DRIVE) 2.05 else 2.10
         audioEngine.pluckString(
             stringNum = st.stringNum,
             midi = midi,
@@ -559,7 +559,7 @@ fun VirtualGuitarScreen(
         }
     }
 
-    fun triggerFullChordStrum(upstroke: Boolean, gain: Double = 0.36, isFromPlayAlongDemo: Boolean = false) {
+    fun triggerFullChordStrum(upstroke: Boolean, gain: Double = 0.40, isFromPlayAlongDemo: Boolean = false) {
         val midisToStrum = mutableListOf<Int>()
         val indices = if (upstroke) stringsLowToHigh.indices.reversed() else stringsLowToHigh.indices
         val now = System.currentTimeMillis()

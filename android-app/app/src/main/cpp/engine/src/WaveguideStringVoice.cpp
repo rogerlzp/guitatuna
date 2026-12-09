@@ -303,8 +303,8 @@ void WaveguideStringVoice::noteOn(
         buildTransient(beta, effFreq, isBass, rr);
     }
 
-    // Optional real sample hybrid setup (only when sampleZone provided & not exactPitch tuning reference)
-    zone_ = (!exactPitch) ? sampleZone : nullptr;
+    // Real sample hybrid setup (exactPitch keeps rr=0, centsShift=0, kVelHuman=1.0, allowOrganicVibrato_=false)
+    zone_ = sampleZone;
     zonePos_ = 0.0;
     hybridSampleAttack_ = false;
     hasLegatoJumped_ = false;
@@ -324,8 +324,11 @@ void WaveguideStringVoice::noteOn(
     pickEdgeEnv_ = 0.0f;
     pickEdgePrev_ = 0.0f;
 
-    const float brightFactor = std::clamp(gain * 2.4f, 0.20f, 1.0f);
-    sampleLpAlpha_ = std::clamp(0.10f + (1.0f - brightFactor) * 0.40f + static_cast<float>(toneWarmth_) * 0.22f, 0.06f, 0.65f);
+    const float brightFactor = std::clamp(gain * 2.5f, 0.35f, 1.0f);
+    sampleLpAlpha_ = std::clamp(
+        (1.0f - brightFactor) * 0.14f + std::max(0.0f, static_cast<float>(toneWarmth_) - 0.22f) * 0.18f,
+        0.0f, 0.26f
+    );
 
     if (articulation == ArticulationId::FRET_NOISE) {
         isFretNoise_ = true;
@@ -365,6 +368,9 @@ void WaveguideStringVoice::noteOn(
         zoneBaseRatio_ = (static_cast<double>(zone_->sampleRate) / static_cast<double>(sampleRate_)) *
                          std::pow(2.0, (approxMidi - (static_cast<double>(zone_->midiNote) + fineSemi)) / 12.0);
         hybridSampleAttack_ = true;
+        if (articulation != ArticulationId::HARMONIC && articulation != ArticulationId::HAMMER_PULL) {
+            attackSamples_ = 8;
+        }
     }
 
     active_ = true;

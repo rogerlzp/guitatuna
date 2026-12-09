@@ -231,7 +231,7 @@ def test_structured_song_68_and_bundled_gbank_and_catalog():
     blob = gbank_path.read_bytes()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert len(blob) == manifest["size_bytes"]
-    assert len(blob) < 2_950_000
+    assert len(blob) < 6_900_000
     unpacked = sample_pack_builder.unpack_gbank_v1(blob)
     assert unpacked["codec"] == sample_pack_builder.GBANK_CODEC_IMA_ADPCM
     assert unpacked["entry_count"] == manifest["entry_count"] == 123

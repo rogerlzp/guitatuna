@@ -30,8 +30,8 @@ inline int32_t inferGuitarStringChannel(int32_t midi) noexcept {
 }
 
 inline uint8_t velocityFromGain(float gain) noexcept {
-    const int32_t v = static_cast<int32_t>(std::llround(std::clamp(gain / 0.45f, 0.25f, 1.0f) * 127.0f));
-    return static_cast<uint8_t>(std::clamp(v, 30, 127));
+    const int32_t v = static_cast<int32_t>(std::llround(std::clamp(gain / 0.38f, 0.30f, 1.0f) * 127.0f));
+    return static_cast<uint8_t>(std::clamp(v, 38, 127));
 }
 
 } // namespace
@@ -372,17 +372,16 @@ void AudioEngineCore::triggerNote(
         return;
     }
 
-    const uint32_t rrSeed = rrSeedCounter_++;
+    const uint32_t rrSeed = exactPitch ? 0u : rrSeedCounter_++;
     if (isBass) {
         rhythmHoldSamples_ = sampleRate_ * 2;
     }
     const double approxMidi = 69.0 + 12.0 * std::log2(std::max(25.0, freqHz) / 440.0);
-    const SampleZoneData* zone = nullptr;
-    if (!exactPitch) {
-        const uint8_t instr = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
-        zone = sampleBank_.findZone(approxMidi, instr, velocity, static_cast<uint8_t>(rrSeed),
-                                    static_cast<uint8_t>(articulation), 4.5);
-    }
+    const uint8_t instr = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
+    const SampleZoneData* zone = sampleBank_.findZone(
+        approxMidi, instr, velocity, static_cast<uint8_t>(rrSeed),
+        static_cast<uint8_t>(articulation), 4.5
+    );
 
     voice->setTriggerOrder(voiceTriggerSeq_++);
     voice->noteOn(
@@ -445,11 +444,11 @@ void AudioEngineCore::triggerStrum(
             const float curve = (idx == 0) ? 1.04f : ((idx == playCount - 1) ? 0.84f : 0.92f);
             noteGain *= curve;
         }
-        const float warmth = upstroke ? 0.20f : std::clamp(0.26f - idx * 0.012f, 0.19f, 0.28f);
+        const float warmth = upstroke ? 0.15f : std::clamp(0.21f - idx * 0.010f, 0.14f, 0.22f);
         const float pan = std::clamp(-0.48f + (6 - strCh) * 0.175f, -0.50f, 0.42f);
         const int32_t offset = startOffsetInBlock + static_cast<int32_t>(delayAccSec * sampleRate_);
 
-        triggerNote(hz, 1.55, noteGain, warmth, pan, strCh, StemId::GUITAR,
+        triggerNote(hz, 1.95, noteGain, warmth, pan, strCh, StemId::GUITAR,
                     upstroke ? ArticulationId::UPSTROKE : ArticulationId::NONE,
                     false, false, baseVel, preferNylon, offset);
         delayAccSec += upstroke ? 0.010 : std::max(0.010, 0.018 - idx * 0.0014);
@@ -808,8 +807,8 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
     }
     if (hasExactPitchSignal) {
         for (int32_t i = 0; i < numFrames; ++i) {
-            masterBusL_[i] += exactBusL_[i] * 0.68f;
-            masterBusR_[i] += exactBusR_[i] * 0.68f;
+            masterBusL_[i] += exactBusL_[i] * 0.88f;
+            masterBusR_[i] += exactBusR_[i] * 0.88f;
         }
     }
 

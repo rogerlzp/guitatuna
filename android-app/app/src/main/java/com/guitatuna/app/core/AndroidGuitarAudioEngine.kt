@@ -13,6 +13,8 @@ import android.os.Handler
 import android.os.Looper
 import com.guitatuna.app.data.SongItem
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.ExecutorService
@@ -331,44 +333,11 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
                 val rootSamples = appCtx.assets.list("samples") ?: emptyArray()
                 if (rootSamples.contains("guitar_v1.gbank")) {
                     val gbankBytes = appCtx.assets.open("samples/guitar_v1.gbank").use { it.readBytes() }
-                    if (gbankBytes.size >= 32) {
-                        val bb = java.nio.ByteBuffer.wrap(gbankBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                        val magic = bb.getInt()
-                        val version = bb.getShort().toInt() and 0xFFFF
-                        val codec = bb.getShort().toInt() and 0xFFFF
-                        val entryCount = bb.getInt()
-                        val headerSr = bb.getInt()
-                        val payloadOff = bb.getInt()
-                        if (magic == 0x4B4E4247 && version == 1 && codec == 0 && entryCount > 0) {
-                            for (i in 0 until entryCount) {
-                                val entryBase = 32 + i * 24
-                                if (entryBase + 24 > gbankBytes.size) break
-                                bb.position(entryBase)
-                                val instrId = bb.get().toInt() and 0xFF
-                                val midi = bb.get().toInt() and 0xFF
-                                bb.get() // velMin
-                                bb.get() // velMax
-                                val rr = bb.get().toInt() and 0xFF
-                                bb.get() // articulation
-                                val srOv = bb.getShort().toInt() and 0xFFFF
-                                val dOff = bb.getInt()
-                                val dBytes = bb.getInt()
-                                val fCnt = bb.getInt()
-                                if (instrId == 0 && rr == 0 && payloadOff + dOff + dBytes <= gbankBytes.size && fCnt >= 16) {
-                                    val floats = FloatArray(fCnt) { f ->
-                                        val p = payloadOff + dOff + f * 2
-                                        val lo = gbankBytes[p].toInt() and 0xFF
-                                        val hi = gbankBytes[p + 1].toInt() shl 8
-                                        (hi or lo).toShort() / 32768.0f
-                                    }
-                                    AcousticGuitarSynthesizer.SampleZoneBank.registerSampleZone(
-                                        midi, floats, if (srOv > 0) srOv else headerSr
-                                    )
-                                }
-                            }
-                            if (AcousticGuitarSynthesizer.SampleZoneBank.zoneCount() > 0) return@enqueueAsync
-                        }
+                    val zones = parseGbankPreferredZones(gbankBytes)
+                    for ((midi, floats, sr) in zones) {
+                        AcousticGuitarSynthesizer.SampleZoneBank.registerSampleZone(midi, floats, sr)
                     }
+                    if (AcousticGuitarSynthesizer.SampleZoneBank.zoneCount() > 0) return@enqueueAsync
                 }
                 val files = appCtx.assets.list("samples/acoustic") ?: return@enqueueAsync
                 for (name in files) {
@@ -384,6 +353,170 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
     }
 
     companion object {
+        private const val GBANK_MAGIC = 0x4B4E4247
+        private const val GBANK_VERSION = 1
+        private const val GBANK_CODEC_PCM16_LE = 0
+        private const val GBANK_CODEC_IMA_ADPCM = 2
+        private const val INSTR_NYLON_GUITAR = 0
+        private const val INSTR_STEEL_GUITAR = 3
+
+        private val kImaIndexTable = intArrayOf(
+            -1, -1, -1, -1, 2, 4, 6, 8,
+            -1, -1, -1, -1, 2, 4, 6, 8
+        )
+
+        private val kImaStepTable = intArrayOf(
+            7, 8, 9, 10, 11, 12, 13, 14, 16, 17,
+            19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
+            50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
+            130, 143, 157, 173, 190, 209, 230, 253, 279, 307,
+            337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
+            876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066,
+            2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
+            5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
+            15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767
+        )
+
+        private data class GbankZoneCandidate(
+            val midi: Int,
+            val velMax: Int,
+            val sampleRate: Int,
+            val dataStart: Int,
+            val dataBytes: Int,
+            val frameCount: Int
+        )
+
+        /**
+         * 解码 GBNK IMA-ADPCM (`codec == 2`) 单声道块，算法与原生 C++ `SampleBank.cpp` 严格一致。
+         */
+        internal fun decodeImaAdpcmBlock(
+            bytes: ByteArray,
+            offset: Int,
+            dataBytes: Int,
+            frameCount: Int
+        ): FloatArray? {
+            if (frameCount < 1 || dataBytes < 4 || offset < 0) return null
+            if (offset.toLong() + dataBytes.toLong() > bytes.size.toLong()) return null
+            val remFrames = frameCount - 1
+            val neededBytes = 4L + (remFrames.toLong() + 1L) / 2L
+            if (dataBytes.toLong() < neededBytes) return null
+
+            var predictor = ((bytes[offset].toInt() and 0xFF) or
+                ((bytes[offset + 1].toInt() and 0xFF) shl 8)).toShort().toInt()
+            var stepIdx = (bytes[offset + 2].toInt() and 0xFF).coerceIn(0, 88)
+
+            val out = FloatArray(frameCount)
+            out[0] = predictor / 32768f
+
+            var outIdx = 1
+            val nibStart = offset + 4
+            val pairBytes = dataBytes - 4
+            var b = 0
+            while (b < pairBytes && outIdx < frameCount) {
+                val packed = bytes[nibStart + b].toInt() and 0xFF
+                for (shift in 0..4 step 4) {
+                    if (outIdx >= frameCount) break
+                    val nibble = (packed ushr shift) and 0x0F
+                    val step = kImaStepTable[stepIdx]
+                    var diff = step shr 3
+                    if ((nibble and 1) != 0) diff += (step shr 2)
+                    if ((nibble and 2) != 0) diff += (step shr 1)
+                    if ((nibble and 4) != 0) diff += step
+                    predictor = if ((nibble and 8) != 0) predictor - diff else predictor + diff
+                    predictor = predictor.coerceIn(-32768, 32767)
+                    stepIdx = (stepIdx + kImaIndexTable[nibble]).coerceIn(0, 88)
+                    out[outIdx++] = predictor.toFloat() / 32768f
+                }
+                b++
+            }
+            return if (outIdx == frameCount) out else null
+        }
+
+        /**
+         * 解析 GBNK v1 (`codec == 0` PCM16_LE 与 `codec == 2` IMA-ADPCM) 并提取最佳音区：
+         * 优先 Steel (`instrId == 3`, `rr == 0`, 每 MIDI 最高 `velMax`)，无 Steel 时回退 Nylon (`instrId == 0`)。
+         */
+        internal fun parseGbankPreferredZones(gbankBytes: ByteArray): List<Triple<Int, FloatArray, Int>> {
+            if (gbankBytes.size < 32) return emptyList()
+            val bb = ByteBuffer.wrap(gbankBytes).order(ByteOrder.LITTLE_ENDIAN)
+            val magic = bb.getInt()
+            val version = bb.getShort().toInt() and 0xFFFF
+            val codec = bb.getShort().toInt() and 0xFFFF
+            val entryCount = bb.getInt()
+            val headerSr = bb.getInt()
+            val payloadOff = bb.getInt()
+            if (magic != GBANK_MAGIC || version != GBANK_VERSION) return emptyList()
+            if (codec != GBANK_CODEC_PCM16_LE && codec != GBANK_CODEC_IMA_ADPCM) return emptyList()
+            if (entryCount <= 0 || headerSr <= 0 || payloadOff < 32 || payloadOff > gbankBytes.size) {
+                return emptyList()
+            }
+
+            val steelBest = LinkedHashMap<Int, GbankZoneCandidate>()
+            val nylonBest = LinkedHashMap<Int, GbankZoneCandidate>()
+
+            for (i in 0 until entryCount) {
+                val entryBase = 32L + i.toLong() * 24L
+                if (entryBase + 24L > gbankBytes.size.toLong()) break
+                bb.position(entryBase.toInt())
+                val instrId = bb.get().toInt() and 0xFF
+                val midi = bb.get().toInt() and 0xFF
+                bb.get() // velMin
+                val velMax = bb.get().toInt() and 0xFF
+                val rr = bb.get().toInt() and 0xFF
+                bb.get() // articulation
+                val srOv = bb.getShort().toInt() and 0xFFFF
+                val dOff = bb.getInt()
+                val dBytes = bb.getInt()
+                val fCnt = bb.getInt()
+
+                if (rr != 0 || (instrId != INSTR_STEEL_GUITAR && instrId != INSTR_NYLON_GUITAR)) continue
+                if (dOff < 0 || dBytes <= 0 || fCnt < 16) continue
+                val dataStartLong = payloadOff.toLong() + dOff.toLong()
+                if (dataStartLong + dBytes.toLong() > gbankBytes.size.toLong()) continue
+
+                val sr = if (srOv > 0) srOv else headerSr
+                val targetMap = if (instrId == INSTR_STEEL_GUITAR) steelBest else nylonBest
+                val prev = targetMap[midi]
+                if (prev == null || velMax > prev.velMax) {
+                    targetMap[midi] = GbankZoneCandidate(
+                        midi = midi,
+                        velMax = velMax,
+                        sampleRate = sr,
+                        dataStart = dataStartLong.toInt(),
+                        dataBytes = dBytes,
+                        frameCount = fCnt
+                    )
+                }
+            }
+
+            fun decodeZones(candidates: Collection<GbankZoneCandidate>): List<Triple<Int, FloatArray, Int>> {
+                val out = ArrayList<Triple<Int, FloatArray, Int>>(candidates.size)
+                for (c in candidates) {
+                    val floats = when (codec) {
+                        GBANK_CODEC_PCM16_LE -> {
+                            if (c.dataBytes.toLong() < c.frameCount.toLong() * 2L) null
+                            else FloatArray(c.frameCount) { f ->
+                                val p = c.dataStart + f * 2
+                                val lo = gbankBytes[p].toInt() and 0xFF
+                                val hi = gbankBytes[p + 1].toInt() shl 8
+                                (hi or lo).toShort() / 32768.0f
+                            }
+                        }
+                        GBANK_CODEC_IMA_ADPCM -> {
+                            decodeImaAdpcmBlock(gbankBytes, c.dataStart, c.dataBytes, c.frameCount)
+                        }
+                        else -> null
+                    } ?: continue
+                    out.add(Triple(c.midi, floats, c.sampleRate))
+                }
+                return out
+            }
+
+            val steelDecoded = decodeZones(steelBest.values)
+            if (steelDecoded.isNotEmpty()) return steelDecoded
+            return decodeZones(nylonBest.values)
+        }
+
         /**
          * C1 连续平滑母带级软膝限制器 (Smooth Mastering Limiter)：
          * |x| <= 0.72 时 100% 线性无失真；超出部分按连续可导 tanh 柔和收敛至 0.985，绝不折叠破音！

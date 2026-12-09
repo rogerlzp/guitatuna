@@ -310,17 +310,17 @@ void MixingBus::prepare(int32_t sampleRate) {
     sampleRate_ = sampleRate > 0 ? sampleRate : kDefaultSampleRate;
     const double sr = static_cast<double>(sampleRate_);
 
-    // Guitar bus: 108Hz solo/full-band HPF / 65Hz comping HPF + studio anti-mud strip + comping 960Hz mid carve
-    gtrHpfL_.setHighPass(108.0, 0.707, sr);
-    gtrHpfR_.setHighPass(108.0, 0.707, sr);
-    gtrCompHpfL_.setHighPass(65.0, 0.707, sr);
-    gtrCompHpfR_.setHighPass(65.0, 0.707, sr);
-    gtrBoxCutL_.setPeakingEq(245.0, 1.35, -2.0, sr);
-    gtrBoxCutR_.setPeakingEq(245.0, 1.35, -2.0, sr);
-    gtrMidCarveL_.setPeakingEq(960.0, 0.68, -4.6, sr);
-    gtrMidCarveR_.setPeakingEq(960.0, 0.68, -4.6, sr);
-    gtrPresL_.setPeakingEq(3200.0, 1.15, 1.1, sr);
-    gtrPresR_.setPeakingEq(3200.0, 1.15, 1.1, sr);
+    // Guitar bus: 62Hz solo/full-band HPF / 55Hz comping HPF + gentle anti-mud strip + 720Hz mid carve
+    gtrHpfL_.setHighPass(62.0, 0.707, sr);
+    gtrHpfR_.setHighPass(62.0, 0.707, sr);
+    gtrCompHpfL_.setHighPass(55.0, 0.707, sr);
+    gtrCompHpfR_.setHighPass(55.0, 0.707, sr);
+    gtrBoxCutL_.setPeakingEq(280.0, 1.6, -1.2, sr);
+    gtrBoxCutR_.setPeakingEq(280.0, 1.6, -1.2, sr);
+    gtrMidCarveL_.setPeakingEq(720.0, 1.1, -1.8, sr);
+    gtrMidCarveR_.setPeakingEq(720.0, 1.1, -1.8, sr);
+    gtrPresL_.setPeakingEq(3600.0, 0.85, 2.0, sr);
+    gtrPresR_.setPeakingEq(3600.0, 0.85, 2.0, sr);
     gtrSideHpf_.setHighPass(300.0, 0.707, sr);
     struct ModalSpec { double freq, q, gainDb; };
     static constexpr ModalSpec kBodyModes[8] = {
@@ -361,15 +361,15 @@ void MixingBus::prepare(int32_t sampleRate) {
     bassDefineL_.setPeakingEq(820.0, 1.2, 2.2, sr);
     bassDefineR_.setPeakingEq(820.0, 1.2, 2.2, sr);
 
-    // Stereo reverb send HPF (220Hz keeps Kick & Bass completely dry and centered) + Speaker clarity shelf + 4th-order 165Hz HPF
+    // Stereo reverb send HPF (220Hz keeps Kick & Bass completely dry and centered) + Speaker clarity shelf + 82Hz/55Hz HPF
     revHpfL_.setHighPass(220.0, 0.707, sr);
     revHpfR_.setHighPass(220.0, 0.707, sr);
-    spkPresL_.setPeakingEq(2200.0, 0.85, 2.3, sr);
-    spkPresR_.setPeakingEq(2200.0, 0.85, 2.3, sr);
-    spkHpf1L_.setHighPass(165.0, 0.707, sr);
-    spkHpf1R_.setHighPass(165.0, 0.707, sr);
-    spkHpf2L_.setHighPass(165.0, 0.707, sr);
-    spkHpf2R_.setHighPass(165.0, 0.707, sr);
+    spkPresL_.setPeakingEq(3100.0, 0.80, 1.2, sr);
+    spkPresR_.setPeakingEq(3100.0, 0.80, 1.2, sr);
+    spkHpf1L_.setHighPass(82.0, 0.707, sr);
+    spkHpf1R_.setHighPass(82.0, 0.707, sr);
+    spkHpf2L_.setHighPass(55.0, 0.707, sr);
+    spkHpf2R_.setHighPass(55.0, 0.707, sr);
     excHpf_.setHighPass(220.0, 0.707, sr);
 
     kRef1L_.setKWeightStage1(sr);
@@ -561,7 +561,7 @@ void MixingBus::resetState() noexcept {
     refCompEnv_ = 0.0f;
     spkRefPower_ = 0.01f;
     spkOutPower_ = 0.01f;
-    spkMatchGain_ = 1.18f;
+    spkMatchGain_ = 1.06f;
 }
 
 void MixingBus::setMasterTrimDb(float db, bool immediate) noexcept {
@@ -755,8 +755,8 @@ void MixingBus::processGuitarBus(float* gtrL, float* gtrR, int32_t frameCount, b
 
         float outGtrL, outGtrR;
         if (realActive) {
-            outGtrL = 0.94f * baseL + 0.13f * earlyL;
-            outGtrR = 0.94f * baseR + 0.13f * earlyR;
+            outGtrL = 0.97f * baseL + 0.045f * earlyL;
+            outGtrR = 0.97f * baseR + 0.045f * earlyR;
         } else {
             outGtrL = 0.84f * baseL + 0.24f * earlyL;
             outGtrR = 0.84f * baseR + 0.24f * earlyR;
@@ -777,7 +777,7 @@ void MixingBus::processGuitarBus(float* gtrL, float* gtrR, int32_t frameCount, b
         gtrAp2Pos_ = (gtrAp2Pos_ + 1 >= kAp2Len) ? 0 : (gtrAp2Pos_ + 1);
         const float ap2Out = 0.52f * ap2W + ap2Old;
 
-        const float sideWidth = ap2Out * (realActive ? 0.44f : 0.36f);
+        const float sideWidth = ap2Out * (realActive ? 0.16f : 0.30f);
         gtrL[i] = outGtrL + sideWidth;
         gtrR[i] = outGtrR - sideWidth;
     }
@@ -867,14 +867,14 @@ void MixingBus::processMasterBusImpl(
             lp1State_ += bassLpCoeff_ * (mono - lp1State_);
             lp2State_ += bassLpCoeff_ * (lp1State_ - lp2State_);
 
-            const float driven = std::tanh(lp2State_ * 2.4f) + 0.30f * lp2State_ * lp2State_;
+            const float driven = std::tanh(lp2State_ * 1.35f);
             const float hp = excHpf_.process(driven);
             excLpState_ += excLpCoeff_ * (hp - excLpState_);
 
             const float spkL = spkHpf2L_.process(spkHpf1L_.process(dryL));
             const float spkR = spkHpf2R_.process(spkHpf1R_.process(dryR));
 
-            const float harmonicLift = excLpState_ * 0.40f;
+            const float harmonicLift = excLpState_ * 0.14f;
             dryL = spkPresL_.process(spkL + harmonicLift);
             dryR = spkPresR_.process(spkR + harmonicLift);
         }
@@ -932,8 +932,8 @@ void MixingBus::processMasterBusImpl(
             const float refAbs = std::max(std::abs(hpRefL), std::abs(hpRefR));
             const float refPCoeff = (refAbs > refPeakEnv_) ? peakAttack_ : peakRelease_;
             refPeakEnv_ += refPCoeff * (refAbs - refPeakEnv_);
-            if (refPeakEnv_ > 0.44f) {
-                const float fastGain = (0.44f + (refPeakEnv_ - 0.44f) / 4.2f) / refPeakEnv_;
+            if (refPeakEnv_ > 0.58f) {
+                const float fastGain = (0.58f + (refPeakEnv_ - 0.58f) / 4.2f) / refPeakEnv_;
                 hpRefL *= fastGain;
                 hpRefR *= fastGain;
             }
@@ -951,8 +951,8 @@ void MixingBus::processMasterBusImpl(
         const float absPeak = std::max(std::abs(sumL), std::abs(sumR));
         const float pCoeff = (absPeak > peakEnv_) ? peakAttack_ : peakRelease_;
         peakEnv_ += pCoeff * (absPeak - peakEnv_);
-        if (peakEnv_ > 0.44f) {
-            const float fastGain = (0.44f + (peakEnv_ - 0.44f) / 4.2f) / peakEnv_;
+        if (peakEnv_ > 0.58f) {
+            const float fastGain = (0.58f + (peakEnv_ - 0.58f) / 4.2f) / peakEnv_;
             sumL *= fastGain;
             sumR *= fastGain;
         }
@@ -1066,7 +1066,7 @@ void MixingBus::processMasterBusImpl(
                 spkRefPower_ += spkLoudAlpha_ * (pRef - spkRefPower_);
                 spkOutPower_ += spkLoudAlpha_ * (pOut - spkOutPower_);
                 const float err = (spkRefPower_ - spkOutPower_) / (spkRefPower_ + spkOutPower_ + 1e-5f);
-                spkMatchGain_ = std::clamp(spkMatchGain_ * (1.0f + spkServoStep_ * err), 0.70f, 2.40f);
+                spkMatchGain_ = std::clamp(spkMatchGain_ * (1.0f + spkServoStep_ * err), 0.80f, 1.45f);
             }
         }
     }
