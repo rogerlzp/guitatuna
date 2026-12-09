@@ -315,12 +315,12 @@ void MixingBus::prepare(int32_t sampleRate) {
     gtrHpfR_.setHighPass(62.0, 0.707, sr);
     gtrCompHpfL_.setHighPass(55.0, 0.707, sr);
     gtrCompHpfR_.setHighPass(55.0, 0.707, sr);
-    gtrBoxCutL_.setPeakingEq(280.0, 1.6, -1.2, sr);
-    gtrBoxCutR_.setPeakingEq(280.0, 1.6, -1.2, sr);
+    gtrBoxCutL_.setPeakingEq(280.0, 1.6, -1.0, sr);
+    gtrBoxCutR_.setPeakingEq(280.0, 1.6, -1.0, sr);
     gtrMidCarveL_.setPeakingEq(720.0, 1.1, -1.8, sr);
     gtrMidCarveR_.setPeakingEq(720.0, 1.1, -1.8, sr);
-    gtrPresL_.setPeakingEq(3600.0, 0.85, 2.0, sr);
-    gtrPresR_.setPeakingEq(3600.0, 0.85, 2.0, sr);
+    gtrPresL_.setPeakingEq(3600.0, 0.85, 0.5, sr);
+    gtrPresR_.setPeakingEq(3600.0, 0.85, 0.5, sr);
     gtrSideHpf_.setHighPass(300.0, 0.707, sr);
     struct ModalSpec { double freq, q, gainDb; };
     static constexpr ModalSpec kBodyModes[8] = {
@@ -755,8 +755,8 @@ void MixingBus::processGuitarBus(float* gtrL, float* gtrR, int32_t frameCount, b
 
         float outGtrL, outGtrR;
         if (realActive) {
-            outGtrL = 0.97f * baseL + 0.045f * earlyL;
-            outGtrR = 0.97f * baseR + 0.045f * earlyR;
+            outGtrL = 0.955f * baseL + 0.095f * earlyL;
+            outGtrR = 0.955f * baseR + 0.095f * earlyR;
         } else {
             outGtrL = 0.84f * baseL + 0.24f * earlyL;
             outGtrR = 0.84f * baseR + 0.24f * earlyR;
@@ -777,7 +777,7 @@ void MixingBus::processGuitarBus(float* gtrL, float* gtrR, int32_t frameCount, b
         gtrAp2Pos_ = (gtrAp2Pos_ + 1 >= kAp2Len) ? 0 : (gtrAp2Pos_ + 1);
         const float ap2Out = 0.52f * ap2W + ap2Old;
 
-        const float sideWidth = ap2Out * (realActive ? 0.16f : 0.30f);
+        const float sideWidth = ap2Out * (realActive ? 0.22f : 0.30f);
         gtrL[i] = outGtrL + sideWidth;
         gtrR[i] = outGtrR - sideWidth;
     }
@@ -850,7 +850,7 @@ void MixingBus::processMasterBusImpl(
     constexpr float headroom = 1.54f;
     constexpr float fdnFeedback = 0.36f;
     constexpr float dampAlpha = 0.34f;
-    constexpr float wetGain = SpkMode ? 0.16f : 0.22f;
+    constexpr float wetGain = SpkMode ? 0.12f : 0.15f;
     constexpr float tpCeiling = SpkMode ? kSpkTruePeakCeiling : kTruePeakCeiling;
     const bool bypassDynamics = dynamicsBypassForTest_;
 
@@ -941,8 +941,8 @@ void MixingBus::processMasterBusImpl(
             const float refCCoeff = (refPost > refCompEnv_) ? compAttack_ : compRelease_;
             refCompEnv_ += refCCoeff * (refPost - refCompEnv_);
             const float refCompGain = (refCompEnv_ > 0.31f)
-                                          ? ((0.31f + (refCompEnv_ - 0.31f) / 2.0f) / refCompEnv_) * 1.72f
-                                          : 1.72f;
+                                          ? ((0.31f + (refCompEnv_ - 0.31f) / 2.0f) / refCompEnv_) * 1.42f
+                                          : 1.42f;
             hpRefL = std::clamp(hpRefL * refCompGain, -kTruePeakCeiling, kTruePeakCeiling);
             hpRefR = std::clamp(hpRefR * refCompGain, -kTruePeakCeiling, kTruePeakCeiling);
         }
@@ -964,7 +964,7 @@ void MixingBus::processMasterBusImpl(
 
         constexpr float thresh = 0.31f;
         constexpr float ratio = 2.0f;
-        constexpr float makeup = 1.72f;
+        constexpr float makeup = 1.42f;
         const float compGain = (compEnv_ > thresh)
                                    ? ((thresh + (compEnv_ - thresh) / ratio) / compEnv_) * makeup
                                    : makeup;

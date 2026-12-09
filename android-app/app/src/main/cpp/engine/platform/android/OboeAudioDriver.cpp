@@ -35,10 +35,11 @@ bool OboeAudioDriver::openStreamLocked(bool isReconnect) {
         ->setSharingMode(oboe::SharingMode::Exclusive)
         ->setFormat(oboe::AudioFormat::Float)
         ->setChannelCount(oboe::ChannelCount::Stereo)
-        ->setSampleRate(kDefaultSampleRate)
-        ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
-        ->setUsage(oboe::Usage::Media)
+        ->setSampleRate(oboe::kUnspecified)
+        ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Best)
+        ->setUsage(oboe::Usage::Game)
         ->setContentType(oboe::ContentType::Music)
+        ->setSpatializationBehavior(oboe::SpatializationBehavior::Never)
         ->setDataCallback(this)
         ->setErrorCallback(this);
 

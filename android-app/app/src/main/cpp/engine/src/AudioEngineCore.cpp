@@ -51,6 +51,7 @@ void AudioEngineCore::prepare(int32_t sampleRate) {
     mixingBus_.prepare(sampleRate_);
     for (auto& v : stringVoices_) v.reset();
     for (auto& d : drumVoices_) d.reset();
+    initSympatheticStrings(sampleRate_);
     leadDuckEnv_ = 0.0f;
     leadDuckAtk_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.012 * sampleRate_)));
     leadDuckRel_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.140 * sampleRate_)));
@@ -68,6 +69,7 @@ void AudioEngineCore::syncSampleRateIfNeeded(int32_t sampleRate) {
     clock_.setSampleRate(sampleRate_);
     drumBank_.prepare(sampleRate_);
     mixingBus_.syncSampleRate(sampleRate_);
+    initSympatheticStrings(sampleRate_);
     snapSampleRate_.store(sampleRate_, std::memory_order_relaxed);
     prepared_ = true;
 }
@@ -378,10 +380,17 @@ void AudioEngineCore::triggerNote(
     }
     const double approxMidi = 69.0 + 12.0 * std::log2(std::max(25.0, freqHz) / 440.0);
     const uint8_t instr = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
+    const uint8_t effRr = exactPitch ? 0u : static_cast<uint8_t>(rrSeed);
     const SampleZoneData* zone = sampleBank_.findZone(
-        approxMidi, instr, velocity, static_cast<uint8_t>(rrSeed),
-        static_cast<uint8_t>(articulation), 4.5
+        approxMidi, instr, velocity, effRr,
+        static_cast<uint8_t>(articulation), 2.5
     );
+    if (zone == nullptr) {
+        zone = sampleBank_.findZone(
+            approxMidi, instr, velocity, effRr,
+            static_cast<uint8_t>(articulation), 4.5
+        );
+    }
 
     voice->setTriggerOrder(voiceTriggerSeq_++);
     voice->noteOn(
@@ -433,11 +442,17 @@ void AudioEngineCore::triggerStrum(
 
     double delayAccSec = 0.0;
     const uint8_t baseVel = velocityFromGain(gain);
+    const uint32_t strumSeed = rrSeedCounter_++;
     for (int32_t idx = 0; idx < playCount; ++idx) {
+        uint32_t h = (strumSeed + static_cast<uint32_t>(idx) * 131u) * 2654435761u;
+        h ^= (h >> 16);
+        const double jitterTime = ((static_cast<double>(h & 0xFFFFu) / 32767.5) - 1.0) * 0.0018;
+        const float jitterGain = 1.0f + ((static_cast<float>((h >> 16) & 0xFFFFu) / 32767.5f) - 1.0f) * 0.04f;
+
         const int32_t midi = ordered[idx];
         const double hz = midiToHz(midi);
         const int32_t strCh = upstroke ? std::clamp(idx + 1, 1, 6) : std::clamp(6 - idx, 1, 6);
-        float noteGain = gain;
+        float noteGain = gain * jitterGain;
         if (upstroke) {
             noteGain *= 0.72f * (1.0f - idx * 0.05f);
         } else {
@@ -446,12 +461,29 @@ void AudioEngineCore::triggerStrum(
         }
         const float warmth = upstroke ? 0.15f : std::clamp(0.21f - idx * 0.010f, 0.14f, 0.22f);
         const float pan = std::clamp(-0.48f + (6 - strCh) * 0.175f, -0.50f, 0.42f);
-        const int32_t offset = startOffsetInBlock + static_cast<int32_t>(delayAccSec * sampleRate_);
+        const double noteDelaySec = std::max(0.0, delayAccSec + jitterTime);
+        const int32_t offset = std::max(
+            startOffsetInBlock,
+            startOffsetInBlock + static_cast<int32_t>(noteDelaySec * sampleRate_)
+        );
 
         triggerNote(hz, 1.95, noteGain, warmth, pan, strCh, StemId::GUITAR,
                     upstroke ? ArticulationId::UPSTROKE : ArticulationId::NONE,
                     false, false, baseVel, preferNylon, offset);
         delayAccSec += upstroke ? 0.010 : std::max(0.010, 0.018 - idx * 0.0014);
+    }
+}
+
+void AudioEngineCore::initSympatheticStrings(int32_t sampleRate) noexcept {
+    static constexpr double kOpenHz[6] = {82.41, 110.0, 146.83, 196.0, 246.94, 329.63};
+    const double sr = static_cast<double>(sampleRate > 0 ? sampleRate : kDefaultSampleRate);
+    for (size_t s = 0; s < 6; ++s) {
+        auto& st = sympStrings_[s];
+        st.delay = std::clamp(static_cast<int32_t>(std::llround(sr / kOpenHz[s])), 16, 2044);
+        st.ring.fill(0.0f);
+        st.pos = 0;
+        st.lp = 0.0f;
+        st.decay = static_cast<float>(std::exp(-1.0 / (0.90 * kOpenHz[s])));
     }
 }
 
@@ -774,6 +806,26 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
     compHoldSamples_ = std::max(0, compHoldSamples_ - numFrames);
 
     if (hasAcousticGuitarSignal) {
+        if (timbreMode_ != TIMBRE_ELECTRIC_CLEAN && timbreMode_ != TIMBRE_ELECTRIC_DRIVE) {
+            static constexpr float kSympPanL[6] = {0.82f, 0.78f, 0.74f, 0.68f, 0.63f, 0.58f};
+            static constexpr float kSympPanR[6] = {0.58f, 0.63f, 0.68f, 0.74f, 0.78f, 0.82f};
+            for (int32_t i = 0; i < numFrames; ++i) {
+                const float exc = (gtrBusL_[i] + gtrBusR_[i]) * 0.5f * 0.0022f;
+                float sympL = 0.0f;
+                float sympR = 0.0f;
+                for (size_t s = 0; s < 6; ++s) {
+                    auto& st = sympStrings_[s];
+                    const float d = st.ring[st.pos];
+                    st.lp += 0.30f * (d - st.lp);
+                    st.ring[st.pos] = st.lp * st.decay + exc;
+                    st.pos = (st.pos + 1 >= st.delay) ? 0 : (st.pos + 1);
+                    sympL += d * kSympPanL[s];
+                    sympR += d * kSympPanR[s];
+                }
+                gtrBusL_[i] += 0.11f * sympL;
+                gtrBusR_[i] += 0.11f * sympR;
+            }
+        }
         mixingBus_.processGuitarBus(gtrBusL_.data(), gtrBusR_.data(), numFrames, true, hasRhythm, isPolyComp);
         for (int32_t i = 0; i < numFrames; ++i) {
             float duckGain = 1.0f;

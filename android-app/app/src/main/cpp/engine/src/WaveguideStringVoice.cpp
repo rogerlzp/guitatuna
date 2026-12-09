@@ -286,6 +286,8 @@ void WaveguideStringVoice::noteOn(
 
     double adaptiveAlpha = std::clamp(effWarmth * std::pow(180.0 / effFreq, 0.35), 0.06, 0.34);
     double verticalTau = isBass ? 1.85 : (2.25 - std::clamp((effFreq - 80.0) / 850.0, 0.0, 0.90));
+    const double velSustainBoost = 0.78 + 0.42 * static_cast<double>(velNorm);
+    verticalTau *= velSustainBoost;
     if (articulation == ArticulationId::PALM_MUTE) {
         adaptiveAlpha = std::min(0.46, adaptiveAlpha * 1.9);
         verticalTau *= 0.28;
@@ -323,6 +325,13 @@ void WaveguideStringVoice::noteOn(
     palmMuteDecay_ = 1.0f;
     pickEdgeEnv_ = 0.0f;
     pickEdgePrev_ = 0.0f;
+    if (zone_ != nullptr && !isBass &&
+        articulation != ArticulationId::HARMONIC &&
+        articulation != ArticulationId::HAMMER_PULL &&
+        articulation != ArticulationId::FRET_NOISE &&
+        articulation != ArticulationId::PALM_MUTE) {
+        pickEdgeEnv_ = std::clamp(0.10f + 0.16f * velNorm, 0.08f, 0.28f);
+    }
 
     const float brightFactor = std::clamp(gain * 2.5f, 0.35f, 1.0f);
     sampleLpAlpha_ = std::clamp(
@@ -415,6 +424,7 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
     }
 
     const int32_t releaseStart = totalSamples_ - releaseSamples_;
+    const int32_t rawAttackPassSamples = (sampleRate_ * 5) / 1000;
     const double slideEnd = sampleRate_ * 0.090;
     const double bendEnd = sampleRate_ * 0.140;
     const double vibStart = sampleRate_ * 0.120;
@@ -472,28 +482,30 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
         if (hybridSampleAttack_ && zone_) {
             const int32_t zoneFrames = static_cast<int32_t>(zone_->pcmMono.size());
             const double remFrames = static_cast<double>(zoneFrames - 4) - zonePos_;
+            auto filterRealSample = [&](float rawSample) noexcept -> float {
+                if (sIdx < rawAttackPassSamples) {
+                    sampleLpState_ = rawSample;
+                    return rawSample;
+                }
+                sampleLpState_ += (1.0f - sampleLpAlpha_) * (rawSample - sampleLpState_);
+                return sampleLpState_;
+            };
 
             if (disableWaveguideHandoff_) {
                 if (remFrames > 8.0) {
                     const float rawSample = readSampleZoneHermite(zonePos_);
-                    if (isFretNoise_) {
-                        bodyMix = rawSample;
-                    } else {
-                        sampleLpState_ += (1.0f - sampleLpAlpha_) * (rawSample - sampleLpState_);
-                        bodyMix = sampleLpState_;
-                    }
+                    bodyMix = isFretNoise_ ? rawSample : filterRealSample(rawSample);
                     zonePos_ += zoneBaseRatio_;
                 }
             } else {
                 // Branch A: period-capture real sample directly into waveguide rings with 60ms RMS-matched crossfade
-                // strictly before build_cc0_gbank_v1.py's 125-135ms tail cosine fadeout
-                constexpr double kFadeStartRem = 9600.0;
-                constexpr double kFadeEndRem = 6720.0;
+                // strictly before V1.4 160ms tail cosine fadeout
+                const double zSr = static_cast<double>(zone_->sampleRate > 0 ? zone_->sampleRate : kDefaultSampleRate);
+                const double kFadeStartRem = zSr * 0.230;
+                const double kFadeEndRem = zSr * 0.170;
 
                 if (!hasLegatoJumped_ && remFrames >= kFadeStartRem) {
-                    const float rawSample = readSampleZoneHermite(zonePos_);
-                    sampleLpState_ += (1.0f - sampleLpAlpha_) * (rawSample - sampleLpState_);
-                    const float realSample = sampleLpState_;
+                    const float realSample = filterRealSample(readSampleZoneHermite(zonePos_));
                     realRmsSq_ += 0.0025f * (realSample * realSample - realRmsSq_);
                     zonePos_ += zoneBaseRatio_ * std::pow(2.0, semiShift / 12.0);
 
@@ -509,9 +521,7 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
                         wgRmsSq_ = std::max(realRmsSq_, 1e-8f);
                         handoffLatched_ = true;
                     }
-                    const float rawSample = readSampleZoneHermite(zonePos_);
-                    sampleLpState_ += (1.0f - sampleLpAlpha_) * (rawSample - sampleLpState_);
-                    const float realSample = sampleLpState_;
+                    const float realSample = filterRealSample(readSampleZoneHermite(zonePos_));
                     zonePos_ += zoneBaseRatio_ * std::pow(2.0, semiShift / 12.0);
 
                     const float rawWg = 0.82f * stepMode(vert_) + 0.18f * stepMode(horiz_);

@@ -203,22 +203,26 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     private fun syncRouteWithOutputDevice(am: AudioManager) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
         val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val hasUsbDac = outs.any {
+            it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+        }
         val hasBluetooth = outs.any {
             it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
         }
-        val hasWiredOrUsb = outs.any {
+        val hasWired = outs.any {
             it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
         }
         outputRouteLabel = when {
+            hasUsbDac -> "USB DAC / Audio Interface"
             hasBluetooth -> "Bluetooth Audio"
-            hasWiredOrUsb -> "Wired / USB Headset"
+            hasWired -> "Wired Headset"
             else -> "Built-in Speaker"
         }
 
         if (manualSpeakerOverride) return
-        val autoSpeaker = !(hasBluetooth || hasWiredOrUsb)
+        val autoSpeaker = !(hasBluetooth || hasWired || hasUsbDac)
         speakerOptEnabled = autoSpeaker
         withReadHandle(Unit) { h ->
             NativeGuitarEngineBridge.nativeSetSpeakerOptimization(h, autoSpeaker)

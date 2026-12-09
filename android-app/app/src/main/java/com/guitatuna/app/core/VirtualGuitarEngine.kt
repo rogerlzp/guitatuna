@@ -58,6 +58,12 @@ enum class PlayAlongMode(val labelZh: String) {
     TEMPO_FLOW("节拍跟弹")
 }
 
+enum class PlayAlongHitGrade {
+    PERFECT,
+    GOOD,
+    MISS
+}
+
 data class PatternStepSpec(
     val action: StrokeAction,
     /** 0 = 动态取当前和弦最低有效根音弦；1..6 = 对应物理弦号 */
@@ -500,6 +506,140 @@ object VirtualGuitarEngine {
                 totalAttempts = stats.totalAttempts + 1,
                 combo = 0
             ) to false
+        }
+    }
+
+    /**
+     * 等高琴弦车道映射 + 迟滞防抖：手指在当前弦车道上下超出 [hysteresisFraction * laneH] 才切换目标弦
+     */
+    fun resolveStringIndexWithHysteresis(
+        y: Float,
+        topPad: Float,
+        botPad: Float,
+        stringsCount: Int,
+        currentStringIdx: Int?,
+        hysteresisFraction: Float = 0.16f
+    ): Int {
+        val count = stringsCount.coerceAtLeast(1)
+        if (count == 1) return 0
+        val laneH = ((botPad - topPad) / count).coerceAtLeast(1f)
+        val rawIdx = ((y - topPad) / laneH).toInt().coerceIn(0, count - 1)
+        if (currentStringIdx != null && currentStringIdx in 0 until count) {
+            val laneTop = topPad + currentStringIdx * laneH
+            val laneBottom = laneTop + laneH
+            val hystPx = hysteresisFraction.coerceAtLeast(0f) * laneH
+            if (y >= laneTop - hystPx && y <= laneBottom + hystPx) {
+                return currentStringIdx
+            }
+        }
+        return rawIdx
+    }
+
+    /**
+     * 跟弹模式磁吸辅助：点击位置落入目标弦中心 [magnetRadiusLanes * laneH] 范围内时吸附到目标弦
+     */
+    fun applyPlayAlongMagneticAssist(
+        rawStringIdx: Int,
+        y: Float,
+        topPad: Float,
+        botPad: Float,
+        stringsCount: Int,
+        targetStringIdx: Int?,
+        magnetRadiusLanes: Float = 0.85f
+    ): Int {
+        val count = stringsCount.coerceAtLeast(1)
+        if (targetStringIdx != null && targetStringIdx in 0 until count) {
+            val laneH = ((botPad - topPad) / count).coerceAtLeast(1f)
+            val centerY = topPad + (targetStringIdx + 0.5f) * laneH
+            if (abs(y - centerY) <= magnetRadiusLanes.coerceAtLeast(0f) * laneH) {
+                return targetStringIdx
+            }
+        }
+        return rawStringIdx
+    }
+
+    /**
+     * 带邻弦容错的跟弹动作判定：精确命中返回 PERFECT，单弦拨弦擦响相邻 ±1 弦返回 GOOD，其余返回 MISS
+     */
+    fun evaluateUserActionWithTolerance(
+        step: PlayAlongStep,
+        playedStringNum: Int? = null,
+        playedStrumDown: Boolean = false,
+        playedStrumUp: Boolean = false,
+        allowAdjacentStringGood: Boolean = true
+    ): PlayAlongHitGrade {
+        if (evaluateUserAction(step, playedStringNum, playedStrumDown, playedStrumUp)) {
+            return PlayAlongHitGrade.PERFECT
+        }
+        if (step.action == StrokeAction.PLUCK &&
+            allowAdjacentStringGood &&
+            playedStringNum != null &&
+            abs(playedStringNum - step.targetStringNum) == 1
+        ) {
+            return PlayAlongHitGrade.GOOD
+        }
+        return PlayAlongHitGrade.MISS
+    }
+
+    /**
+     * 带容错分级的 Wait-Step 步进：PERFECT 或 GOOD 均可推进下一步并累加连击
+     */
+    fun advanceWaitStepWithGrade(
+        stats: PlayAlongSessionStats,
+        steps: List<PlayAlongStep>,
+        playedStringNum: Int? = null,
+        playedStrumDown: Boolean = false,
+        playedStrumUp: Boolean = false,
+        allowAdjacentStringGood: Boolean = true
+    ): Triple<PlayAlongSessionStats, PlayAlongHitGrade, Boolean> {
+        if (steps.isEmpty()) return Triple(stats, PlayAlongHitGrade.MISS, false)
+        var idx = stats.currentStepIndex.coerceIn(0, steps.lastIndex)
+        var guard = 0
+        while (steps[idx].action == StrokeAction.REST && guard < steps.size) {
+            idx = (idx + 1) % steps.size
+            guard++
+        }
+        val step = steps[idx]
+        val grade = evaluateUserActionWithTolerance(
+            step = step,
+            playedStringNum = playedStringNum,
+            playedStrumDown = playedStrumDown,
+            playedStrumUp = playedStrumUp,
+            allowAdjacentStringGood = allowAdjacentStringGood
+        )
+        val hit = grade != PlayAlongHitGrade.MISS
+        return if (hit) {
+            var nextIdx = (idx + 1) % steps.size
+            var loopInc = if (idx + 1 >= steps.size) 1 else 0
+            var rGuard = 0
+            while (steps[nextIdx].action == StrokeAction.REST && rGuard < steps.size) {
+                if (nextIdx + 1 >= steps.size) loopInc++
+                nextIdx = (nextIdx + 1) % steps.size
+                rGuard++
+            }
+            val nextCombo = stats.combo + 1
+            Triple(
+                stats.copy(
+                    currentStepIndex = nextIdx,
+                    totalAttempts = stats.totalAttempts + 1,
+                    totalHits = stats.totalHits + 1,
+                    combo = nextCombo,
+                    bestCombo = maxOf(stats.bestCombo, nextCombo),
+                    completedLoops = stats.completedLoops + loopInc
+                ),
+                grade,
+                true
+            )
+        } else {
+            Triple(
+                stats.copy(
+                    currentStepIndex = idx,
+                    totalAttempts = stats.totalAttempts + 1,
+                    combo = 0
+                ),
+                grade,
+                false
+            )
         }
     }
 

@@ -112,6 +112,15 @@ private:
 
     std::array<WaveguideStringVoice, kMaxStringVoices> stringVoices_;
     std::array<DrumPlaybackVoice, kMaxDrumVoices> drumVoices_;
+    struct SympatheticString {
+        std::array<float, 2048> ring{};
+        int32_t delay{100};
+        int32_t pos{0};
+        float lp{0.0f};
+        float decay{0.993f};
+    };
+    std::array<SympatheticString, 6> sympStrings_{};
+    void initSympatheticStrings(int32_t sampleRate) noexcept;
     uint64_t voiceTriggerSeq_{1};
     uint32_t rrSeedCounter_{0};
     GuitarTimbreMode timbreMode_{TIMBRE_AUTO};

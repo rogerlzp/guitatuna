@@ -271,6 +271,17 @@ bool SampleBank::loadGbankV1(const uint8_t* data, size_t len, uint64_t currentSa
             if (!decodeImaAdpcmBlock(zonePtr, entry.dataBytes, entry.frameCount, zone.pcmMono)) {
                 return false;
             }
+            if (zone.instrumentId != INSTR_PERCUSSION &&
+                zone.articulation != static_cast<uint8_t>(ArticulationId::FRET_NOISE) &&
+                !zone.pcmMono.empty()) {
+                const double srSafe = static_cast<double>(std::max(16000, zone.sampleRate));
+                const float smoothAlpha = static_cast<float>(std::exp(-2.0 * 3.14159265358979323846 * 12500.0 / srSafe));
+                float prevY = zone.pcmMono[0];
+                for (size_t f = 1; f < zone.pcmMono.size(); ++f) {
+                    prevY = (1.0f - smoothAlpha) * zone.pcmMono[f] + smoothAlpha * prevY;
+                    zone.pcmMono[f] = prevY;
+                }
+            }
         }
         loaded.push_back(std::move(zone));
     }
