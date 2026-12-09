@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths:
       - "android-app/**"
+      - "makam-tuner-android/**"
       - "studio-backend/**"
       - "data/**"
       - ".github/workflows/audio-engine-ci.yml"
@@ -12,6 +13,7 @@ on:
     branches: [ main ]
     paths:
       - "android-app/**"
+      - "makam-tuner-android/**"
       - "studio-backend/**"
       - "data/**"
       - ".github/workflows/audio-engine-ci.yml"
@@ -59,8 +61,12 @@ jobs:
         run: sdkmanager --install "ndk;26.3.11579264" "cmake;3.22.1"
       - name: Grant gradlew execute permission
         run: chmod +x android-app/gradlew
-      - name: Build Debug APK & run Kotlin unit tests
+      - name: Build Daishu Debug APK & run Kotlin unit tests
         run: ./android-app/gradlew -p android-app assembleDebug testDebugUnitTest --no-daemon
+      - name: Grant Makam gradlew execute permission
+        run: chmod +x makam-tuner-android/gradlew
+      - name: Build Makam Debug APK & run Kotlin unit tests
+        run: ./makam-tuner-android/gradlew -p makam-tuner-android assembleDebug testDebugUnitTest --no-daemon
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
