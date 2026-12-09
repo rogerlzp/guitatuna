@@ -184,6 +184,74 @@ data class MakamScaleDegree(
     }
 }
 
+enum class MakamIntonationMode {
+    THEORY_GRID,
+    PERFORMER_CALIBRATED,
+    CUSTOM
+}
+
+/**
+ * Optional deviation from a theory-grid reference.
+ * Performer profiles must carry provenance; offsets are observations, not universal maqam rules.
+ * expertValidated is false unless a named/traceable expert review has actually occurred.
+ */
+data class MakamIntonationProfile(
+    val id: String,
+    val mode: MakamIntonationMode,
+    val sourceLabel: String,
+    val offsetsCentsByScaleDegree: Map<String, Map<Int, Double>> = emptyMap(),
+    val expertValidated: Boolean = false
+) {
+    init {
+        require(id.isNotBlank()) { "Intonation profile id is required" }
+        require(sourceLabel.isNotBlank()) { "Intonation profile source is required" }
+        require(offsetsCentsByScaleDegree.values.flatMap { it.values }.all {
+            it.isFinite() && kotlin.math.abs(it) <= 100.0
+        }) { "Intonation offsets must be finite and within +/-100 cents" }
+        if (mode == MakamIntonationMode.THEORY_GRID) {
+            require(offsetsCentsByScaleDegree.isEmpty()) { "Theory-grid profile cannot contain performer offsets" }
+        }
+    }
+
+    fun offsetCents(scaleId: String, degreeIndex: Int): Double =
+        offsetsCentsByScaleDegree[scaleId]?.get(degreeIndex) ?: 0.0
+
+    val statusLabel: String
+        get() = when (mode) {
+            MakamIntonationMode.THEORY_GRID -> "Theoretical reference"
+            MakamIntonationMode.PERFORMER_CALIBRATED ->
+                if (expertValidated) "Expert-reviewed performer profile" else "Performer-calibrated · unverified"
+            MakamIntonationMode.CUSTOM -> "Custom intonation · unverified"
+        }
+
+    companion object {
+        val THEORY_GRID = MakamIntonationProfile(
+            id = "theory-grid",
+            mode = MakamIntonationMode.THEORY_GRID,
+            sourceLabel = "53-TET / 24-TET theoretical reference"
+        )
+
+        fun performerCalibrated(
+            id: String,
+            sourceLabel: String,
+            offsetsCentsByScaleDegree: Map<String, Map<Int, Double>>,
+            expertValidated: Boolean = false
+        ) = MakamIntonationProfile(
+            id, MakamIntonationMode.PERFORMER_CALIBRATED,
+            sourceLabel, offsetsCentsByScaleDegree, expertValidated
+        )
+
+        fun custom(
+            id: String,
+            sourceLabel: String,
+            offsetsCentsByScaleDegree: Map<String, Map<Int, Double>>
+        ) = MakamIntonationProfile(
+            id, MakamIntonationMode.CUSTOM,
+            sourceLabel, offsetsCentsByScaleDegree, false
+        )
+    }
+}
+
 data class MakamScale(
     val id: String,
     val nameTr: String,
@@ -202,7 +270,8 @@ data class MakamScale(
     fun targetDegreesHz(
         kararMidi: Int,
         a4Hz: Double,
-        system: MicrotonalSystem
+        system: MicrotonalSystem,
+        intonationProfile: MakamIntonationProfile = MakamIntonationProfile.THEORY_GRID
     ): List<MicrotonalTarget> {
         val out = ArrayList<MicrotonalTarget>()
         var idx = 1
@@ -210,7 +279,8 @@ data class MakamScale(
             val baseOctMidi = kararMidi + oct * 12
             val octTag = if (oct < 0) "↓" else if (oct > 0) "↑" else ""
             for (deg in degrees) {
-                val centsFromKarar = deg.centsFor(system)
+                val profileOffsetCents = intonationProfile.offsetCents(id, deg.index)
+                val centsFromKarar = deg.centsFor(system) + profileOffsetCents
                 val exactMidi = baseOctMidi + (centsFromKarar / 100.0)
                 val hz = a4Hz * 2.0.pow((exactMidi - 69.0) / 12.0)
                 if (hz < 45.0 || hz > 1200.0) continue
@@ -223,7 +293,9 @@ data class MakamScale(
                         subLabel = formatMicrotonalOffset(offset12Tet, system),
                         targetHz = hz,
                         toleranceCents = 4.5,
-                        centOffsetFrom12Tet = offset12Tet
+                        centOffsetFrom12Tet = offset12Tet,
+                        referenceMode = intonationProfile.mode,
+                        referenceAdjustmentCents = profileOffsetCents
                     )
                 )
             }
