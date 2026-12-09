@@ -9,6 +9,7 @@
   3. 标准数字乐谱 MusicXML (.xml / .mxl 压缩包，如 PDMX 25万公版乐谱库与 MuseScore 导出文件) 解析提取和弦、歌词与旋律弦品！
 """
 
+import hashlib
 import io
 import re
 import xml.etree.ElementTree as ET
@@ -255,13 +256,22 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
     xml_data = raw_bytes
     if filename.lower().endswith(".mxl") or raw_bytes[:2] == b"PK":
         with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
-            xml_names = [
-                n for n in zf.namelist()
-                if n.lower().endswith(".xml") and not n.startswith("META-INF")
+            xml_entries = [
+                info for info in zf.infolist()
+                if info.filename.lower().endswith(".xml")
+                and not info.filename.startswith("META-INF")
             ]
-            if not xml_names:
+            if not xml_entries:
                 raise ValueError("压缩 MXL 包内未找到有效 MusicXML 文件")
-            xml_data = zf.read(xml_names[0])
+            # Check uncompressed size before reading to prevent ZIP bombs.
+            xml_entry = xml_entries[0]
+            if xml_entry.file_size > 20 * 1024 * 1024:
+                raise ValueError("MXL 内部 MusicXML 超过 20 MiB 解压限制")
+            if xml_entry.file_size > 0 and xml_entry.compress_size == 0:
+                raise ValueError("MXL 压缩条目大小异常")
+            if xml_entry.compress_size > 0 and xml_entry.file_size / xml_entry.compress_size > 200:
+                raise ValueError("MXL 压缩比异常，拒绝高膨胀率压缩包")
+            xml_data = zf.read(xml_entry)
 
     # 剥离 XML 命名空间便于统一检索
     xml_str = xml_data.decode("utf-8-sig", errors="strict")
@@ -269,7 +279,10 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
         raise ValueError("MusicXML 不允许 DTD 或自定义实体")
     xml_str = re.sub(r'\sxmlns="[^"]+"', "", xml_str, count=1)
     root = ET.fromstring(xml_str)
-    if root.tag.rsplit("}", 1)[-1] not in ("score-partwise", "score-timewise"):
+    root_kind = root.tag.rsplit("}", 1)[-1]
+    if root_kind == "score-timewise":
+        raise ValueError("当前导入器仅支持 score-partwise；score-timewise 必须由专用解析器处理")
+    if root_kind != "score-partwise":
         raise ValueError("XML 根节点不是受支持的 MusicXML score")
 
     title = (
@@ -322,6 +335,8 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
         raise ValueError("MusicXML 中没有可解析的 part/measure")
     if len(measures_el) > 16:
         warnings.append("only_first_16_measures_imported_review_required")
+    # The current importer does not preserve backup/forward, rests, tuplets,
+    # multiple voices, or simultaneous chord tones. Preview is review-only.
     warnings.append("rhythmic_durations_are_simplified_review_required")
 
     used_chords: List[str] = []
@@ -415,6 +430,8 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
     if not used_chords:
         warnings.append("no_source_harmony_found_no_chords_were_invented")
 
+    # Fail closed: simplified preview events must not reach playback/arrangement.
+    playable_tab_measures = [] if "rhythmic_durations_are_simplified_review_required" in warnings else tab_measures
     return {
         "title": title,
         "artist": artist,
@@ -425,12 +442,16 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
         "time_signature": time_sig,
         "beats_per_bar": beats_per_bar,
         "chords": used_chords,
-        "chordpro": "\n".join(cpro_lines),
-        "tab_measures": tab_measures,
-        "arrangement_source": "source_musicxml_notes" if tab_measures else "none",
-        "parse_status": "PARSED_UNVERIFIED" if tab_measures and not warnings else "NEEDS_REVIEW",
-        "review_required": bool(warnings),
+        "chordpro": "\\n".join(cpro_lines),
+        "tab_measures": playable_tab_measures,
+        "arrangement_source": "source_musicxml_notes" if playable_tab_measures else "none",
+        "parse_status": "NEEDS_REVIEW" if warnings or not playable_tab_measures else "PARSED_UNVERIFIED",
+        "review_required": bool(warnings) or not bool(playable_tab_measures),
         "warnings": sorted(set(warnings)),
+        "parser_id": "daishu-musicxml-importer",
+        "parser_version": "2.1.0",
+        "source_format": "musicxml-partwise",
+        "source_sha256": hashlib.sha256(raw_bytes).hexdigest(),
     }
 
 
