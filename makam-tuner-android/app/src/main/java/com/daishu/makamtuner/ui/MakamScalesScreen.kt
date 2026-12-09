@@ -390,7 +390,8 @@ fun MakamScalesScreen(
                 fontWeight = FontWeight.Bold
             )
             scale.degrees.forEach { deg ->
-                val centsFromKarar = deg.centsFor(system)
+                val profileOffsetCents = intonationProfile.offsetCents(scale.id, deg.index)
+                val centsFromKarar = deg.centsFor(system) + profileOffsetCents
                 val exactMidi = kararMidi + centsFromKarar / 100.0
                 val degHz = 440.0 * 2.0.pow((exactMidi - 69.0) / 12.0)
                 val offset12Tet = (exactMidi - kotlin.math.round(exactMidi)) * 100.0
