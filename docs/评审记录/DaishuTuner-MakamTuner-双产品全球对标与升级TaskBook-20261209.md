@@ -1,0 +1,364 @@
+# DaishuTuner & Makam Tuner 双产品全球头部对标、独立红队审计与升级 Task Book
+
+- 版本：v1.0
+- 日期：2026-12-09
+- 仓库：`rogerlzp/guitatuna`
+- 基线：`main @ 0aecb6df2fd1c8ad393caf86ab3d1bf59ebc662f`
+- 文档性质：产品战略 + 技术审计任务书 + 商业化交付计划
+- 状态：已建立基线；任务按下文状态推进，不代表全部已实现
+
+---
+
+## 0. 执行摘要与裁决
+
+两个应用应当作为**独立产品经营、独立定义用户价值、独立做内容与商业化**，但可以在经过边界审查后复用音频采集、DSP 基础设施、测试工具和发布工程能力。
+
+- **DaishuTuner**：面向全球吉他学习者与演奏者，产品主线固定为 **Song → Skill → Performance**。竞争重点不是继续堆叠音色，而是让用户从“找到一首歌”到“学会并演奏出来”形成可信闭环。
+- **Makam Tuner**：面向土耳其及中东传统音乐乐手，核心是专业乐器调音、微分音音准、Makam/Usul 文化与练习工具。不能把它做成换皮吉他调音器，也不能把理论网格误当成所有真实演奏者的唯一标准。
+
+### 当前裁决
+
+| 产品 | 当前判断 | 商业化判断 | 最重要的下一步 |
+|---|---|---|---|
+| DaishuTuner | 已有相当多的音频、曲谱、练习与演奏工程资产；但产品闭环、导谱可信度、真人设备证据和版本口径仍需收敛 | 可继续做工程师辅助的 Beta / 小规模付费验证；不应仅凭现有合成音频或少量真人样本宣称达到头部 | 首次成功、可信 Song-to-Skill、真实设备验证 |
+| Makam Tuner | main 已包含独立 Android 工程、理论目录、微分音 DSP、安全保护、Usul、练习、计费与测试；较此前仅有公开信息的评估已发生变化 | 可推进封闭专业用户验证；琴弦安全、理论正确性和区域乐器适配须先有专家证据 | 专家校验理论与调弦数据、真乐器测试、安全边界 |
+
+**关键纠偏**：本 Task Book 以 2026-12-09 的 main 为新审计基线。早期评审中提及的 `resolveChordMidiAndTabNotes()` / `buildRealMeasuresAndStems()` 在当前 main 的递归文件树中未找到，不能继续当作当前代码缺陷宣称。必须对当前真实调用链重新定位。旧结论只保留为历史风险线索。
+
+---
+
+## 1. 产品边界与战略
+
+### 1.1 DaishuTuner：Song → Skill → Performance
+
+核心用户旅程：
+
+1. 发现或导入一首合法可用的曲谱；
+2. 看懂调弦、调性、和弦、节拍、段落和难度；
+3. 通过分段、慢速、Wait-to-Play、循环和伴奏练习掌握技能；
+4. 通过可信识别反馈知道哪里弹对、哪里需要练；
+5. 形成个人曲目、技能、练习与演奏成长档案。
+
+产品北极星不是功能数，而是 **First Song Success**：新用户首次进入产品后，能否在合理时间内完成一次有成就感、可验证的演奏。
+
+优先级：
+- P0：首次成功、导谱真实性、练习识别可信度、真机稳定性；
+- P1：自适应练习、个人成长档案、精品曲谱内容；
+- P2：更多音色、复杂编曲、社交与创作者生态。
+
+SafeTune 只能根据麦克风观测到的音高变化给出调音风险提示，不能测量琴弦真实张力或承诺物理防断弦。
+
+### 1.2 Makam Tuner：Traditional Instrument Tuning & Makam Practice
+
+产品价值链：
+1. 选定真实乐器、弦组、调弦体系与 Ahenk；
+2. 以正确的音名/唱名/微分音目标进行调音；
+3. 学习 Makam 的音阶、音程、Karar、Güçlü、Çeşni、Seyir；
+4. 使用 Usul 节奏、Drone、参考音与耳训练习；
+5. 形成适合特定地区、乐派、老师或演奏者的音准偏好。
+
+当前代码包含 `TURKISH_53_TET` 与 `ARABIC_24_TET`。它们应作为**参考体系**，而非对真实演奏的唯一真值。后续增加 Performance Intonation / Custom Reference 时，必须由可靠录音数据、乐派专家和用户校准共同支撑，不能凭空生成“标准偏差”。
+
+### 1.3 共享与隔离边界
+
+允许共享：
+- 音频输入生命周期、权限与设备路由诊断；
+- 纯 DSP 基础工具（经算法验证后）；
+- 基准测试框架、性能采样、崩溃诊断；
+- 发布流水线与隐私工程模板。
+
+必须独立：
+- 领域模型、乐器/调弦目录、音律与音准规则；
+- 用户任务流程、专业术语、内容与课程；
+- 产品定价、订阅权益、市场定位；
+- 领域验收样本与专家审核。
+
+不得为了“复用”把 Makam 的 53-TET / 24-TET 逻辑塞进吉他 12-TET 模型，也不得把吉他和弦/指板逻辑直接复用为 Makam 理论。
+
+---
+
+## 2. 全球头部对标
+
+### 2.1 DaishuTuner 竞品矩阵
+
+| 参照产品 | 值得对标的能力 | Daishu 应补齐的差距 |
+|---|---|---|
+| GuitarTuna | 调音器入口、海量调弦、和弦/歌曲内容、课程、游戏化与成熟商业化 | 从单点工具走向高频使用和内容转化；完善曲谱供给、入门引导、留存与付费价值 |
+| Yousician | 实时反馈、Wait To Play、自适应速度、分段循环、课程路径 | 练习反馈必须可解释且可信；把识别置信度、错误类型、练习建议形成闭环 |
+| Fender Tune | 专业调音、和弦图谱、音阶与节奏工具 | 专业工具的准确性、信息架构和稳定性；不能用功能数量替代完成度 |
+| Moises | 分轨、伴奏、速度/音高调整和练习素材处理 | 将伴奏工具整合到具体练习任务，而非单纯堆播放器能力 |
+| Peterson Strobo 系列 | 专业调音精度、稳定读数和专业用户信任 | 量化误差、延迟、稳定性和校准方式；公开测试条件与设备矩阵 |
+
+### 2.2 Makam Tuner 竞品/专业参照
+
+| 参照 | 值得对标的能力 | Makam 应补齐的差距 |
+|---|---|---|
+| Makam Ear | Makam 音阶、唱/奏耳训、日常练习 | 从调音器扩展为结构化耳训与理论学习 |
+| Cloud Atelier Makam Tuner | Perde、Makam 过滤、Ahenk、koma 偏差 | 专业音准目标、调式上下文和乐器适配 |
+| Cloud Atelier Makam Ear Trainer | interval、çeşni、dizi、seyir | 建立可循序渐进的听觉训练体系 |
+| 专业老师/乐器工坊 | 真实演奏习惯、调弦惯例、乐器物理差异 | 建立专家共创与审核流程；不要把网络资料当最终标准 |
+
+### 2.3 对标原则
+
+- 竞品功能只用于建立差距清单，不直接复制功能表。
+- 所有下载量、曲库量、用户数、价格和评分必须带采集日期、地区、平台与来源。
+- 用户评论抽样必须保存查询条件、原始样本与抽样方法；未经复核的内部汇总不得写成市场事实。
+- 每个“头部水平”声明必须对应可重复测试、公开条件和对照结果。
+
+---
+
+## 3. 当前代码基线审计
+
+### 3.1 仓库事实（main @ `0aecb6d`）
+
+当前仓库已经同时包含：
+- Daishu Android 主工程、音频 C++/Oboe 核心、Kotlin 领域与 UI、曲库/曲谱数据、测试与音频基准工具；
+- `makam-tuner-android` 独立 Android 工程；
+- Makam 的 `MakamTheory.kt`、`MicrotonalPitchEngine.kt`、`MakamSafetyGuard.kt`、`MakamAudioIo.kt`、`MakamPracticeEngine.kt`、`MakamSongCatalog.kt` 等模块；
+- Makam 计费、遥测、多个 UI 页面和 `MakamEngineAndBillingUnitTest.kt`；
+- Makam 专项痛点台账、三方评审记录与 Play 发布材料。
+
+### 3.2 Daishu 当前审计任务（重新定位）
+
+当前 main 的曲谱/歌曲核心路径至少包括：
+- `ScoreTheoryEngine.java`：ChordPro 解析、和弦转换、移调与文本谱转换；
+- `SongBackingSequencer.kt`：基于 `SongItem` 构建伴奏事件；
+- `OnlineScoreFollower.kt`、`ChordDetectorEngine.java`、`PitchDspEngine.java`：实时识别与跟弹；
+- `studio-backend/score_importer.py`：后台导谱入口；
+- 曲库源文件与 catalog 数据。
+
+必须沿当前 main 的真实调用链重新核验：
+- 导入失败是否被伪装成成功；
+- 无法解析的和弦是否被静默简化；
+- 缺失小节、空事件、异常时值是否被补成看似有效的默认内容；
+- 来源、许可证、导入器版本、解析警告是否能追溯；
+- 低置信识别是否会污染用户成长数据；
+- 试听音频是否与展示谱面一致。
+
+**禁止静默伪造原曲内容**。允许生成启发式伴奏，但必须明确标记为生成编配，不能冒充原始曲谱或原曲和弦。
+
+### 3.3 Makam 当前审计任务
+
+已定位的主要实现：
+- `MakamTheory.kt`：音律、音阶、调弦预设、唱名/音名、Tekne 指引；
+- `MicrotonalPitchEngine.kt`：NSDF 音高检测、目标匹配、锁定与平滑；
+- `MakamSafetyGuard.kt`：过高张力、Bam 八度混淆、错弦轴/读数不变、极度松弦告警；
+- `MakamTunerScreen.kt`：音频结果与安全评估调用；
+- `MakamEngineAndBillingUnitTest.kt`：合成音频、微分音、乐器目标和安全规则测试。
+
+**本轮发现的具体 P0 改进点**：`MakamSafetyGuard` 的历史样本仅按时间窗口保存，自动模式下音高引擎可能从一个弦组切换到另一个弦组。如果调用方没有显式清空历史，上一弦组的样本可能参与新弦组的 rapid-rise / wrong-peg 判断，造成跨弦组污染。应把弦组身份纳入安全历史隔离；切换目标时清空历史并重新积累证据。
+
+另外需要验证：
+- 53-TET 与 24-TET 的每个 Makam 音阶数据是否经专业人士逐项签字；
+- MIDI/音分/Hz 转换、A4 校准、Karar transpose、cent offset 是否无重复或遗漏；
+- 起音过滤是否会丢失短促但有效的拨弦；
+- 安全阈值是否有乐器物理依据，不能宣称绝对防断弦；
+- 不同采样率、低频 Oud、Bam 倍频、噪声与混响下的误锁率；
+- 付费墙是否会影响调音安全核心功能。
+
+---
+
+## 4. P0/P1 实施任务清单
+
+### P0-A：Makam 安全历史按弦组隔离
+
+**目标**：阻止一个弦组的历史音高污染另一个弦组的安全判定。
+
+实施：
+1. 给 `MakamSafetyGuard.evaluate` 增加可选 `courseId`；
+2. 当非空 `courseId` 与上次不同，先清空历史，再记录当前弦组；
+3. `reset()` 同时清除当前弦组身份；
+4. `MakamTunerScreen` 调用时传入 `matchedCourse.courseIndex`；
+5. 增加回归测试：弦组 A 的过高/稳定历史不得触发弦组 B 的 rapid-rise / wrong-peg；同一弦组连续采样仍能触发原有规则；
+6. 不改变已有阈值，不把安全告警解释为真实张力测量。
+
+验收：
+- 现有 Makam JVM 单测全部通过；
+- 新增跨弦组污染回归测试通过；
+- 自动模式切弦、手动锁弦、切换预设、停止/重启麦克风均无历史残留。
+
+### P0-B：Daishu 曲谱导入可信性
+
+1. 梳理 `score_importer.py`、`ScoreTheoryEngine` 与曲库构建调用链；
+2. 对未知和弦、损坏小节、缺失节拍、非法音符返回结构化 warning/error；
+3. 将原始输入、解析结果、修订结果分开保存；
+4. 未知和弦不得静默映射到常见和弦；如需 fallback，只能进入显式 `NEEDS_REVIEW`；
+5. 生成伴奏必须有 `arrangement_source=heuristic/generated` 标记；
+6. 对无法确认的谱面停止自动发布与自动成长数据入账；
+7. 增加恶意/异常文件测试（超大文件、深层 XML、空文件、损坏压缩包）。
+
+验收：坏输入不会生成看似可信的错误谱；所有自动修复都有来源、原因和可撤销记录。
+
+### P0-C：Makam 音准与理论可信性
+
+1. 建立专家审核的 Makam/Perde 数据清单；
+2. 每个目标音记录理论来源、体系、版本、Ahenk、参考频率与专家审核状态；
+3. 把理论参考模式与真实演奏偏差分开；
+4. 对真实演奏录音建立匿名、授权、按乐派/演奏者分组的 hold-out；
+5. 输出音高误差分布、误锁率、拒绝判断率、延迟和设备分层结果。
+
+验收：没有专家确认的数据不得标为“专业标准”；不以合成正弦测试代替真实乐器验证。
+
+### P0-D：真机与安全验证
+
+Daishu 与 Makam 分别建立设备矩阵，至少覆盖低/中/高端 Android、不同麦克风路由、蓝牙/有线耳机、扬声器回灌、后台/来电/音频焦点中断。记录 APK SHA、源码 SHA、设备型号、Android build、采样率、callback frames、CPU、温升、电量、崩溃与 xrun。
+
+Makam 必须额外覆盖真实 Bağlama、Oud、Tanbur 等目标乐器；细钢弦安全告警须由专业琴师与乐器物理数据复核。
+
+### P1-A：Daishu First Song Success
+
+- 首次启动后快速完成调音；
+- 给出 3 个与水平/目标相关的合法曲目；
+- 解释歌曲需要的和弦与技能；
+- 提供分段、慢速、循环、Wait-to-Play；
+- 识别不确定时明确说“无法判断”，不把错误归咎用户；
+- 练习结束形成真实记录并能续练。
+
+### P1-B：Daishu Adaptive Practice 与 Growth Profile
+
+只有可信识别结果可以更新 mastery。每条练习证据必须保存 source、confidence、recognizer_version、score_revision、timestamp 与设备/路由上下文。自报、模型推断、人工确认分级处理。
+
+### P1-C：Makam 专业学习闭环
+
+按专业教师审核后的顺序建设：
+- interval / perde 听辨；
+- Makam dizi 与上/下行；
+- Çeşni、Karar、Güçlü；
+- Seyir 与短句模仿；
+- Usul 节奏识别；
+- 录音回放与个人音准偏好。
+
+### P1-D：商业化与信任
+
+Daishu：
+- 基础调音与核心安全/可用功能保持免费；
+- 订阅卖学习路径、个性化练习、进阶内容和创作工具；
+- 不在调音、录音和演奏关键流程插入打断式广告。
+
+Makam：
+- 基础调音、基础乐器预设和核心安全提醒保持免费；
+- 专业音阶包、扩展乐器、耳训课程可作为 Pro；
+- 恢复购买、权益状态、地区定价、续费条款必须可解释；
+- 不得把“安全功能”作为付费墙施压手段。
+
+---
+
+## 5. 质量门禁与指标
+
+### Daishu
+
+| 维度 | 必须记录的指标 |
+|---|---|
+| 首次成功 | 首次调音完成率、首首曲目启动率、首次完整练习完成率、完成耗时 |
+| 导谱 | parse success、结构错误率、未知和弦率、人工修订率、误发布率 |
+| 识别 | note/chord precision/recall/F1、onset F1、false positive、uncertain 比例 |
+| 音频 | callback p50/p95/p99、xrun、端到端延迟、CPU、内存、耗电、温升 |
+| 留存 | D1/D7、每周有效练习天数、续练率、练习转化 |
+| 商业 | 免费到付费转化、退款、续费、取消原因、地区 ARPPU |
+
+### Makam
+
+| 维度 | 必须记录的指标 |
+|---|---|
+| 音高 | cents MAE/P95、目标误锁率、稳定锁定时间、拒绝判断率 |
+| 微分音 | 53-TET / 24-TET 目标误差、A4 校准误差、偏差显示一致性 |
+| 乐器 | 每个乐器/弦组/弦型的成功率、倍频混淆率、错弦轴误报率 |
+| 安全 | 告警触发延迟、误报/漏报、切弦后历史污染、用户理解度 |
+| 可用性 | 无障碍任务成功率、离线可用率、音频中断恢复率 |
+| 商业 | 核心免费功能可达性、恢复购买成功率、退款/取消率 |
+
+不得预设尚未测量的指标为已达成。任何宣传指标必须附测试集、设备、版本和日期。
+
+---
+
+## 6. 90 天路线图
+
+### 第 1–2 周：冻结事实与 P0 红队
+
+- 固定 main SHA 与构建说明；
+- 完成 Daishu 导谱真实调用链；
+- 完成 Makam 安全历史隔离与单测；
+- 由土耳其传统乐器教师/琴师审查音阶、弦组、调弦与安全阈值；
+- 建立真机测试协议和数据授权模板。
+
+### 第 3–4 周：首次成功与专业调音
+
+- Daishu 完成 First Song Success 原型和埋点；
+- Makam 完成核心调音流程可用性测试；
+- 修复导谱未知和弦、空谱、异常时值的静默回退；
+- 完成至少一轮 Bağlama/Oud 真乐器录音验证。
+
+### 第 5–6 周：练习闭环
+
+- Daishu 上线/灰度分段练习、慢速、Wait-to-Play、循环；
+- Makam 完成专家确认的核心 Makam 数据包；
+- 两个产品分别输出识别与音准质量报告。
+
+### 第 7–8 周：成长与耳训
+
+- Daishu 可信练习记录、续练位置、技能档案；
+- Makam interval、perde、dizi 与 Usul 耳训 MVP；
+- 加入错误反馈与不确定状态的用户测试。
+
+### 第 9–10 周：商业化验证
+
+- Daishu Premium 价值与价格实验；
+- Makam Pro 权益与地区价格验证；
+- 审查隐私政策、录音授权、数据删除、订阅恢复与退款流程。
+
+### 第 11–12 周：发布门禁
+
+- 完成设备矩阵与崩溃/性能门禁；
+- 由真实用户与专业教师完成验收；
+- 统一版本、Release Notes、商店素材、隐私/许可证与功能状态；
+- 决定扩大灰度、继续 Beta 或阻止发布。
+
+---
+
+## 7. 发布阻断项（Release Blockers）
+
+任一项成立即不得宣称“头部专业级”或扩大付费推广：
+1. 导入错误被静默转换成有效曲谱；
+2. 未知和弦/音符被无来源地替换；
+3. 识别不确定结果污染用户技能成长数据；
+4. Makam 理论/弦组/调弦目标未由专家确认却标注为权威标准；
+5. 安全告警被宣传成绝对防断弦；
+6. 真机音频中断、后台切换或音频路由存在不可恢复问题；
+7. 录音采集、遥测、订阅权益或隐私声明与实际行为不一致；
+8. 版本号、APK、源码 SHA、测试报告无法对应。
+
+---
+
+## 8. 交付物与状态追踪
+
+| ID | 交付物 | 优先级 | 状态 |
+|---|---|---:|---|
+| DOC-01 | 本双产品全球对标与升级 Task Book | P0 | 本次建立 |
+| MAK-01 | 安全历史按弦组隔离 + 回归测试 | P0 | 本轮实施 |
+| DAI-01 | 当前 main 曲谱导入调用链与静默回退审计 | P0 | 待实施 |
+| MAK-02 | Makam 理论数据专家审计表 | P0 | 待实施 |
+| QA-01 | 两产品真机音频测试矩阵 | P0 | 待实施 |
+| DAI-02 | First Song Success 原型与指标 | P1 | 待实施 |
+| MAK-03 | Performance Intonation 需求与数据规范 | P1 | 待实施 |
+| DAI-03 | 可信成长档案与练习闭环 | P1 | 待实施 |
+| MAK-04 | Makam Ear Training MVP | P1 | 待实施 |
+| REL-01 | 全球发布、隐私、版权、订阅门禁 | P0 | 待实施 |
+
+每次状态变更必须附 commit、测试命令、测试结果与证据链接。未执行的项目保持“待实施”，不得用文档完成替代代码完成。
+
+---
+
+## 9. 参考产品与资料
+
+- GuitarTuna：<https://www.guitartuna.com/>
+- Yousician：<https://yousician.com/>
+- Fender Tune：<https://www.fender.com/online-guitar-tuner>
+- Moises：<https://moises.ai/>
+- Peterson：<https://www.petersontuners.com/>
+- Makam Ear：<https://makamear.com/>
+- Cloud Atelier：<https://cloudatelier.net/>
+- Makam Tuner Android 源码：<https://github.com/rogerlzp/guitatuna/tree/main/makam-tuner-android>
+- DaishuTuner 产品战略：<https://github.com/rogerlzp/guitatuna/blob/main/docs/DaishuTuner-2.0-Personal-Guitar-Performance-Platform-Product-Strategy.md>
+- DaishuTuner V2 实施任务书：<https://github.com/rogerlzp/guitatuna/blob/main/docs/DaishuTuner-V2.0-Implementation-Task-Book.md>
+
+> 竞品网页和公开商店数据会变化；正式决策前应记录抓取日期、地区、平台与版本。Makam 音律理论必须由专业资料和实践者审核，不能仅凭竞品 UI 或单一理论网格定案。
