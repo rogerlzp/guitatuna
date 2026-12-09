@@ -213,6 +213,7 @@ public class ScoreTheoryEngine {
         String[] lines = (rawText != null ? rawText : "").replace("\r\n", "\n").split("\n");
         int capo = 0;
         int bpm = 78;
+        boolean hasTempo = false;
         String key = "";
         List<String> body = new ArrayList<>();
 
@@ -230,6 +231,7 @@ public class ScoreTheoryEngine {
             Matcher mb = pBpm.matcher(s);
             if (mb.find()) {
                 bpm = Math.max(40, Math.min(220, Integer.parseInt(mb.group(1))));
+                hasTempo = true;
                 continue;
             }
             Matcher mk = pKey.matcher(s);
@@ -252,8 +254,11 @@ public class ScoreTheoryEngine {
             }
             if (st.contains("[") && st.contains("]")) {
                 cpro.add(st);
-                Matcher mInline = Pattern.compile("\\[([A-G][#b]?[^\\]]*)\\]").matcher(st);
-                while (mInline.find()) used.add(mInline.group(1));
+                Matcher mInline = Pattern.compile("\\[([^\\]]+)\\]").matcher(st);
+                while (mInline.find()) {
+                    String token = mInline.group(1);
+                    if (STRICT_CHORD_TOKEN.matcher(token).matches()) used.add(token);
+                }
                 idx++;
                 continue;
             }
@@ -314,19 +319,20 @@ public class ScoreTheoryEngine {
             idx++;
         }
 
-        if (used.isEmpty()) {
-            used.addAll(Arrays.asList("C", "G", "Am", "Fmaj7"));
-        }
+        // Never invent harmony or infer a key from the first chord.
         outChords.clear();
         outChords.addAll(used);
-        if (key.isEmpty()) {
-            key = outChords.get(0).replaceAll("(?:7|add9|maj7)", "");
-        }
         if (outCapoAndBpm != null && outCapoAndBpm.length >= 2) {
             outCapoAndBpm[0] = capo;
             outCapoAndBpm[1] = bpm;
         }
-        return "{title: " + title + "}\n{artist: " + artist + "}\n{key: " + key + "}\n{capo: " + capo + "}\n{tempo: " + bpm + "}\n{section: 导入词谱}\n"
-            + String.join("\n", cpro);
+        StringBuilder header = new StringBuilder();
+        header.append("{title: ").append(title).append("}\n");
+        header.append("{artist: ").append(artist).append("}\n");
+        if (!key.isEmpty()) header.append("{key: ").append(key).append("}\n");
+        header.append("{capo: ").append(capo).append("}\n");
+        if (hasTempo) header.append("{tempo: ").append(bpm).append("}\n");
+        header.append("{section: 导入词谱}\n");
+        return header + String.join("\n", cpro);
     }
 }
