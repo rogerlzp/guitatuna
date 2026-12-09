@@ -293,7 +293,6 @@ fun VirtualGuitarScreen(
     var showPatternPicker by remember { mutableStateOf(false) }
     var showToolsDialog by remember { mutableStateOf(false) }
     var easyLanesEnabled by remember { mutableStateOf(true) }
-    var hideRotateBanner by remember { mutableStateOf(false) }
     var lastWaitStepHitMs by remember { mutableLongStateOf(0L) }
 
     // Visual string animation & touch state
@@ -936,329 +935,283 @@ fun VirtualGuitarScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // 1. 精简宽敞的顶部控制条 (HUD, 44-48dp)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 46.dp)
-                .background(Color(0xFF0F1522))
-                .border(0.5.dp, Color(0xFF1F2B3E))
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            HudChip(
-                text = "← 返回",
-                bg = Color(0xFF1E293B),
-                fg = Color(0xFFE2E8F0),
-                horizontalPadding = 12.dp,
-                verticalPadding = 9.dp,
-                onClick = onExit
-            )
+        val toolsBadge = when {
+            isRecordingVirtual -> "·录${recElapsedSec}s"
+            looperMode == 1 -> "·录循环"
+            looperMode == 2 -> "·循环中"
+            metroRunning -> "·${metroBpm}"
+            else -> ""
+        }
 
-            HudChip(
-                text = "${instrument.icon} ${instrument.labelZh}${if (capo > 0) "·C$capo" else ""} ▾",
-                bg = Color(0x2810B981),
-                fg = Color(0xFF34D399),
-                border = Color(0xFF10B981),
-                horizontalPadding = 11.dp,
-                verticalPadding = 9.dp,
-                onClick = { showInstrumentDialog = true }
-            )
-
-            // 紧凑 3 模式切换 (自由 / 和弦 / 跟弹)
+        // 1. 顶部控制条：跟弹模式单行整合（返回｜模式｜曲目｜节奏｜连拨方式｜开始/停｜工具），自由/和弦保留大按钮栏
+        if (playMode == GuitarPlayMode.PLAY_ALONG) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF172033))
-                    .border(1.dp, Color(0xFF25324B), RoundedCornerShape(10.dp))
-                    .padding(2.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxWidth()
+                    .heightIn(min = 40.dp)
+                    .background(Color(0xFF0F1522))
+                    .border(0.5.dp, Color(0xFF1F2B3E))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                GuitarPlayMode.entries.forEach { m ->
-                    val sel = playMode == m
-                    val shortLabel = when (m) {
-                        GuitarPlayMode.SOLO -> "自由"
-                        GuitarPlayMode.CHORD -> "和弦"
-                        GuitarPlayMode.PLAY_ALONG -> "跟弹"
+                HudChip(
+                    text = "←",
+                    bg = Color(0xFF1E293B),
+                    fg = Color(0xFFE2E8F0),
+                    horizontalPadding = 9.dp,
+                    verticalPadding = 6.dp,
+                    onClick = onExit
+                )
+
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF172033))
+                        .border(1.dp, Color(0xFF25324B), RoundedCornerShape(8.dp))
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GuitarPlayMode.entries.forEach { m ->
+                        val sel = playMode == m
+                        val shortLabel = when (m) {
+                            GuitarPlayMode.SOLO -> "自由"
+                            GuitarPlayMode.CHORD -> "和弦"
+                            GuitarPlayMode.PLAY_ALONG -> "跟弹"
+                        }
+                        Text(
+                            text = shortLabel,
+                            color = if (sel) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (sel) Color(0xFF10B981) else Color.Transparent)
+                                .clickable {
+                                    playMode = m
+                                    if (m != GuitarPlayMode.PLAY_ALONG) {
+                                        playAlongRunning = false
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
                     }
-                    Text(
-                        text = shortLabel,
-                        color = if (sel) Color(0xFF042F2E) else Color(0xFFCBD5E1),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
+                }
+
+                val songLabel = selectedSong?.title ?: VirtualGuitarEngine.BUILTIN_PROGRESSIONS[selectedProgressionIdx].first.substringBefore(" ")
+                HudChip(
+                    text = "🎼 $songLabel ▾",
+                    bg = Color(0x283B82F6),
+                    fg = Color(0xFF93C5FD),
+                    border = Color(0xFF3B82F6),
+                    horizontalPadding = 9.dp,
+                    verticalPadding = 6.dp,
+                    onClick = { showSongPicker = true }
+                )
+
+                HudChip(
+                    text = "节奏: ${selectedPattern.nameZh.substringBefore(" ")} ▾",
+                    bg = Color(0xFF162133),
+                    fg = Color(0xFFE2E8F0),
+                    horizontalPadding = 9.dp,
+                    verticalPadding = 6.dp,
+                    onClick = { showPatternPicker = true }
+                )
+
+                HudChip(
+                    text = "${playAlongMode.labelZh} ⇄",
+                    bg = Color(0xFFF59E0B),
+                    fg = Color(0xFF451A03),
+                    horizontalPadding = 9.dp,
+                    verticalPadding = 6.dp,
+                    onClick = {
+                        playAlongMode = if (playAlongMode == PlayAlongMode.WAIT_STEP) {
+                            PlayAlongMode.TEMPO_FLOW
+                        } else {
+                            PlayAlongMode.WAIT_STEP
+                        }
+                        playAlongHitStates.clear()
+                        playAlongStats = PlayAlongSessionStats()
+                    }
+                )
+
+                if (playAlongMode == PlayAlongMode.TEMPO_FLOW) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (sel) Color(0xFF10B981) else Color.Transparent)
-                            .clickable {
-                                playMode = m
-                                if (m != GuitarPlayMode.PLAY_ALONG) {
-                                    playAlongRunning = false
-                                }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                            .background(Color(0xFF162133))
+                            .padding(horizontal = 4.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            "−",
+                            color = Color(0xFF34D399),
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable { playAlongBpm = (playAlongBpm - 5).coerceIn(45, 160) }
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                        Text("${playAlongBpm}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "+",
+                            color = Color(0xFF34D399),
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable { playAlongBpm = (playAlongBpm + 5).coerceIn(45, 160) }
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                    }
+
+                    HudChip(
+                        text = if (playAlongAutoDemo) "🔊" else "🔇",
+                        bg = if (playAlongAutoDemo) Color(0x3310B981) else Color(0xFF162133),
+                        fg = if (playAlongAutoDemo) Color(0xFF34D399) else Color(0xFF94A3B8),
+                        horizontalPadding = 8.dp,
+                        verticalPadding = 6.dp,
+                        onClick = { playAlongAutoDemo = !playAlongAutoDemo }
                     )
                 }
-            }
 
-            Spacer(modifier = Modifier.weight(1f, fill = false))
+                HudChip(
+                    text = if (playAlongRunning) "⏹ 停" else "▶ 开始",
+                    bg = if (playAlongRunning) Color(0xFFDC2626) else Color(0xFF10B981),
+                    fg = if (playAlongRunning) Color.White else Color(0xFF042F2E),
+                    horizontalPadding = 10.dp,
+                    verticalPadding = 6.dp,
+                    onClick = { togglePlayAlong() }
+                )
 
-            val toolsBadge = when {
-                isRecordingVirtual -> " · 录${recElapsedSec}s"
-                looperMode == 1 -> " · 录循环"
-                looperMode == 2 -> " · 循环中"
-                metroRunning -> " · ${metroBpm}BPM"
-                else -> ""
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (hasActiveTool) Color(0x28F59E0B) else Color(0xFF172033))
-                    .border(
-                        1.dp,
-                        if (isRecordingVirtual) Color(0xFFEF4444)
-                        else if (hasActiveTool) Color(0xFFF59E0B)
-                        else Color(0xFF2B3B58),
-                        RoundedCornerShape(8.dp)
-                    )
-                    .clickable { showToolsDialog = true }
-                    .padding(horizontal = 12.dp, vertical = 9.dp)
-            ) {
-                if (hasActiveTool) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(if (isRecordingVirtual) Color(0xFFEF4444) else Color(0xFF34D399))
+                if (playAlongRunning) {
+                    Text(
+                        text = "${playAlongStats.combo}连·${playAlongStats.hitRatePercent}%",
+                        color = Color(0xFFFDE68A),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
-                Text(
-                    text = "⋮ 工具$toolsBadge",
-                    color = if (hasActiveTool) Color(0xFFFDE68A) else Color(0xFFE2E8F0),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
+
+                HudChip(
+                    text = "⋮$toolsBadge",
+                    bg = if (hasActiveTool) Color(0x28F59E0B) else Color(0xFF172033),
+                    fg = if (hasActiveTool) Color(0xFFFDE68A) else Color(0xFFE2E8F0),
+                    border = if (isRecordingVirtual) Color(0xFFEF4444) else if (hasActiveTool) Color(0xFFF59E0B) else Color(0xFF2B3B58),
+                    horizontalPadding = 9.dp,
+                    verticalPadding = 6.dp,
+                    onClick = { showToolsDialog = true }
                 )
             }
-        }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 46.dp)
+                    .background(Color(0xFF0F1522))
+                    .border(0.5.dp, Color(0xFF1F2B3E))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HudChip(
+                    text = "← 返回",
+                    bg = Color(0xFF1E293B),
+                    fg = Color(0xFFE2E8F0),
+                    horizontalPadding = 12.dp,
+                    verticalPadding = 9.dp,
+                    onClick = onExit
+                )
 
-        // 2. 阶段 3 · 连续演奏引导控制条（未开始：完整配置条；进行中：极简专注条）
-        if (playMode == GuitarPlayMode.PLAY_ALONG) {
-            if (playAlongRunning) {
+                HudChip(
+                    text = "${instrument.icon} ${instrument.labelZh}${if (capo > 0) "·C$capo" else ""} ▾",
+                    bg = Color(0x2810B981),
+                    fg = Color(0xFF34D399),
+                    border = Color(0xFF10B981),
+                    horizontalPadding = 11.dp,
+                    verticalPadding = 9.dp,
+                    onClick = { showInstrumentDialog = true }
+                )
+
+                // 紧凑 3 模式切换 (自由 / 和弦 / 跟弹)
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF0C1524))
-                        .border(0.5.dp, Color(0xFF1E3A5F))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF172033))
+                        .border(1.dp, Color(0xFF25324B), RoundedCornerShape(10.dp))
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    HudChip(
-                        text = "⏹ 停止",
-                        bg = Color(0xFFDC2626),
-                        fg = Color.White,
-                        horizontalPadding = 11.dp,
-                        verticalPadding = 7.dp,
-                        onClick = { togglePlayAlong() }
-                    )
-
-                    val curCh = activePlayAlongStep?.chordSymbol ?: effectiveChordSymbol
-                    val nextCh = activePlayAlongStep?.nextBarChord
-                    Text(
-                        text = if (!nextCh.isNullOrBlank()) "$curCh → $nextCh" else curCh,
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Black,
-                        maxLines = 1
-                    )
-
-                    val actionPill = when (activePlayAlongStep?.action) {
-                        StrokeAction.STRUM_DOWN -> "⬇ 下扫"
-                        StrokeAction.STRUM_UP -> "⬆ 上挑"
-                        StrokeAction.PLUCK -> "👉 拨 ${activePlayAlongStep.label}"
-                        StrokeAction.REST -> "✋ 休止"
-                        null -> "准备"
-                    }
-                    Text(
-                        text = actionPill,
-                        color = Color(0xFF042F2E),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Black,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF34D399))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-
-                    Spacer(modifier = Modifier.weight(1f))
-
-                    Text(
-                        text = "连击 ${playAlongStats.combo} · ${playAlongStats.hitRatePercent}%",
-                        color = Color(0xFFFDE68A),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF0C1524))
-                        .border(0.5.dp, Color(0xFF1E3A5F))
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val songLabel = selectedSong?.title ?: VirtualGuitarEngine.BUILTIN_PROGRESSIONS[selectedProgressionIdx].first.substringBefore(" ")
-                    HudChip(
-                        text = "🎼 $songLabel ▾",
-                        bg = Color(0x283B82F6),
-                        fg = Color(0xFF93C5FD),
-                        border = Color(0xFF3B82F6),
-                        onClick = { showSongPicker = true }
-                    )
-
-                    HudChip(
-                        text = "节奏: ${selectedPattern.nameZh} ▾",
-                        bg = Color(0xFF162133),
-                        fg = Color(0xFFE2E8F0),
-                        onClick = { showPatternPicker = true }
-                    )
-
-                    PlayAlongMode.entries.forEach { pm ->
-                        val sel = playAlongMode == pm
-                        HudChip(
-                            text = pm.labelZh,
-                            bg = if (sel) Color(0xFFF59E0B) else Color(0xFF162133),
-                            fg = if (sel) Color(0xFF451A03) else Color(0xFFCBD5E1),
-                            onClick = {
-                                playAlongMode = pm
-                                playAlongHitStates.clear()
-                                playAlongStats = PlayAlongSessionStats()
-                            }
-                        )
-                    }
-
-                    if (playAlongMode == PlayAlongMode.TEMPO_FLOW) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                    GuitarPlayMode.entries.forEach { m ->
+                        val sel = playMode == m
+                        val shortLabel = when (m) {
+                            GuitarPlayMode.SOLO -> "自由"
+                            GuitarPlayMode.CHORD -> "和弦"
+                            GuitarPlayMode.PLAY_ALONG -> "跟弹"
+                        }
+                        Text(
+                            text = shortLabel,
+                            color = if (sel) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF162133))
-                                .padding(horizontal = 5.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                "−",
-                                color = Color(0xFF34D399),
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clickable { playAlongBpm = (playAlongBpm - 5).coerceIn(45, 160) }
-                                    .padding(horizontal = 5.dp)
-                            )
-                            Text("${playAlongBpm} BPM", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Text(
-                                "+",
-                                color = Color(0xFF34D399),
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clickable { playAlongBpm = (playAlongBpm + 5).coerceIn(45, 160) }
-                                    .padding(horizontal = 5.dp)
-                            )
-                        }
-
-                        HudChip(
-                            text = if (playAlongAutoDemo) "🔊 示范开" else "🔇 示范关",
-                            bg = if (playAlongAutoDemo) Color(0x3310B981) else Color(0xFF162133),
-                            fg = if (playAlongAutoDemo) Color(0xFF34D399) else Color(0xFF94A3B8),
-                            onClick = { playAlongAutoDemo = !playAlongAutoDemo }
-                        )
-                    }
-
-                    HudChip(
-                        text = "▶ 开始连弹",
-                        bg = Color(0xFF10B981),
-                        fg = Color(0xFF042F2E),
-                        onClick = { togglePlayAlong() }
-                    )
-
-                    Text(
-                        text = "连击 ${playAlongStats.combo} · 命中 ${playAlongStats.hitRatePercent}%${if (lastHitFeedback.isNotBlank()) " · $lastHitFeedback" else ""}",
-                        color = Color(0xFFFDE68A),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-
-                    selectedSong?.let { song ->
-                        HudChip(
-                            text = "🎙️ 真琴跟弹 →",
-                            bg = Color(0x2810B981),
-                            fg = Color(0xFF34D399),
-                            border = Color(0xFF10B981),
-                            onClick = { onOpenSongInPractice(song) }
+                                .background(if (sel) Color(0xFF10B981) else Color.Transparent)
+                                .clickable {
+                                    playMode = m
+                                    if (m != GuitarPlayMode.PLAY_ALONG) {
+                                        playAlongRunning = false
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
                         )
                     }
                 }
-            }
 
-            if (!isLandscape && !hideRotateBanner) {
+                Spacer(modifier = Modifier.weight(1f, fill = false))
+
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF111C30))
-                        .border(0.5.dp, Color(0xFF1E3A5F))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (hasActiveTool) Color(0x28F59E0B) else Color(0xFF172033))
+                        .border(
+                            1.dp,
+                            if (isRecordingVirtual) Color(0xFFEF4444)
+                            else if (hasActiveTool) Color(0xFFF59E0B)
+                            else Color(0xFF2B3B58),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .clickable { showToolsDialog = true }
+                        .padding(horizontal = 12.dp, vertical = 9.dp)
                 ) {
+                    if (hasActiveTool) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (isRecordingVirtual) Color(0xFFEF4444) else Color(0xFF34D399))
+                        )
+                    }
                     Text(
-                        text = "横屏弹琴弦距翻倍更好按",
-                        color = Color(0xFF93C5FD),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "一键横屏",
-                        color = Color(0xFF042F2E),
-                        fontSize = 11.sp,
+                        text = "⋮ 工具$toolsBadge",
+                        color = if (hasActiveTool) Color(0xFFFDE68A) else Color(0xFFE2E8F0),
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF34D399))
-                            .clickable(onClick = onToggleOrientation)
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                    Text(
-                        text = "×",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clickable { hideRotateBanner = true }
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                        maxLines = 1
                     )
                 }
             }
         }
 
-        // 3. 主演奏舞台（横屏：左和弦面板 + 右拟真琴身；竖屏：上和弦面板 + 下拟真琴身）
-        val showChordDock = playMode == GuitarPlayMode.CHORD ||
-            (playMode == GuitarPlayMode.PLAY_ALONG && !playAlongRunning)
-        val showStageCueStrip = playMode == GuitarPlayMode.SOLO ||
-            (playMode == GuitarPlayMode.PLAY_ALONG && !playAlongRunning) ||
-            playMode == GuitarPlayMode.CHORD
+        // 3. 主演奏舞台（和弦模式展示和弦面板，跟弹专注让出琴弦高度）
+        val showChordDock = playMode == GuitarPlayMode.CHORD
+        val showStageCueStrip = playMode == GuitarPlayMode.SOLO || playMode == GuitarPlayMode.CHORD
 
         if (isLandscape) {
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -1288,9 +1241,10 @@ fun VirtualGuitarScreen(
                             currentBeat = playAlongCurrentBeat,
                             hitStates = playAlongHitStates,
                             lookaheadBeats = 4.0,
-                            trackHeight = 50.dp,
+                            trackHeight = 28.dp,
                             beatsPerBar = selectedSong?.beatsPerBar ?: selectedPattern.beatsPerBar,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            compact = true,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                         )
                     }
                     if (showStageCueStrip) {
@@ -1400,9 +1354,10 @@ fun VirtualGuitarScreen(
                         currentBeat = playAlongCurrentBeat,
                         hitStates = playAlongHitStates,
                         lookaheadBeats = 4.0,
-                        trackHeight = 50.dp,
+                        trackHeight = 28.dp,
                         beatsPerBar = selectedSong?.beatsPerBar ?: selectedPattern.beatsPerBar,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        compact = true,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                     )
                 }
                 if (showStageCueStrip) {
@@ -1503,6 +1458,15 @@ fun VirtualGuitarScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ToolDialogActionRow(
+                        title = "${instrument.icon} 乐器音色：${instrument.labelZh}",
+                        subtitle = "切换民谣钢弦 / 古典尼龙 / 电琴 / 尤克里里 / 贝斯",
+                        accent = Color(0xFF10B981),
+                        onClick = {
+                            showToolsDialog = false
+                            showInstrumentDialog = true
+                        }
+                    )
+                    ToolDialogActionRow(
                         title = "🎛️ 调弦定调与变调夹 (Capo)",
                         subtitle = "${currentTuning?.name ?: "标准调弦"}${if (capo > 0) " · Capo $capo" else " · 无变调夹"}",
                         accent = Color(0xFF3B82F6),
@@ -1511,6 +1475,17 @@ fun VirtualGuitarScreen(
                             showTuningDialog = true
                         }
                     )
+                    selectedSong?.let { song ->
+                        ToolDialogActionRow(
+                            title = "🎙️ 切换真琴麦克风跟弹 →",
+                            subtitle = "${song.title} · 用真实吉他麦克风识音跟弹",
+                            accent = Color(0xFF10B981),
+                            onClick = {
+                                showToolsDialog = false
+                                onOpenSongInPractice(song)
+                            }
+                        )
+                    }
                     ToolDialogActionRow(
                         title = if (metroRunning) "🥁 关闭节拍器 ($metroBpm BPM · 拍 $metroBeat)" else "🥁 开启节拍器 ($metroBpm BPM)",
                         subtitle = "独立节拍器提示音，与 Looper 同步",

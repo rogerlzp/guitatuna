@@ -55,16 +55,18 @@ fun NoteHighwayView(
     beatsPerBar: Int = 4,
     autoTempoState: AutoTempoState? = null,
     onToggleAutoTempo: (() -> Unit)? = null,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val outerCorner = if (compact) 7.dp else 10.dp
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(outerCorner))
             .background(Color(0xFF0A111D))
-            .border(1.dp, Color(0xFF1F2D45), RoundedCornerShape(10.dp))
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .border(1.dp, Color(0xFF1F2D45), RoundedCornerShape(outerCorner))
+            .padding(horizontal = if (compact) 4.dp else 8.dp, vertical = if (compact) 2.dp else 5.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)
     ) {
         if (autoTempoState != null) {
             Row(
@@ -117,7 +119,7 @@ fun NoteHighwayView(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(trackHeight)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(if (compact) 6.dp else 8.dp))
                 .background(Color(0xFF070B13))
         ) {
             val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -188,11 +190,14 @@ fun NoteHighwayView(
                         HighwayHitState.ACTIVE -> Color(0xFFF59E0B)
                         HighwayHitState.UPCOMING -> Color(0xFF1E3A5F)
                     }
+                    val padY = if (compact) 3f else 8f
+                    val boxH = (size.height - padY * 2f).coerceAtLeast(14f)
+                    val blockCorner = if (compact) 7f else 12f
                     drawRoundRect(
                         color = fillCol.copy(alpha = if (blockState == HighwayHitState.UPCOMING) 0.85f else 0.96f),
-                        topLeft = Offset(xStart, 8f),
-                        size = Size(rawW, size.height - 16f),
-                        cornerRadius = CornerRadius(12f, 12f)
+                        topLeft = Offset(xStart, padY),
+                        size = Size(rawW, boxH),
+                        cornerRadius = CornerRadius(blockCorner, blockCorner)
                     )
                 }
 
@@ -248,39 +253,58 @@ fun NoteHighwayView(
                         .height(trackHeight)
                         .padding(horizontal = 3.dp)
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (compact) {
+                        val inlineText = if (blk.label != blk.chordSymbol) {
+                            "${blk.chordSymbol} ${blk.label}"
+                        } else {
+                            blk.chordSymbol
+                        }
                         Text(
-                            text = blk.chordSymbol,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Black,
+                            text = inlineText,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
                             color = textColor,
-                            maxLines = 1
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        if (blk.label != blk.chordSymbol) {
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = blk.label,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = textColor.copy(alpha = 0.88f),
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = blk.chordSymbol,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Black,
+                                color = textColor,
+                                maxLines = 1
                             )
+                            if (blk.label != blk.chordSymbol) {
+                                Text(
+                                    text = blk.label,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = textColor.copy(alpha = 0.88f),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // 判定线顶部标签
-            Text(
-                text = "判定线",
-                fontSize = 8.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFF34D399),
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = with(androidx.compose.ui.platform.LocalDensity.current) { (hitLineX - 18f).coerceAtLeast(2f).toDp() }, top = 1.dp)
-            )
+            // 判定线顶部标签（紧凑模式隐藏以节省高度）
+            if (!compact) {
+                Text(
+                    text = "判定线",
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFF34D399),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = with(androidx.compose.ui.platform.LocalDensity.current) { (hitLineX - 18f).coerceAtLeast(2f).toDp() }, top = 1.dp)
+                )
+            }
         }
     }
 }
