@@ -290,6 +290,10 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
         mutedStems: Set<StemKind>,
         onProgress: (bar: Int, beat: Int, rawChord: String?) -> Unit
     ) {
+        if (!ScoreTrustPolicy.canPlayMultiTrackBacking(song)) {
+            stopSongPlayback()
+            return
+        }
         setMasterTrimDb(song.loudnessTrimDb)
         prewarmSongAudio(song, transpose)
         lastReportedBar = -1

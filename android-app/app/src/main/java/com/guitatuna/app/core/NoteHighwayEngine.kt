@@ -57,6 +57,9 @@ object NoteHighwayEngine {
         transpose: Int = 0,
         simplify: Boolean = false
     ): List<HighwayNoteBlock> {
+        if (!ScoreTrustPolicy.canRunNoteHighwayOrFollow(song)) {
+            return emptyList()
+        }
         val beatsPerBar = song.beatsPerBar.coerceIn(2, 8).toDouble()
         val loBar = startBar.coerceAtLeast(1)
         val hiBar = endBar.coerceAtLeast(loBar)
@@ -95,8 +98,8 @@ object NoteHighwayEngine {
         }
 
         if (out.isEmpty()) {
-            val pool = (if (simplify && song.simplifiedChords.isNotEmpty()) song.simplifiedChords else song.chords)
-                .ifEmpty { listOf("C", "G", "Am", "Fmaj7") }
+            val pool = if (simplify && song.simplifiedChords.isNotEmpty()) song.simplifiedChords else song.chords
+            if (pool.isEmpty()) return emptyList()
             for (barNum in loBar..hiBar) {
                 val rawCh = pool[(barNum - 1) % pool.size]
                 val adaptedCh = adaptChordForDisplay(rawCh, transpose, simplify)

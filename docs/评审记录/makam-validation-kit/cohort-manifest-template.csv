@@ -1,0 +1,7 @@
+# Makam Tuner Real-Instrument Validation Manifest Template
+# Rule 1: Never place the same recording_session_id in both calibration and holdout splits.
+# Rule 2: Never aggregate different instrument_id, tradition_id, tuning_preset_id, or reference_mode rows into one report.
+# Rule 3: Replace the two synthetic template rows below with real consented performer recordings before running production validation.
+sample_id,wav_rel_path,split,performer_id,recording_session_id,instrument_id,tradition_id,tuning_preset_id,scale_id,degree_index,reference_mode,target_hz,window_start_ms,window_end_ms
+template_cal_001,recordings/baglama/session_01/rast_deg3_segah.wav,calibration,perf_anon_01,sess_baglama_01,baglama_short,central_anatolia,baglama_kisa_duzen,rast,3,THEORY_GRID,270.48,250,2250
+template_hold_001,recordings/baglama/session_02/rast_deg3_segah.wav,holdout,perf_anon_02,sess_baglama_02,baglama_short,central_anatolia,baglama_kisa_duzen,rast,3,THEORY_GRID,270.48,250,2250

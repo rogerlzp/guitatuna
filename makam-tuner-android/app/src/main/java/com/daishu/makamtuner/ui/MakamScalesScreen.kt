@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -28,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -52,7 +54,9 @@ import com.daishu.makamtuner.R
 import com.daishu.makamtuner.billing.MakamEntitlementSnapshot
 import com.daishu.makamtuner.core.MakamAudioIo
 import com.daishu.makamtuner.core.MakamTheoryCatalog
+import com.daishu.makamtuner.core.MakamIntonationMode
 import com.daishu.makamtuner.core.MakamIntonationProfile
+import com.daishu.makamtuner.core.MakamPerformanceCalibration
 import com.daishu.makamtuner.core.MicrotonalPitchEngine
 import com.daishu.makamtuner.core.MicrotonalSystem
 import com.daishu.makamtuner.core.formatMicrotonalOffset
@@ -65,7 +69,8 @@ fun MakamScalesScreen(
     audioIo: MakamAudioIo,
     entitlement: MakamEntitlementSnapshot,
     onOpenPaywall: (String) -> Unit,
-    intonationProfile: MakamIntonationProfile = MakamIntonationProfile.THEORY_GRID
+    intonationProfile: MakamIntonationProfile = MakamIntonationProfile.THEORY_GRID,
+    onIntonationProfileChange: (MakamIntonationProfile) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lang = remember { Locale.getDefault().language.lowercase(Locale.US) }
@@ -86,6 +91,14 @@ fun MakamScalesScreen(
     var liveHz by remember { mutableDoubleStateOf(0.0) }
     var lastA11yMs by remember { mutableLongStateOf(0L) }
     var a11yStatus by remember { mutableStateOf("") }
+
+    var showCalibrationPanel by remember { mutableStateOf(false) }
+    var consentGranted by remember { mutableStateOf(false) }
+    var calibInstrument by remember { mutableStateOf("baglama_short") }
+    var calibTradition by remember { mutableStateOf("central_anatolia") }
+    var selectedCalibDegree by remember { mutableIntStateOf(1) }
+    val recordedByDegree = remember(selectedScaleId) { mutableStateMapOf<Int, List<Double>>() }
+    var calibStatusMsg by remember { mutableStateOf("") }
 
     val scale = MakamTheoryCatalog.MAKAM_SCALES.firstOrNull { it.id == selectedScaleId }
         ?: MakamTheoryCatalog.MAKAM_SCALES.first()
@@ -199,6 +212,188 @@ fun MakamScalesScreen(
                 color = Color(0xFFFBBF24),
                 fontSize = 10.sp
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (showCalibrationPanel) "Hide Performer Calibration" else "Performer Calibration (Unverified)",
+                    color = Color(0xFF38BDF8),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF0B1018))
+                        .border(1.dp, Color(0xFF263248), RoundedCornerShape(8.dp))
+                        .clickable { showCalibrationPanel = !showCalibrationPanel }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+                if (intonationProfile.mode != MakamIntonationMode.THEORY_GRID) {
+                    Text(
+                        text = "Reset to Theory Grid",
+                        color = Color(0xFF34D399),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0x1F10B981))
+                            .border(1.dp, Color(0x5510B981), RoundedCornerShape(8.dp))
+                            .clickable {
+                                onIntonationProfileChange(MakamIntonationProfile.THEORY_GRID)
+                                dspEngine.reset()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            if (showCalibrationPanel) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF0B1018))
+                        .border(1.dp, Color(0xFF263248), RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Performer Calibration Capture · ${scale.localizedName(lang)} (requires all ${scale.degrees.size} degrees, >= 5 samples each)",
+                        color = Color(0xFFF8FAFC),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Consent granted for storing pitch deviations (no raw audio stored)",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 10.sp,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        Switch(
+                            checked = consentGranted,
+                            onCheckedChange = { consentGranted = it }
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("baglama_short", "baglama_long", "oud_turkish", "oud_arabic").forEach { inst ->
+                            val sel = calibInstrument == inst
+                            Text(
+                                text = inst,
+                                fontSize = 10.sp,
+                                color = if (sel) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (sel) Color(0xFF38BDF8) else Color(0xFF131B29))
+                                    .clickable { calibInstrument = inst }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("central_anatolia", "istanbul_classical", "levant_arabic", "custom_session").forEach { trad ->
+                            val sel = calibTradition == trad
+                            Text(
+                                text = trad,
+                                fontSize = 10.sp,
+                                color = if (sel) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (sel) Color(0xFF34D399) else Color(0xFF131B29))
+                                    .clickable { calibTradition = trad }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        scale.degrees.forEach { deg ->
+                            val cnt = recordedByDegree[deg.index]?.size ?: 0
+                            val sel = selectedCalibDegree == deg.index
+                            Text(
+                                text = "${deg.index}.${deg.nameTr} ($cnt/5)",
+                                fontSize = 10.sp,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                color = if (sel) Color(0xFF042F2E) else if (cnt >= 5) Color(0xFF34D399) else Color(0xFFE2E8F0),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (sel) Color(0xFFFBBF24) else Color(0xFF131B29))
+                                    .clickable { selectedCalibDegree = deg.index }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Capture Pitch Reading",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF042F2E),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF38BDF8))
+                                .clickable {
+                                    if (!micActive || liveHz <= 0.0) {
+                                        calibStatusMsg = "Start the intonation mic and play a steady note first."
+                                    } else {
+                                        val prev = recordedByDegree[selectedCalibDegree].orEmpty()
+                                        val clamped = liveCents.toDouble().coerceIn(-100.0, 100.0)
+                                        recordedByDegree[selectedCalibDegree] = prev + clamped
+                                        calibStatusMsg = "Captured ${clamped.toInt()}c for degree $selectedCalibDegree (${prev.size + 1}/5)"
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                        Text(
+                            text = "Build Complete Profile",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF042F2E),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF10B981))
+                                .clickable {
+                                    try {
+                                        val cal = MakamPerformanceCalibration(
+                                            sourceId = "local_${scale.id}_${System.currentTimeMillis()}",
+                                            sourceLabel = "$calibInstrument · $calibTradition (${scale.nameTr})",
+                                            instrument = calibInstrument,
+                                            tradition = calibTradition,
+                                            recordingConsentGranted = consentGranted
+                                        )
+                                        recordedByDegree.forEach { (degIdx, values) ->
+                                            values.forEach { cents -> cal.record(scale.id, degIdx, cents) }
+                                        }
+                                        val expected = mapOf(scale.id to scale.degrees.map { it.index }.toSet())
+                                        val built = cal.buildCompleteProfile(expected, minSamplesPerDegree = 5)
+                                        onIntonationProfileChange(built)
+                                        calibStatusMsg = "Applied unverified performer profile (${built.sampleCount} samples)."
+                                    } catch (e: Throwable) {
+                                        calibStatusMsg = e.message ?: "Incomplete calibration profile."
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                    if (calibStatusMsg.isNotEmpty()) {
+                        Text(text = calibStatusMsg, color = Color(0xFFFBBF24), fontSize = 10.sp)
+                    }
+                }
+            }
 
             // Makam Scales chips
             Row(

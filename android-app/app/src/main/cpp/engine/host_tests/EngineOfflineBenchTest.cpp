@@ -2,7 +2,16 @@
 #include "RealtimeGuard.h"
 #include "SpeakerReferenceRing.h"
 #include <algorithm>
-#include <cassert>
+#include <cstdlib>
+
+#define CHECK(expr) \
+    do { \
+        if (!(expr)) { \
+            std::fprintf(stderr, "[FAIL] %s:%d: CHECK(%s) failed\n", \
+                         __FILE__, __LINE__, #expr); \
+            std::abort(); \
+        } \
+    } while (0)
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -113,7 +122,7 @@ void testSampleAccurateDrumTiming() {
     }
 
     const auto gpl = buildGpl1Plan(120, 4, 2, events);
-    assert(engine.loadPlaybackPlanGpl1(gpl.data(), gpl.size(), 1, 2, 1.0, 0, 0));
+    CHECK(engine.loadPlaybackPlanGpl1(gpl.data(), gpl.size(), 1, 2, 1.0, 0, 0));
 
     // Render across irregular callback sizes to prove sample-accurate scheduling across block boundaries
     const int32_t blockPattern[] = {96, 128, 192, 256, 333};
@@ -129,7 +138,7 @@ void testSampleAccurateDrumTiming() {
         rendered += chunk;
         ++pIdx;
     }
-    assert(getRealtimeAllocCount() == 0);
+    CHECK(getRealtimeAllocCount() == 0);
 
     // Detect onset of each beat impulse (RIM has an 18-sample attack ramp; sample 0 is 0, sample 1 is non-zero)
     std::vector<int32_t> detectedStarts;
@@ -146,9 +155,9 @@ void testSampleAccurateDrumTiming() {
         }
     }
 
-    assert(detectedStarts.size() == 16);
+    CHECK(detectedStarts.size() == 16);
     const int32_t attackRiseOffset = detectedStarts[0];
-    assert(attackRiseOffset <= MixingBus::kLimiterLookahead + 10);
+    CHECK(attackRiseOffset <= MixingBus::kLimiterLookahead + 10);
     for (size_t b = 0; b < detectedStarts.size(); ++b) {
         const int32_t expected = static_cast<int32_t>(b) * 24000 + attackRiseOffset;
         const int32_t errSamples = std::abs(detectedStarts[b] - expected);
@@ -156,7 +165,7 @@ void testSampleAccurateDrumTiming() {
             std::fprintf(stderr, "Beat %zu: detected=%d expected=%d err=%d\n",
                          b, detectedStarts[b], expected, errSamples);
         }
-        assert(errSamples <= 1);
+        CHECK(errSamples <= 1);
     }
     std::printf("[PASS] Sample-accurate scheduling across irregular blocks (16 beats, riseOffset=%d, max err <= 1 sample, allocs=0)\n",
                 attackRiseOffset);
@@ -263,7 +272,7 @@ void testThirtySecondZeroAllocPolyphonicAndExport(const std::string& outWavPath)
     });
 
     const auto gpl = buildGpl1Plan(120, 4, 4, events);
-    assert(engine.loadPlaybackPlanGpl1(gpl.data(), gpl.size(), 1, 4, 1.0, 0, 0));
+    CHECK(engine.loadPlaybackPlanGpl1(gpl.data(), gpl.size(), 1, 4, 1.0, 0, 0));
 
     constexpr int32_t kTotalSeconds = 30;
     constexpr int32_t kBlock = 256;
@@ -290,18 +299,18 @@ void testThirtySecondZeroAllocPolyphonicAndExport(const std::string& outWavPath)
 
     const auto t1 = std::chrono::steady_clock::now();
     const uint64_t allocs = getRealtimeAllocCount();
-    assert(allocs == 0);
+    CHECK(allocs == 0);
 
     float peak = 0.0f;
     double sumSq = 0.0;
     for (float s : out) {
-        assert(!std::isnan(s) && !std::isinf(s));
+        CHECK(!std::isnan(s) && !std::isinf(s));
         peak = std::max(peak, std::abs(s));
         sumSq += static_cast<double>(s) * static_cast<double>(s);
     }
     const double rms = std::sqrt(sumSq / static_cast<double>(out.size()));
-    assert(peak <= 0.99f);
-    assert(rms > 0.02);
+    CHECK(peak <= 0.99f);
+    CHECK(rms > 0.02);
 
     const double renderMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
     const double xRealtime = (kTotalSeconds * 1000.0) / std::max(0.01, renderMs);
@@ -312,7 +321,7 @@ void testThirtySecondZeroAllocPolyphonicAndExport(const std::string& outWavPath)
         // Export first 12 seconds preview WAV
         std::vector<float> preview(out.begin(), out.begin() + 48000 * 12 * 2);
         const bool ok = writeWavStereoPcm16(outWavPath, preview, 48000);
-        assert(ok);
+        CHECK(ok);
         std::printf("[INFO] Wrote offline preview WAV: %s\n", outWavPath.c_str());
     }
 }
@@ -330,7 +339,7 @@ void testRoundRobinAndExactPitchAndGbank() {
         cmd.i0 = static_cast<int32_t>(0.22f * 65536.0f);
         cmd.channel = 1;
         if (exactPitch) cmd.flags |= CMD_FLAG_EXACT_PITCH;
-        assert(engine.enqueueCommand(cmd));
+        CHECK(engine.enqueueCommand(cmd));
         std::vector<float> buf(48000 * 2, 0.0f);
         for (int32_t off = 0; off < 48000; off += 256) {
             engine.renderInterleavedStereo(buf.data() + off * 2, std::min(256, 48000 - off));
@@ -345,7 +354,7 @@ void testRoundRobinAndExactPitchAndGbank() {
     for (size_t i = 0; i < 4096; ++i) {
         maxDiff = std::max(maxDiff, std::abs(p1[i] - p2[i]));
     }
-    assert(maxDiff > 1e-3f);
+    CHECK(maxDiff > 1e-3f);
 
     // Exact pitch tuner reference E4 = 329.63 Hz
     const auto ref = renderSinglePluck(true, 329.63);
@@ -353,7 +362,7 @@ void testRoundRobinAndExactPitchAndGbank() {
     for (int i = 0; i < 48000; ++i) mono[i] = ref[i * 2];
     const double detHz = estimateFreqZeroCross(mono.data(), 4800, 14400, 48000);
     const double centsErr = std::abs(1200.0 * std::log2(detHz / 329.63));
-    assert(detHz > 300.0 && centsErr < 2.0);
+    CHECK(detHz > 300.0 && centsErr < 2.0);
 
     // .gbank v1 PCM16_LE loading & pitch-shift playback test (MIDI 69 -> MIDI 70)
     GbankHeader gh{};
@@ -386,14 +395,14 @@ void testRoundRobinAndExactPitchAndGbank() {
         pcmDst[i] = static_cast<int16_t>(std::llround(std::sin(2.0 * kPi * 440.0 * i / 48000.0) * 24000.0));
     }
 
-    assert(engine.loadGbankV1(gbank.data(), gbank.size()));
+    CHECK(engine.loadGbankV1(gbank.data(), gbank.size()));
     const auto gbankOut = renderSinglePluck(false, 466.1638); // MIDI 70
     float gbankPeak = 0.0f;
     for (float s : gbankOut) {
-        assert(!std::isnan(s));
+        CHECK(!std::isnan(s));
         gbankPeak = std::max(gbankPeak, std::abs(s));
     }
-    assert(gbankPeak > 0.03f && gbankPeak <= 0.99f);
+    CHECK(gbankPeak > 0.03f && gbankPeak <= 0.99f);
 
     std::printf("[PASS] Anti-machine-gun diff=%.4f, Exact-pitch E4 err=%.2f cents, GBNK v1 pitch-shift peak=%.4f\n",
                 maxDiff, centsErr, gbankPeak);
@@ -404,22 +413,22 @@ void testRealBundledGbankAssetIfPresent(const std::string& gbankPath) {
     FILE* f = std::fopen(gbankPath.c_str(), "rb");
     if (!f) {
         std::fprintf(stderr, "Missing bundled gbank at: %s\n", gbankPath.c_str());
-        assert(false);
+        CHECK(false);
         return;
     }
     std::fseek(f, 0, SEEK_END);
     const long sz = std::ftell(f);
     std::fseek(f, 0, SEEK_SET);
     const bool isHdPack = (gbankPath.find("_hd_") != std::string::npos || gbankPath.find("hd_v") != std::string::npos);
-    assert(sz > 32 && sz < (isHdPack ? 28000000L : 2900000L));
+    CHECK(sz > 32 && sz < (isHdPack ? 28000000L : 2900000L));
     std::vector<uint8_t> bytes(static_cast<size_t>(sz));
     const size_t readN = std::fread(bytes.data(), 1, bytes.size(), f);
     std::fclose(f);
-    assert(readN == bytes.size());
+    CHECK(readN == bytes.size());
 
     AudioEngineCore engine;
     engine.prepare(48000);
-    assert(engine.loadGbankV1(bytes.data(), bytes.size()));
+    CHECK(engine.loadGbankV1(bytes.data(), bytes.size()));
 
     // Trigger Steel Guitar chord strum (timbre Steel) + Nylon pluck + bass + acoustic drums (including OpenHat/Crash/Ride)
     engine.setGuitarTimbreMode(static_cast<uint8_t>(TIMBRE_STEEL));
@@ -428,14 +437,14 @@ void testRealBundledGbankAssetIfPresent(const std::string& gbankPath) {
     strum.noteCount = 5;
     std::memcpy(strum.notes, cNotes, 5);
     strum.f2 = 0.40f;
-    assert(engine.enqueueCommand(strum));
+    CHECK(engine.enqueueCommand(strum));
 
     EngineCommand nylonPluck = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
     nylonPluck.f0 = 329.63f; // E4
     nylonPluck.f1 = 0.8f;
     nylonPluck.f2 = 0.35f;
     nylonPluck.flags = CMD_FLAG_PREFER_NYLON;
-    assert(engine.enqueueCommand(nylonPluck));
+    CHECK(engine.enqueueCommand(nylonPluck));
 
     EngineCommand bass = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
     bass.f0 = 65.41f; // C2
@@ -443,14 +452,14 @@ void testRealBundledGbankAssetIfPresent(const std::string& gbankPath) {
     bass.f2 = 0.4f;
     bass.channel = 7;
     bass.flags = CMD_FLAG_IS_BASS;
-    assert(engine.enqueueCommand(bass));
+    CHECK(engine.enqueueCommand(bass));
 
     const uint8_t drumPieces[7] = {1, 2, 3, 4, 9, 10, 11};
     for (uint8_t d : drumPieces) {
         EngineCommand drm = EngineCommand::makeEmpty(CmdType::PLAY_DRUM);
         drm.drumPiece = d;
         drm.f2 = 0.85f;
-        assert(engine.enqueueCommand(drm));
+        CHECK(engine.enqueueCommand(drm));
     }
 
     std::vector<float> buf(48000 * 2, 0.0f);
@@ -458,20 +467,20 @@ void testRealBundledGbankAssetIfPresent(const std::string& gbankPath) {
     for (int32_t off = 0; off < 48000; off += 256) {
         engine.renderInterleavedStereo(buf.data() + off * 2, std::min(256, 48000 - off));
     }
-    assert(getRealtimeAllocCount() == 0);
+    CHECK(getRealtimeAllocCount() == 0);
 
     float peak = 0.0f;
     for (float s : buf) {
-        assert(!std::isnan(s) && !std::isinf(s));
+        CHECK(!std::isnan(s) && !std::isinf(s));
         peak = std::max(peak, std::abs(s));
     }
-    assert(peak > 0.05f && peak <= 0.99f);
+    CHECK(peak > 0.05f && peak <= 0.99f);
     std::printf("[PASS] Real CC0 V1.1 guitar_v1.gbank (%ld bytes, %d zones) rendered cleanly: allocs=0 peak=%.4f\n",
                 sz, engine.loadedZoneCount(), peak);
 
     // Hot-reload & same-SR reconnect & rapid plan-switch stress test (Wave A stabilization verification)
     for (int iter = 0; iter < 12; ++iter) {
-        assert(engine.loadGbankV1(bytes.data(), bytes.size()));
+        CHECK(engine.loadGbankV1(bytes.data(), bytes.size()));
         engine.syncSampleRateIfNeeded(48000);
         engine.renderInterleavedStereo(buf.data(), 512);
     }
@@ -488,7 +497,7 @@ void testRealBundledGbankAssetIfPresent(const std::string& gbankPath) {
     fastPlanEvents[1].velocity = 110;
     const auto fastGpl = buildGpl1Plan(120, 4, 1, fastPlanEvents);
     for (int p = 0; p < 10; ++p) {
-        assert(engine.loadPlaybackPlanGpl1(fastGpl.data(), fastGpl.size(), 1, 1, 1.0, 0, 0));
+        CHECK(engine.loadPlaybackPlanGpl1(fastGpl.data(), fastGpl.size(), 1, 1, 1.0, 0, 0));
         engine.renderInterleavedStereo(buf.data(), 256);
     }
     std::printf("[PASS] Wave A hot-reload, same-SR sync, and rapid PlanSlot rotation stress test\n");
@@ -510,18 +519,18 @@ void testTruePeakLimiterAndMasterTrim() {
         evs[0].midiNote = 60;
         evs[0].velocity = 110;
         const auto gpl = buildGpl1Plan(120, 4, 1, evs);
-        assert(eng.loadPlaybackPlanGpl1(gpl.data(), gpl.size(), 1, 1, 1.0, 0, 0));
+        CHECK(eng.loadPlaybackPlanGpl1(gpl.data(), gpl.size(), 1, 1, 1.0, 0, 0));
         std::vector<float> out(48000 * 2, 0.0f);
         resetRealtimeAllocCount();
         for (int32_t off = 0; off < 48000; off += 256) {
             eng.renderInterleavedStereo(out.data() + off * 2, std::min(256, 48000 - off));
         }
-        assert(getRealtimeAllocCount() == 0);
+        CHECK(getRealtimeAllocCount() == 0);
         return out;
     };
     const auto baseOut = renderBrief(false, 0.0f);
     const auto zeroOut = renderBrief(true, 0.0f);
-    assert(baseOut == zeroOut);
+    CHECK(baseOut == zeroOut);
 
     // 2. Verify +6 dB master trim + intersample 12kHz sr/4 45deg canary + white noise bursts stay <= -1.0 dBTP
     MixingBus bus;
@@ -550,7 +559,7 @@ void testTruePeakLimiterAndMasterTrim() {
         const int32_t c = std::min(256, kN - off);
         bus.processMasterBus(mixL.data() + off, mixR.data() + off, rev.data() + off, rev.data() + off, c);
     }
-    assert(getRealtimeAllocCount() == 0);
+    CHECK(getRealtimeAllocCount() == 0);
 
     // Offline 4x sinc-interpolated true-peak verification <= -1.0 dBTP (0.89125f)
     float osPeak = 0.0f;
@@ -572,7 +581,7 @@ void testTruePeakLimiterAndMasterTrim() {
         }
     }
     const float osPeakDb = 20.0f * std::log10(std::max(osPeak, 1e-9f));
-    assert(osPeak <= 0.8913f); // <= -1.0 dBTP
+    CHECK(osPeak <= 0.8913f); // <= -1.0 dBTP
     std::printf("[PASS] 4x polyphase lookahead true-peak limiter + masterTrimDb (0dB exact, +6dB OS peak=%.4f / %.2f dBTP <= -1.0 dBTP, allocs=0)\n",
                 osPeak, osPeakDb);
 }
@@ -595,7 +604,7 @@ void testElectricDualCabIrConvolution() {
             evs[i].velocity = 105;
         }
         const auto gpl = buildGpl1Plan(120, 4, 2, evs);
-        assert(eng.loadPlaybackPlanGpl1(gpl.data(), gpl.size(), 1, 2, 1.0, 0, 0));
+        CHECK(eng.loadPlaybackPlanGpl1(gpl.data(), gpl.size(), 1, 2, 1.0, 0, 0));
 
         const int32_t frames = 48000;
         std::vector<float> out(frames * 2, 0.0f);
@@ -603,14 +612,14 @@ void testElectricDualCabIrConvolution() {
         for (int32_t off = 0; off < frames; off += 256) {
             eng.renderInterleavedStereo(out.data() + off * 2, std::min(256, frames - off));
         }
-        assert(getRealtimeAllocCount() == 0);
+        CHECK(getRealtimeAllocCount() == 0);
 
         float peak = 0.0f;
         for (float s : out) {
-            assert(std::isfinite(s));
+            CHECK(std::isfinite(s));
             peak = std::max(peak, std::abs(s));
         }
-        assert(peak > 0.04f && peak <= 0.8913f);
+        CHECK(peak > 0.04f && peak <= 0.8913f);
         std::printf("[PASS] Electric Dual-Cab IR Convolver mode=%u (peak=%.4f <= -1.0 dBTP, allocs=0)\n",
                     static_cast<unsigned>(mode), peak);
     }
@@ -630,9 +639,9 @@ void testSpeakerRefRingConcurrencyProtocol() {
         ring->writeStereoDownmix(bigStereo.data(), kBigFrames);
         std::vector<float> out(kBigFrames, 0.0f);
         const int32_t got = ring->readRecentMono(out.data(), kBigFrames);
-        assert(got == kBigFrames);
+        CHECK(got == kBigFrames);
         for (int32_t i = 0; i < kBigFrames; ++i) {
-            assert(out[i] == static_cast<float>(i + 1));
+            CHECK(out[i] == static_cast<float>(i + 1));
         }
         ring->reset();
     }
@@ -673,13 +682,13 @@ void testSpeakerRefRingConcurrencyProtocol() {
         const int32_t got = ring->readRecentMono(snap.data(), 8192);
         if (got > 1) {
             for (int32_t i = 1; i < got; ++i) {
-                assert(snap[i] == snap[i - 1] + 1.0f);
+                CHECK(snap[i] == snap[i - 1] + 1.0f);
             }
             ++validSnapshots;
         }
     }
     writer.join();
-    assert(validSnapshots >= 80);
+    CHECK(validSnapshots >= 80);
     std::printf("[PASS] Production SpeakerReferenceRing barrier multi-wrap stress (%d untorn snapshots, 320k frames)\n",
                 validSnapshots);
 }
@@ -687,19 +696,19 @@ void testSpeakerRefRingConcurrencyProtocol() {
 void testSampleBankExhaustiveZoneRouting(const std::string& gbankPath) {
     if (gbankPath.empty()) return;
     FILE* f = std::fopen(gbankPath.c_str(), "rb");
-    assert(f != nullptr);
+    CHECK(f != nullptr);
     std::fseek(f, 0, SEEK_END);
     long sz = std::ftell(f);
     std::fseek(f, 0, SEEK_SET);
-    assert(sz > 32);
+    CHECK(sz > 32);
     std::vector<uint8_t> bytes(static_cast<size_t>(sz));
-    assert(std::fread(bytes.data(), 1, bytes.size(), f) == bytes.size());
+    CHECK(std::fread(bytes.data(), 1, bytes.size(), f) == bytes.size());
     std::fclose(f);
 
     SampleBank bank;
-    assert(bank.loadGbankV1(bytes.data(), bytes.size(), 0, 0));
+    CHECK(bank.loadGbankV1(bytes.data(), bytes.size(), 0, 0));
     const int32_t zc = bank.zoneCount();
-    assert(zc == 123 || zc == 389);
+    CHECK(zc == 123 || zc == 389);
 
     const uint8_t vels[] = {32, 76, 118};
     const double midis[] = {40.0, 45.0, 52.0, 57.0, 64.0, 67.0, 71.0};
@@ -708,15 +717,15 @@ void testSampleBankExhaustiveZoneRouting(const std::string& gbankPath) {
             for (uint8_t rr = 0; rr < 4; ++rr) {
                 const SampleZoneData* z = bank.findZone(
                     m, INSTR_STEEL_GUITAR, vel, rr, static_cast<uint8_t>(ArticulationId::NONE), 2.5);
-                assert(z != nullptr);
-                assert(z->instrumentId == INSTR_STEEL_GUITAR);
-                assert(z->articulation == static_cast<uint8_t>(ArticulationId::NONE));
+                CHECK(z != nullptr);
+                CHECK(z->instrumentId == INSTR_STEEL_GUITAR);
+                CHECK(z->articulation == static_cast<uint8_t>(ArticulationId::NONE));
 
                 // Acoustic steel must ignore PALM_MUTE (8) zones and fall back safely to sustained (0)
                 const SampleZoneData* zPmAcoustic = bank.findZone(
                     m, INSTR_STEEL_GUITAR, vel, rr, static_cast<uint8_t>(ArticulationId::PALM_MUTE), 2.5);
-                assert(zPmAcoustic != nullptr);
-                assert(zPmAcoustic->articulation == static_cast<uint8_t>(ArticulationId::NONE));
+                CHECK(zPmAcoustic != nullptr);
+                CHECK(zPmAcoustic->articulation == static_cast<uint8_t>(ArticulationId::NONE));
             }
         }
     }
@@ -724,21 +733,21 @@ void testSampleBankExhaustiveZoneRouting(const std::string& gbankPath) {
     if (zc == 389) {
         const SampleZoneData* zFret = bank.findZone(
             52.0, INSTR_STEEL_GUITAR, 70, 0, static_cast<uint8_t>(ArticulationId::FRET_NOISE), 2.5);
-        assert(zFret != nullptr && zFret->articulation == static_cast<uint8_t>(ArticulationId::FRET_NOISE));
+        CHECK(zFret != nullptr && zFret->articulation == static_cast<uint8_t>(ArticulationId::FRET_NOISE));
 
         for (uint8_t elecInstr : {INSTR_ELECTRIC_CLEAN, INSTR_ELECTRIC_DRIVE}) {
-            assert(bank.hasInstrument(elecInstr));
+            CHECK(bank.hasInstrument(elecInstr));
             const SampleZoneData* zElec = bank.findZone(
                 52.0, elecInstr, 95, 1, static_cast<uint8_t>(ArticulationId::NONE), 2.5);
-            assert(zElec != nullptr && zElec->articulation == static_cast<uint8_t>(ArticulationId::NONE));
+            CHECK(zElec != nullptr && zElec->articulation == static_cast<uint8_t>(ArticulationId::NONE));
 
             const SampleZoneData* zElecPm = bank.findZone(
                 45.0, elecInstr, 95, 1, static_cast<uint8_t>(ArticulationId::PALM_MUTE), 2.5);
-            assert(zElecPm != nullptr && zElecPm->articulation == static_cast<uint8_t>(ArticulationId::PALM_MUTE));
+            CHECK(zElecPm != nullptr && zElecPm->articulation == static_cast<uint8_t>(ArticulationId::PALM_MUTE));
 
             const SampleZoneData* zElecFret = bank.findZone(
                 52.0, elecInstr, 70, 0, static_cast<uint8_t>(ArticulationId::FRET_NOISE), 2.5);
-            assert(zElecFret != nullptr && zElecFret->articulation == static_cast<uint8_t>(ArticulationId::FRET_NOISE));
+            CHECK(zElecFret != nullptr && zElecFret->articulation == static_cast<uint8_t>(ArticulationId::FRET_NOISE));
         }
     }
     std::printf("[PASS] SampleBank exhaustive zone routing (%d zones, %s)\n", zc, gbankPath.c_str());
@@ -757,7 +766,7 @@ void testWave41ArticulationsAndDynamics(const std::string& gbankPath) {
             if (sz > 32) {
                 std::vector<uint8_t> bytes(static_cast<size_t>(sz));
                 if (std::fread(bytes.data(), 1, bytes.size(), f) == bytes.size()) {
-                    assert(eng.loadGbankV1(bytes.data(), bytes.size()));
+                    CHECK(eng.loadGbankV1(bytes.data(), bytes.size()));
                 }
             }
             std::fclose(f);
@@ -796,20 +805,20 @@ void testWave41ArticulationsAndDynamics(const std::string& gbankPath) {
     evs.push_back(solo);
 
     const auto gpl = buildGpl1Plan(120, 4, 2, evs);
-    assert(eng.loadPlaybackPlanGpl1(gpl.data(), gpl.size(), 1, 2, 1.0, 0, 0));
+    CHECK(eng.loadPlaybackPlanGpl1(gpl.data(), gpl.size(), 1, 2, 1.0, 0, 0));
 
     std::vector<float> out(48000 * 2 * 2, 0.0f);
     resetRealtimeAllocCount();
     for (int32_t off = 0; off < 48000 * 2; off += 256) {
         eng.renderInterleavedStereo(out.data() + off * 2, std::min(256, 48000 * 2 - off));
     }
-    assert(getRealtimeAllocCount() == 0);
+    CHECK(getRealtimeAllocCount() == 0);
     float peak = 0.0f;
     for (float s : out) {
-        assert(std::isfinite(s));
+        CHECK(std::isfinite(s));
         peak = std::max(peak, std::abs(s));
     }
-    assert(peak > 0.02f && peak <= 0.8913f);
+    CHECK(peak > 0.02f && peak <= 0.8913f);
     std::printf("[PASS] Wave 4.1 short PALM_MUTE + FRET_NOISE + sustained solo (peak=%.4f, allocs=0)\n", peak);
 }
 

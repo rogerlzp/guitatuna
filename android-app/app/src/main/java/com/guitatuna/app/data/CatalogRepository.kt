@@ -114,7 +114,13 @@ data class SongItem(
     val loudnessTrimDb: Float = 0f,
     val sourceType: String = "builtin_pd",
     val reviewState: String = "VERIFIED",
-    val isPrivateImport: Boolean = false
+    val isPrivateImport: Boolean = false,
+    val arrangementSource: String = "source_tab",
+    val arrangementStatus: String = "SOURCE_TAB_PRESENT",
+    val confidenceStatus: String = "VERIFIED",
+    val warnings: List<String> = emptyList(),
+    val sourceSha256: String = "",
+    val parserVersion: String = ""
 )
 
 data class CatalogPackMeta(
@@ -221,8 +227,11 @@ object CatalogRepository {
         bpm: Int,
         chordCatalog: List<ChordVoicing> = emptyList()
     ): Pair<List<TabMeasure>, SongStems> {
+        if (chordsOut.isEmpty()) {
+            return emptyList<TabMeasure>() to SongStems(emptyList(), emptyList(), emptyList(), emptyList())
+        }
         val msPerBeat = 60000.0 / bpm.coerceIn(40, 220)
-        val barChords = chordsOut.ifEmpty { listOf("C", "G", "Am", "Fmaj7") }
+        val barChords = chordsOut
 
         val measures = ArrayList<TabMeasure>(barChords.size)
         val guitarStems = ArrayList<GuitarStemEvent>(barChords.size * 2)
@@ -295,11 +304,18 @@ object CatalogRepository {
         )
         val capo = capoBpm[0]
         val bpm = capoBpm[1].coerceIn(40, 220)
-        val key = chordsOut.firstOrNull()?.replace(Regex("(?:7|add9|maj7)"), "") ?: "C"
-        val msPerBeat = 60000.0 / bpm
-        val barChords = chordsOut.ifEmpty { listOf("C", "G", "Am", "Fmaj7") }
-
-        val (measures, stems) = buildRealMeasuresAndStems(barChords, bpm, chordCatalog)
+        val key = Regex("\\{key:\\s*([^}]+)\\}").find(chordPro)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val cleanChords = chordsOut.distinct()
+        val warnings = buildList {
+            add("仅包含歌词/和弦图，不含来源六线谱；未自动生成指法或伴奏")
+            if (cleanChords.isEmpty()) {
+                add("未识别到有效和弦标记，请人工复核原谱")
+            }
+        }
+        val reviewState = if (cleanChords.isEmpty()) "NEEDS_REVIEW" else "PRIVATE_DRAFT"
+        val confidenceStatus = if (cleanChords.isEmpty()) "NEEDS_REVIEW" else "USER_IMPORTED_UNVERIFIED"
+        val measures = emptyList<TabMeasure>()
+        val stems = SongStems(emptyList(), emptyList(), emptyList(), emptyList())
 
         val song = SongItem(
             id = "user_imp_${System.currentTimeMillis()}",
@@ -315,18 +331,22 @@ object CatalogRepository {
             timeSignature = "4/4",
             beatsPerBar = 4,
             difficultyLabel = "自定义导谱",
-            hasBarre = chordsOut.any { it in listOf("F", "Bm", "B", "F#m") },
-            chords = chordsOut,
-            simplifiedChords = chordsOut.map { if (it == "F") "Fmaj7" else if (it == "Bm") "Bm7" else it },
-            tags = listOf("我的导入", "双行网谱", "私有草稿"),
-            summary = "手机本地一键解析入库 · ${key}调 · Capo ${capo}品（真实和弦伴奏与六线谱已持久化）",
+            hasBarre = cleanChords.any { it in listOf("F", "Bm", "B", "F#m") },
+            chords = cleanChords,
+            simplifiedChords = cleanChords,
+            tags = listOf("我的导入", "双行网谱", "私有草稿", "NO_SOURCE_TAB"),
+            summary = "手机本地私有草稿（仅歌词/和弦图，无来源六线谱，未自动伪造伴奏）",
             chordPro = chordPro,
-            totalMs = (barChords.size * 4 * msPerBeat).toLong(),
+            totalMs = 0L,
             tabMeasures = measures,
             stems = stems,
             sourceType = "user_text_tab",
-            reviewState = "PRIVATE_DRAFT",
-            isPrivateImport = true
+            reviewState = reviewState,
+            isPrivateImport = true,
+            arrangementSource = "none",
+            arrangementStatus = "NO_SOURCE_TAB",
+            confidenceStatus = confidenceStatus,
+            warnings = warnings
         )
 
         try {
@@ -420,6 +440,10 @@ object CatalogRepository {
                 put("source_type", song.sourceType)
                 put("review_state", song.reviewState)
                 put("is_private_import", true)
+                put("arrangement_source", song.arrangementSource)
+                put("arrangement_status", song.arrangementStatus)
+                put("confidence_status", song.confidenceStatus)
+                put("warnings", JSONArray(song.warnings))
             }
             val nextArr = JSONArray().apply {
                 put(obj)
@@ -685,7 +709,7 @@ object CatalogRepository {
                     GuitarStemEvent(
                         ms = go.optLong("ms", 0L),
                         midis = jsonIntList(go.optJSONArray("midis")),
-                        chord = go.optString("chord", "C"),
+                        chord = go.optString("chord", ""),
                         upstroke = go.optBoolean("upstroke", false),
                         isChuck = go.optBoolean("is_chuck", false),
                         velocity = go.optDouble("velocity", 0.92).coerceIn(0.2, 1.0),
@@ -711,6 +735,58 @@ object CatalogRepository {
                 }
             )
 
+            val hasNotes = measures.any { m -> m.events.any { it.notes.isNotEmpty() } }
+            val provenanceObj = o.optJSONObject("provenance")
+            val parsedWarnings = jsonStringList(o.optJSONArray("warnings"))
+            val parsedSourceType = o.optString("source_type", "builtin_pd")
+            val parsedArrangementSource = o.optString(
+                "arrangement_source",
+                if (hasNotes) "source_tab" else "none"
+            )
+            val parsedArrangementStatus = o.optString(
+                "arrangement_status",
+                if (hasNotes) "SOURCE_TAB_PRESENT" else "NO_SOURCE_TAB"
+            )
+            val rawConfidence = o.optString(
+                "confidence_status",
+                provenanceObj?.optString("confidence_status", "") ?: ""
+            )
+            val reviewRequired = o.optBoolean("review_required", false)
+            val parsedConfidence = if (rawConfidence.isNotBlank()) {
+                rawConfidence
+            } else if (reviewRequired || parsedWarnings.isNotEmpty() || parsedArrangementStatus == "NO_SOURCE_TAB") {
+                "NEEDS_REVIEW"
+            } else if (parsedSourceType == "builtin_pd") {
+                "VERIFIED"
+            } else {
+                "UNVERIFIED"
+            }
+            val rawReviewState = if (o.has("review_state") && !o.isNull("review_state")) {
+                o.optString("review_state", "")
+            } else {
+                ""
+            }
+            val parsedReviewState = when {
+                reviewRequired || parsedConfidence.equals("NEEDS_REVIEW", ignoreCase = true) -> "NEEDS_REVIEW"
+                rawReviewState.isNotBlank() -> {
+                    if (rawReviewState == "VERIFIED" && (parsedWarnings.isNotEmpty() || !hasNotes)) {
+                        "NEEDS_REVIEW"
+                    } else {
+                        rawReviewState
+                    }
+                }
+                parsedWarnings.isNotEmpty() || !hasNotes || parsedSourceType != "builtin_pd" -> "NEEDS_REVIEW"
+                else -> "VERIFIED"
+            }
+            val parsedSha256 = o.optString(
+                "source_sha256",
+                provenanceObj?.optString("source_sha256", "") ?: ""
+            )
+            val parsedParserVersion = o.optString(
+                "parser_version",
+                provenanceObj?.optString("parser_version", "") ?: ""
+            )
+
             SongItem(
                 id = o.optString("id"),
                 title = o.optString("title", "未命名"),
@@ -719,7 +795,7 @@ object CatalogRepository {
                 license = o.optString("license", "Public Domain"),
                 instrument = o.optString("instrument", "guitar"),
                 tuningId = o.optString("tuning_id", "guitar_standard"),
-                arrangedKey = o.optString("arranged_key", "C"),
+                arrangedKey = o.optString("arranged_key", ""),
                 capo = o.optInt("capo", 0),
                 bpm = o.optInt("bpm", 80),
                 timeSignature = o.optString("time_signature", "4/4"),
@@ -731,17 +807,24 @@ object CatalogRepository {
                 tags = tagList,
                 summary = o.optString("summary", ""),
                 chordPro = o.optString("chordpro", ""),
-                totalMs = o.optLong("total_ms", 8000L),
+                totalMs = o.optLong("total_ms", if (hasNotes) 8000L else 0L),
                 tabMeasures = measures,
                 stems = stems,
                 qualityTier = o.optString("quality_tier", "L2"),
                 preferNylon = o.optBoolean("prefer_nylon", false),
                 sourceReference = o.optString("source_reference", ""),
                 loudnessTrimDb = o.optDouble("loudness_trim_db", 0.0).toFloat().coerceIn(-6f, 6f),
-                sourceType = o.optString("source_type", "builtin_pd"),
-                reviewState = o.optString("review_state", "VERIFIED"),
+                sourceType = parsedSourceType,
+                reviewState = parsedReviewState,
                 isPrivateImport = o.optBoolean("is_private_import", false) ||
-                    o.optString("review_state", "VERIFIED") == "PRIVATE_DRAFT"
+                    parsedReviewState == "PRIVATE_DRAFT" ||
+                    parsedReviewState == "NEEDS_REVIEW",
+                arrangementSource = parsedArrangementSource,
+                arrangementStatus = parsedArrangementStatus,
+                confidenceStatus = parsedConfidence,
+                warnings = parsedWarnings,
+                sourceSha256 = parsedSha256,
+                parserVersion = parsedParserVersion
             )
         }
 

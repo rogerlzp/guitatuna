@@ -34,6 +34,8 @@ import com.daishu.makamtuner.BuildConfig
 import com.daishu.makamtuner.R
 import com.daishu.makamtuner.billing.MakamBillingUiState
 import com.daishu.makamtuner.billing.MakamEntitlementSnapshot
+import com.daishu.makamtuner.core.MakamIntonationMode
+import com.daishu.makamtuner.core.MakamIntonationProfile
 import com.daishu.makamtuner.telemetry.MakamTelemetryClient
 
 @Composable
@@ -42,7 +44,9 @@ fun MakamSettingsScreen(
     billingUiState: MakamBillingUiState,
     onOpenPaywall: (String) -> Unit,
     onRestorePurchases: () -> Unit,
-    onDebugProOverride: (Boolean?) -> Unit
+    onDebugProOverride: (Boolean?) -> Unit,
+    intonationProfile: MakamIntonationProfile = MakamIntonationProfile.THEORY_GRID,
+    onResetIntonationToTheory: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var analyticsOptIn by remember { mutableStateOf(MakamTelemetryClient.isAnalyticsOptIn()) }
@@ -170,6 +174,55 @@ fun MakamSettingsScreen(
                         onCheckedChange = { checked -> onDebugProOverride(checked) }
                     )
                 }
+            }
+        }
+
+        // Active Intonation Reference Card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF131B29))
+                .border(1.dp, Color(0xFF223047), RoundedCornerShape(14.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Intonation Reference Profile",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Text(
+                text = "Status: ${intonationProfile.statusLabel}",
+                color = if (intonationProfile.expertValidated) Color(0xFF34D399) else Color(0xFFFBBF24),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Source: ${intonationProfile.sourceLabel}",
+                color = Color(0xFFCBD5E1),
+                fontSize = 11.sp
+            )
+            if (intonationProfile.mode == MakamIntonationMode.PERFORMER_CALIBRATED) {
+                Text(
+                    text = "Cohort: ${intonationProfile.instrument ?: "-"} · ${intonationProfile.tradition ?: "-"} · ${intonationProfile.sampleCount} samples · expertValidated=${intonationProfile.expertValidated}",
+                    color = Color(0xFF94A3B8),
+                    fontSize = 11.sp
+                )
+            }
+            if (intonationProfile.mode != MakamIntonationMode.THEORY_GRID) {
+                Text(
+                    text = "Reset to Theory Grid",
+                    color = Color(0xFF042F2E),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color(0xFF10B981))
+                        .clickable { onResetIntonationToTheory() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
             }
         }
 

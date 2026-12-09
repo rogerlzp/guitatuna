@@ -1,0 +1,80 @@
+package com.guitatuna.app.core
+
+import com.guitatuna.app.data.SongItem
+
+/**
+ * Single source of truth for DaishuTuner score-truthfulness and capability gating.
+ * Shared across UI screens, playback compilers, audio engines, and follow-along engines
+ * so unverified or source-less scores cannot silently upgrade into playable/public scores.
+ */
+object ScoreTrustPolicy {
+
+    fun hasPlayableSourceTab(song: SongItem): Boolean {
+        if (song.arrangementStatus.equals("NO_SOURCE_TAB", ignoreCase = true)) {
+            return false
+        }
+        return song.tabMeasures.any { measure ->
+            measure.events.any { ev -> ev.notes.isNotEmpty() }
+        }
+    }
+
+    fun needsReview(song: SongItem): Boolean {
+        return song.reviewState.equals("NEEDS_REVIEW", ignoreCase = true) ||
+            song.confidenceStatus.equals("NEEDS_REVIEW", ignoreCase = true) ||
+            song.warnings.isNotEmpty()
+    }
+
+    fun hasPlayableStems(song: SongItem): Boolean {
+        return song.stems.lead.isNotEmpty() ||
+            song.stems.guitar.isNotEmpty() ||
+            song.stems.bass.isNotEmpty() ||
+            song.stems.drums.isNotEmpty()
+    }
+
+    fun canPlayMultiTrackBacking(song: SongItem): Boolean {
+        return hasPlayableSourceTab(song) && !needsReview(song) && hasPlayableStems(song)
+    }
+
+    fun canRunNoteHighwayOrFollow(song: SongItem): Boolean {
+        return hasPlayableSourceTab(song) && !needsReview(song)
+    }
+
+    fun canPublishToPublicCatalog(song: SongItem): Boolean {
+        return !song.isPrivateImport &&
+            song.reviewState == "VERIFIED" &&
+            hasPlayableSourceTab(song) &&
+            !needsReview(song)
+    }
+
+    fun blockReasonForPlayback(song: SongItem): String? {
+        return when {
+            !hasPlayableSourceTab(song) ->
+                "当前曲谱缺少来源六线谱（NO_SOURCE_TAB），已禁止伪造多轨伴奏播放；请查看词谱与和弦图。"
+            needsReview(song) ->
+                "当前曲谱待人工复核（NEEDS_REVIEW），在核验确认前已禁止伴奏播放。"
+            !hasPlayableStems(song) ->
+                "当前曲谱未包含已生成的伴奏音轨。"
+            else -> null
+        }
+    }
+
+    fun blockReasonForFollow(song: SongItem): String? {
+        return when {
+            !hasPlayableSourceTab(song) ->
+                "当前曲谱仅含歌词/和弦图（NO_SOURCE_TAB），已禁止进入六线谱与跟弹判分。"
+            needsReview(song) ->
+                "当前曲谱存在解析风险或待复核警告（NEEDS_REVIEW），已禁止进入 Note Highway 跟弹判分。"
+            else -> null
+        }
+    }
+
+    fun blockReasonForPublish(song: SongItem): String? {
+        return when {
+            song.isPrivateImport -> "私有导入草稿禁止公开发布。"
+            !hasPlayableSourceTab(song) -> "缺少来源六线谱（NO_SOURCE_TAB），禁止公开发布。"
+            needsReview(song) -> "待复核曲谱（NEEDS_REVIEW）禁止公开发布。"
+            song.reviewState != "VERIFIED" -> "仅已人工核验（VERIFIED）的曲谱可公开发布。"
+            else -> null
+        }
+    }
+}

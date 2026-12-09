@@ -157,6 +157,15 @@ class PhaseBCoachFeaturesUnitTest {
 
     @Test
     fun testPhaseDRealImportedMeasuresAndMicroLoopBarBoundsAndSplashTiming() {
+        val (emptyMeasures, emptyStems) = CatalogRepository.buildRealMeasuresAndStems(
+            chordsOut = emptyList(),
+            bpm = 120
+        )
+        assertTrue(emptyMeasures.isEmpty())
+        assertTrue(emptyStems.guitar.isEmpty())
+        assertTrue(emptyStems.bass.isEmpty())
+        assertTrue(emptyStems.drums.isEmpty())
+
         val (measures, stems) = CatalogRepository.buildRealMeasuresAndStems(
             chordsOut = listOf("C", "G", "Am", "F"),
             bpm = 120

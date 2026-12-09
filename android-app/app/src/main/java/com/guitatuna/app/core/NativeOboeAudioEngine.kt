@@ -539,6 +539,10 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
         mutedStems: Set<StemKind>,
         onProgress: (bar: Int, beat: Int, rawChord: String?) -> Unit
     ) {
+        if (!ScoreTrustPolicy.canPlayMultiTrackBacking(song)) {
+            stopSongPlayback()
+            return
+        }
         val plan = compiledPlanCache.getOrPut(song.id) { PlaybackPlanCompiler.compile(song) }
         currentBarChords = plan.barChords
         lastReportedSongBar = -1

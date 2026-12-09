@@ -87,6 +87,26 @@ object PlaybackPlanCompiler {
         val ticksPerBar = beatsPerBar * ppq
         val totalTicks = max(totalBars * ticksPerBar, msToTick(song.totalMs.toDouble(), bpm, ppq))
 
+        if (!ScoreTrustPolicy.canPlayMultiTrackBacking(song)) {
+            val emptyBuf = ByteBuffer.allocate(HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+            emptyBuf.putInt(GPL1_MAGIC)
+            emptyBuf.putShort(1)
+            emptyBuf.putShort(ppq.toShort())
+            emptyBuf.putShort(bpm.toShort())
+            emptyBuf.putShort(beatsPerBar.toShort())
+            emptyBuf.putInt(totalBars)
+            emptyBuf.putInt(totalTicks)
+            emptyBuf.putInt(0)
+            emptyBuf.putInt(0)
+            emptyBuf.putInt(totalTicks)
+            return CompiledSongPlan(
+                gpl1Bytes = emptyBuf.array(),
+                eventCount = 0,
+                barChords = emptyList(),
+                ppq = ppq
+            )
+        }
+
         val events = ArrayList<RawEvent>(256)
 
         // 1. Extract technique anchors from tab measures

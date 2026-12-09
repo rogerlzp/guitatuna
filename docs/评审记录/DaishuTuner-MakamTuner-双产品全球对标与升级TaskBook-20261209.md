@@ -714,3 +714,50 @@ Actions run `48300622380`：
 - Daishu Android 构建/单测：**PASS**，但状态信任边界审计：**FAIL，P0 待整改**。
 
 C++ Segmentation Fault 仍是独立的全工作流阻断项；不得通过跳过 CTest、降低断言或把 Android job 的成功表述为全量 CI 通过。
+
+---
+
+## 13. 2026-12-09 C++ Gate 修复、Daishu Android 端信任闭环与 Makam 离线评估工具链落地
+
+### 13.1 C++ Gate SegFault 根因定位与修复
+
+- **根因**：`.github/workflows/audio-engine-ci.yml` 使用 `-DCMAKE_BUILD_TYPE=Release`（隐式定义 `-DNDEBUG`）。`android-app/app/src/main/cpp/engine/host_tests/EngineOfflineBenchTest.cpp` 中 63 处 `assert(...)` 不仅做断言，还包裹了 `engine.loadPlaybackPlanGpl1(...)`、`bank.loadGbankV1(...)`、`std::fread(...)` 等关键状态初始化调用；Release 构建下 `assert` 被预处理器整体剥离，导致后续空向量下标访问触发 Segmentation Fault。
+- **修复**：在 `EngineOfflineBenchTest.cpp` 引入在 Release 与 Debug 下均强制生效的 `CHECK(expr)` 宏（失败时打印文件名/行号并 `std::abort()`），替换全部 63 处 `assert(...)`。
+- **本地验证**：
+  - Release 构建 + `ctest --output-on-failure -V`：`1/1 Test #1: GuitarEngineOfflineSuite Passed`；
+  - `guitar_engine_bench --gbank android-app/app/src/main/assets/samples/guitar_v1.gbank`：打印 `ALL GUITAR ENGINE HOST BENCH TESTS PASSED`（exit 0）；
+  - Clang `-fsanitize=address,undefined` 构建运行：打印 `ALL GUITAR ENGINE HOST BENCH TESTS PASSED`，无 ASan/UBSan 报错。
+
+### 13.2 DaishuTuner Android 端信任边界闭环（P0-1 ~ P0-5 整改）
+
+- **统一策略层**：新增 `android-app/app/src/main/java/com/guitatuna/app/core/ScoreTrustPolicy.kt`，统一收敛 `hasPlayableSourceTab`、`needsReview`、`canPlayMultiTrackBacking`、`canRunNoteHighwayOrFollow`、`canPublishToPublicCatalog` 及阻断原因文案。
+- **数据层与本地导入去伪造**：修改 `android-app/app/src/main/java/com/guitatuna/app/data/CatalogRepository.kt`：
+  - `SongItem` 扩展 `arrangementSource`、`arrangementStatus`、`confidenceStatus`、`warnings`、`sourceSha256`、`parserVersion`；
+  - `parseCatalogJson` 解析 `provenance`、`review_required`、`warnings` 等字段，取消缺失 `arranged_key` / 吉他 stem `chord` 时静默回退 `"C"` 的行为，并对非内置或带警告/无来源谱数据执行 fail-closed（置为 `NEEDS_REVIEW`）；
+  - `buildRealMeasuresAndStems` 在空和弦时直接返回空，不再回退 `C-G-Am-Fmaj7`；
+  - `importPastedWebTab` 不再根据和弦伪造六线谱或四轨 stems，也不再做 `F→Fmaj7`/`Bm→Bm7` 偷换或首和弦猜调，而是以 `NO_SOURCE_TAB` 私有草稿形式保存歌词与和弦，并写入对应警告与状态字段。
+- **引擎与 UI 双重门禁**：
+  - `PlaybackPlanCompiler`、`AndroidGuitarAudioEngine`、`NativeOboeAudioEngine`、`SwitchableGuitarAudioEngine`、`NoteHighwayEngine`、`OnlineScoreFollower` 均在入口处调用 `ScoreTrustPolicy` 强制阻断 `NO_SOURCE_TAB` 与 `NEEDS_REVIEW`（并移除 `NoteHighwayEngine`/`OnlineScoreFollower` 的 `C-G-Am-Fmaj7` / `C-G` 兜底）；
+  - `SongDetailScreen` 顶部展示谱源可信度与警告卡片，并在「试听」、底部「播放伴奏」、六线谱视图、Note Highway 与麦克风跟弹入口执行阻断；`LibraryScreen` 同步更新导入示例说明及 `NEEDS_REVIEW` / `NO_SOURCE_TAB` 标签；
+  - 更新 `PhaseBCoachFeaturesUnitTest.kt` 与 `GuitarAudioEngineContractTest.kt`（按真实可演奏夹具），新增 `ScoreTruthfulnessGateUnitTest.kt`。
+
+### 13.3 Makam Tuner 运行态接线与离线评估工具链
+
+- **持久化与 UI 运行态接线**：
+  - 新增 `makam-tuner-android/app/src/main/java/com/daishu/makamtuner/core/MakamIntonationProfileStore.kt`（JSON 编解码 + `SharedPreferences` 持久化，严格校验 `expertValidated=true` 必须带可追溯 `expertValidationReference`）；
+  - 更新 `MainActivity.kt`、`MakamScalesScreen.kt`、`MakamSettingsScreen.kt`，支持在 UI 中切换/重置 `THEORY_GRID`、查看来源与验证状态，并提供带明确知情同意开关、乐器/传统标记与 `buildCompleteProfile()` 完整音级门禁的本地采集入口（输出明确标记 `Performer-calibrated · unverified`）。
+- **纯 JVM 离线 WAV 评估与专家审核模板**：
+  - 新增 `makam-tuner-android/app/src/main/java/com/daishu/makamtuner/core/MakamOfflineDatasetEvaluator.kt`，支持 PCM16 WAV 读取、`calibration` vs `holdout` 跨 `recording_session_id` / `performer_id` 防泄漏校验、分 `instrument × tradition × tuning × reference_mode` 评估报告与理论音分审核表导出；
+  - 在 `docs/评审记录/makam-validation-kit/` 下提供 `cohort-manifest-template.csv` 与 `makam-theory-53tet-24tet-expert-audit-sheet.csv`（涵盖 `MakamTheoryCatalog.MAKAM_SCALES` 全部 8 个 Makam 共 56 个音级，状态均为 `PENDING`）；
+  - 新增 `MakamOfflineEvaluatorAndStoreUnitTest.kt` 验证合成 WAV 评估、hold-out 泄漏拒绝、Profile Store 往返序列化及伪造专家标志拒绝。
+
+### 13.4 本轮本地全门禁结果与未完成边界
+
+- **Python Gate**：`python3 -m pytest -v studio-backend/tests` — **26 passed**。
+- **C++ Gate**：Release `ctest` (`GuitarEngineOfflineSuite`) + `guitar_engine_bench` + ASan/UBSan — **全部通过**。
+- **Daishu Android Gate**：`assembleDebug testDebugUnitTest` — **62 tests, 0 failures, 0 skipped**。
+- **Makam Android Gate**：`assembleDebug testDebugUnitTest` — **19 tests, 0 failures, 0 skipped**。
+- **仍需真实数据与专业人员完成（不得由自测替代）**：
+  1. Daishu MusicXML 多声部/`backup`/`forward`/休止符/连音完整无损解析器及真实曲谱 Gold Set 评测；
+  2. Makam Bağlama、Turkish Oud、Arabic Oud 真实演奏录音采集与 session-isolated hold-out 实测；
+  3. 由专业乐手/琴师审核并签署 `docs/评审记录/makam-validation-kit/makam-theory-53tet-24tet-expert-audit-sheet.csv`。

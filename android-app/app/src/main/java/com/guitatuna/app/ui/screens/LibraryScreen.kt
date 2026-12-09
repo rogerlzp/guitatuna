@@ -170,7 +170,7 @@ fun LibraryScreen(
                     TextButton(onClick = {
                         pasteTitle = "送别 (自定义双行导谱示例)"
                         pasteArtist = "李叔同 / J.P. Ordway (公版)"
-                        pasteBody = "Capo: 0\n选调: G  速度: 68\nEm7      Cadd9      G          D\n把你在网上找到的双行文本吉他谱粘贴进来\nEm7      Cadd9      G          D\n系统自动对齐和弦与歌词并生成四轨伴奏"
+                        pasteBody = "Capo: 0\n选调: G  速度: 68\nEm7      Cadd9      G          D\n把你在网上找到的双行文本吉他谱粘贴进来\nEm7      Cadd9      G          D\n仅提取歌词与和弦并保存为私有草稿，不自动生成六线谱或伴奏"
                     }) {
                         Text(stringResource(R.string.library_paste_sample_btn), fontSize = 12.sp)
                     }
@@ -621,6 +621,30 @@ fun LibraryScreen(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(99.dp))
                                             .background(Color(0x283B82F6))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                                if (com.guitatuna.app.core.ScoreTrustPolicy.needsReview(song)) {
+                                    Text(
+                                        text = "⚠️ NEEDS_REVIEW",
+                                        color = Color(0xFFFBBF24),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(Color(0x24F59E0B))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                                if (!com.guitatuna.app.core.ScoreTrustPolicy.hasPlayableSourceTab(song)) {
+                                    Text(
+                                        text = "📄 NO_SOURCE_TAB",
+                                        color = Color(0xFFCBD5E1),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(Color(0xFF1E293B))
                                             .padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }

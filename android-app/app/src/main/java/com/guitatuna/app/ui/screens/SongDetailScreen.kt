@@ -68,6 +68,7 @@ import com.guitatuna.app.core.OnlineScoreFollower
 import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.core.PosterAndHomeworkHelper
 import com.guitatuna.app.core.ScoreTheoryEngine
+import com.guitatuna.app.core.ScoreTrustPolicy
 import com.guitatuna.app.core.StemKind
 import com.guitatuna.app.data.CatalogRepository
 import com.guitatuna.app.data.ChordVoicing
@@ -211,6 +212,13 @@ fun SongDetailScreen(
     var selectedPopupChord by remember { mutableStateOf<ChordVoicing?>(null) }
 
     var isPlaying by remember { mutableStateOf(false) }
+    val canPlayBacking = remember(song) { ScoreTrustPolicy.canPlayMultiTrackBacking(song) }
+    val canFollow = remember(song) { ScoreTrustPolicy.canRunNoteHighwayOrFollow(song) }
+    val playbackBlockReason = remember(song) { ScoreTrustPolicy.blockReasonForPlayback(song) }
+    val followBlockReason = remember(song) { ScoreTrustPolicy.blockReasonForFollow(song) }
+    val showTrustCard = remember(song) {
+        ScoreTrustPolicy.needsReview(song) || !ScoreTrustPolicy.hasPlayableSourceTab(song) || song.isPrivateImport
+    }
     var speed by remember {
         mutableDoubleStateOf(
             homework?.speed ?: launchConfig?.initialSpeed ?: when (launchConfig?.initialMode) {
@@ -510,9 +518,15 @@ fun SongDetailScreen(
         }
     }
 
-    LaunchedEffect(isPlaying) {
+    LaunchedEffect(isPlaying, canPlayBacking) {
         if (!isPlaying) {
             audioEngine.stopSongPlayback()
+            return@LaunchedEffect
+        }
+        if (!canPlayBacking) {
+            isPlaying = false
+            audioEngine.stopSongPlayback()
+            gameFeedback = playbackBlockReason ?: "当前曲谱不可播放多轨伴奏"
             return@LaunchedEffect
         }
         lastBeatAnchorMs = System.currentTimeMillis()
@@ -1079,6 +1093,39 @@ fun SongDetailScreen(
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (showTrustCard) {
+                    val isBlocked = !canPlayBacking || !canFollow
+                    val accentColor = if (isBlocked) Color(0xFFFBBF24) else Color(0xFF93C5FD)
+                    val bgColor = if (isBlocked) Color(0x24F59E0B) else Color(0x203B82F6)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(bgColor)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        val shaShort = if (song.sourceSha256.length >= 12) song.sourceSha256.take(12) else song.sourceSha256
+                        val meta = buildList {
+                            add("状态: ${song.reviewState}")
+                            add("谱源: ${song.arrangementStatus}")
+                            if (song.parserVersion.isNotBlank()) add("解析器: ${song.parserVersion}")
+                            if (shaShort.isNotBlank()) add("SHA256: $shaShort")
+                        }.joinToString(" · ")
+                        Text(
+                            text = "🛡️ 曲谱可信度提示 · $meta",
+                            color = accentColor,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        song.warnings.take(2).forEach { w ->
+                            Text(text = "• $w", color = Color(0xFFE2E8F0), fontSize = 10.sp)
+                        }
+                        if (song.warnings.isEmpty() && followBlockReason != null) {
+                            Text(text = "• $followBlockReason", color = Color(0xFFE2E8F0), fontSize = 10.sp)
+                        }
+                    }
+                }
                 if (homework != null) {
                     Text(
                         text = "🎓 作业：${homework.teacherNote}",
@@ -1136,7 +1183,14 @@ fun SongDetailScreen(
                                     when (pm) {
                                         PracticeMode.LISTEN -> {
                                             speed = 0.75
-                                            isPlaying = true
+                                            if (canPlayBacking) {
+                                                isPlaying = true
+                                            } else {
+                                                isPlaying = false
+                                                val msg = playbackBlockReason ?: "当前曲谱已禁止伴奏播放"
+                                                gameFeedback = msg
+                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            }
                                         }
                                         PracticeMode.SLOW -> {
                                             speed = 0.60
@@ -1735,7 +1789,30 @@ fun SongDetailScreen(
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))
-                            song.tabMeasures.withIndex().chunked(tabCols).forEach { pair ->
+                            if (!canFollow || song.tabMeasures.isEmpty()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0x24F59E0B))
+                                        .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(10.dp))
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "🚫 暂不展示伪造六线谱",
+                                        color = Color(0xFFFBBF24),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        text = followBlockReason ?: "当前曲谱没有经过核验的来源六线谱，系统已拒绝自动伪造指法。请切回「词谱」查看歌词与和弦。",
+                                        color = Color(0xFFE2E8F0),
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            } else {
+                                song.tabMeasures.withIndex().chunked(tabCols).forEach { pair ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1827,6 +1904,7 @@ fun SongDetailScreen(
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
+                            }
                             }
                         }
                     }
@@ -1931,7 +2009,25 @@ fun SongDetailScreen(
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
-                        if (highwayBlocks.isNotEmpty()) {
+                        if (!canFollow) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0x24F59E0B))
+                                    .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(10.dp))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text("🚫 Note Highway 与跟弹判分已锁定", color = Color(0xFFFBBF24), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(
+                                    text = followBlockReason ?: "缺少已核验的来源六线谱，已禁止进入跟弹判分。",
+                                    color = Color(0xFFE2E8F0),
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                        } else if (highwayBlocks.isNotEmpty()) {
                             NoteHighwayView(
                                 blocks = highwayBlocks,
                                 currentBeat = highwayCurrentBeat,
@@ -2009,6 +2105,12 @@ fun SongDetailScreen(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (gameMicOn) Color(0xFF10B981) else Color(0xFF1C2536))
                                     .clickable {
+                                        if (!canFollow) {
+                                            val msg = followBlockReason ?: "当前曲谱已禁止进入跟弹判分"
+                                            gameFeedback = msg
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            return@clickable
+                                        }
                                         if (gameMicOn) {
                                             audioEngine.stopMicrophoneStream()
                                             gameMicOn = false
@@ -2264,26 +2366,34 @@ fun SongDetailScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val playLockedInWait = practiceMode == PracticeMode.WAIT
+                val playBlockedByTrust = !canPlayBacking
                 Text(
                     text = when {
+                        playBlockedByTrust -> "🚫 无来源谱/待复核"
                         playLockedInWait -> "⏸ 等你模式步进中"
                         isPlaying -> "⏸ 暂停伴奏"
                         else -> "▶ 播放伴奏"
                     },
-                    color = if (playLockedInWait) Color(0xFFCBD5E1) else Color(0xFF042F2E),
+                    color = if (playBlockedByTrust || playLockedInWait) Color(0xFFCBD5E1) else Color(0xFF042F2E),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(99.dp))
                         .background(
                             when {
+                                playBlockedByTrust -> Color(0xFF1E293B)
                                 playLockedInWait -> Color(0xFF1E293B)
                                 isPlaying -> Color(0xFFF59E0B)
                                 else -> Color(0xFF10B981)
                             }
                         )
                         .clickable {
-                            if (playLockedInWait) {
+                            if (playBlockedByTrust) {
+                                isPlaying = false
+                                val msg = playbackBlockReason ?: "当前曲谱不可播放多轨伴奏"
+                                gameFeedback = msg
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            } else if (playLockedInWait) {
                                 isPlaying = false
                                 gameFeedback = "等你模式下请先开启麦克风按拍弹响目标和弦，或切回「慢速 60%」自由播放"
                             } else {

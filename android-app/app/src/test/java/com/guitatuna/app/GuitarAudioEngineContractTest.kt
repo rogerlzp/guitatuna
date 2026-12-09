@@ -235,7 +235,7 @@ class GuitarAudioEngineContractTest {
             summary = "",
             chordPro = "",
             totalMs = 2000L,
-            tabMeasures = listOf(TabMeasure(listOf(TabEvent(1, 1.0, 4.0, emptyList(), "C")))),
+            tabMeasures = listOf(TabMeasure(listOf(TabEvent(1, 1.0, 4.0, listOf(TabNote(5, 3)), "C")))),
             stems = SongStems(
                 lead = listOf(LeadStemEvent(0L, listOf(64), velocity = 0.9, durMs = 500L)),
                 guitar = guitar,
@@ -277,7 +277,7 @@ class GuitarAudioEngineContractTest {
               "tunings": [],
               "chords": [],
               "songs": [
-                {"id": "s_with_trim", "loudness_trim_db": -3.25},
+                {"id": "s_with_trim", "loudness_trim_db": -3.25, "tab_measures": [{"events": [{"bar": 1, "beat": 1.0, "dur": 4.0, "chord": "C", "notes": [{"string": 5, "fret": 3}]}]}], "stems": {"lead": [], "guitar": [{"ms": 0, "midis": [48, 52, 55], "chord": "C"}], "bass": [], "drums": []}},
                 {"id": "s_clamp_hi", "loudness_trim_db": 12.0},
                 {"id": "s_default"}
               ]

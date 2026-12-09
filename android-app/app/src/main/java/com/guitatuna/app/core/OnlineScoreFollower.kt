@@ -196,6 +196,9 @@ class OnlineScoreFollower(
             barStart: Int? = null,
             barEnd: Int? = null
         ): OnlineScoreFollower {
+            if (!ScoreTrustPolicy.canRunNoteHighwayOrFollow(song)) {
+                return OnlineScoreFollower(emptyList())
+            }
             val steps = ArrayList<ScoreStep>()
             var prevChord: String? = null
             val effStart = (barStart ?: section.barStart).coerceAtLeast(1)
@@ -223,7 +226,7 @@ class OnlineScoreFollower(
                 }
             }
             if (steps.isEmpty()) {
-                val fallback = song.chords.ifEmpty { listOf("C", "G") }
+                val fallback = song.chords
                 fallback.forEachIndexed { idx, raw ->
                     val transformed = ScoreTheoryEngine.transformChord(raw, transpose, simplify, false, baseKey)
                     steps.add(ScoreStep(idx, section.barStart + idx, 1.0, transformed, prevChord))

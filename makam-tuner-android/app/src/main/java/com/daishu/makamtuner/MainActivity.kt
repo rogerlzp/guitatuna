@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.daishu.makamtuner.billing.MakamBillingManager
 import com.daishu.makamtuner.core.MakamAudioIo
+import com.daishu.makamtuner.core.MakamIntonationProfileStore
 import com.daishu.makamtuner.core.MakamTheoryCatalog
 import com.daishu.makamtuner.telemetry.MakamTelemetryClient
 import com.daishu.makamtuner.ui.MakamPaywallDialog
@@ -97,6 +98,9 @@ class MainActivity : ComponentActivity() {
                 var tunerMode by rememberSaveable { mutableStateOf("auto") }
                 var isNewStringMode by rememberSaveable { mutableStateOf(false) }
                 var lockedCourseIndex by rememberSaveable { mutableIntStateOf(1) }
+                var activeIntonationProfile by remember {
+                    mutableStateOf(MakamIntonationProfileStore.loadActiveProfile(this@MainActivity))
+                }
 
                 val entitlement by billingManager.entitlement.collectAsState()
                 val billingUiState by billingManager.uiState.collectAsState()
@@ -246,6 +250,11 @@ class MainActivity : ComponentActivity() {
                                             onOpenPaywall = {
                                                 billingManager.clearStatusMessage()
                                                 paywallSource = it
+                                            },
+                                            intonationProfile = activeIntonationProfile,
+                                            onIntonationProfileChange = { next ->
+                                                activeIntonationProfile = next
+                                                MakamIntonationProfileStore.saveActiveProfile(this@MainActivity, next)
                                             }
                                         )
                                         "usul" -> MakamUsulScreen(
@@ -264,7 +273,11 @@ class MainActivity : ComponentActivity() {
                                                 paywallSource = it
                                             },
                                             onRestorePurchases = { billingManager.restorePurchases() },
-                                            onDebugProOverride = { billingManager.setDebugProOverride(it) }
+                                            onDebugProOverride = { billingManager.setDebugProOverride(it) },
+                                            intonationProfile = activeIntonationProfile,
+                                            onResetIntonationToTheory = {
+                                                activeIntonationProfile = MakamIntonationProfileStore.resetToTheoryGrid(this@MainActivity)
+                                            }
                                         )
                                     }
                                 }

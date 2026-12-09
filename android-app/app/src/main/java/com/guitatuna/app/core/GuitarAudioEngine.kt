@@ -199,7 +199,13 @@ class SwitchableGuitarAudioEngine(
         transpose: Int,
         mutedStems: Set<StemKind>,
         onProgress: (bar: Int, beat: Int, rawChord: String?) -> Unit
-    ) = activeImpl.startSongPlayback(song, loopStartBar, loopEndBar, speed, transpose, mutedStems, onProgress)
+    ) {
+        if (!ScoreTrustPolicy.canPlayMultiTrackBacking(song)) {
+            activeImpl.stopSongPlayback()
+            return
+        }
+        activeImpl.startSongPlayback(song, loopStartBar, loopEndBar, speed, transpose, mutedStems, onProgress)
+    }
 
     override fun updateSongPlaybackParams(
         loopStartBar: Int,
