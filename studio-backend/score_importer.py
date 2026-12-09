@@ -442,7 +442,7 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
         "time_signature": time_sig,
         "beats_per_bar": beats_per_bar,
         "chords": used_chords,
-        "chordpro": "\\n".join(cpro_lines),
+        "chordpro": "\n".join(cpro_lines),
         "tab_measures": playable_tab_measures,
         "arrangement_source": "source_musicxml_notes" if playable_tab_measures else "none",
         "parse_status": "NEEDS_REVIEW" if warnings or not playable_tab_measures else "PARSED_UNVERIFIED",
