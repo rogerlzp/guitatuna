@@ -281,7 +281,8 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
 
     fifths_txt = root.findtext(".//attributes/key/fifths")
     fifths_map = {
-        -3: "Eb", -2: "Bb", -1: "F", 0: "C", 1: "G", 2: "D", 3: "A", 4: "E"
+        -7: "Cb", -6: "Gb", -5: "Db", -4: "Ab", -3: "Eb", -2: "Bb", -1: "F",
+        0: "C", 1: "G", 2: "D", 3: "A", 4: "E", 5: "B", 6: "F#", 7: "C#"
     }
     key_sig = fifths_map.get(int(fifths_txt), "") if fifths_txt and fifths_txt.lstrip("-").isdigit() else ""
     warnings: List[str] = []
@@ -294,13 +295,14 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
         raise ValueError("MusicXML 中没有可解析的 part/measure")
     if len(measures_el) > 16:
         warnings.append("only_first_16_measures_imported_review_required")
+    warnings.append("rhythmic_durations_are_simplified_review_required")
 
     used_chords: List[str] = []
     tab_measures = []
     cpro_lines = [
         f"{{title: {title}}}",
         f"{{artist: {artist}}}",
-        f"{{key: {key_sig}}}",
+        *([f"{{key: {key_sig}}}"] if key_sig else []),
         "{capo: 0}",
         f"{{tempo: {bpm}}}",
         f"{{time: {time_sig}}}",
