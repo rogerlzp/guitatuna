@@ -334,12 +334,12 @@ Makam：
 | ID | 交付物 | 优先级 | 状态 |
 |---|---|---:|---|
 | DOC-01 | 本双产品全球对标与升级 Task Book | P0 | 本次建立 |
-| MAK-01 | 安全历史按弦组隔离 + 回归测试 | P0 | 本轮实施 |
-| DAI-01 | 当前 main 曲谱导入调用链与静默回退审计 | P0 | 待实施 |
+| MAK-01 | 安全历史按弦组隔离 + 回归测试 | P0 | 代码完成；Android Gate 已通过（run 48294365296） |
+| DAI-01 | 当前 main 曲谱导入调用链与静默回退审计 | P0 | 后端与 Android 端首轮修复已实施；Python Gate 23 passed；Android 最新回归待确认 |
 | MAK-02 | Makam 理论数据专家审计表 | P0 | 待实施 |
 | QA-01 | 两产品真机音频测试矩阵 | P0 | 待实施 |
 | DAI-02 | First Song Success 原型与指标 | P1 | 待实施 |
-| MAK-03 | Performance Intonation 需求与数据规范 | P1 | 待实施 |
+| MAK-03 | Performance Intonation 需求与数据规范 | P1 | profile/校准采样器已实现并通过先前 Android Gate；UI采集、持久化、专家实测待做 |
 | DAI-03 | 可信成长档案与练习闭环 | P1 | 待实施 |
 | MAK-04 | Makam Ear Training MVP | P1 | 待实施 |
 | REL-01 | 全球发布、隐私、版权、订阅门禁 | P0 | 待实施 |
