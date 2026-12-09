@@ -573,7 +573,10 @@ def arrange_structured_song(
     last_chord_sym: str | None = None
     for bar_idx, mspec in enumerate(measures_spec):
         bar_start_ms = bar_idx * beats_per_bar * ms_per_beat
-        c1 = (mspec.get("ch1") or "C").strip()
+        source_c1 = mspec.get("ch1")
+        if not isinstance(source_c1, str) or not source_c1.strip():
+            continue
+        c1 = source_c1.strip()
         c2 = mspec.get("ch2")
         c2 = c2.strip() if isinstance(c2, str) and c2.strip() else None
         if last_chord_sym is not None and c1 != last_chord_sym:
