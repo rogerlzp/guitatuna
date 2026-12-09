@@ -326,15 +326,24 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
         if harm is not None:
             r_step = harm.findtext("root/root-step")
             r_alter = int(harm.findtext("root/root-alter") or "0")
-            if r_step not in STEP_TO_SEMI:
-                warnings.append(f"unsupported_harmony_root_in_measure:{bar_num}")
+            if r_step not in STEP_TO_SEMI or r_alter not in (-1, 0, 1):
+                warnings.append(f"unsupported_harmony_root_or_accidental_in_measure:{bar_num}")
             else:
-                acc = "#" if r_alter > 0 else ("b" if r_alter < 0 else "")
-                kind_val = (harm.findtext("kind") or "").lower()
-                suffix = "m" if "minor" in kind_val else ("7" if "dominant" in kind_val else "")
-                bar_chord = f"{r_step}{acc}{suffix}"
-                if bar_chord not in used_chords:
-                    used_chords.append(bar_chord)
+                acc = "#" if r_alter == 1 else ("b" if r_alter == -1 else "")
+                kind_val = (harm.findtext("kind") or "major").lower()
+                kind_map = {
+                    "major": "", "minor": "m", "dominant": "7",
+                    "major-seventh": "maj7", "minor-seventh": "m7",
+                    "diminished": "dim", "diminished-seventh": "dim7",
+                    "augmented": "aug", "suspended-fourth": "sus4",
+                    "suspended-second": "sus2"
+                }
+                if kind_val not in kind_map:
+                    warnings.append(f"unsupported_harmony_kind_in_measure:{bar_num}:{kind_val}")
+                else:
+                    bar_chord = f"{r_step}{acc}{kind_map[kind_val]}"
+                    if bar_chord not in used_chords:
+                        used_chords.append(bar_chord)
 
         events = []
         bar_lyrics = []
@@ -394,13 +403,15 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
         "arranged_key": key_sig or None,
         "capo": 0,
         "bpm": bpm,
+        "tempo_source": tempo_source,
         "time_signature": time_sig,
         "beats_per_bar": beats_per_bar,
         "chords": used_chords,
         "chordpro": "\n".join(cpro_lines),
         "tab_measures": tab_measures,
         "arrangement_source": "source_musicxml_notes" if tab_measures else "none",
-        "parse_status": "PARSED_UNVERIFIED" if tab_measures else "NEEDS_REVIEW",
+        "parse_status": "PARSED_UNVERIFIED" if tab_measures and not warnings else "NEEDS_REVIEW",
+        "review_required": bool(warnings),
         "warnings": sorted(set(warnings)),
     }
 
