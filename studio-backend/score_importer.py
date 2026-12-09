@@ -269,9 +269,14 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
         except ValueError:
             pass
 
-    beats_el = root.findtext(".//attributes/time/beats") or "4"
-    beat_type_el = root.findtext(".//attributes/time/beat-type") or "4"
-    beats_per_bar = max(2, min(6, int(beats_el)))
+    beats_el = root.findtext(".//attributes/time/beats")
+    beat_type_el = root.findtext(".//attributes/time/beat-type")
+    if not beats_el or not beat_type_el or not beats_el.isdigit() or not beat_type_el.isdigit():
+        raise ValueError("MusicXML 缺少有效拍号；拒绝默认补成 4/4")
+    beats_per_bar = int(beats_el)
+    beat_type = int(beat_type_el)
+    if not (1 <= beats_per_bar <= 32 and beat_type in (1, 2, 4, 8, 16, 32)):
+        raise ValueError("MusicXML 拍号超出支持范围")
     time_sig = f"{beats_el}/{beat_type_el}"
 
     fifths_txt = root.findtext(".//attributes/key/fifths")
@@ -288,9 +293,7 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
     if not measures_el:
         raise ValueError("MusicXML 中没有可解析的 part/measure")
     if len(measures_el) > 16:
-        warnings = ["only_first_16_measures_imported_review_required"]
-    else:
-        warnings = []
+        warnings.append("only_first_16_measures_imported_review_required")
 
     used_chords: List[str] = []
     tab_measures = []
