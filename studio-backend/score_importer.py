@@ -267,11 +267,14 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
 
     bpm = 84
     sound_el = root.find(".//sound[@tempo]")
+    tempo_source = "source_musicxml"
     if sound_el is not None:
         try:
             bpm = int(float(sound_el.attrib["tempo"]))
-        except ValueError:
-            pass
+        except (ValueError, OverflowError):
+            tempo_source = "assumed_default"
+    else:
+        tempo_source = "assumed_default"
 
     beats_el = root.findtext(".//attributes/time/beats")
     beat_type_el = root.findtext(".//attributes/time/beat-type")
@@ -292,6 +295,8 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
     warnings: List[str] = []
     if not key_sig:
         warnings.append("key_signature_missing_or_unsupported")
+    if tempo_source == "assumed_default":
+        warnings.append("tempo_defaulted_to_84_not_source_metadata")
 
     first_part = root.find(".//part")
     measures_el = first_part.findall("measure") if first_part is not None else []
