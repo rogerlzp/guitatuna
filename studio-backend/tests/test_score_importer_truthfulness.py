@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+import io
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -10,6 +13,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 import score_importer  # noqa: E402
+import ai_groove_arranger  # noqa: E402
 
 
 def test_text_import_does_not_invent_chords_or_tab_for_lyrics_only():
@@ -62,8 +66,12 @@ def test_musicxml_without_harmony_does_not_invent_chord():
     </score-partwise>"""
     parsed = score_importer.parse_musicxml_bytes(xml)
     assert parsed["chords"] == []
-    assert parsed["tab_measures"]
-    assert parsed["arrangement_source"] == "source_musicxml_notes"
+    assert parsed["tab_measures"] == []
+    assert parsed["arrangement_source"] == "none"
+    assert parsed["parse_status"] == "NEEDS_REVIEW"
+    assert parsed["review_required"] is True
+    assert parsed["source_sha256"] == hashlib.sha256(xml).hexdigest()
+    assert "rhythmic_durations_are_simplified_review_required" in parsed["warnings"]
     assert "no_source_harmony_found_no_chords_were_invented" in parsed["warnings"]
 
 
@@ -124,3 +132,31 @@ def test_text_import_preserves_explicit_tempo_meter_and_key_only():
     assert "{key: G}" in parsed["chordpro"]
     assert "{tempo: 120}" in parsed["chordpro"]
     assert "{time: 3/4}" in parsed["chordpro"]
+
+
+def test_musicxml_timewise_is_rejected_instead_of_claimed_supported():
+    xml = b"<score-timewise><measure number='1'/></score-timewise>"
+    with pytest.raises(ValueError, match="score-partwise"):
+        score_importer.parse_musicxml_bytes(xml)
+
+
+def test_mxl_rejects_high_expansion_ratio_before_reading():
+    payload = b"<score-partwise>" + (b" " * 100_000) + b"</score-partwise>"
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("score.xml", payload)
+    with pytest.raises(ValueError, match="压缩比异常"):
+        score_importer.parse_musicxml_bytes(archive.getvalue(), "score.mxl")
+
+
+def test_arranger_does_not_invent_c_backing_for_harmony_free_measure():
+    arranged = ai_groove_arranger.arrange_structured_song(
+        measures_spec=[{"ch1": None, "ch2": None, "role": "verse"}],
+        bpm=80,
+        beats_per_bar=4,
+        instrument="guitar",
+        tuning_midis=[40, 45, 50, 55, 59, 64],
+    )
+    assert arranged["stems"]["guitar"] == []
+    assert arranged["stems"]["bass"] == []
+    assert arranged["stems"]["drums"] == []
