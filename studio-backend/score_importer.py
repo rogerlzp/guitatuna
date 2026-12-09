@@ -208,7 +208,7 @@ def parse_web_text_tab(
         "chordpro": full_chordpro,
         "tab_measures": [],
         "arrangement_source": "none",
-        "parse_status": "PARSED_UNVERIFIED" if used_chords and not warnings else "NEEDS_REVIEW",
+        "parse_status": "PARSED_UNVERIFIED" if used_chords and not any(w.startswith("unsupported_inline_token:") for w in warnings) else "NEEDS_REVIEW",
         "review_required": bool(warnings),
         "warnings": sorted(set(warnings)),
     }
