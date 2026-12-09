@@ -300,7 +300,12 @@ def arrange_structured_song(
 
     for bar_idx, mspec in enumerate(measures_spec):
         bar_start_ms = bar_idx * beats_per_bar * ms_per_beat
-        ch1 = (mspec.get("ch1") or "C").strip()
+        source_ch1 = mspec.get("ch1")
+        if not isinstance(source_ch1, str) or not source_ch1.strip():
+            # A bar without source harmony must not synthesize a C accompaniment.
+            # Skip backing/drums for this bar; source lead events remain in the caller.
+            continue
+        ch1 = source_ch1.strip()
         ch2 = mspec.get("ch2")
         ch2 = ch2.strip() if isinstance(ch2, str) and ch2.strip() else None
         if ch2 == ch1:
