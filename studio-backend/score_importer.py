@@ -184,7 +184,7 @@ def parse_web_text_tab(
     header = [
         f"{{title: {title}}}",
         f"{{artist: {artist}}}",
-        f"{{key: {key_sig}}}",
+        *([f"{{key: {key_sig}}}"] if key_sig else []),
         f"{{capo: {capo}}}",
         f"{{tempo: {bpm}}}",
         "{time: 4/4}",
@@ -226,6 +226,10 @@ def midi_to_best_guitar_tab(midi_val: int) -> Optional[Dict[str, int]]:
 
 def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
     """解析标准 MusicXML (.xml 或压缩 .mxl，兼容 PDMX 25万公版乐谱库与 MuseScore) 为本系统全形态曲谱"""
+    if not raw_bytes:
+        raise ValueError("MusicXML 文件为空")
+    if len(raw_bytes) > 20 * 1024 * 1024:
+        raise ValueError("MusicXML 文件超过 20 MiB 限制")
     xml_data = raw_bytes
     if filename.lower().endswith(".mxl") or raw_bytes[:2] == b"PK":
         with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
@@ -238,9 +242,13 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
             xml_data = zf.read(xml_names[0])
 
     # 剥离 XML 命名空间便于统一检索
-    xml_str = xml_data.decode("utf-8", errors="ignore")
+    xml_str = xml_data.decode("utf-8-sig", errors="strict")
+    if re.search(r"<!\s*(DOCTYPE|ENTITY)", xml_str, re.I):
+        raise ValueError("MusicXML 不允许 DTD 或自定义实体")
     xml_str = re.sub(r'\sxmlns="[^"]+"', "", xml_str, count=1)
     root = ET.fromstring(xml_str)
+    if root.tag.rsplit("}", 1)[-1] not in ("score-partwise", "score-timewise"):
+        raise ValueError("XML 根节点不是受支持的 MusicXML score")
 
     title = (
         root.findtext(".//work/work-title")
@@ -270,10 +278,19 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
     fifths_map = {
         -3: "Eb", -2: "Bb", -1: "F", 0: "C", 1: "G", 2: "D", 3: "A", 4: "E"
     }
-    key_sig = fifths_map.get(int(fifths_txt), "C") if fifths_txt and fifths_txt.lstrip("-").isdigit() else "C"
+    key_sig = fifths_map.get(int(fifths_txt), "") if fifths_txt and fifths_txt.lstrip("-").isdigit() else ""
+    warnings: List[str] = []
+    if not key_sig:
+        warnings.append("key_signature_missing_or_unsupported")
 
     first_part = root.find(".//part")
     measures_el = first_part.findall("measure") if first_part is not None else []
+    if not measures_el:
+        raise ValueError("MusicXML 中没有可解析的 part/measure")
+    if len(measures_el) > 16:
+        warnings = ["only_first_16_measures_imported_review_required"]
+    else:
+        warnings = []
 
     used_chords: List[str] = []
     tab_measures = []
@@ -293,14 +310,17 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
         bar_chord: Optional[str] = None
         harm = m_el.find("harmony")
         if harm is not None:
-            r_step = harm.findtext("root/root-step") or "C"
+            r_step = harm.findtext("root/root-step")
             r_alter = int(harm.findtext("root/root-alter") or "0")
-            acc = "#" if r_alter > 0 else ("b" if r_alter < 0 else "")
-            kind_val = (harm.findtext("kind") or "").lower()
-            suffix = "m" if "minor" in kind_val else ("7" if "dominant" in kind_val else "")
-            bar_chord = f"{r_step}{acc}{suffix}"
-            if bar_chord not in used_chords:
-                used_chords.append(bar_chord)
+            if r_step not in STEP_TO_SEMI:
+                warnings.append(f"unsupported_harmony_root_in_measure:{bar_num}")
+            else:
+                acc = "#" if r_alter > 0 else ("b" if r_alter < 0 else "")
+                kind_val = (harm.findtext("kind") or "").lower()
+                suffix = "m" if "minor" in kind_val else ("7" if "dominant" in kind_val else "")
+                bar_chord = f"{r_step}{acc}{suffix}"
+                if bar_chord not in used_chords:
+                    used_chords.append(bar_chord)
 
         events = []
         bar_lyrics = []
@@ -326,6 +346,8 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
                 if step and octv:
                     midi_val = (int(octv) + 1) * 12 + STEP_TO_SEMI.get(step, 0) + alter
                     tab_n = midi_to_best_guitar_tab(midi_val)
+                    if tab_n is None:
+                        warnings.append(f"pitch_outside_guitar_15_fret_range_measure:{bar_num}")
 
             if tab_n and len(events) < beats_per_bar:
                 events.append({
@@ -338,26 +360,24 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
                 })
                 beat_cursor += 1
 
-        if not events:
-            events.append({
-                "bar": bar_num, "beat": 1, "dur": beats_per_bar,
-                "notes": [{"string": 3, "fret": 0}], "chord": bar_chord or key_sig, "lyric": ""
-            })
-        tab_measures.append({"events": events})
+        if events:
+            tab_measures.append({"events": events})
+        else:
+            warnings.append(f"measure_has_no_mapped_guitar_notes:{bar_num}")
 
-        ch_tag = f"[{bar_chord or key_sig}]"
+        ch_tag = f"[{bar_chord}]" if bar_chord else ""
         if bar_lyrics:
             cpro_lines.append(ch_tag + "".join(bar_lyrics))
-        else:
+        elif bar_chord:
             cpro_lines.append(f"| {ch_tag} - - - |")
 
     if not used_chords:
-        used_chords = [key_sig, "G", "Am"]
+        warnings.append("no_source_harmony_found_no_chords_were_invented")
 
     return {
         "title": title,
         "artist": artist,
-        "arranged_key": key_sig,
+        "arranged_key": key_sig or None,
         "capo": 0,
         "bpm": bpm,
         "time_signature": time_sig,
@@ -365,6 +385,9 @@ def parse_musicxml_bytes(raw_bytes: bytes, filename: str = "score.xml") -> dict:
         "chords": used_chords,
         "chordpro": "\n".join(cpro_lines),
         "tab_measures": tab_measures,
+        "arrangement_source": "source_musicxml_notes" if tab_measures else "none",
+        "parse_status": "PARSED_UNVERIFIED" if tab_measures else "NEEDS_REVIEW",
+        "warnings": sorted(set(warnings)),
     }
 
 
