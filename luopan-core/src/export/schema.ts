@@ -36,7 +36,12 @@ export type ExportKind =
   | 'floor-plan'
   | 'wall-sunlight'
   | 'phenology'
-  | 'festival';
+  | 'festival'
+  | 'liuyao'
+  | 'luban'
+  | 'qimen'
+  | 'sun-path'
+  | 'fengshui-layout';
 
 export const EXPORT_KINDS: readonly ExportKind[] = [
   'compass-reading',
@@ -53,6 +58,11 @@ export const EXPORT_KINDS: readonly ExportKind[] = [
   'wall-sunlight',
   'phenology',
   'festival',
+  'liuyao',
+  'luban',
+  'qimen',
+  'sun-path',
+  'fengshui-layout',
 ];
 
 // --------------------------------------------------------------------------
@@ -252,6 +262,49 @@ export const PROVENANCE: Record<string, ProvenanceEntry> = {
     licence: 'MIT（两个开源库逐支一致）',
     commercialUse: 'cleared',
     note: '无国标依据；存在 4 种排序变体，引擎取「本气 → 中气 → 余气」并在 conventions 中写明。',
+  },
+  'jingfang-najia': {
+    id: 'jingfang-najia',
+    title: '京房纳甲 / 六亲 / 世应 / 六神 / 伏神口诀（《京氏易传》《火珠林》等公有领域古籍通行准则）',
+    licence: '公有领域古籍',
+    commercialUse: 'cleared',
+    note: '起卦与装卦口诀为公开通行准则，无国标依据；引擎在 conventions 中逐条回显所取口径，且只做起卦与装卦、不做吉凶断言。',
+  },
+  'meihua-yishu': {
+    id: 'meihua-yishu',
+    title: '《梅花易数》时间起卦 / 数字起卦 / 体用互变（公有领域古籍）',
+    licence: '公有领域古籍',
+    commercialUse: 'cleared',
+    note: '取数口径各通行本略有出入（如闰月是否另加数），引擎取「闰月按本月月号计入」并在 conventions 中写明。',
+  },
+  'luban-chi': {
+    id: 'luban-chi',
+    title: '鲁班尺（门公尺）/ 丁兰尺（阴尺）刻度（《鲁班经》《阳宅十书》等公有领域古籍与民间通行整理本）',
+    licence: '公有领域古籍',
+    commercialUse: 'cleared',
+    note:
+      '八格/十格及三十二/四十小格、各尺长门派均为公开通行说法，无国标依据；各通行本在小格名字面与尺长口径上略有出入，' +
+      '引擎把门派尺长做成可切换口径并在 conventions 中回显，且只做尺段刻度换算、不做吉凶断言。',
+  },
+  'qimen-dunjia-guji': {
+    id: 'qimen-dunjia-guji',
+    title: '奇门遁甲排局口诀（《烟波钓叟歌》《奇门遁甲统宗》《御定星历考原》等公有领域古籍通行准则）',
+    licence: '公有领域古籍',
+    commercialUse: 'cleared',
+    note:
+      '六甲符首、六旬空亡、九星本位、八门本位与飞布、阴阳八神、二十四节气三元局数、拆补/符头两法定局均为公开通行口诀，无国标依据；' +
+      '各通行本在符头法起局与置闰触发上略有出入，引擎把定局法做成可切换口径并在 conventions 中回显，且只做排局、不做格局吉凶与旺相休囚判断。' +
+      '对拍用的 qimen-dunjia（MIT）仅作验证门禁基准，未进入引擎产物。',
+  },
+  'bazhai-xuankong-guji': {
+    id: 'bazhai-xuankong-guji',
+    title: '八宅 / 玄空排盘口诀（《八宅明镜》《阳宅三要》《沈氏玄空学》等公有领域古籍通行本）',
+    licence: '公有领域古籍',
+    commercialUse: 'cleared',
+    note:
+      '大游年歌、命卦年数字根法、三元九运、洛书飞泊与山向星下卦等均为公开通行口诀，无国标依据；' +
+      '各家在立极口径、替卦与五黄入中的顺逆裁定上略有出入，引擎把可切换口径写进 conventions 并如实回显，' +
+      '且只做排盘（某宫落某星）与术语史释义、不做吉凶旺衰断言、不给布局建议。',
   },
   'yizhoushu': {
     id: 'yizhoushu',

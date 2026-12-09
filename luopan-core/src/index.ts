@@ -4,9 +4,9 @@
  * 五条路径在此汇总，调用方只需 import 这一个模块：
  *   ① 测量仪器化  罗盘 / 真北校正 / 二十四山 / WMM2025 磁偏角
  *   ② 天文历法化  节气 / 太阳时 / 月相 / 二十八宿 / 农历 / 干支八字
- *   ③ 建筑环境化  太阳高度角方位角 / 日出日落 / 日照时长 / 户型几何
+ *   ③ 建筑环境化  太阳高度角方位角 / 日出日落 / 日照时长 / 户型几何 / 立极点与宫位 / 环境-行为提示
  *   ④ 专业用户化  结构化导出（口径、ΔT、来源许可、免责标注随结果走）
- *   ⑤ 文化内容化  七十二候 / 传统节日 / 每日一节气
+ *   ⑤ 文化内容化  七十二候 / 传统节日 / 每日一节气 / 风水术语史
  *
  * 两条硬约束：
  *   1. 本文件只做再导出与组合，**不替调用方选口径**。所有口径都从 options 透传，
@@ -32,9 +32,19 @@ export * from './astro/mansions.ts';
 export * from './cal/lunar.ts';
 export * from './cal/ganzhi.ts';
 export * from './cal/zanggan.ts';
+export * from './ziwei/ziwei.ts';
+export * from './liuyao/liuyao.ts';
+export * from './luban/luban.ts';
+export * from './qimen/qimen.ts';
 export * from './compass/luopan.ts';
 export * from './wmm/wmm.ts';
 export * from './geo/floorplan.ts';
+export * from './geo/sun-path.ts';
+export * from './fengshui/sectors.ts';
+export * from './fengshui/environment.ts';
+export * from './fengshui/bazhai.ts';
+export * from './fengshui/xuankong.ts';
+export * from './fengshui/glossary.ts';
 export * from './culture/index.ts';
 export * from './export/index.ts';
 
@@ -71,6 +81,12 @@ export const ENGINE_MANIFEST = {
         'src/cal/lunar.ts',
         'src/cal/ganzhi.ts',
         'src/cal/zanggan.ts',
+        'src/ziwei/ziwei.ts',
+        'src/liuyao/liuyao.ts',
+        'src/luban/luban.ts',
+        'src/qimen/qimen.ts',
+        'src/fengshui/bazhai.ts',
+        'src/fengshui/xuankong.ts',
       ],
       gates: [
         'scripts/gate-terms-hko.mjs',
@@ -80,13 +96,23 @@ export const ENGINE_MANIFEST = {
         'scripts/gate-mansions.mjs',
         'scripts/gate-jieqi.mjs',
         'scripts/gate-bazi.mjs',
+        'scripts/gate-ziwei.mjs',
+        'scripts/gate-liuyao.mjs',
+        'scripts/gate-luban.mjs',
+        'scripts/gate-qimen.mjs',
       ],
     },
     {
       id: 'architecture',
       title: '③ 建筑环境化',
-      modules: ['src/astro/horizontal.ts', 'src/geo/floorplan.ts'],
-      gates: ['scripts/gate-sunrise.mjs'],
+      modules: [
+        'src/astro/horizontal.ts',
+        'src/geo/floorplan.ts',
+        'src/geo/sun-path.ts',
+        'src/fengshui/sectors.ts',
+        'src/fengshui/environment.ts',
+      ],
+      gates: ['scripts/gate-sunrise.mjs', 'scripts/gate-fengshui.mjs'],
     },
     {
       id: 'professional',
@@ -97,7 +123,12 @@ export const ENGINE_MANIFEST = {
     {
       id: 'culture',
       title: '⑤ 文化内容化',
-      modules: ['src/culture/phenology.ts', 'src/culture/festivals.ts', 'src/culture/index.ts'],
+      modules: [
+        'src/culture/phenology.ts',
+        'src/culture/festivals.ts',
+        'src/culture/index.ts',
+        'src/fengshui/glossary.ts',
+      ],
       gates: ['scripts/gate-culture.mjs'],
     },
   ],

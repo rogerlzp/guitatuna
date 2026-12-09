@@ -17,6 +17,10 @@
     "gate:engine": "node scripts/gate-engine.mjs",
     "gate:compass": "node scripts/gate-compass.mjs",
     "gate:culture": "node scripts/gate-culture.mjs",
+    "gate:ziwei": "node scripts/gate-ziwei.mjs",
+    "gate:liuyao": "node scripts/gate-liuyao.mjs",
+    "gate:luban": "node scripts/gate-luban.mjs",
+    "gate:qimen": "node scripts/gate-qimen.mjs",
     "gate:lunar": "node scripts/gate-lunar-hko.mjs beijing-day",
     "gate:terms": "node scripts/gate-terms-hko.mjs --term-clock utc+8",
     "gate:lunar:best": "node scripts/gate-lunar-hko.mjs beijing-day --day-boundary historical --lmt-until-year 1929 --term-clock utc+8",
@@ -26,6 +30,8 @@
   "devDependencies": {
     "astronomia": "^4.3.1",
     "astronomy-engine": "^2.1.19",
-    "lunar-javascript": "^1.7.8"
+    "iztro": "^2.6.5",
+    "lunar-javascript": "^1.7.8",
+    "qimen-dunjia": "^3.1.0"
   }
 }

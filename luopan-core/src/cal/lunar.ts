@@ -294,17 +294,34 @@ export function buildLunarMonths(
 
   // 1) 朔时刻序列：从「包含 wsFirst 的月」起，到第一个晚于 wsLast 的朔为止
   //    （多出的这一个朔用来确定最后一个月的天数）
-  const newMoons: number[] = [];
+  const newMoonsAll: number[] = [];
   let cur = searchElongationBackwardJde(0, wsFirst, 40, 1);
-  newMoons.push(cur);
+  newMoonsAll.push(cur);
   while (cur <= wsLast) {
     cur = searchElongationJde(0, cur + 1, 40, 1);
-    newMoons.push(cur);
+    newMoonsAll.push(cur);
   }
-  const monthCount = newMoons.length - 1;
 
-  const convs = newMoons.map((jde) => jdeToJdUtc(jde, dtOpts));
-  const startDay = convs.map((c) => dayNumberOfJdUtc(c.jdUtc, options));
+  // 1b) 首月必须正好是「含冬至之月」（十一月）。
+  //
+  // 冬至**时刻**可能早于同一北京日内的朔时刻（如 2014-12-22 冬至 07:03、朔 09:36
+  // 北京时间）。按时刻回溯取「朔 ≤ 冬至时刻」会把序列首月取成前一个月（十月），
+  // 此后所有月号整体偏移一位——且偏移随调用区间不同而不同：
+  // 查询日落在公历跨年两侧时，同一农历月会被编成两个月号。
+  // 因此按所选中气归属口径，取冬至**日期**落在其 [初一, 下月初一) 内的那个月作首月。
+  const convsAll = newMoonsAll.map((jde) => jdeToJdUtc(jde, dtOpts));
+  const startDayAll = convsAll.map((c) => dayNumberOfJdUtc(c.jdUtc, options));
+  let firstIdx = 0;
+  if (zhongqiRule !== 'instant') {
+    const wsDay = termDayNumberOfJdUtc(jdeToJdUtc(wsFirst, dtOpts).jdUtc, options);
+    for (let k = 0; k < startDayAll.length - 1; k++) {
+      if (startDayAll[k] <= wsDay && wsDay < startDayAll[k + 1]) { firstIdx = k; break; }
+    }
+  }
+  const newMoons = newMoonsAll.slice(firstIdx);
+  const convs = convsAll.slice(firstIdx);
+  const startDay = startDayAll.slice(firstIdx);
+  const monthCount = newMoons.length - 1;
 
   // 2) 中气时刻
   const zhongqi = zhongqiJdeList(newMoons[0] - 1, newMoons[monthCount] + 1);

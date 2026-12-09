@@ -15,6 +15,13 @@ export function fmtBj(utcMs: number | null | undefined, withSeconds = false): st
   return withSeconds ? s + ':' + pad(d.getUTCSeconds()) : s;
 }
 
+/** 仅输出北京时间时分（HH:MM） */
+export function fmtTimeOnly(utcMs: number | null | undefined): string {
+  if (utcMs === null || utcMs === undefined || !Number.isFinite(utcMs)) return '—';
+  const d = new Date(utcMs + BJ_OFFSET_MS);
+  return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes());
+}
+
 /** datetime-local 的值（按北京时间解释） */
 export function toBjInput(utcMs: number): string {
   const d = new Date(utcMs + BJ_OFFSET_MS);
@@ -40,6 +47,20 @@ export function fromBjInput(v: string): number {
 export function deg(x: number | null | undefined, n = 2): string {
   if (x === null || x === undefined || !Number.isFinite(x)) return '—';
   return x.toFixed(n);
+}
+
+/** 带正负号的角度格式化 */
+export function fmtSignedDeg(x: number | null | undefined, n = 2): string {
+  if (x === null || x === undefined || !Number.isFinite(x)) return '—';
+  const sign = x > 0 ? '+' : '';
+  return sign + x.toFixed(n);
+}
+
+/** 对向方位角（用于计算「坐 X 向 Y」） */
+export function oppositeBearing(bearingDeg: number): number {
+  let b = (bearingDeg + 180) % 360;
+  if (b < 0) b += 360;
+  return b;
 }
 
 /** 触发浏览器下载 */

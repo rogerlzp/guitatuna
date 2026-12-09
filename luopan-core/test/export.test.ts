@@ -12,6 +12,10 @@ import { moonPhaseAt } from '../src/astro/moon.ts';
 import { mansionOfRa, mansionExtentsAt } from '../src/astro/mansions.ts';
 import { luopanReading } from '../src/compass/luopan.ts';
 import { analyzeFloorPlan } from '../src/geo/floorplan.ts';
+import { sunPath } from '../src/geo/sun-path.ts';
+import { floorPlanSectors, anchorSectors, wallSectors } from '../src/fengshui/sectors.ts';
+import { bazhaiReading } from '../src/fengshui/bazhai.ts';
+import { xuanKongChart } from '../src/fengshui/xuankong.ts';
 import {
   SCHEMA_VERSION,
   ENGINE_ID,
@@ -41,10 +45,18 @@ import {
   exportSunHorizontal,
   exportPhenology,
   exportFestivals,
+  exportLiuyao,
+  exportLuban,
+  exportQimen,
+  exportSunPath,
+  exportFengshuiLayout,
   type ExportEnvelope,
 } from '../src/export/index.ts';
 import { houAt } from '../src/culture/phenology.ts';
 import { festivalDatesForLunarYear } from '../src/culture/festivals.ts';
+import { liuyaoFromSolar } from '../src/liuyao/liuyao.ts';
+import { lubanMeasure } from '../src/luban/luban.ts';
+import { qimenFromSolar } from '../src/qimen/qimen.ts';
 
 const T = Date.UTC(2026, 5, 15, 6, 30, 0);
 const JDE = jdUtcToJde(utcMsToJd(T)).jde;
@@ -59,6 +71,8 @@ function sampleEnvelopes(): Array<[string, ExportEnvelope]> {
     { x: 10, y: 8 },
     { x: 0, y: 8 },
   ]);
+  const sectors = floorPlanSectors(plan.points, { northBearingDeg: 0 });
+  const sp = sunPath(2026, 6, 15, 31.23, 121.47, { stepMinutes: 30, zoneOffsetHours: 8 });
   return [
     ['bazi', exportBazi(b, { containsPersonalData: true, fields: { birthUtcMs: T, birthLongitude: 121.47, birthPlaceName: '上海' } }, T)],
     ['lunar-date', exportLunarDate(lunarDateFromUtc(T), plain({ utcMs: T }), T)],
@@ -69,12 +83,31 @@ function sampleEnvelopes(): Array<[string, ExportEnvelope]> {
     ['mansion-extents', exportMansionExtents(mansionExtentsAt(J2000, { frame: 'mean' }), plain({ epochJde: J2000 }), T)],
     ['compass-reading', exportCompassReading(luopanReading(45, 31.23, 121.47, T), plain({ magneticBearing: 45 }), T)],
     ['floor-plan', exportFloorPlan(plan, plain({}), T)],
+    ['sun-path', exportSunPath(sp, plain({ year: 2026, month: 6, day: 15, latitude: 31.23, longitude: 121.47 }), T)],
+    [
+      'fengshui-layout',
+      exportFengshuiLayout(
+        {
+          sectors,
+          anchors: anchorSectors([{ label: '主卧', at: { x: 5, y: 4 } }], sectors),
+          walls: wallSectors(plan.walls),
+          bazhai: bazhaiReading(0, { birthYear: 1990, gender: 'male' }),
+          xuankong: xuanKongChart(0, 2026),
+          sunPath: sp,
+        },
+        plain({}),
+        T,
+      ),
+    ],
     ['wmm', exportWmm(calculateWmm(31.23, 121.47, 0, 2026.5), plain({ latitude: 31.23, longitude: 121.47 }), T)],
     ['true-solar-time', exportTrueSolarTime(trueSolarTime(T, 121.47, { timeBase: 'true-solar' }), plain({ utcMs: T }), T)],
     ['sun-horizontal', exportSunHorizontal(sunHorizontal(T, 31.23, 121.47), plain({ utcMs: T }), T)],
     ['wall-sunlight', exportWallSunlight([], { seconds: 69.2, source: 'usno-table', reliable: true, uncertaintySeconds: 0 }, { stepMinutes: 5, minAltitudeDeg: 0, zoneOffsetHours: 8 }, plain({}), T)],
     ['phenology', exportPhenology(houAt(T), plain({ utcMs: T }), T)],
     ['festival', exportFestivals(festivalDatesForLunarYear(2026), 2026, plain({ lunarYear: 2026 }), T)],
+    ['liuyao', exportLiuyao(liuyaoFromSolar(T), plain({ utcMs: T }), T)],
+    ['luban', exportLuban(lubanMeasure(500, { ruler: 'luban', school: 'zheng-ying-460.8' }), plain({ measuredMm: 500 }), T)],
+    ['qimen', exportQimen(qimenFromSolar(T), plain({ utcMs: T }), T)],
   ];
 }
 

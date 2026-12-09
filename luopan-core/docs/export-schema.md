@@ -9,7 +9,7 @@
 
 | 项目 | 状态 |
 |---|---|
-| 导出种类 | 14 种，全部有 builder（门禁 A 覆盖 14/14） |
+| 导出种类 | 17 种，全部有 builder（门禁 A 覆盖 17/17） |
 | 口径随结果导出 | 每个信封的 `conventions` 非空，缺则构建失败 |
 | ΔT 可靠性随结果导出 | 逐条给出 `source` / `reliable` / `uncertaintySeconds`；不可靠时信封层给 `warning` |
 | 数据来源与许可随结果导出 | `provenance` 非空；未核实的标 `unverified`，不掩盖 |
@@ -17,7 +17,7 @@
 | 吉凶类字段拦截 | 导出边界按禁用键名表拦截（机械检查，非内容审核） |
 | 个人信息 | `input.containsPersonalData` 显式标记；八字按准标识符处理 |
 | 可复核性 | `generatedAtUtcMs` 由调用方传入 + 规范化 JSON，同输入逐字节相同 |
-| 许可待核项 | 14 项未核实、1 项不可商用，见 §4 |
+| 许可待核项 | 16 项未核实、1 项不可商用，见 §4 |
 
 ---
 
@@ -27,7 +27,7 @@
 interface ExportEnvelope {
   schemaVersion: string;        // '1.0.0'，读取方按 major 判断兼容
   engine: string;               // 'luopan-core'
-  kind: ExportKind;             // 14 种之一
+  kind: ExportKind;             // 17 种之一
   generatedAtUtcMs: number;     // 调用方传入，不取系统时钟
   input: ExportInput;           // 输入回显 + containsPersonalData
   conventions: Record<string, string|number|boolean|null>;  // 口径，非空
@@ -104,7 +104,7 @@ interface DeltaTEntry {
 
 ## 4. 来源登记表与许可待核项
 
-`PROVENANCE` 共 31 条。按 id 取用，未登记的 id 会抛错（避免导出里出现凭空捏造的来源）。
+`PROVENANCE` 共 35 条。按 id 取用，未登记的 id 会抛错（避免导出里出现凭空捏造的来源）。
 
 其中 17 条是文化内容化（七十二候 / 传统节日）接入时新增的。**许可判断一律从保守**：
 页面有版权声明但未取得明示授权的来源，无论本项目原先的文档怎么判断，一律标 `unverified`，
@@ -167,6 +167,9 @@ interface DeltaTEntry {
 | `wall-sunlight` | `exportWallSunlight` | 适用（**调用方传入**） | 采样步长、高度角阈值、只算几何受光 |
 | `phenology` | `exportPhenology` | 适用（4 个候边界逐条） | 候的归属口径、划分口径、物候类别恒为 null、主形来源 |
 | `festival` | `exportFestivals` | 适用（逐条节日；全跳过时显式不适用） | 朔日定月/冬至定岁/无中气置闰、闰月口径 `first-non-leap`、月首日界时钟 `dayBoundaryClock` 与节气日期时钟 `termDayBoundaryClock`（调用方未传农历口径时为 null 并附说明）、规则类型、是否含变体 |
+| `liuyao` | `exportLiuyao` | 时间起卦适用（定朔）；数字/摇钱起卦不适用（写明原因） | 起卦取数与装卦口诀、卦宫、卦序、**只做起卦与装卦不做吉凶断言** |
+| `luban` | `exportLuban` | 不适用（写明原因：分段刻度尺长度换算，不经 UTC→TT） | 尺制（鲁班尺/丁兰尺）、门派尺长、大格/小格尺寸与格名；**只做尺度换算不做吉凶断言** |
+| `qimen` | `exportQimen` | 适用（定局取节气） | 定局法（`chaibu` 拆补 / `futou` 符头）、夜子时口径（`next-day` / `same-day`）、时间基准、中宫寄坤二、年/月界；**只做排局（定局 + 五层盘）不做格局吉凶、旺相休囚、门迫宫迫** |
 
 ---
 
@@ -200,7 +203,7 @@ interface DeltaTEntry {
 |---|---|---|
 | `wallSunlight` 接受 `deltaT` 选项但**不在结果里返回 ΔT** | 无法从结果自动构造可复核的 ΔT 块 | `exportWallSunlight` 要求调用方显式传入实际使用的 `DeltaTResult`；后续应让 `wallSunlight` 直接返回 ΔT |
 | 禁用词表是键名机械检查 | 拦不住中性键名承载吉凶判断 | 已在测试与本文档中如实写明，不假装它能做内容审核 |
-| 14 项来源许可未核实 | 发布前风险 | 门禁每次运行都输出待核清单，见 §4.1 |
+| 16 项来源许可未核实 | 发布前风险 | 门禁每次运行都输出待核清单，见 §4.1 |
 
 ---
 
@@ -209,18 +212,18 @@ interface DeltaTEntry {
 ```bash
 node scripts/gate-export.mjs        # 7 项契约自洽性 + 许可待核项清单
 node scripts/gate-all.mjs           # 汇总入口：一次跑完所有门禁（--with-slow 含慢门禁）
-node --test test/export.test.ts     # 22 个测试
+node --test test/export.test.ts     # 23 个测试
 ```
 
 门禁项：
 
 | # | 检查 | 实测 |
 |---|---|---|
-| A | 每种 kind 都有 builder | 14/14 |
-| B | 信封校验 + JSON 往返后仍校验 | 15 个信封全部通过 |
+| A | 每种 kind 都有 builder | 17/17 |
+| B | 信封校验 + JSON 往返后仍校验 | 18 个信封全部通过 |
 | C | 免责标注齐全 | 4 条全部携带 |
-| D | ΔT 显式且自洽 | 适用 9 个、不适用 6 个（均写明原因） |
-| E | 来源登记完整 | 29 条，许可与说明均非空 |
+| D | ΔT 显式且自洽 | 适用 11 个、不适用 7 个（均写明原因） |
+| E | 来源登记完整 | 35 条，许可与说明均非空 |
 | F | 禁用字段被拦截 | 7 个探测词全部拦截 |
 | G | 导出确定性 | 同输入两次导出逐字节相同 |
 

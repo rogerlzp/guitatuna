@@ -13,9 +13,11 @@ test('门面：五条路径的关键符号都可从 src/index.ts 取到', () => 
   const names = [
     'luopanReading', 'calculateWmm',
     'solarTermsForYear', 'trueSolarTime', 'moonPhaseAt', 'sunMansion', 'lunarDateFromUtc', 'bazi',
-    'sunTimes', 'analyzeFloorPlan',
+    'sunTimes', 'analyzeFloorPlan', 'sunPath', 'floorPlanSectors', 'anchorSectors', 'wallSectors',
+    'environmentNotes', 'ENVIRONMENT_CONVENTION', 'ENVIRONMENT_BOUNDARY',
+    'bazhaiReading', 'xuanKongChart', 'FENGSHUI_GLOSSARY', 'glossaryEntry',
     'houAt', 'festivalsOnDay',
-    'exportBazi', 'validateExport',
+    'exportBazi', 'validateExport', 'exportSunPath', 'exportFengshuiLayout',
     'ENGINE_MANIFEST', 'dailyAlmanac',
   ];
   for (const name of names) {

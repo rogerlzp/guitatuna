@@ -82,7 +82,7 @@ check(
   const dev = Object.keys(pkg.devDependencies ?? {});
   const bad = [];
   if (deps.length !== 0) bad.push('dependencies 非空：' + deps.join('、'));
-  for (const lib of ['astronomia', 'lunar-javascript', 'astronomy-engine']) {
+  for (const lib of ['astronomia', 'lunar-javascript', 'astronomy-engine', 'iztro', 'qimen-dunjia']) {
     if (!dev.includes(lib)) bad.push('devDependencies 缺验证库 ' + lib);
     if (deps.includes(lib)) bad.push('验证库 ' + lib + ' 被写进了 dependencies');
   }
@@ -97,7 +97,7 @@ check(
 
 // D. src/ 不得 import 验证库或 node: 内置模块；相对 import 必须可解析
 {
-  const BANNED = new Set(['astronomia', 'lunar-javascript', 'astronomy-engine', 'pygeomag']);
+  const BANNED = new Set(['astronomia', 'lunar-javascript', 'astronomy-engine', 'pygeomag', 'qimen-dunjia']);
   const srcRoot = join(root, 'src');
   const files = readdirSync(srcRoot, { recursive: true })
     .map((f) => String(f))
@@ -145,16 +145,28 @@ check(
     'lunarDateFromUtc', 'buildLunarMonths', 'dayNumberOfJdUtc', 'termDayNumberOfJdUtc',
     'DEFAULT_DAY_BOUNDARY_CLOCK', 'DEFAULT_LMT_UNTIL_YEAR', 'DEFAULT_ZHONGQI_RULE', 'DEFAULT_AMBIGUITY_SECONDS',
     'bazi', 'civilDayNumber', 'SEXAGENARY', 'HIDDEN_STEMS_BY_BRANCH',
+    'ziweiChart', 'ziweiFromSolar', 'ziweiTianfuIndex', 'hourToTimeIndex',
+    'ZIWEI_PALACE_NAMES', 'ZIWEI_MAJOR_STARS', 'ZIWEI_BRIGHTNESS', 'ZIWEI_MUTAGEN_BY_STEM',
+    'ZIWEI_SOUL_BY_BRANCH', 'ZIWEI_BODY_BY_BRANCH', 'DEFAULT_ZIWEI_YEAR_BOUNDARY',
+    'castByTime', 'castByNumbers', 'castByCoins', 'installLiuyao', 'meihuaAnalysis', 'liuyaoFromSolar',
+    'TRIGRAM_NAMES', 'HEXAGRAM_NAMES', 'SIX_RELATIVES', 'SIX_SPIRITS', 'TRIGRAM_NAJIA',
+    'lubanMeasure', 'rulerScale', 'rulerDefinition', 'LUBAN_RULER', 'DINGLAN_RULER', 'RULERS', 'DEFAULT_RULER',
+    'qimenFromSolar', 'qimenChart', 'calculateJuByChaibu', 'calculateJuByFutou', 'JIEQI_JUSHU', 'QIMEN_STARS', 'EIGHT_DOORS_SEQUENCE',
     // ① 测量仪器化
     'luopanReading', 'mountainOf', 'palaceOf', 'trueBearingFromMagnetic', 'normalizeBearing',
     'DECLINATION_SOURCE', 'MOUNTAIN_CONVENTION', 'calculateWmm',
     // ③ 建筑环境化
     'sunHorizontal', 'sunTimes', 'dayLengthMinutes', 'analyzeFloorPlan', 'wallSunlight', 'siteDaylightMinutes',
+    'sunPath', 'floorPlanSectors', 'anchorSectors', 'wallSectors', 'planPolygonCentroid', 'trueBearingOf',
+    'environmentNotes', 'ENVIRONMENT_CONVENTION', 'ENVIRONMENT_BOUNDARY', 'CROWDED_AREA_PER_PERSON_SQM',
+    // 风水结合（只排盘，不做吉凶）
+    'bazhaiReading', 'mingGua', 'youNianOf', 'zhaiGua', 'palaceGroup', 'xuanKongChart', 'yuanYunOfYear', 'flyPlate', 'dragonYinYang',
+    'FENGSHUI_GLOSSARY', 'glossaryEntry', 'GLOSSARY_CONVENTION',
     // ⑤ 文化内容化
     'houAt', 'houTable', 'DEFAULT_HOU_ORDER_SYSTEM', 'DEFAULT_HOU_DIVISION',
     'festivalDatesForLunarYear', 'festivalsOnDay',
     // ④ 专业用户化
-    'exportBazi', 'exportCompassReading', 'validateExport', 'canonicalJson', 'PROVENANCE', 'EXPORT_KINDS',
+    'exportBazi', 'exportCompassReading', 'exportLiuyao', 'exportLuban', 'exportQimen', 'exportSunPath', 'exportFengshuiLayout', 'validateExport', 'canonicalJson', 'PROVENANCE', 'EXPORT_KINDS',
     // 门面自身
     'ENGINE_MANIFEST', 'dailyAlmanac',
   ];

@@ -14,8 +14,13 @@ const withSlow = process.argv.includes('--with-slow');
 const GATES = [
   { name: 'gate-engine', args: ['scripts/gate-engine.mjs'], kind: '判定' },
   { name: 'gate-compass', args: ['scripts/gate-compass.mjs'], kind: '判定' },
+  { name: 'gate-fengshui', args: ['scripts/gate-fengshui.mjs'], kind: '判定' },
   { name: 'gate-export', args: ['scripts/gate-export.mjs'], kind: '判定' },
   { name: 'gate-culture', args: ['scripts/gate-culture.mjs'], kind: '判定' },
+  { name: 'gate-ziwei', args: ['scripts/gate-ziwei.mjs'], kind: '判定' },
+  { name: 'gate-liuyao', args: ['scripts/gate-liuyao.mjs'], kind: '判定' },
+  { name: 'gate-luban', args: ['scripts/gate-luban.mjs'], kind: '判定' },
+  { name: 'gate-qimen', args: ['scripts/gate-qimen.mjs'], kind: '判定' },
   { name: 'gate-mansions', args: ['scripts/gate-mansions.mjs'], kind: '判定' },
   { name: 'gate-lunar-hko', args: ['scripts/gate-lunar-hko.mjs', 'beijing-day'], kind: '判定' },
   { name: 'gate-lunar-hko-lmt', args: ['scripts/gate-lunar-hko.mjs', 'beijing-day', '--day-boundary', 'historical', '--lmt-until-year', '1929'], kind: '判定' },

@@ -111,6 +111,24 @@ test('农历：1901-2100 全区间闰月与官方表逐条一致（含中气截�
   assert.deepEqual(mineLeap, hkoLeap);
 });
 
+test('农历：月号不随调用区间改变（跨公历年的同一农历月编号一致）', () => {
+  // 回归背景：序列首月曾按「冬至**时刻**」回溯选取（朔 ≤ 冬至时刻）。但冬至时刻可能
+  // 早于同一北京日内的朔时刻（如 2014-12-22 冬至 07:03、朔 09:36 北京时间），此时会把
+  // 首月取成前一个月（十月），使整段月号偏移一位；偏移量还随查询所在的公历年不同而不同，
+  // 于是同一农历月在公历跨年两侧被编成两个月号（2015-12-31 → 十一月，2016-01-01 → 十二月）。
+  const a = lunarDateFromUtc(Date.UTC(2015, 11, 31, 4, 0, 0)); // 北京 2015-12-31 12:00
+  const b = lunarDateFromUtc(Date.UTC(2016, 0, 1, 4, 0, 0)); // 北京 2016-01-01 12:00
+  assert.equal(a.lunarYear, 2015);
+  assert.equal(a.monthNumber, 11);
+  assert.equal(b.lunarYear, 2015);
+  assert.equal(b.monthNumber, 11);
+  assert.equal(b.lunarDay, a.lunarDay + 1, '跨年两侧应是同一农历月的连续两天');
+  // 春节锚点：农历 2016 年正月初一应为 2016-02-08
+  const cny = buildLunarMonths(2015, 2016).find((m) => m.lunarYear === 2016 && m.monthNumber === 1 && !m.isLeap);
+  assert.ok(cny, '应存在 2016 年正月');
+  assert.equal(fmt(cny.startDate), '2016-02-08');
+});
+
 test('农历：按日序查询与按时刻查询结果一致', () => {
   for (const iso of ['2026-02-17T04:00:00Z', '2026-06-15T02:54:00Z', '2033-12-22T01:00:00Z']) {
     const ms = Date.parse(iso);

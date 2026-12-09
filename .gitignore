@@ -23,6 +23,14 @@ android-app/build/
 android-app/app/build/
 android-app/app/.cxx/
 android-app/local.properties
+android-app/keystore.properties
+makam-tuner-android/.gradle/
+makam-tuner-android/build/
+makam-tuner-android/app/build/
+makam-tuner-android/local.properties
+makam-tuner-android/keystore.properties
+*.jks
+*.keystore
 releases/
 *.iml
 .idea/
@@ -33,3 +41,12 @@ releases/
 studio-backend/tmp_uploads/
 studio-backend/generated_packs/
 artifacts/
+
+# 私有材料：竞品/市场情报等不进版本库、不推远端
+/private/
+
+# 罗盘项目素材（字体/安装包/PDF，192MB），不入库
+/luopan-assets/
+
+# 罗盘 Web 构建产物，不入库
+/luopan-web/dist/

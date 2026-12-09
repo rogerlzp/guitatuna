@@ -1,25 +1,41 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { sunTimes, sunHorizontal, analyzeFloorPlan, wallSunlight } from '@luopan/core';
-import { deg, fmtBj } from '../lib/format.ts';
+import SunPathFloorplanSvg from '../components/SunPathFloorplanSvg.tsx';
+import type { LocationState } from '../lib/appStore.ts';
+import { deg, fmtTimeOnly } from '../lib/format.ts';
 
-export default function Sunlight() {
-  const today = new Date(Date.now() + 8 * 3600 * 1000);
-  const [year, setYear] = useState(today.getUTCFullYear());
+interface SunlightProps {
+  readonly location: LocationState;
+  readonly syncedBearing: number | null;
+  readonly onOpenCityPicker: () => void;
+}
+
+export default function Sunlight({ location, syncedBearing, onOpenCityPicker }: SunlightProps) {
+  const today = new Date(Date.now() + location.zone * 3600 * 1000);
+  const currentYear = today.getUTCFullYear();
+  const [year, setYear] = useState(currentYear);
   const [month, setMonth] = useState(today.getUTCMonth() + 1);
   const [day, setDay] = useState(today.getUTCDate());
-  const [lat, setLat] = useState(31.23);
-  const [lon, setLon] = useState(121.47);
-  const [zone, setZone] = useState(8);
   const [width, setWidth] = useState(10);
   const [depth, setDepth] = useState(8);
-  const [north, setNorth] = useState(0);
+  const [north, setNorth] = useState(() => (syncedBearing !== null ? Math.round(syncedBearing) : 0));
+  const [showFloorForm, setShowFloorForm] = useState(false);
+
+  // 当用户从罗盘页点「同步算日照」跳转过来时，自动代入最新测得方位
+  useEffect(() => {
+    if (syncedBearing !== null) {
+      setNorth(Math.round(syncedBearing));
+    }
+  }, [syncedBearing]);
 
   let out = null;
   let error = '';
   try {
-    const times = sunTimes(year, month, day, lat, lon, { zoneOffsetHours: zone });
+    const times = sunTimes(year, month, day, location.lat, location.lon, {
+      zoneOffsetHours: location.zone,
+    });
     const noon =
-      times.solarNoonUtcMs === null ? null : sunHorizontal(times.solarNoonUtcMs, lat, lon);
+      times.solarNoonUtcMs === null ? null : sunHorizontal(times.solarNoonUtcMs, location.lat, location.lon);
     const plan = analyzeFloorPlan(
       [
         { x: 0, y: 0 },
@@ -29,124 +45,216 @@ export default function Sunlight() {
       ],
       { northBearingDeg: north },
     );
-    const walls = wallSunlight(plan.walls, year, month, day, lat, lon, {
+    const walls = wallSunlight(plan.walls, year, month, day, location.lat, location.lon, {
       stepMinutes: 5,
-      zoneOffsetHours: zone,
+      zoneOffsetHours: location.zone,
     });
     out = { times, noon, plan, walls };
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
   }
 
-  return (
-    <section>
-      <h2>建筑日照</h2>
-      <p className="note">
-        只算几何受光：不考虑遮挡、窗洞大小与墙体厚度；采样步长 5 分钟，结果精度约 ±5 分钟。
-      </p>
+  const quickDates = [
+    { label: '今日', m: today.getUTCMonth() + 1, d: today.getUTCDate() },
+    { label: '冬至 12/21', m: 12, d: 21 },
+    { label: '春分 3/20', m: 3, d: 20 },
+    { label: '夏至 6/21', m: 6, d: 21 },
+    { label: '秋分 9/23', m: 9, d: 23 },
+  ];
 
-      <div className="grid">
-        <label>
-          年
-          <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} />
-        </label>
-        <label>
-          月
-          <input type="number" min="1" max="12" value={month} onChange={(e) => setMonth(Number(e.target.value))} />
-        </label>
-        <label>
-          日
-          <input type="number" min="1" max="31" value={day} onChange={(e) => setDay(Number(e.target.value))} />
-        </label>
-        <label>
-          纬度
-          <input type="number" step="0.0001" value={lat} onChange={(e) => setLat(Number(e.target.value))} />
-        </label>
-        <label>
-          经度
-          <input type="number" step="0.0001" value={lon} onChange={(e) => setLon(Number(e.target.value))} />
-        </label>
-        <label>
-          时区偏移（小时）
-          <input type="number" step="0.5" value={zone} onChange={(e) => setZone(Number(e.target.value))} />
-        </label>
-        <label>
-          户型宽（米，图面 X）
-          <input type="number" step="0.1" value={width} onChange={(e) => setWidth(Number(e.target.value))} />
-        </label>
-        <label>
-          户型进深（米，图面 Y）
-          <input type="number" step="0.1" value={depth} onChange={(e) => setDepth(Number(e.target.value))} />
-        </label>
-        <label>
-          图面 +Y 所指方位（度，真北顺时针）
-          <input type="number" step="1" value={north} onChange={(e) => setNorth(Number(e.target.value))} />
-        </label>
+  return (
+    <>
+      {/* 城市与节气检验日快切 */}
+      <div className="card" style={{ padding: '10px 12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+          <button type="button" className="pill ghost" onClick={onOpenCityPicker}>
+            📍 {location.cityName}（{location.lat.toFixed(2)}°N）
+          </button>
+          <span className="tabular section-label">
+            {year}-{String(month).padStart(2, '0')}-{String(day).padStart(2, '0')}
+          </span>
+        </div>
+
+        <div className="pill-row">
+          {quickDates.map((q) => {
+            const active = month === q.m && day === q.d;
+            return (
+              <button
+                key={q.label}
+                type="button"
+                className={`pill${active ? ' active' : ''}`}
+                onClick={() => {
+                  setYear(currentYear);
+                  setMonth(q.m);
+                  setDay(q.d);
+                }}
+              >
+                {q.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {error ? <p className="error">无法计算：{error}</p> : null}
+      {error ? <div className="error-box">无法计算：{error}</div> : null}
 
       {out !== null ? (
         <>
-          <h3>日出日落</h3>
-          <table className="kv">
-            <tbody>
-              <tr><th>日出</th><td>{out.times.polarDay ? '极昼' : out.times.polarNight ? '极夜' : fmtBj(out.times.sunriseUtcMs, true)}</td></tr>
-              <tr><th>上中天</th><td>{fmtBj(out.times.solarNoonUtcMs, true)}</td></tr>
-              <tr><th>日落</th><td>{fmtBj(out.times.sunsetUtcMs, true)}</td></tr>
-              <tr>
-                <th>昼长</th>
-                <td>{out.times.dayLengthMinutes === null ? '—' : deg(out.times.dayLengthMinutes / 60, 2) + ' 小时'}</td>
-              </tr>
-              <tr>
-                <th>上中天太阳位置</th>
-                <td>
-                  {out.noon === null
-                    ? '—'
-                    : '高度角 ' + deg(out.noon.altitudeDeg) + '°，方位角 ' + deg(out.noon.azimuthDeg) + '°'}
-                </td>
-              </tr>
-              <tr>
-                <th>ΔT</th>
-                <td>
-                  {deg(out.times.deltaT.seconds, 3)} 秒，来源 {out.times.deltaT.source}，
-                  {out.times.deltaT.reliable ? '可靠' : '不可靠'}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          {/* 户型与太阳轨迹可视区 */}
+          <div className="card">
+            <div className="card-title-row">
+              <h3 className="card-title">太阳轨迹与户型受光</h3>
+              {syncedBearing !== null ? (
+                <button
+                  type="button"
+                  className="badge badge-gold"
+                  style={{ border: 'none', cursor: 'pointer' }}
+                  onClick={() => setNorth(Math.round(syncedBearing))}
+                >
+                  代入罗盘 {syncedBearing.toFixed(0)}°
+                </button>
+              ) : null}
+            </div>
 
-          <h3>户型与墙面受光</h3>
-          <p className="note">
-            面积 {deg(out.plan.areaSqm, 2)} ㎡，周长 {deg(out.plan.perimeterM, 2)} 米；
-            多边形在图面坐标下为{out.plan.counterClockwise ? '逆时针' : '顺时针'}。
-          </p>
-          <table className="data">
-            <thead>
-              <tr><th>墙</th><th>朝向</th><th>外法线方位</th><th>长度</th><th>受光时长</th><th>受光时段</th></tr>
-            </thead>
-            <tbody>
+            <SunPathFloorplanSvg
+              plan={out.plan}
+              walls={out.walls}
+              year={year}
+              month={month}
+              day={day}
+              lat={location.lat}
+              lon={location.lon}
+              zone={location.zone}
+            />
+
+            <div style={{ marginTop: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: 4 }}>
+                <span>户型主向方位（图面 +Y 顺时针偏离真北）</span>
+                <strong className="tabular" style={{ color: 'var(--vermilion)' }}>{north}°</strong>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={359}
+                value={north}
+                onChange={(e) => setNorth(Number(e.target.value))}
+                style={{ width: '100%', accentColor: 'var(--vermilion)' }}
+              />
+            </div>
+
+            <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span className="note-text tabular">
+                户型 {width}m × {depth}m · 面积 {deg(out.plan.areaSqm, 1)}㎡
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-subtle"
+                onClick={() => setShowFloorForm((v) => !v)}
+              >
+                {showFloorForm ? '收起尺寸' : '修改尺寸与日期'}
+              </button>
+            </div>
+
+            {showFloorForm ? (
+              <div className="form-grid" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+                <label className="field">
+                  户型宽（米）
+                  <input type="number" step="0.5" min="1" value={width} onChange={(e) => setWidth(Math.max(1, Number(e.target.value) || 1))} />
+                </label>
+                <label className="field">
+                  户型进深（米）
+                  <input type="number" step="0.5" min="1" value={depth} onChange={(e) => setDepth(Math.max(1, Number(e.target.value) || 1))} />
+                </label>
+                <label className="field">
+                  年
+                  <input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} />
+                </label>
+                <label className="field">
+                  月
+                  <input type="number" min="1" max="12" value={month} onChange={(e) => setMonth(Number(e.target.value))} />
+                </label>
+                <label className="field">
+                  日
+                  <input type="number" min="1" max="31" value={day} onChange={(e) => setDay(Number(e.target.value))} />
+                </label>
+              </div>
+            ) : null}
+          </div>
+
+          {/* 日出日落四格仪表卡 */}
+          <div className="card">
+            <div className="card-title-row">
+              <h3 className="card-title">当日天文太阳时</h3>
+              <span className="note-text tabular">
+                正午高度角 {out.noon === null ? '—' : deg(out.noon.altitudeDeg, 1) + '°'}
+              </span>
+            </div>
+            <div className="sub-metrics">
+              <div className="metric-box">
+                <div className="label">日出</div>
+                <div className="value tabular">
+                  {out.times.polarDay ? '极昼' : out.times.polarNight ? '极夜' : fmtTimeOnly(out.times.sunriseUtcMs)}
+                </div>
+                <div className="sub">上中天 {fmtTimeOnly(out.times.solarNoonUtcMs)}</div>
+              </div>
+              <div className="metric-box">
+                <div className="label">日落 · 昼长</div>
+                <div className="value tabular">
+                  {out.times.polarDay ? '极昼' : out.times.polarNight ? '极夜' : fmtTimeOnly(out.times.sunsetUtcMs)}
+                </div>
+                <div className="sub tabular">
+                  昼长 {out.times.dayLengthMinutes === null ? '—' : deg(out.times.dayLengthMinutes / 60, 2) + ' 小时'}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 四面墙受光条形进度卡 */}
+          <div className="card">
+            <div className="card-title-row">
+              <h3 className="card-title">四面外墙采光时长</h3>
+              <span className="note-text">步长 5 分钟</span>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {out.walls.map((w) => {
                 const wall = out.plan.walls[w.wallIndex];
+                const pct = Math.min(100, (w.sunlitHours / 14) * 100);
                 return (
-                  <tr key={w.wallIndex}>
-                    <td>{w.wallIndex + 1}</td>
-                    <td>{w.facing}</td>
-                    <td>{deg(w.outwardBearingDeg)}°</td>
-                    <td>{wall === undefined ? '—' : deg(wall.lengthM, 2) + ' 米'}</td>
-                    <td>{deg(w.sunlitHours, 2)} 小时</td>
-                    <td>
+                  <div key={w.wallIndex} className="card-subtle">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                      <div>
+                        <strong>{w.wallIndex + 1} 号墙 · 朝{w.facing}</strong>
+                        <span className="note-text tabular" style={{ marginLeft: 6 }}>
+                          （{deg(w.outwardBearingDeg, 0)}° · {wall ? deg(wall.lengthM, 1) + 'm' : ''}）
+                        </span>
+                      </div>
+                      <strong className="tabular" style={{ color: 'var(--vermilion)' }}>
+                        {deg(w.sunlitHours, 2)} 小时
+                      </strong>
+                    </div>
+
+                    <div className="wall-bar-track">
+                      <div className="wall-bar-fill" style={{ width: `${pct}%` }} />
+                    </div>
+
+                    <div className="note-text tabular">
                       {w.intervals.length === 0
-                        ? '—'
-                        : w.intervals.map((iv, i) => fmtBj(iv.startUtcMs) + ' ~ ' + fmtBj(iv.endUtcMs)).join('；')}
-                    </td>
-                  </tr>
+                        ? '全天无几何直射受光'
+                        : '受光时段：' +
+                          w.intervals.map((iv) => fmtTimeOnly(iv.startUtcMs) + ' ~ ' + fmtTimeOnly(iv.endUtcMs)).join('，')}
+                    </div>
+                  </div>
                 );
               })}
-            </tbody>
-          </table>
+            </div>
+
+            <p className="note-text" style={{ marginTop: 10 }}>
+              声明：仅计算太阳几何方位受光时长，未计入相邻楼栋遮挡、窗洞尺寸与玻璃透射率。
+            </p>
+          </div>
         </>
       ) : null}
-    </section>
+    </>
   );
 }

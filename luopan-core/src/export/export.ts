@@ -17,8 +17,15 @@ import type { MoonPhase } from '../astro/moon.ts';
 import type { SunTimes, HorizontalPosition } from '../astro/horizontal.ts';
 import type { MansionPosition, MansionExtents } from '../astro/mansions.ts';
 import type { FloorPlan, WallSunlight } from '../geo/floorplan.ts';
+import type { SunPath } from '../geo/sun-path.ts';
+import type { FloorPlanSectors, AnchorSector, WallSector } from '../fengshui/sectors.ts';
+import type { BazhaiReading } from '../fengshui/bazhai.ts';
+import type { XuanKongChart } from '../fengshui/xuankong.ts';
 import { HOU_MAIN_SOURCE_ID, type HouAtResult } from '../culture/phenology.ts';
 import { LEAP_MONTH_POLICY, type FestivalOccurrence } from '../culture/festivals.ts';
+import type { LiuyaoResult } from '../liuyao/liuyao.ts';
+import type { LubanMeasureResult } from '../luban/luban.ts';
+import type { QimenResult } from '../qimen/qimen.ts';
 
 import {
   SCHEMA_VERSION,
@@ -615,6 +622,200 @@ export function exportFestivals(
     provenanceIds: Array.from(ids),
     notes,
     payload: occurrences,
+  });
+}
+
+/**
+ * 六爻 / 梅花易数：起卦与装卦。
+ *
+ * 时间起卦的卦体由农历月/日与时刻推出，此时 result 携带 ΔT（定朔）；
+ * 数字起卦与摇钱起卦由调用方直接给出卦体，不经时间转换，故 ΔT 不适用。
+ * 载荷只含卦体与装卦事实，不含任何吉凶判断。
+ */
+export function exportLiuyao(
+  result: LiuyaoResult & { readonly deltaT?: DeltaTResult },
+  input: ExportInput,
+  generatedAtUtcMs: number,
+): ExportEnvelope {
+  const ids = ['jingfang-najia', 'meihua-yishu'];
+  const deltaT =
+    result.deltaT !== undefined
+      ? deltaTFromEntries([deltaTEntry('起卦取农历', result.deltaT)])
+      : deltaTNotApplicable('数字起卦与摇钱起卦由调用方直接给出卦体，不经 UTC→TT 时间转换，故不涉及 ΔT。');
+  if (result.deltaT !== undefined) {
+    ids.push('vsop87d', 'iau-precession-nutation', 'usno-deltat', 'hko-lunar', 'zijinshan');
+  }
+  return buildExport({
+    kind: 'liuyao',
+    generatedAtUtcMs,
+    input,
+    conventions: {
+      ...(result.conventions as Record<string, unknown>),
+      palaceName: result.installation.palaceName,
+      sequenceName: result.installation.sequenceName,
+      scope: '只做起卦与装卦；不做吉凶断言、不做卦辞爻辞解读、不做应期推断',
+    },
+    deltaT,
+    provenanceIds: ids,
+    notes: result.notes,
+    payload: {
+      cast: result.cast,
+      installation: result.installation,
+      meihua: result.meihua,
+    },
+  });
+}
+
+/**
+ * 鲁班尺 / 丁兰尺：长度→尺段刻度换算。
+ *
+ * 纯算术推导，不经 UTC→TT 时间转换，故 ΔT 不适用。
+ * 载荷只含尺段刻度事实（门派、尺长、所落大格/小格与格内偏移），
+ * 「财/病/离…」等为传统刻度名而非吉凶判断，不含任何吉凶断言。
+ */
+export function exportLuban(
+  result: LubanMeasureResult,
+  input: ExportInput,
+  generatedAtUtcMs: number,
+): ExportEnvelope {
+  return buildExport({
+    kind: 'luban',
+    generatedAtUtcMs,
+    input,
+    conventions: result.conventions,
+    deltaT: deltaTNotApplicable('鲁班尺/丁兰尺为分段刻度尺的长度换算，不经 UTC→TT 时间转换，故不涉及 ΔT。'),
+    provenanceIds: ['luban-chi'],
+    notes: result.notes,
+    payload: {
+      ruler: result.ruler,
+      school: result.school,
+      lengthMm: result.lengthMm,
+      measuredMm: result.measuredMm,
+      cycles: result.cycles,
+      remainderMm: result.remainderMm,
+      hit: result.hit,
+    },
+  });
+}
+
+/**
+ * 奇门遁甲：定局（拆补法 / 符头法）与五层盘（三奇六仪 / 九星 / 八门 / 八神）。
+ *
+ * 四柱经本引擎干支模块推得（定气节气 + 干支纪日），故结果携带 ΔT。
+ * 载荷只含定局与盘面事实（局数、阴阳、三元、符头、地盘/天盘、九星、八门、八神、旬空孤虚），
+ * 不含任何格局吉凶、旺相休囚或门迫宫迫判断。
+ */
+export function exportQimen(
+  result: QimenResult,
+  input: ExportInput,
+  generatedAtUtcMs: number,
+): ExportEnvelope {
+  return buildExport({
+    kind: 'qimen',
+    generatedAtUtcMs,
+    input,
+    conventions: {
+      ...(result.conventions as Record<string, unknown>),
+      scope: '只做排局（定局与五层盘）；不做格局吉凶、不做旺相休囚、不做门迫宫迫、不做改运建议',
+    },
+    deltaT: deltaTFromEntries([deltaTEntry('排局取节气', result.deltaT)]),
+    provenanceIds: ['qimen-dunjia-guji', 'vsop87d', 'iau-precession-nutation', 'usno-deltat'],
+    notes: result.notes,
+    payload: {
+      wallClock: result.wallClock,
+      pillars: result.pillars,
+      ju: result.ju,
+      chart: result.chart,
+    },
+  });
+}
+
+/**
+ * 环境测量层 · 太阳轨迹（望气中可测量的那一半）。
+ *
+ * 只给「几何上太阳在哪」：采样点、正午高度角与昼长；载荷不含遮挡与实际照度，
+ * 更不含任何「气」的吉凶释义。
+ */
+export function exportSunPath(
+  path: SunPath,
+  input: ExportInput,
+  generatedAtUtcMs: number,
+): ExportEnvelope {
+  return buildExport({
+    kind: 'sun-path',
+    generatedAtUtcMs,
+    input,
+    conventions: {
+      convention: path.convention,
+      stepMinutes: path.stepMinutes,
+      zoneOffsetHours: path.zoneOffsetHours,
+      azimuth: '自真北起顺时针',
+      scope: '只算太阳几何轨迹与昼长；不含云量、周边遮挡与地表反射等实际照度因素',
+    },
+    deltaT: deltaTFromEntries([deltaTEntry('太阳轨迹', path.times.deltaT)]),
+    provenanceIds: ['vsop87d', 'iau-precession-nutation', 'usno-deltat'],
+    notes: [
+      ...(path.polarDay ? ['该日极昼，太阳整日不落地平。'] : []),
+      ...(path.polarNight ? ['该日极夜，太阳整日不升出地平。'] : []),
+    ],
+    payload: path,
+  });
+}
+
+/** 人居环境测量台的合并载荷：方位几何 + 太阳轨迹 + 八宅/玄空排盘（皆为可核对事实）。 */
+export interface FengshuiLayoutParts {
+  readonly sectors: FloorPlanSectors;
+  readonly anchors?: readonly AnchorSector[];
+  readonly walls?: readonly WallSector[];
+  readonly bazhai?: BazhaiReading | null;
+  readonly xuankong?: XuanKongChart | null;
+  readonly sunPath?: SunPath | null;
+}
+
+/**
+ * 人居环境测量台：立极点/宫位、太阳轨迹与八宅/玄空排盘合为一图导出。
+ *
+ * 载荷只含可核对的几何与排盘事实（某点归某宫、某宫落某星、某时刻太阳在哪），
+ * 不含吉凶旺衰、宜忌或布局建议。
+ */
+export function exportFengshuiLayout(
+  parts: FengshuiLayoutParts,
+  input: ExportInput,
+  generatedAtUtcMs: number,
+): ExportEnvelope {
+  const hasPaiPan =
+    (parts.bazhai !== undefined && parts.bazhai !== null) ||
+    (parts.xuankong !== undefined && parts.xuankong !== null);
+  const provenanceIds: string[] = [];
+  if (hasPaiPan) provenanceIds.push('bazhai-xuankong-guji');
+  if (parts.sunPath !== undefined && parts.sunPath !== null) {
+    provenanceIds.push('vsop87d', 'iau-precession-nutation', 'usno-deltat');
+  }
+  // 纯几何（只出宫位归属）时，真北基准沿用罗盘口径，登记 WMM 来源
+  if (provenanceIds.length === 0) provenanceIds.push('noaa-wmm2025');
+  const deltaT =
+    parts.sunPath !== undefined && parts.sunPath !== null
+      ? deltaTFromEntries([deltaTEntry('太阳轨迹', parts.sunPath.times.deltaT)])
+      : deltaTNotApplicable('方位几何归属与八宅/玄空排盘为纯几何与口诀推算，不经 UTC→TT 时间转换，故不涉及 ΔT。');
+  const notes: string[] = [];
+  if (parts.xuankong !== undefined && parts.xuankong !== null) {
+    for (const n of parts.xuankong.notes) notes.push('玄空：' + n);
+  }
+  return buildExport({
+    kind: 'fengshui-layout',
+    generatedAtUtcMs,
+    input,
+    conventions: {
+      sectorConvention: parts.sectors.convention,
+      ...(parts.bazhai !== undefined && parts.bazhai !== null ? { bazhaiConvention: parts.bazhai.convention } : {}),
+      ...(parts.xuankong !== undefined && parts.xuankong !== null ? { xuankongConvention: parts.xuankong.conventions } : {}),
+      ...(parts.sunPath !== undefined && parts.sunPath !== null ? { sunPathConvention: parts.sunPath.convention } : {}),
+      scope: '只出方位归属、太阳轨迹与排盘事实（某宫落某星）；不做吉凶旺衰断言、不给布局建议',
+    },
+    deltaT,
+    provenanceIds,
+    notes,
+    payload: parts,
   });
 }
 
