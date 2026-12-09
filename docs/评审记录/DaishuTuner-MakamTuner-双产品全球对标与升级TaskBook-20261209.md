@@ -395,3 +395,60 @@ Makam：
 - **P0-2**：先使 Python Gate、Android SDK 初始化恢复，再确认 Daishu 与 Makam 两个 Gradle 工程均实际构建并运行单测。
 - **P0-3**：独立复现并定位 C++ `GuitarEngineOfflineSuite` Segmentation Fault；禁止以跳过 CTest 或关闭断言作为修复。
 - **P0-4**：Makam 跨弦组历史隔离测试通过后，再开展真实 Bağlama/Oud 录音验证；本次代码修复不等于琴弦安全模型已通过物理验证。
+
+
+---
+
+## 11. 2026-12-09 第二轮专项实施记录
+
+### 11.1 DaishuTuner：曲谱可信性专项已进入代码
+
+本轮针对当前 \`studio-backend/score_importer.py\` 的真实实现，修复以下静默伪造问题：
+
+- 纯歌词/无和弦输入不再自动补 \`C-G-Am-Fmaj7\`；
+- ChordPro/双行和弦文本导入不再凭空生成固定六线谱小节；
+- 无法识别的 inline token 不再进入已识别和弦集合，而是写入 warning；
+- MusicXML 缺少和弦时不再补出 Key / G / Am 等虚构和弦；
+- MusicXML 小节没有可映射音符时不再生成虚构的第三弦空弦音；
+- 超出当前 6 弦、15 品映射范围的音符不再伪装成合法指法；
+- 缺少拍号不再默认猜成 4/4；
+- 增加文件大小上限、严格 UTF-8 解码、DTD/ENTITY 拒绝与根节点校验；
+- API 对不可可靠解析的文本/MusicXML 返回 422，而不是服务器内部错误。
+
+导入结果现在区分：
+- \`arrangement_source=none\`：没有来源六线谱，不得显示为原谱；
+- \`arrangement_source=source_musicxml_notes\`：六线谱音符来自 MusicXML 原始音符并经当前映射；
+- \`parse_status=NEEDS_REVIEW\`：无法从来源可靠建立必要结构；
+- \`parse_status=PARSED_UNVERIFIED\`：解析成功但仍是用户导入、未经人工校验。
+
+新增 \`studio-backend/tests/test_score_importer_truthfulness.py\`，覆盖无和弦、无六线谱、非法和弦、超大文本、无源和弦 MusicXML、不可映射音符、缺失拍号与 DTD 拒绝。
+
+**已知限制**：MusicXML 的节奏时值转换仍需更深入审计（当前代码按简化 beat cursor 生成事件），多声部/多 part、复杂连音、附点、休止符、跨小节延音、调号/临时记号、和弦 kind 的完整语义仍不能宣称无损。超过 16 小节当前仍截断并返回 warning，后续应支持完整导入或明确分页/截断策略。
+
+### 11.2 Makam：理论网格与演奏者音准参考开始分层
+
+新增：
+- \`MakamIntonationMode\`：\`THEORY_GRID\`、\`PERFORMER_CALIBRATED\`、\`CUSTOM\`；
+- \`MakamIntonationProfile\`：包含 profile ID、来源说明、按 Makam/degree 的 cent 偏移和专家审核状态；
+- \`MakamScale.targetDegreesHz(..., intonationProfile)\`：把来源明确的演奏者/自定义偏移应用到实际 Hz 目标；
+- \`MicrotonalTarget.referenceMode/referenceAdjustmentCents\`：保留目标音准的参考模式与偏移证据；
+- MakamScalesScreen 明确展示当前使用理论参考网格，并提示真实演奏音准因演奏者与传统而异、当前版本没有随包提供专家审核的演奏者数据集；
+- 音阶音符试听与识别目标使用同一套 profile 偏移，避免 UI 显示和播放目标不一致。
+
+新增 JVM 测试：
+- 演奏者校准 +12.5 cents 后，实际目标 Hz 发生精确偏移；
+- 未经专家审核的 profile 必须显示 unverified；
+- 超过 ±100 cents 或非有限值的校准数据被拒绝。
+
+**重要边界**：当前只是把可审计的 profile 数据模型和目标频率应用路径接入；没有声称已经完成土耳其/阿拉伯乐派的专业实测数据集，也没有声称已有专家签字。下一阶段必须采集有授权的真实演奏录音，按乐器、地区/乐派、演奏者、Makam、上/下行、乐句上下文分层，并以独立 hold-out 评估。
+
+### 11.3 当前 CI 状态
+
+本轮代码提交触发 Actions run：\`48293467193\`（head \`05dc34a\`）。
+
+在记录本节时：
+- Python Gate：运行中；
+- Android Gate：正在安装 NDK/CMake，尚未完成两个 Gradle 工程测试；
+- C++ Gate：仍失败于 \`GuitarEngineOfflineSuite\` 的 CTest 阶段。
+
+因此，本轮新增 Python 与 Kotlin 测试尚不能标记为通过。待该 run 结束后必须逐项读取日志，确认新增测试确实被执行。C++ Segmentation Fault 继续作为独立发布阻断项，不能通过跳过测试处理。
