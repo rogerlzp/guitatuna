@@ -200,7 +200,13 @@ data class MakamIntonationProfile(
     val mode: MakamIntonationMode,
     val sourceLabel: String,
     val offsetsCentsByScaleDegree: Map<String, Map<Int, Double>> = emptyMap(),
-    val expertValidated: Boolean = false
+    val expertValidated: Boolean = false,
+    val sourceId: String? = null,
+    val instrument: String? = null,
+    val tradition: String? = null,
+    val sampleCount: Int = 0,
+    val recordingConsentGranted: Boolean = false,
+    val expertValidationReference: String? = null
 ) {
     init {
         require(id.isNotBlank()) { "Intonation profile id is required" }
@@ -210,6 +216,20 @@ data class MakamIntonationProfile(
         }) { "Intonation offsets must be finite and within +/-100 cents" }
         if (mode == MakamIntonationMode.THEORY_GRID) {
             require(offsetsCentsByScaleDegree.isEmpty()) { "Theory-grid profile cannot contain performer offsets" }
+            require(!expertValidated) { "A theory grid is not a performer expert-validation claim" }
+        }
+        if (mode == MakamIntonationMode.PERFORMER_CALIBRATED) {
+            require(!sourceId.isNullOrBlank()) { "Performer profile requires a traceable source ID" }
+            require(!instrument.isNullOrBlank() && !tradition.isNullOrBlank()) {
+                "Performer profile requires instrument and tradition context"
+            }
+            require(sampleCount > 0) { "Performer profile requires at least one source sample" }
+            require(recordingConsentGranted) { "Performer profile requires documented recording consent" }
+        }
+        if (expertValidated) {
+            require(!expertValidationReference.isNullOrBlank()) {
+                "Expert validation requires a traceable review reference"
+            }
         }
     }
 
@@ -235,10 +255,25 @@ data class MakamIntonationProfile(
             id: String,
             sourceLabel: String,
             offsetsCentsByScaleDegree: Map<String, Map<Int, Double>>,
-            expertValidated: Boolean = false
+            sourceId: String,
+            instrument: String,
+            tradition: String,
+            sampleCount: Int,
+            recordingConsentGranted: Boolean,
+            expertValidated: Boolean = false,
+            expertValidationReference: String? = null
         ) = MakamIntonationProfile(
-            id, MakamIntonationMode.PERFORMER_CALIBRATED,
-            sourceLabel, offsetsCentsByScaleDegree, expertValidated
+            id = id,
+            mode = MakamIntonationMode.PERFORMER_CALIBRATED,
+            sourceLabel = sourceLabel,
+            offsetsCentsByScaleDegree = offsetsCentsByScaleDegree,
+            expertValidated = expertValidated,
+            sourceId = sourceId,
+            instrument = instrument,
+            tradition = tradition,
+            sampleCount = sampleCount,
+            recordingConsentGranted = recordingConsentGranted,
+            expertValidationReference = expertValidationReference
         )
 
         fun custom(
