@@ -305,4 +305,44 @@ class DspAndTheoryUnitTest {
             AcousticGuitarSynthesizer.SampleZoneBank.clear()
         }
     }
+
+    @Test
+    fun testScoreImportNeverSubstitutesHarmonyOrInventsDefaultChords() {
+        assertEquals("F", ScoreTheoryEngine.transformChord("F", 0, true, false, "C"))
+        assertEquals("C#m", ScoreTheoryEngine.transformChord("C#m", 0, true, false, "C"))
+        assertEquals("Gm", ScoreTheoryEngine.transformChord("Gm", 0, true, false, "C"))
+        assertEquals("F#m", ScoreTheoryEngine.transformChord("F#m", 0, true, false, "C"))
+
+        val lyricsOnlyChords = arrayListOf<String>()
+        val lyricsOnly = ScoreTheoryEngine.convertWebTextTabToChordPro(
+            "只有歌词，没有和弦标记",
+            "歌词测试",
+            "测试作者",
+            lyricsOnlyChords,
+            IntArray(2)
+        )
+        assertTrue("Lyrics-only import must not fabricate a chord progression", lyricsOnlyChords.isEmpty())
+        assertFalse("Lyrics-only import must not claim a guessed key", lyricsOnly.contains("{key:"))
+        assertFalse("Lyrics-only import must not claim an unprovided tempo", lyricsOnly.contains("{tempo:"))
+
+        val inlineChords = arrayListOf<String>()
+        ScoreTheoryEngine.convertWebTextTabToChordPro(
+            "[H7]未知和弦标记",
+            "非法和弦测试",
+            "测试作者",
+            inlineChords,
+            IntArray(2)
+        )
+        assertTrue("Unsupported inline chord token must not enter recognized harmony", inlineChords.isEmpty())
+
+        val parsed = ScoreTheoryEngine.parseChordPro(
+            "[H7]未识别 [C]有效和弦",
+            0,
+            false,
+            false,
+            "C"
+        )
+        assertEquals(listOf("C"), parsed.usedChords)
+    }
+
 }
