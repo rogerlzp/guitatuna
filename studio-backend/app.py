@@ -296,7 +296,8 @@ def import_web_text_tab(req: TextTabImportRequest):
         parsed = score_importer.parse_web_text_tab(req.raw_text, req.title, req.artist)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return _stamp_private_provenance(parsed, source_type="user_text_tab", confidence_status="USER_IMPORTED_UNVERIFIED")
+    status = "NEEDS_REVIEW" if parsed.get("review_required") else "USER_IMPORTED_UNVERIFIED"
+    return _stamp_private_provenance(parsed, source_type="user_text_tab", confidence_status=status)
 
 
 @app.post("/api/import/musicxml")
@@ -307,7 +308,8 @@ async def import_musicxml_file(score_file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="上传乐谱为空")
     try:
         parsed = score_importer.parse_musicxml_bytes(raw, score_file.filename or "score.xml")
-        return _stamp_private_provenance(parsed, source_type="user_musicxml", confidence_status="PARSED_SCORE_UNVERIFIED")
+        status = "NEEDS_REVIEW" if parsed.get("review_required") else "PARSED_SCORE_UNVERIFIED"
+        return _stamp_private_provenance(parsed, source_type="user_musicxml", confidence_status=status)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=f"MusicXML 内容无法可靠解析: {exc}") from exc
     except Exception as exc:
