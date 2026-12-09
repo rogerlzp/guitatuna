@@ -17,7 +17,9 @@ data class MicrotonalTarget(
     val toleranceCents: Double = 4.0,
     val centOffsetFrom12Tet: Double = 0.0,
     val isThinSteel: Boolean = false,
-    val hasOctaveBamString: Boolean = false
+    val hasOctaveBamString: Boolean = false,
+    val referenceMode: MakamIntonationMode = MakamIntonationMode.THEORY_GRID,
+    val referenceAdjustmentCents: Double = 0.0
 )
 
 data class MicrotonalPitchResult(
