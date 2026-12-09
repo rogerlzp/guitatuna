@@ -641,3 +641,76 @@ Actions run \`48296923794\`：
 - Daishu：**导谱可信性专项第一批 P0 已实施；Python Gate 通过；Android/Kotlin 端对所有播放入口的阻断仍需专项核验。**
 - Makam：**专业音准评估与数据模型已实施；合成/单元测试待 Android Gate 结果；真实乐器、真实演奏者与专家签核仍未完成。**
 - 双产品整体：**不得宣称本轮已达到头部专业级或全量商业发布标准。**
+
+
+---
+
+## 12. 2026-12-09 Android 端信任边界核验与 Makam Kotlin CI 复验
+
+本节以 GitHub main 的代码基线 `e4dbcf100160e5bb833f51bc14af9362153a09b8` 为核验对象；随后 main 的 `ea5971a3` 为文档更新提交，未改变本节审计的 Android/Kotlin 源码。Actions run：[48300622380](https://github.com/rogerlzp/guitatuna/actions/runs/48300622380)。
+
+### 12.1 Makam Kotlin：PASS
+
+Actions job `Android NDK (Oboe C++17) Build & Kotlin Contract Tests` 成功完成：
+- Daishu：`assembleDebug` 成功，`testDebugUnitTest` 成功，Gradle 输出 `BUILD SUCCESSFUL`；
+- Makam：`assembleDebug` 成功，`testDebugUnitTest` 成功，Gradle 输出 `BUILD SUCCESSFUL`；
+- Makam 新增的 `MakamPitchValidation`、按 scale-degree 分组、recording-session 覆盖、混合 cohort 拒绝、完整 degree manifest 和 performer profile 隔离测试均包含在该次测试源代码基线中，且对应 Gradle 测试任务成功结束。
+
+Makam 代码核验确认：
+- `MakamScalesScreen` 接受显式 `MakamIntonationProfile`，默认仍为 `THEORY_GRID`；
+- 目标频率计算同时应用注入的 profile，界面显示 profile 状态与来源；
+- UI 明确提示当前没有随包提供专家审核的真实演奏者数据集；
+- `MakamPitchValidation` 按乐器、传统/地区、参考模式隔离报告，并提供按 scale-degree 指标和 session 覆盖数；
+- `buildCompleteProfile` 要求预期 scale/degree manifest 完整匹配，不能以部分音级生成完整 profile。
+
+**裁决：Makam Kotlin 工程构建与 JVM 单元测试通过。** 这只证明软件实现和合成/单元测试可运行，不等于真实 Bağlama、Turkish Oud、Arabic Oud 的物理录音验证或专家认证完成。
+
+### 12.2 Daishu Android：信任状态端到端核验 FAIL
+
+核验范围：`CatalogRepository.kt`、`PlaybackPlanCompiler.kt`、`SongDetailScreen.kt`、`MainActivity.kt`。
+
+发现以下问题，说明后端的 `NEEDS_REVIEW` / `NO_SOURCE_TAB` 目前没有形成 Android 端完整的信任边界：
+
+1. **状态模型不完整**
+   - Android `SongItem` 只有 `reviewState`，没有 `arrangementStatus` / `arrangementSource`；
+   - JSON 解析只读取 `review_state`，没有读取后端的 `confidence_status`、`review_required`、`arrangement_status`；
+   - 缺少 `review_state` 时默认 `VERIFIED`。这会把没有明确审核证据的同步数据静默升级为已验证状态。
+
+2. **播放与跟弹入口没有信任门禁**
+   - `SongDetailScreen` 没有根据 `reviewState` 或来源谱状态限制练习/跟弹；
+   - `PlaybackPlanCompiler.compile` 不检查审核状态和来源六线谱状态，直接消费 `tabMeasures` 与 stems；
+   - 因此后端即使标记 `NEEDS_REVIEW` 或 `NO_SOURCE_TAB`，Android 侧也没有可证明的阻断逻辑。
+
+3. **移动端导入仍可能伪造可演奏内容**
+   - `CatalogRepository.buildRealMeasuresAndStems` 在空和弦输入时仍回退到 `C / G / Am / Fmaj7`；
+   - `importPastedWebTab` 会从和弦结果派生固定节奏的六线谱事件及 Guitar/Bass/Drums stems；
+   - 这与后端本轮“没有来源六线谱不得伪装成可演奏原谱、没有来源和弦不得生成 C 调伴奏”的原则不一致。
+   - 导入结果虽写入 `PRIVATE_DRAFT`，但练习界面没有相应状态限制或醒目的草稿/非来源谱提示。
+
+4. **公开发布入口**
+   - 本次 Android 端代码范围未发现独立的公开发布入口；公开发布的最终权限仍应由后端 API 强制执行。
+   - 不能把“Android 没有发布按钮”当作发布安全门禁；后端必须持续拒绝 `NEEDS_REVIEW`、`NO_SOURCE_TAB` 内容以 `public + VERIFIED` 状态发布。
+
+**裁决：Daishu Android 构建和 Kotlin 单测 PASS；但曲谱信任状态的端到端接线 FAIL。** 不得把 Android build/test 成功误报为 `NEEDS_REVIEW` / `NO_SOURCE_TAB` 已被正确限制。
+
+### 12.3 Daishu Android 后续 P0 整改
+
+- **P0-1 状态映射**：扩展 `SongItem`，显式保存 `reviewState`、`arrangementStatus`、`arrangementSource`；解析 `confidence_status` / `review_required` / `arrangement_status`。未知状态必须 fail-closed，不能默认 `VERIFIED`。
+- **P0-2 单一策略函数**：新增可单测的 `SongTrustPolicy`，至少区分“可信来源谱完整练习”“仅本地草稿预览”“禁止生成伴奏/跟弹”“禁止公开发布”。UI 与播放编译器共同调用同一策略，不能各自复制判断。
+- **P0-3 播放编译门禁**：`PlaybackPlanCompiler` 不得把无来源 tab 或待复核数据编译成完整跟弹/伴奏播放计划；若允许本地预览，必须明确限定预览能力，不得输出伪造 Guitar/Bass/Drums stems。
+- **P0-4 移动端导入去伪造**：删除空和弦默认 C-G-Am-Fmaj7；无来源 tab 不得由和弦自动构造六线谱；无来源和弦不得生成 Guitar/Bass/Drums。保留 ChordPro/文本供人工复核。
+- **P0-5 回归测试**：覆盖旧缓存缺字段、`NEEDS_REVIEW`、`NO_SOURCE_TAB`、`PARSED_UNVERIFIED`、`PRIVATE_DRAFT`、完整来源谱，以及空和弦导入；断言播放、跟弹、伴奏与发布能力矩阵。
+- **P0-6 端到端验证**：用后端真实 API 响应构造 Android fixture，验证状态从 API/同步缓存 → `SongItem` → Library/SongDetail → PlaybackPlanCompiler 全链路不丢失、不升级、不绕过。
+
+### 12.4 最新 CI 总裁决
+
+Actions run `48300622380`：
+- Python Gate：**PASS，26 passed**；
+- Android Gate：**PASS**，Daishu 与 Makam 两个工程均完成 Debug APK 构建和 `testDebugUnitTest`；
+- C++ Gate：**FAIL**，`GuitarEngineOfflineSuite` 的 CTest 仍发生 Segmentation Fault，后续渲染步骤被跳过。
+
+因此，本轮两项工作结果分别为：
+- Makam Kotlin 构建/单测：**PASS**；
+- Daishu Android 构建/单测：**PASS**，但状态信任边界审计：**FAIL，P0 待整改**。
+
+C++ Segmentation Fault 仍是独立的全工作流阻断项；不得通过跳过 CTest、降低断言或把 Android job 的成功表述为全量 CI 通过。
