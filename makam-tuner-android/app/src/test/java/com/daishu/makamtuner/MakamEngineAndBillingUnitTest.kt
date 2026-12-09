@@ -608,4 +608,39 @@ class MakamEngineAndBillingUnitTest {
         }.isFailure)
     }
 
+
+    @Test
+    fun testPerformerIntonationProfileChangesReferenceWithoutChangingTheoryGrid() {
+        val scale = MakamTheoryCatalog.MAKAM_SCALES.first()
+        val theory = scale.targetDegreesHz(
+            kararMidi = 60,
+            a4Hz = 440.0,
+            system = MicrotonalSystem.TURKISH_53_TET,
+            intonationProfile = MakamIntonationProfile.THEORY_GRID
+        )
+        val performer = MakamIntonationProfile.performerCalibrated(
+            id = "performer-central-anatolian",
+            sourceLabel = "Consented labelled test cohort",
+            offsetsCentsByScaleDegree = mapOf(scale.id to mapOf(1 to 12.0)),
+            sourceId = "cohort-001",
+            instrument = "Bağlama",
+            tradition = "Central Anatolian",
+            sampleCount = 12,
+            recordingConsentGranted = true
+        )
+        val calibrated = scale.targetDegreesHz(
+            kararMidi = 60,
+            a4Hz = 440.0,
+            system = MicrotonalSystem.TURKISH_53_TET,
+            intonationProfile = performer
+        )
+        val theoryTarget = theory.first { it.label.startsWith(scale.degrees.first().nameTr) }
+        val calibratedTarget = calibrated.first { it.label.startsWith(scale.degrees.first().nameTr) }
+        val shiftCents = 1200.0 * kotlin.math.ln(calibratedTarget.targetHz / theoryTarget.targetHz) / kotlin.math.ln(2.0)
+        assertEquals(12.0, shiftCents, 0.01)
+        assertEquals(MakamIntonationMode.THEORY_GRID, theoryTarget.referenceMode)
+        assertEquals(MakamIntonationMode.PERFORMER_CALIBRATED, calibratedTarget.referenceMode)
+        assertFalse(performer.expertValidated)
+    }
+
 }
