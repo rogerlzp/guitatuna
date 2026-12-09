@@ -504,3 +504,24 @@ Makam：
 - 验证文本导入的缺省拍号/速度会留下来源警告，不能被误认为原始谱面元数据。
 
 Android Gate 当前仍在运行；需待 Daishu 和 Makam 两个 Gradle 工程均完成后，再记录最终结果。
+
+
+### 11.8 Android 简化练习与来源曲谱语义隔离
+
+第一次 Android 回归运行 \`48295647765\` 发现 1 项既有练习规划测试失败：\`LearnerEngine.findBestArrangement\` 曾依赖 \`ScoreTheoryEngine.transformChord(..., simplify=true)\` 的隐式和弦替换。移除错误替换后，练习规划没有切换到独立的教学改编器。
+
+已在 \`1e3e3b1\` 修复：
+- \`ScoreTheoryEngine.transformChord\` 只负责移调/级数转换，不再承担和弦替代；
+- \`LearnerEngine.findBestArrangement\` 先执行纯移调，再显式调用 \`AdaptiveArrangementEngine.simplifyChordForLevel\` 生成练习级替代和弦；
+- 原始曲谱和弦仍保留在 \`SongItem\`；练习计划通过 \`simplifyBarre\`、\`adaptationReason\` 和改编来源表达其为学习改编，不回写原谱。
+
+这样把“原曲和弦”和“学习时采用的替代按法”分成两个层次。简化改编仍不是原曲原和弦，后续 UI 必须持续显示改编提示，不能把替代和弦写回曲谱源数据。
+
+### 11.9 2026-12-09 最新验证
+
+Actions run \`48296923794\`：
+- Python Gate：**23 passed in 4.16s**；
+- C++ Gate：仍在 CTest 的 \`GuitarEngineOfflineSuite\` 处 Segmentation Fault；
+- Android Gate：正在执行 Daishu Debug APK 与单测，尚未完成。
+
+前一次 Android run \`48294365296\` 已确认 Daishu 与 Makam 两个 Debug APK 构建和单测全部通过；其中 Makam 新增的演奏者 profile / 校准采样器测试已被执行。当前最新 Android run 是为了验证本轮 Daishu chord semantics 与 LearnerEngine 解耦修复。
