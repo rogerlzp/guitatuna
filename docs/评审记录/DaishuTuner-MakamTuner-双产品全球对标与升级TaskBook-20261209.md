@@ -362,3 +362,36 @@ Makam：
 - DaishuTuner V2 实施任务书：<https://github.com/rogerlzp/guitatuna/blob/main/docs/DaishuTuner-V2.0-Implementation-Task-Book.md>
 
 > 竞品网页和公开商店数据会变化；正式决策前应记录抓取日期、地区、平台与版本。Makam 音律理论必须由专业资料和实践者审核，不能仅凭竞品 UI 或单一理论网格定案。
+
+
+---
+
+## 10. 2026-12-09 本轮实施记录（追加）
+
+### 10.1 已提交的代码改动
+
+| Commit | 改动 | 说明 |
+|---|---|---|
+| `fb8e181` | 新建本 Task Book | 固化双产品对标、差距、红队任务和 90 天路线 |
+| `0716ec9` | MakamSafetyGuard 按 courseId 隔离历史 | 自动切换弦组时清空上一弦组历史；reset 同时清除身份 |
+| `94973dc` | MakamTunerScreen 传入当前 courseIndex | 让运行时安全判断使用真实匹配弦组身份 |
+| `d6a0016` | 新增跨弦组历史污染回归测试 | 验证同一弦组可触发 stuck-peg，而切换弦组首样本不继承旧历史 |
+| `94536cd` | CI 增加 Makam Android 工程路径与构建/单测步骤 | 以前工作流未监听 `makam-tuner-android/**`，Makam 改动不会触发 CI |
+| `2b59200` | 修正 CI Android SDK action 与 Python 测试依赖 | 升级 setup-android 至 v4；增加 python-multipart |
+
+### 10.2 CI 实测结果与阻断
+
+对 `94536cd` 触发的 GitHub Actions run `48281562804` 进行了日志核验，结果为 **FAIL**，且失败发生在 Makam Gradle 测试步骤之前：
+
+1. Python Gate：测试收集失败，缺少 `python-multipart`。已在 `2b59200` 中加入依赖，尚待后续 CI run 确认。
+2. Android Gate：`android-actions/setup-android@v3` 尝试安装已被 Google 移除的 `tools` SDK package，导致 SDK 初始化失败。已升级到 v4，尚待后续 CI run 确认。
+3. C++ Gate：构建成功，但 `GuitarEngineOfflineSuite` 在 CTest 中发生 Segmentation Fault。该问题不由本次 Makam 改动引入，但属于现有 main 的独立 P0 发布阻断，必须单独定位与修复。
+
+**重要状态**：本轮新增 Makam JVM 回归测试尚未得到 CI 通过证据。不能宣称 Makam Android build 或 testDebugUnitTest 已通过。待新的 CI run 完成后，必须确认实际执行到 `Build Makam Debug APK & run Kotlin unit tests`，并取得通过结果。
+
+### 10.3 下一步执行顺序
+
+- **P0-1**：确认 `2b59200` 后续 Actions run 是否触发；若未触发，检查 workflow 事件与分支配置。
+- **P0-2**：先使 Python Gate、Android SDK 初始化恢复，再确认 Daishu 与 Makam 两个 Gradle 工程均实际构建并运行单测。
+- **P0-3**：独立复现并定位 C++ `GuitarEngineOfflineSuite` Segmentation Fault；禁止以跳过 CTest 或关闭断言作为修复。
+- **P0-4**：Makam 跨弦组历史隔离测试通过后，再开展真实 Bağlama/Oud 录音验证；本次代码修复不等于琴弦安全模型已通过物理验证。
