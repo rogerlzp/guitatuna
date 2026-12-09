@@ -195,7 +195,7 @@ fun MakamScalesScreen(
             }
 
             Text(
-                text = "\${intonationProfile.statusLabel} · \${intonationProfile.sourceLabel}. Real performance intonation varies by performer and tradition; no expert-reviewed performer dataset is currently bundled.",
+                text = "${intonationProfile.statusLabel} · ${intonationProfile.sourceLabel}. Real performance intonation varies by performer and tradition; no expert-reviewed performer dataset is currently bundled.",
                 color = Color(0xFFFBBF24),
                 fontSize = 10.sp
             )
