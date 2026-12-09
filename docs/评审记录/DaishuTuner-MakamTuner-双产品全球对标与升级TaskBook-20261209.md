@@ -452,3 +452,27 @@ Makam：
 - C++ Gate：仍失败于 \`GuitarEngineOfflineSuite\` 的 CTest 阶段。
 
 因此，本轮新增 Python 与 Kotlin 测试尚不能标记为通过。待该 run 结束后必须逐项读取日志，确认新增测试确实被执行。C++ Segmentation Fault 继续作为独立发布阻断项，不能通过跳过测试处理。
+
+
+### 11.4 第二轮补充：演奏者校准采样器与验证证据
+
+新增 \`MakamPerformanceCalibration.kt\`：
+- 只累计音分偏差，不保存原始音频；
+- 创建校准会话时必须提供来源 ID、来源描述、乐器、传统/地区上下文与明确授权；
+- 每个 Makam degree 至少 5 个样本才允许生成 profile；
+- 使用中位数抵抗偶发拨弦/识别异常；
+- 校准 profile 默认 \`expertValidated=false\`，不得被标注为专家标准；
+- 偏移必须是有限数值且处于 ±100 cents 范围。
+
+新增测试覆盖中位数鲁棒性、样本不足、缺失来源与未授权录音。
+
+### 11.5 最新验证更新（Actions run 48294365296）
+
+- **Python Gate：PASS，21 passed in 3.87s。** 已确认新增的 7 项 \`test_score_importer_truthfulness.py\` 全部实际执行并通过。
+- **Android Gate：仍在执行 Daishu Debug APK + Kotlin 单测；Makam Gradle 步骤尚未开始。** 当前不能声明 Makam Kotlin 测试通过。
+- **C++ Gate：FAIL，仍为 \`GuitarEngineOfflineSuite\` Segmentation Fault。** 构建成功，崩溃发生在 CTest 运行阶段；这是现存独立阻断项。
+
+本轮专项交付状态：
+- Daishu 文本/MusicXML 导入防伪逻辑与 Python 回归测试：代码完成，Python CI 通过；
+- Makam 理论/演奏者 profile 模型、偏移应用、校准采样器与 Kotlin 回归测试：代码已提交，等待 Android Gate 实测；
+- Makam 专业真实演奏数据集、专家审核和实体乐器测试：仍待真实采集，不得宣称完成。
