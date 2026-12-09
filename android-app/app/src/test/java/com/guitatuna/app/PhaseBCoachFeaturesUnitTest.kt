@@ -5,13 +5,18 @@ import com.guitatuna.app.core.ChordDetectorEngine
 import com.guitatuna.app.core.CoachPhrasingEngine
 import com.guitatuna.app.core.DiagnosisFacts
 import com.guitatuna.app.core.OnDeviceChordCnnVerifier
+import com.guitatuna.app.core.NoteHighwayEngine
 import com.guitatuna.app.core.OnlineScoreFollower
+import com.guitatuna.app.core.PlaybackPlanCompiler
+import com.guitatuna.app.core.ScoreTheoryEngine
 import com.guitatuna.app.core.SongPlayLevel
 import com.guitatuna.app.core.TeacherAdvice
 import com.guitatuna.app.core.TransitionBottleneckTracker
+import com.guitatuna.app.core.VirtualGuitarEngine
 import com.guitatuna.app.data.CatalogRepository
 import com.guitatuna.app.data.SongItem
 import com.guitatuna.app.data.SongStems
+import com.guitatuna.app.learner.LearnerEngine
 import com.guitatuna.app.learner.SongSection
 import com.guitatuna.app.ui.screens.SplashGuitarMotif
 import org.json.JSONObject
@@ -209,5 +214,112 @@ class PhaseBCoachFeaturesUnitTest {
 
         assertEquals(2800L, SplashGuitarMotif.recommendedStageDurationMs(true))
         assertEquals(2200L, SplashGuitarMotif.recommendedStageDurationMs(false))
+    }
+
+    @Test
+    fun testCapoConstraintCompilerSolvesBarreKeyAndExplainsDiff() {
+        val beginnerKnown = setOf("C", "G", "Am", "Em", "D", "A", "E", "Dm")
+        val planE = AdaptiveArrangementEngine.compileSongPlan(
+            originalChords = listOf("E", "B", "C#m", "G#m"),
+            baseKey = "E",
+            baseCapo = 0,
+            knownChords = beginnerKnown,
+            level = SongPlayLevel.L2_SIMPLE_OPEN_CHORD,
+            instrument = "guitar",
+            allowCapoSearch = true
+        )
+        assertEquals(4, planE.recommendedCapo)
+        assertEquals(4, planE.capoShift)
+        assertEquals(listOf("C", "G", "Am", "Em"), planE.compiledChords)
+        assertTrue(planE.eliminatedBarreCount >= 3)
+        assertEquals(1.0, planE.openChordRatio, 1e-6)
+        assertEquals(1.0, planE.knownChordRatio, 1e-6)
+        assertTrue(planE.diffEntries.any { it.originalChord == "B" && it.compiledChord == "G" && it.reasonZh.contains("Capo 4") })
+        assertTrue(planE.diffEntries.any { it.originalChord == "C#m" && it.compiledChord == "Am" })
+
+        val planOpen = AdaptiveArrangementEngine.compileSongPlan(
+            originalChords = listOf("C", "G", "Am", "Em"),
+            baseKey = "C",
+            baseCapo = 0,
+            knownChords = beginnerKnown,
+            level = SongPlayLevel.L2_SIMPLE_OPEN_CHORD
+        )
+        assertEquals(0, planOpen.recommendedCapo)
+        assertEquals(0, planOpen.capoShift)
+        assertTrue(planOpen.diffEntries.isEmpty())
+
+        val planL4 = AdaptiveArrangementEngine.compileSongPlan(
+            originalChords = listOf("E", "B", "C#m", "G#m"),
+            baseKey = "E",
+            baseCapo = 0,
+            knownChords = beginnerKnown,
+            level = SongPlayLevel.L4_ORIGINAL_GROOVE
+        )
+        assertEquals(0, planL4.capoShift)
+        assertEquals(listOf("E", "B", "C#m", "G#m"), planL4.compiledChords)
+        assertTrue(planL4.diffEntries.isEmpty())
+    }
+
+    @Test
+    fun testAll60RealCatalogSongsOpenCleanlyAcrossSongDetailAndVirtualGuitar() {
+        val catFile = listOf(
+            File("app/src/main/assets/catalog.json"),
+            File("src/main/assets/catalog.json"),
+            File("android-app/app/src/main/assets/catalog.json")
+        ).firstOrNull { it.exists() }
+        assertNotNull("catalog.json must exist for full catalog smoke test", catFile)
+        val bundle = CatalogRepository.parseCatalogJson(catFile!!.readText(Charsets.UTF_8))
+        assertTrue("Expected 60 songs in catalog.json", bundle.songs.size >= 60)
+
+        val furElise = bundle.songs.firstOrNull { it.id == "pd_fur_elise" || it.title.contains("爱丽丝") }
+        assertNotNull("pd_fur_elise must be present in catalog.json", furElise)
+
+        val chromaLookup = CatalogRepository.buildChromaLookup(bundle.chords)
+        assertTrue(chromaLookup.isNotEmpty())
+
+        bundle.songs.forEach { song ->
+            val bestArr = LearnerEngine.findBestArrangement(song, emptySet(), allowCapoSearch = true)
+            assertNotNull(bestArr)
+            val sections = LearnerEngine.extractSections(song, emptyMap())
+            assertTrue("Song ${song.id} produced no sections", sections.isNotEmpty())
+            val firstSec = sections.first()
+
+            SongPlayLevel.entries.forEach { level ->
+                val plan = AdaptiveArrangementEngine.compileSongPlan(
+                    originalChords = song.chords.ifEmpty { song.simplifiedChords },
+                    baseKey = song.arrangedKey,
+                    baseCapo = song.capo,
+                    knownChords = emptySet(),
+                    level = level,
+                    instrument = song.instrument,
+                    allowCapoSearch = true
+                )
+                val shapeSemitones = -plan.capoShift
+                val parsed = ScoreTheoryEngine.parseChordPro(
+                    song.chordPro, shapeSemitones, level.levelIndex <= 2, false, song.arrangedKey
+                )
+                assertNotNull(parsed.blocks)
+                val highway = NoteHighwayEngine.buildSongHighway(
+                    song, firstSec.barStart, firstSec.barEnd, shapeSemitones, level.levelIndex <= 2
+                )
+                assertNotNull(highway)
+                val follower = OnlineScoreFollower.buildForSection(
+                    song, firstSec, shapeSemitones, level.levelIndex <= 2, song.arrangedKey, firstSec.barStart, firstSec.barEnd
+                )
+                assertTrue(follower.steps.isNotEmpty())
+            }
+
+            val compiledAudio = PlaybackPlanCompiler.compile(song)
+            assertTrue("Song ${song.id} compiled GPL1 empty", compiledAudio.gpl1Bytes.isNotEmpty())
+
+            val prog = VirtualGuitarEngine.extractChordProgressionFromSong(song)
+            assertTrue(prog.isNotEmpty())
+            val tuning = bundle.tunings.find { it.id == song.tuningId } ?: bundle.tunings.first()
+            val pat = VirtualGuitarEngine.ALL_PATTERNS.first()
+            val steps = VirtualGuitarEngine.buildPlayAlongSteps(prog, pat, tuning, bundle.chords, song.instrument)
+            assertTrue(steps.isNotEmpty())
+            val paHighway = NoteHighwayEngine.buildPlayAlongHighway(steps, pat)
+            assertNotNull(paHighway)
+        }
     }
 }

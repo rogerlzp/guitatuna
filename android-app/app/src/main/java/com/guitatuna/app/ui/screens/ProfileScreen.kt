@@ -3,6 +3,7 @@ package com.guitatuna.app.ui.screens
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,12 +51,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.guitatuna.app.BuildConfig
+import com.guitatuna.app.R
+import com.guitatuna.app.billing.BillingUiState
+import com.guitatuna.app.billing.EntitlementSnapshot
+import com.guitatuna.app.billing.FREE_MONTHLY_PRIVATE_IMPORT_LIMIT
+import com.guitatuna.app.billing.ProFeature
 import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.core.VirtualGuitarTake
@@ -94,7 +101,12 @@ fun ProfileScreen(
     onCatalogChanged: (CatalogBundle) -> Unit,
     onOpenSongWithConfig: (SongItem, PracticeLaunchConfig) -> Unit,
     onReplayWelcome: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    entitlement: EntitlementSnapshot = EntitlementSnapshot(),
+    billingUiState: BillingUiState = BillingUiState(),
+    onOpenPaywall: (String) -> Unit = {},
+    onRestorePurchases: () -> Unit = {},
+    onDebugProOverride: (Boolean?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -352,7 +364,7 @@ fun ProfileScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "← 返回",
+                        text = stringResource(R.string.common_back),
                         color = Color(0xFFCBD5E1),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -364,7 +376,7 @@ fun ProfileScreen(
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     )
                     Text(
-                        text = "我的琴房",
+                        text = stringResource(R.string.profile_title),
                         color = Color.White,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold
@@ -428,7 +440,7 @@ fun ProfileScreen(
                                 )
                             }
                             Text(
-                                text = "离线本机琴房 · 无需登录，数据只属于你",
+                                text = stringResource(R.string.profile_offline_subtitle),
                                 color = Color(0xFF94A3B8),
                                 fontSize = 11.sp
                             )
@@ -518,6 +530,113 @@ fun ProfileScreen(
                             }
                             Text("接着弹 ›", color = Color(0xFF34D399), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                         }
+                    }
+                }
+            }
+
+            // Card 1.5: 会员与权益（Free / Pro）
+            ProfileCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = stringResource(
+                                if (entitlement.isPro) R.string.profile_card_pro_title else R.string.profile_card_free_title
+                            ),
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        val remaining = entitlement.remainingFreeImports()
+                        val debugSuffix = if (entitlement.isDebugOverride) {
+                            stringResource(R.string.profile_card_debug_suffix)
+                        } else {
+                            ""
+                        }
+                        Text(
+                            text = if (entitlement.isPro) {
+                                stringResource(R.string.profile_card_pro_desc, debugSuffix)
+                            } else {
+                                stringResource(
+                                    R.string.profile_card_free_desc,
+                                    remaining,
+                                    FREE_MONTHLY_PRIVATE_IMPORT_LIMIT
+                                )
+                            },
+                            color = Color(0xFF94A3B8),
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                    Text(
+                        text = stringResource(if (entitlement.isPro) R.string.badge_pro else R.string.badge_free),
+                        color = if (entitlement.isPro) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (entitlement.isPro) Color(0xFF34D399) else Color(0xFF1E293B))
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+
+                if (!billingUiState.statusMessage.isNullOrBlank()) {
+                    Text(
+                        text = billingUiState.statusMessage,
+                        color = Color(0xFFFBBF24),
+                        fontSize = 11.sp
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SmallPillButton(
+                        text = stringResource(
+                            if (entitlement.isPro) R.string.profile_view_pro_btn else R.string.profile_upgrade_pro_btn
+                        ),
+                        bg = Color(0x2810B981),
+                        fg = Color(0xFF34D399)
+                    ) {
+                        onOpenPaywall("profile_card")
+                    }
+                    SmallPillButton(
+                        text = stringResource(
+                            if (billingUiState.isBusy) R.string.profile_restoring_btn else R.string.paywall_restore
+                        ),
+                        bg = Color(0xFF1E293B),
+                        fg = Color(0xFF38BDF8)
+                    ) {
+                        if (!billingUiState.isBusy) {
+                            onRestorePurchases()
+                        }
+                    }
+                }
+
+                if (BuildConfig.ENABLE_DEV_TOOLS) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF0B0F17))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.profile_debug_toggle),
+                            color = Color(0xFF94A3B8),
+                            fontSize = 11.sp
+                        )
+                        Switch(
+                            checked = entitlement.isPro,
+                            onCheckedChange = { checked -> onDebugProOverride(checked) }
+                        )
                     }
                 }
             }
@@ -730,7 +849,7 @@ fun ProfileScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "✨ 高清音色扩展包（约 15–22 MB · 按需下载）",
+                                text = stringResource(R.string.profile_hd_title),
                                 color = Color(0xFFF8FAFC),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold
@@ -773,10 +892,22 @@ fun ProfileScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             SmallPillButton(
-                                text = if (hdDownloading) "下载中…" else if (hdPackActive) "🔄 重新拉取高清包" else "⬇ 下载高清音色包",
+                                text = if (hdDownloading) {
+                                    "下载中…"
+                                } else if (!entitlement.canAccess(ProFeature.HD_SOUND_PACK)) {
+                                    stringResource(R.string.profile_hd_unlock_btn)
+                                } else if (hdPackActive) {
+                                    "🔄 重新拉取高清包"
+                                } else {
+                                    "⬇ 下载高清音色包"
+                                },
                                 bg = Color(0x2810B981),
                                 fg = Color(0xFF34D399)
                             ) {
+                                if (!entitlement.canAccess(ProFeature.HD_SOUND_PACK)) {
+                                    onOpenPaywall("hd_sound_pack")
+                                    return@SmallPillButton
+                                }
                                 if (hdDownloading) return@SmallPillButton
                                 hdDownloading = true
                                 hdProgressPct = 0
@@ -1049,6 +1180,15 @@ fun ProfileScreen(
                     }
                     SmallPillButton(text = "📦 导出本地记录 (JSON)", bg = Color(0xFF1E293B), fg = Color(0xFF93C5FD)) {
                         exportLocalBackup()
+                    }
+                    SmallPillButton(text = stringResource(R.string.profile_privacy_policy_btn), bg = Color(0xFF1E293B), fg = Color(0xFF34D399)) {
+                        runCatching {
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://rogerlzp.github.io/guitatuna/privacy-policy.html")
+                            )
+                            context.startActivity(intent)
+                        }
                     }
                     SmallPillButton(text = "🧹 清空本地记录", bg = Color(0x28EF4444), fg = Color(0xFFFCA5A5)) {
                         showResetConfirm = true

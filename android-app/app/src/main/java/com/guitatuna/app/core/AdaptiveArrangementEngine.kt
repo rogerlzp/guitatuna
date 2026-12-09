@@ -30,6 +30,28 @@ data class BottleneckRecommendation(
     val recommendedMode: String
 )
 
+data class ChordDiffEntry(
+    val originalChord: String,
+    val compiledChord: String,
+    val reasonZh: String
+)
+
+data class CompiledArrangementPlan(
+    val recommendedCapo: Int,
+    val capoShift: Int,
+    val transposeSemitones: Int,
+    val playLevel: SongPlayLevel,
+    val originalChords: List<String>,
+    val compiledChords: List<String>,
+    val diffEntries: List<ChordDiffEntry>,
+    val openChordRatio: Double,
+    val knownChordRatio: Double,
+    val eliminatedBarreCount: Int,
+    val recognizabilityPreserved: Boolean,
+    val summaryHeadlineZh: String,
+    val transparencyNoteZh: String
+)
+
 object AdaptiveArrangementEngine {
 
     private val BARRE_TO_OPEN = mapOf(
@@ -43,6 +65,23 @@ object AdaptiveArrangementEngine {
         "G#m" to "Emaj7",
         "Cm" to "Am7"
     )
+
+    private val OPEN_FRIENDLY_CHORDS = setOf(
+        "C", "Cmaj7", "C7", "Cadd9",
+        "D", "Dm", "Dm7", "D7", "Dsus2", "Dsus4",
+        "E", "Em", "Em7", "E7", "Emaj7",
+        "Fmaj7",
+        "G", "G7", "Gmaj7", "G6",
+        "A", "Am", "Am7", "A7", "Asus2", "Asus4",
+        "Bm7", "B7"
+    )
+
+    private val BARRE_CHORDS = setOf(
+        "F", "Fm", "F#", "F#m", "Bm", "B", "Bb", "Bbm",
+        "C#", "C#m", "Eb", "Ebm", "Cm", "Gm", "G#", "G#m", "Ab"
+    )
+
+    val DEFAULT_BEGINNER_KNOWN_CHORDS = setOf("C", "G", "Am", "Em", "D", "A", "E", "Dm")
 
     fun extractBassRoot(chord: String): String {
         val trimmed = chord.trim()
@@ -105,6 +144,156 @@ object AdaptiveArrangementEngine {
                 pluckStyleHint = styleHint
             )
         }
+    }
+
+    /**
+     * 确定性 Capo + 用户能力约束编译器（Phase 1 Song-to-Skill Compiler）：
+     * 在保持原调音高、歌曲识别度与和声走向的前提下，枚举 0..7 品变调夹与当前阶梯降难组合，
+     * 找出「开放和弦比例最高、已会和弦覆盖最多、消除大横按最多」的可行方案，并给出完整差异透明度明细。
+     */
+    fun compileSongPlan(
+        originalChords: List<String>,
+        baseKey: String,
+        baseCapo: Int,
+        knownChords: Set<String>,
+        level: SongPlayLevel,
+        instrument: String = "guitar",
+        allowCapoSearch: Boolean = true
+    ): CompiledArrangementPlan {
+        val safeBaseKey = baseKey.trim().ifEmpty { "C" }
+        val cleanOriginals = originalChords.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanOriginals.isEmpty() || level == SongPlayLevel.L4_ORIGINAL_GROOVE) {
+            return CompiledArrangementPlan(
+                recommendedCapo = baseCapo.coerceIn(0, 9),
+                capoShift = 0,
+                transposeSemitones = 0,
+                playLevel = level,
+                originalChords = cleanOriginals,
+                compiledChords = cleanOriginals,
+                diffEntries = emptyList(),
+                openChordRatio = if (cleanOriginals.isEmpty()) 1.0 else cleanOriginals.count { it in OPEN_FRIENDLY_CHORDS }.toDouble() / cleanOriginals.size,
+                knownChordRatio = if (cleanOriginals.isEmpty() || knownChords.isEmpty()) 1.0 else cleanOriginals.count { it in knownChords }.toDouble() / cleanOriginals.size,
+                eliminatedBarreCount = 0,
+                recognizabilityPreserved = true,
+                summaryHeadlineZh = "原版编配（保留全部原谱和弦与律动）",
+                transparencyNoteZh = "当前为原版指法，未做变调夹或和弦替代"
+            )
+        }
+
+        val activeKnown = knownChords.ifEmpty { DEFAULT_BEGINNER_KNOWN_CHORDS }
+        val maxCapo = if (allowCapoSearch && instrument == "guitar") 7 else 0
+        val baseBarreCount = cleanOriginals.count { it.substringBefore('/') in BARRE_CHORDS }
+
+        var bestPenalty = Int.MAX_VALUE
+        var bestCapoShift = 0
+        var bestShapes = cleanOriginals
+
+        val evalShapeLevel = if (level == SongPlayLevel.L1_ROOT_PULSE) {
+            SongPlayLevel.L2_SIMPLE_OPEN_CHORD
+        } else {
+            level
+        }
+
+        for (capoShift in 0..maxCapo) {
+            val semitones = -capoShift
+            val shiftedRaw = cleanOriginals.map { raw ->
+                ScoreTheoryEngine.transformChord(raw, semitones, false, false, safeBaseKey)
+            }
+            val candidateShapes = shiftedRaw.map { simplifyChordForLevel(it, evalShapeLevel) }
+            val unknownCount = candidateShapes.count { it !in activeKnown }
+            val barreCount = candidateShapes.count { it.substringBefore('/') in BARRE_CHORDS }
+            val nonOpenCount = candidateShapes.count { it.substringBefore('/') !in OPEN_FRIENDLY_CHORDS }
+            val accidentalCount = candidateShapes.count { '#' in it || 'b' in it }
+            val penalty = unknownCount * 80 +
+                barreCount * 45 +
+                nonOpenCount * 30 +
+                accidentalCount * 20 +
+                (if (capoShift == 0) 0 else 8 + capoShift * 2)
+
+            if (penalty < bestPenalty) {
+                bestPenalty = penalty
+                bestCapoShift = capoShift
+                bestShapes = candidateShapes
+            }
+        }
+
+        val transposeSemitones = -bestCapoShift
+        val recommendedCapo = (baseCapo + bestCapoShift).coerceIn(0, 9)
+        val compiledList = ArrayList<String>(cleanOriginals.size)
+        val diffs = ArrayList<ChordDiffEntry>()
+
+        cleanOriginals.forEach { orig ->
+            val transposed = ScoreTheoryEngine.transformChord(orig, transposeSemitones, false, false, safeBaseKey)
+            val compiled = simplifyChordForLevel(transposed, level)
+            compiledList.add(compiled)
+
+            val origBase = orig.substringBefore('/')
+            val transBase = transposed.substringBefore('/')
+            val wasSimplified = compiled != transposed
+            if (compiled != orig || bestCapoShift > 0) {
+                val reason = buildString {
+                    if (bestCapoShift > 0) {
+                        append("夹 Capo $recommendedCapo 品转为 $transposed 指型（原调音高不变）")
+                    }
+                    if (wasSimplified) {
+                        if (isNotEmpty()) append("；")
+                        when (level) {
+                            SongPlayLevel.L1_ROOT_PULSE -> append("Lv.1 仅弹根音单拍")
+                            SongPlayLevel.L2_SIMPLE_OPEN_CHORD -> {
+                                if (transBase in BARRE_CHORDS || origBase in BARRE_CHORDS) {
+                                    append("将封闭大横按改为开放手型")
+                                } else {
+                                    append("省去高阶扩展音，保留基本三和弦")
+                                }
+                            }
+                            SongPlayLevel.L3_STANDARD_RHYTHM -> append("简化装饰扩展音，保留稳定节奏骨架")
+                            SongPlayLevel.L4_ORIGINAL_GROOVE -> Unit
+                        }
+                    }
+                }.ifEmpty { "保持原调开放按法" }
+                diffs.add(ChordDiffEntry(originalChord = orig, compiledChord = compiled, reasonZh = reason))
+            }
+        }
+
+        val remainingBarres = bestShapes.count { it.substringBefore('/') in BARRE_CHORDS }
+        val eliminatedBarres = (baseBarreCount - remainingBarres).coerceAtLeast(0)
+        val openRatio = bestShapes.count { it.substringBefore('/') in OPEN_FRIENDLY_CHORDS }.toDouble() / cleanOriginals.size
+        val knownRatio = bestShapes.count { it in activeKnown }.toDouble() / cleanOriginals.size
+
+        val headline = buildString {
+            if (bestCapoShift > 0) {
+                append("建议夹 Capo $recommendedCapo 品")
+            } else {
+                append("原把位 ${level.shortLabel}")
+            }
+            if (eliminatedBarres > 0) {
+                append(" · 消除 $eliminatedBarres 个大横按")
+            }
+            val pct = (openRatio * 100).toInt()
+            append(" · 开放和弦占比 $pct%")
+        }
+
+        val transparency = if (diffs.isEmpty()) {
+            "当前编配与原谱一致，无和弦改写"
+        } else {
+            "已保留原调根音与和声功能（非强行乱改和弦），可随时点「查看差异」核对每处替换并恢复原版"
+        }
+
+        return CompiledArrangementPlan(
+            recommendedCapo = recommendedCapo,
+            capoShift = bestCapoShift,
+            transposeSemitones = transposeSemitones,
+            playLevel = level,
+            originalChords = cleanOriginals,
+            compiledChords = compiledList,
+            diffEntries = diffs,
+            openChordRatio = openRatio,
+            knownChordRatio = knownRatio,
+            eliminatedBarreCount = eliminatedBarres,
+            recognizabilityPreserved = true,
+            summaryHeadlineZh = headline,
+            transparencyNoteZh = transparency
+        )
     }
 }
 

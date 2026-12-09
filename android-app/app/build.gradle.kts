@@ -1,17 +1,40 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
+val keystoreProps = Properties().apply {
+    val propsFile = rootProject.file("keystore.properties")
+    if (propsFile.exists()) {
+        propsFile.inputStream().use { load(it) }
+    }
+}
+
+fun resolveSigningValue(propKey: String, envKey: String): String {
+    return (keystoreProps.getProperty(propKey) ?: System.getenv(envKey) ?: "").trim()
+}
+
+val sdkDirPath: String? = Properties().apply {
+    val localProps = rootProject.file("local.properties")
+    if (localProps.exists()) {
+        localProps.inputStream().use { load(it) }
+    }
+}.getProperty("sdk.dir")?.trim()?.takeIf { it.isNotEmpty() } ?: System.getenv("ANDROID_HOME")
+
+val hasAndroid35Sdk: Boolean = sdkDirPath?.let { File(it, "platforms/android-35").isDirectory } == true
+val resolvedSdkLevel: Int = if (hasAndroid35Sdk) 35 else 34
+
 android {
     namespace = "com.guitatuna.app"
-    compileSdk = (findProperty("compileSdk") as? String)?.toIntOrNull() ?: 34
+    compileSdk = (findProperty("compileSdk") as? String)?.toIntOrNull() ?: resolvedSdkLevel
     ndkVersion = "26.3.11579264"
 
     defaultConfig {
         applicationId = "com.daishu.tuner"
         minSdk = 24
-        targetSdk = (findProperty("targetSdk") as? String)?.toIntOrNull() ?: 34
+        targetSdk = (findProperty("targetSdk") as? String)?.toIntOrNull() ?: resolvedSdkLevel
         versionCode = 15
         versionName = "3.9.0-beta1"
         vectorDrawables {
@@ -35,12 +58,34 @@ android {
         }
     }
 
+    signingConfigs {
+        val storeFilePath = resolveSigningValue("storeFile", "DAISHU_KEYSTORE_PATH")
+        val storePasswordVal = resolveSigningValue("storePassword", "DAISHU_KEYSTORE_PASSWORD")
+        val keyAliasVal = resolveSigningValue("keyAlias", "DAISHU_KEY_ALIAS")
+        val keyPasswordVal = resolveSigningValue("keyPassword", "DAISHU_KEY_PASSWORD")
+        val keystoreFile = storeFilePath.takeIf { it.isNotEmpty() }?.let { path ->
+            val direct = File(path)
+            if (direct.isAbsolute) direct else rootProject.file(path)
+        }
+        if (keystoreFile != null && keystoreFile.exists() &&
+            storePasswordVal.isNotEmpty() && keyAliasVal.isNotEmpty() && keyPasswordVal.isNotEmpty()
+        ) {
+            create("release") {
+                storeFile = keystoreFile
+                storePassword = storePasswordVal
+                keyAlias = keyAliasVal
+                keyPassword = keyPasswordVal
+            }
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("String", "OPS_HUB_URL", "\"http://192.168.124.2:8000\"")
             buildConfigField("boolean", "ENABLE_DEV_TOOLS", "true")
         }
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -97,6 +142,7 @@ dependencies {
     implementation("androidx.work:work-runtime:2.7.0")
     implementation("androidx.lifecycle:lifecycle-livedata:2.6.2")
     implementation("androidx.lifecycle:lifecycle-service:2.6.2")
+    implementation("com.android.billingclient:billing-ktx:7.1.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

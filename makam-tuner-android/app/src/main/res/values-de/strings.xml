@@ -1,0 +1,201 @@
+<resources>
+    <string name="app_name">Makam Stimmgerät</string>
+    <string name="brand_subtitle">Bağlama · Oud · Mikrotonal</string>
+    <string name="badge_pro">PRO</string>
+    <string name="badge_free">GRATIS</string>
+    <string name="common_cancel">Abbrechen</string>
+    <string name="common_close">Schließen</string>
+
+    <!-- Bottom Nav -->
+    <string name="tab_tuner">Stimmgerät</string>
+    <string name="tab_play">Spielen &amp; KI</string>
+    <string name="tab_scales">Makam-Skalen</string>
+    <string name="tab_usul">Usul-Rhythmus</string>
+    <string name="tab_settings">Studio &amp; Pro</string>
+
+    <!-- Tuner Screen -->
+    <string name="tuner_presets_heading">Instrument &amp; Stimmung (Düzen)</string>
+    <string name="tuner_solfege_first">Solfège: Re (D4)</string>
+    <string name="tuner_letter_first">Noten: D4 (Re)</string>
+    <string name="tuner_tekne_heading">Korpusgröße (Tekne Boyu) → Sicherer Karar</string>
+    <string name="tuner_karar_open">Karar: 0</string>
+    <string name="tuner_karar_shift">Karar: %1$s</string>
+    <string name="tuner_a4_fmt">A4 = %1$dHz</string>
+    <string name="tuner_offset_fmt">Offset: %1$s c</string>
+    <string name="tuner_offset_locked">🔒 Offset ±50c</string>
+    <string name="tuner_mode_auto">Auto-Saiten</string>
+    <string name="tuner_mode_manual">Saitensperre</string>
+    <string name="tuner_repeat_pluck_on">🔁 Dauer-Zupf: AN</string>
+    <string name="tuner_repeat_pluck_off">🔁 Dauer-Zupf</string>
+    <string name="tuner_listening_on">🎙️ Aktiv</string>
+    <string name="tuner_listening_off">🎙️ Mikrofon an</string>
+    <string name="tuner_waiting_input">Eine einzelne Saite zupfen</string>
+    <string name="tuner_target_hz_fmt">%1$s Hz / Ziel %2$s Hz</string>
+    <string name="tuner_cents_fmt">%1$s Cent</string>
+    <string name="tuner_locked_badge">✨ Gestimmt (%1$d%%)</string>
+    <string name="tuner_hint_tighten">Zu tief · Wirbel spannen ↑</string>
+    <string name="tuner_hint_tighten_fine">Leicht zu tief · Fein hoch ↑</string>
+    <string name="tuner_hint_loosen">Zu hoch · Wirbel lösen ↓</string>
+    <string name="tuner_hint_loosen_fine">Leicht zu hoch · Fein runter ↓</string>
+    <string name="tuner_hint_in_tune">Ton ruhig halten…</string>
+    <string name="tuner_courses_heading">Saitenchöre (Antippen für Sperre &amp; Referenzton)</string>
+    <string name="tuner_course_strings_fmt">%1$d Saiten</string>
+    <string name="tuner_course_bam_tag">Bam (Oktave)</string>
+    <string name="tuner_course_thin_tag">0,18 mm Stahl</string>
+    <string name="tuner_a11y_locked">%1$s exakt gestimmt, Stabilität %2$d Prozent</string>
+    <string name="tuner_a11y_course_fmt">Erkannt: %1$s, %2$s</string>
+
+    <!-- Safety Guard -->
+    <string name="safety_new_string_on">🧵 Neusaitenschutz: AN</string>
+    <string name="safety_new_string_off">🧵 Neusaitenschutz: AUS</string>
+    <string name="safety_ready_title">Saitenriss-Schutz bereit</string>
+    <string name="safety_ready_body">Überwacht Überspannung dünner Bağlama-Stahlsaiten, Anstiegsrate &amp; Bam-Oktavfehler.</string>
+    <string name="safety_danger_title">⚠️ Saitenriss-Gefahr! Sofort lockern</string>
+    <string name="safety_danger_body">Ton liegt +%1$s Halbtöne über dem Ziel. Wirbel sofort lockern, um dünne Stahlsaiten zu schützen.</string>
+    <string name="safety_caution_title">Hohe Spannung — Langsam drehen</string>
+    <string name="safety_caution_body">Ton über dem Ziel (+%1$s HT). Vorsichtig herunterdrehen und erneut zupfen.</string>
+    <string name="safety_bam_title">Mögliche Bam-/Oktav-Verwechslung (±12 HT)</string>
+    <string name="safety_bam_body">Messung ca. 1 Oktave daneben (vermutlich Bam-Saite oder Oberton). Nachbarsaite dämpfen und einzeln zupfen.</string>
+    <string name="safety_wrong_peg_title">⚠️ Ton ändert sich nicht — Wirbel prüfen</string>
+    <string name="safety_wrong_peg_body">Tonhöhe seit 3,5+ Sek. unverändert. Prüfen Sie, ob Sie am richtigen Wirbel für die gezupfte Saite drehen.</string>
+    <string name="safety_extreme_flat_title">Sehr lockere Saite — Nicht weiter lösen</string>
+    <string name="safety_extreme_flat_body">Ton liegt %1$s Halbtöne unter dem Ziel. Holzwirbel vor dem Nachspannen auf festen Sitz prüfen.</string>
+    <string name="safety_flat_title">Unter dem Ziel — Behutsam spannen</string>
+    <string name="safety_flat_body">Saite liegt %1$s Halbtöne zu tief. In kleinen Schritten spannen und dazwischen zupfen.</string>
+
+    <!-- Mic Dialog & Nomination -->
+    <string name="mic_dialog_title">🎙️ Mikrofonzugriff erforderlich</string>
+    <string name="mic_dialog_body">Makam Tuner analysiert Töne lokal in Echtzeit auf Ihrem Gerät und speichert oder überträgt niemals Audio.</string>
+    <string name="mic_dialog_allow">Erlauben &amp; Starten</string>
+    <string name="mic_dialog_deny">Später</string>
+    <string name="nominate_chip">+ Instrument / Düzen fehlt?</string>
+    <string name="nominate_title">Instrument oder Stimmung vorschlagen</string>
+    <string name="nominate_desc">Welches Makam-Instrument oder welche Stimmung fehlt Ihnen?</string>
+    <string name="nominate_name_label">Name des Instruments / Düzen</string>
+    <string name="nominate_name_hint">z. B. Kemençe, Mey, Kabak Kemane, Tar…</string>
+    <string name="nominate_note_label">Saitentöne oder Region (optional)</string>
+    <string name="nominate_empty_toast">Bitte zuerst einen Namen eingeben</string>
+    <string name="nominate_submit">Absenden</string>
+    <string name="nominate_thanks_toast">Vorschlag für „%1$s“ gespeichert!</string>
+
+    <!-- Makam Scales & Drone -->
+    <string name="scales_heading">Makam-Komas &amp; Karar-Bordun</string>
+    <string name="scales_sub">Üben Sie exakte türkische 53-TET-Komas oder arabische 24-TET-Vierteltöne mit Mikrofon oder Referenzton.</string>
+    <string name="scales_system_53">Türkisch 53-TET (Koma)</string>
+    <string name="scales_system_24">Arabisch 24-TET (¼-Ton)</string>
+    <string name="scales_karar_label">Karar-Grundton</string>
+    <string name="scales_drone_on">🔊 Karar-Bordun: AN</string>
+    <string name="scales_drone_off">🔈 Karar-Bordun: AUS</string>
+    <string name="scales_mic_on">🎙️ Live-Intonation: AN</string>
+    <string name="scales_mic_off">🎙️ Intonation per Mikrofon prüfen</string>
+    <string name="scales_echo_guard_note">Lautsprecher-Bordun und Mikrofon wechseln automatisch, um Rückkopplungen zu vermeiden.</string>
+    <string name="scales_degrees_heading">Tonstufen (Antippen zum Vorhören)</string>
+
+    <!-- Usul Metronome -->
+    <string name="usul_heading">Usul-Rhythmus-Metronom</string>
+    <string name="usul_sub">Üben Sie asymmetrische türkische &amp; nahöstliche Rhythmen (z. B. 9/8 Aksak) mit echtem Düm- und Tek-Klang.</string>
+    <string name="usul_bpm_fmt">%1$d BPM</string>
+    <string name="usul_bpm_eighth_fmt">♪ = %1$d BPM (8tel)</string>
+    <string name="usul_bpm_quarter_fmt">♩ = %1$d BPM</string>
+    <string name="usul_start_btn">▶ Usul starten</string>
+    <string name="usul_stop_btn">⏹ Stopp</string>
+    <string name="usul_legend">DÜM = tiefer Trommelschlag · TEK = heller Randschlag · ka = leicht · · = Pause</string>
+    <string name="usul_beat_dum">DÜM</string>
+    <string name="usul_beat_tek">TEK</string>
+    <string name="usul_beat_ka">ka</string>
+
+    <!-- Settings & Paywall -->
+    <string name="settings_title">Studio &amp; Pro</string>
+    <string name="settings_pro_card_title">✨ Makam Stimmgerät PRO aktiv</string>
+    <string name="settings_free_card_title">🎵 Makam Stimmgerät Gratis</string>
+    <string name="settings_pro_card_desc">Alle 15 Stimmungen, 8 Makam-Skalen, Usul-Rhythmen &amp; Cent-Offset freigeschaltet%1$s.</string>
+    <string name="settings_debug_suffix"> (Debug-Vorschau)</string>
+    <string name="settings_free_card_desc">Bağlama- &amp; Oud-Basisstimmungen, Rast/Uşşak, 9/8 Aksak &amp; Saitenschutz bleiben dauerhaft gratis.</string>
+    <string name="settings_upgrade_btn">Auf Pro upgraden</string>
+    <string name="settings_view_pro_btn">Pro-Vorteile ansehen</string>
+    <string name="settings_restore_btn">Käufe wiederherstellen</string>
+    <string name="settings_restoring_btn">Wird geprüft…</string>
+    <string name="settings_debug_toggle">Debug: Pro-Status lokal umschalten</string>
+    <string name="settings_privacy_heading">Datenschutz &amp; Sicherheit</string>
+    <string name="settings_privacy_note">🔒 Keine Audioaufnahme oder -übertragung. Alle Berechnungen laufen lokal.</string>
+    <string name="settings_analytics_title">Anonyme Nutzungsstatistik</string>
+    <string name="settings_analytics_desc">Optionale Diagnosedaten &amp; Instrumentenwünsche (kein Audio). Jederzeit abschaltbar.</string>
+    <string name="settings_privacy_btn">📄 Datenschutzerklärung</string>
+    <string name="settings_qa_note">Mikrotonale Basis: Türkisches 53-TET Holdrian-Koma (22,64c) &amp; Arabisches 24-TET (50c).</string>
+
+    <string name="paywall_title_active">Makam Stimmgerät Pro aktiv</string>
+    <string name="paywall_title_upgrade">Makam Stimmgerät Pro freischalten</string>
+    <string name="paywall_reason_tuning">Schalten Sie 15 Stimmungen frei: Cura, Divan Sazı, Misket, Müstezat, Abdal, Fidayda, Tanbur, Cümbüş, Kanun, Tar &amp; Dombra.</string>
+    <string name="paywall_reason_scale">Schalten Sie alle 8 Makam-Skalen (Hicaz, Hüseyni, Kürdi, Segâh, Saba, Nihavend) frei.</string>
+    <string name="paywall_reason_usul">Schalten Sie 5/8 Türk Aksağı, 7/8 Devr-i Hindi &amp; 10/8 Curcuna Düm/Tek-Rhythmen frei.</string>
+    <string name="paywall_reason_song">Schalten Sie Pro-Stücke (Lamma Bada 24-TET 10/8, Nihavend Longa) &amp; KI-Coaching frei.</string>
+    <string name="paywall_reason_offset">Schalten Sie den ±50 Cent / Koma-Referenz-Offset für Ensemble-Feinabstimmung frei.</string>
+
+    <!-- Play & AI Coach & Arena -->
+    <string name="play_xp_streak_fmt">%1$d XP · 🔥 %2$d Tage</string>
+    <string name="play_next_rank_fmt">Noch %1$d XP bis %2$s</string>
+    <string name="play_max_rank">Höchster Meister-Rang erreicht!</string>
+    <string name="play_league_heading">Stadt- / Diaspora-Liga</string>
+    <string name="play_arena_you">Du</string>
+    <string name="play_arena_title">🏆 Wochen-Arena · %1$s</string>
+    <string name="play_arena_cta">Challenge starten</string>
+    <string name="play_catalog_heading">100% Gemeinfreies Makam-Repertoire</string>
+    <string name="play_catalog_pd_note">Gemeinfreie osmanische &amp; anatolische Klassiker · 53-TET / 24-TET Erkennung</string>
+    <string name="play_song_open_btn">Spielen ▶</string>
+    <string name="play_back_library">← Stücke &amp; Arena</string>
+    <string name="play_diff_cirak">L1 Lehrling</string>
+    <string name="play_diff_kalfa">L2 Geselle</string>
+    <string name="play_diff_usta">L3 Meister</string>
+    <string name="play_mode_wait">Auf Ton warten</string>
+    <string name="play_mode_tempo">Live-Tempo</string>
+    <string name="play_input_mic">🎙️ Mikrofon</string>
+    <string name="play_input_touch">👆 Griffbrett-Touch</string>
+    <string name="play_demo_play">▶ Demo</string>
+    <string name="play_demo_stop">⏹ Demo stopp</string>
+    <string name="play_start_btn">Starten</string>
+    <string name="play_restart_btn">Neu starten</string>
+    <string name="play_hit_perfect">✨ Perfekt! %1$s</string>
+    <string name="play_hit_good">👍 Gut %1$s</string>
+    <string name="play_hit_retry">Ziel: %1$s (%2$sc)</string>
+    <string name="play_fretboard_heading">Interaktives 3-chöriges Bağlama-Griffbrett (k = Koma-Bund)</string>
+    <string name="play_string_ust">Oben</string>
+    <string name="play_string_orta">Mitte</string>
+    <string name="play_string_alt">Unten</string>
+    <string name="play_result_score_fmt">Punkte %1$d/100 · %2$s</string>
+    <string name="play_result_metrics_fmt">Koma-Treffer: %1$d%% · Quote: %2$d%% · Kombo: %3$dx</string>
+    <string name="play_ai_mastered">KI-Coach: Stark! %1$d%% Koma-Präzision — bereit für höheres Tempo oder Usta.</string>
+    <string name="play_ai_koma_sharp">KI-Coach: Koma-Töne im Schnitt +%1$dc zu hoch (zu westlich). Greife etwas näher zum Sattel.</string>
+    <string name="play_ai_koma_flat">KI-Coach: Koma-Töne im Schnitt -%1$dc zu tief. Greife minimal Richtung Steg für exaktes Segâh.</string>
+    <string name="play_ai_slow_phrase">KI-Coach: Töne #%1$d–#%2$d brauchen Übung. Starte jetzt den 60s Langsam-Drill!</string>
+    <string name="play_ai_pitch_drift">KI-Coach: Guter Fluss! Stabilisiere lange Töne mit dem gezielten Drill unten.</string>
+    <string name="play_ai_drill_btn">🤖 60s KI-Drill (%1$d%%)</string>
+    <string name="play_share_poster_btn">📤 9:16 Karte teilen</string>
+    <string name="play_share_chooser">Makam-Ergebnis teilen</string>
+    <string name="play_share_challenge_text">Ich habe %2$d/100 (%3$d%% Koma-Genauigkeit) bei "%1$s" in der %4$s-Liga (%5$s) erreicht! Schaffst du mehr?</string>
+    <string name="paywall_reason_default">Alle 15 Stimmungen, 8 Makam-Skalen, Usul-Rhythmen &amp; Koma-Offset. Bağlama &amp; Oud bleiben gratis.</string>
+    <string name="paywall_promise_heading">Transparent &amp; Werbefrei</string>
+    <string name="paywall_promise_free">• Dauerhaft gratis: Bağlama (Kurz/Lang) &amp; Türk./Arab. Oud, 6-fach-Saitenschutz, Rast/Uşşak, 9/8 Aksak, null Werbung</string>
+    <string name="paywall_promise_pro">• Pro-Vorteile: Alle 15 Stimmungen (Cura, Divan, Misket, Tanbur, Kanun, Tar) + 8 Skalen + 5/8·7/8·10/8 Usuls + ±50c Offset</string>
+    <string name="paywall_yearly_title">Pro Jährlich</string>
+    <string name="paywall_yearly_sub">Jederzeit über Google Play kündbar · Keine versteckten Kosten</string>
+    <string name="paywall_yearly_fallback">14,99 € / Jahr</string>
+    <string name="paywall_lifetime_title">Pro Lebenslang</string>
+    <string name="paywall_lifetime_sub">Einmalkauf · Dauerhafte Freischaltung ohne Abo</string>
+    <string name="paywall_lifetime_fallback">24,99 € einmalig</string>
+    <string name="paywall_billing_disclosure">Das Jahresabo verlängert sich automatisch, sofern es nicht bei Google Play gekündigt wird. Der genaue Preis erscheint vor dem Kauf.</string>
+    <string name="paywall_store_connected">Google Play Billing verbunden</string>
+    <string name="paywall_store_disconnected">Gratis-Stimmen funktioniert auch offline</string>
+    <string name="paywall_cta_busy">Wird verarbeitet…</string>
+    <string name="paywall_cta_unlock">Pro freischalten</string>
+    <string name="paywall_dismiss_later">Später</string>
+
+    <string name="billing_not_ready">Google Play-Produkte noch nicht bereit. Bitte über Play-Testversion installieren.</string>
+    <string name="billing_missing_offer">Abo-Angebot noch nicht verfügbar. Bitte kurz warten.</string>
+    <string name="billing_launch_failed">Google Play-Zahlung konnte nicht geöffnet werden (%1$s)</string>
+    <string name="billing_play_disconnected">Keine Verbindung zu Google Play. Bitte Play Store prüfen.</string>
+    <string name="billing_canceled">Kauf abgebrochen. Kostenlose Funktionen bleiben aktiv.</string>
+    <string name="billing_incomplete">Kauf nicht abgeschlossen (%1$s)</string>
+    <string name="billing_unlocked">Makam Stimmgerät Pro aktiviert</string>
+    <string name="billing_pending">Bestellung wartet auf Google Play-Bestätigung.</string>
+    <string name="billing_restore_empty">Keine aktiven Pro-Käufe gefunden.</string>
+</resources>

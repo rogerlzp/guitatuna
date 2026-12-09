@@ -52,10 +52,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.guitatuna.app.R
 import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.core.VirtualGuitarEngine
@@ -82,6 +84,11 @@ object SplashGuitarMotif {
         MotifNote(stringNum = 2, midi = 74, delayMs = 590L, gain = 0.64), // D5
         MotifNote(stringNum = 1, midi = 76, delayMs = 820L, gain = 0.70)  // E5
     )
+
+    fun shouldShowOnColdStart(
+        launchedFromReminder: Boolean,
+        hasCompletedWelcome: Boolean
+    ): Boolean = !launchedFromReminder && !hasCompletedWelcome
 
     fun recommendedStageDurationMs(isFirstRun: Boolean): Long =
         if (isFirstRun) 2800L else 2200L
@@ -119,18 +126,18 @@ object SplashGuitarMotif {
 private data class WelcomeInstrumentOption(
     val id: String,
     val emoji: String,
-    val title: String,
-    val subtitle: String,
+    val titleRes: Int,
+    val subtitleRes: Int,
     val previewMidi: Int,
     val previewString: Int,
     val isBass: Boolean
 )
 
 private val WELCOME_INSTRUMENTS = listOf(
-    WelcomeInstrumentOption("guitar", "🎸", "民谣吉他", "钢弦清亮", 64, 1, false),
-    WelcomeInstrumentOption("classical", "🌿", "古典吉他", "尼龙温润", 64, 1, false),
-    WelcomeInstrumentOption("ukulele", "🏝️", "尤克里里", "四弦轻快", 69, 1, false),
-    WelcomeInstrumentOption("bass", "🔊", "贝斯", "低音沉稳", 43, 1, true)
+    WelcomeInstrumentOption("guitar", "🎸", R.string.onboarding_inst_guitar, R.string.onboarding_inst_guitar_sub, 64, 1, false),
+    WelcomeInstrumentOption("classical", "🌿", R.string.onboarding_inst_classical, R.string.onboarding_inst_classical_sub, 64, 1, false),
+    WelcomeInstrumentOption("ukulele", "🏝️", R.string.onboarding_inst_ukulele, R.string.onboarding_inst_ukulele_sub, 69, 1, false),
+    WelcomeInstrumentOption("bass", "🔊", R.string.onboarding_inst_bass, R.string.onboarding_inst_bass_sub, 43, 1, true)
 )
 
 @Composable
@@ -354,7 +361,7 @@ private fun BrandSoundStage(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "袋鼠调音",
+                    text = stringResource(R.string.brand_title),
                     color = Color(0xFFF8FAFC),
                     fontSize = 28.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -362,7 +369,7 @@ private fun BrandSoundStage(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "DaishuTuner",
+                    text = stringResource(R.string.brand_subtitle),
                     color = Color(0xFFFBBF24),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -416,7 +423,9 @@ private fun BrandSoundStage(
             }
 
             Text(
-                text = if (playAudio) "拨响今天的第一声" else "静静准备好了，一起进入音乐时光",
+                text = stringResource(
+                    if (playAudio) R.string.splash_tagline_audio else R.string.splash_tagline_silent
+                ),
                 color = Color(0xFFCBD5E1),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
@@ -426,7 +435,7 @@ private fun BrandSoundStage(
 
         // 底部轻触进入提示 + 右下角跳过胶囊
         Text(
-            text = "轻触任意处立即进入",
+            text = stringResource(R.string.splash_tap_anywhere),
             color = Color(0xFF64748B),
             fontSize = 11.sp,
             modifier = Modifier
@@ -435,7 +444,7 @@ private fun BrandSoundStage(
         )
 
         Text(
-            text = if (isFirstRun) "轻点跳过 ›" else "跳过 ›",
+            text = stringResource(if (isFirstRun) R.string.splash_skip_first else R.string.splash_skip),
             color = Color(0xFF94A3B8),
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
@@ -500,13 +509,13 @@ private fun GentleWelcomeStage(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "随时随地，轻松玩音乐",
+                    text = stringResource(R.string.onboarding_title),
                     color = Color(0xFFF8FAFC),
                     fontSize = 24.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "不用注册登录，也不提前索要权限；所有练习数据仅安静保存在本机。",
+                    text = stringResource(R.string.onboarding_subtitle),
                     color = Color(0xFF94A3B8),
                     fontSize = 13.sp,
                     lineHeight = 19.sp
@@ -524,7 +533,7 @@ private fun GentleWelcomeStage(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "手边常用的乐器",
+                    text = stringResource(R.string.onboarding_instrument_heading),
                     color = Color(0xFFE2E8F0),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
@@ -565,13 +574,13 @@ private fun GentleWelcomeStage(
                                 .padding(horizontal = 12.dp, vertical = 9.dp)
                         ) {
                             Text(
-                                text = "${opt.emoji} ${opt.title}",
+                                text = "${opt.emoji} ${stringResource(opt.titleRes)}",
                                 color = if (active) Color(0xFF6EE7B7) else Color(0xFFE2E8F0),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = opt.subtitle,
+                                text = stringResource(opt.subtitleRes),
                                 color = Color(0xFF94A3B8),
                                 fontSize = 10.sp
                             )
@@ -586,7 +595,7 @@ private fun GentleWelcomeStage(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "此刻最想先试试什么？",
+                    text = stringResource(R.string.onboarding_intent_heading),
                     color = Color(0xFFE2E8F0),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
@@ -594,24 +603,24 @@ private fun GentleWelcomeStage(
 
                 IntentChoiceCard(
                     emoji = "🎯",
-                    title = "给手里的琴调个音",
-                    desc = "高灵敏拾音与互动琴头参考音，十秒把琴调舒服",
+                    title = stringResource(R.string.onboarding_intent_tuner_title),
+                    desc = stringResource(R.string.onboarding_intent_tuner_desc),
                     accent = Color(0xFF10B981),
                     onClick = { onChooseIntent("tuner", "tuner") }
                 )
 
                 IntentChoiceCard(
                     emoji = "🎸",
-                    title = "先在屏幕上拨几下",
-                    desc = "手边没琴也能直接弹，钢弦/尼龙/电琴任选",
+                    title = stringResource(R.string.onboarding_intent_play_title),
+                    desc = stringResource(R.string.onboarding_intent_play_desc),
                     accent = Color(0xFFF59E0B),
                     onClick = { onChooseIntent("play", "play") }
                 )
 
                 IntentChoiceCard(
                     emoji = "🎵",
-                    title = "选首喜欢的歌练一练",
-                    desc = "支持慢速陪练、等你模式与渐进跟弹瀑布流",
+                    title = stringResource(R.string.onboarding_intent_library_title),
+                    desc = stringResource(R.string.onboarding_intent_library_desc),
                     accent = Color(0xFF38BDF8),
                     onClick = { onChooseIntent("library", "library") }
                 )
@@ -619,7 +628,7 @@ private fun GentleWelcomeStage(
 
             // 3. 安静的跳过入口
             Text(
-                text = "先随便逛逛，直接进入 ›",
+                text = stringResource(R.string.onboarding_skip_browse),
                 color = Color(0xFF94A3B8),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,

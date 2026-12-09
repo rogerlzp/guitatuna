@@ -1,0 +1,201 @@
+<resources>
+    <string name="app_name">موالف المقامات</string>
+    <string name="brand_subtitle">باغلاما · عود · ربع تون</string>
+    <string name="badge_pro">PRO</string>
+    <string name="badge_free">مجاني</string>
+    <string name="common_cancel">إلغاء</string>
+    <string name="common_close">إغلاق</string>
+
+    <!-- Bottom Nav -->
+    <string name="tab_tuner">الدوزان</string>
+    <string name="tab_play">عزف وذكاء</string>
+    <string name="tab_scales">المقامات</string>
+    <string name="tab_usul">الإيقاعات</string>
+    <string name="tab_settings">الإعدادات و Pro</string>
+
+    <!-- Tuner Screen -->
+    <string name="tuner_presets_heading">الآلة ونظام الدوزان</string>
+    <string name="tuner_solfege_first">الصولفيج: Re (D4)</string>
+    <string name="tuner_letter_first">الأحرف: D4 (Re)</string>
+    <string name="tuner_tekne_heading">حجم صندوق الباغلاما (cm) ← درجة القرار الآمنة</string>
+    <string name="tuner_karar_open">القرار: 0</string>
+    <string name="tuner_karar_shift">القرار: %1$s</string>
+    <string name="tuner_a4_fmt">لا4 = %1$dHz</string>
+    <string name="tuner_offset_fmt">إزاحة: %1$s c</string>
+    <string name="tuner_offset_locked">🔒 إزاحة ±50c</string>
+    <string name="tuner_mode_auto">تلقائي</string>
+    <string name="tuner_mode_manual">تثبيت الوتر</string>
+    <string name="tuner_repeat_pluck_on">🔁 تكرار مرجعي: يعمل</string>
+    <string name="tuner_repeat_pluck_off">🔁 تكرار مرجعي</string>
+    <string name="tuner_listening_on">🎙️ قيد الاستماع</string>
+    <string name="tuner_listening_off">🎙️ تشغيل الميكروفون</string>
+    <string name="tuner_waiting_input">اعزف وتراً واحداً</string>
+    <string name="tuner_target_hz_fmt">%1$s Hz / الهدف %2$s Hz</string>
+    <string name="tuner_cents_fmt">%1$s سنت</string>
+    <string name="tuner_locked_badge">✨ مضبوط (%1$d%%)</string>
+    <string name="tuner_hint_tighten">منخفض · شد المفتاح ↑</string>
+    <string name="tuner_hint_tighten_fine">منخفض قليلاً · شد خفيف ↑</string>
+    <string name="tuner_hint_loosen">مرتفع · أرخِ المفتاح ↓</string>
+    <string name="tuner_hint_loosen_fine">مرتفع قليلاً · إرخاء خفيف ↓</string>
+    <string name="tuner_hint_in_tune">ثبّت النغمة للتأكيد…</string>
+    <string name="tuner_courses_heading">الأوتار (اضغط لتثبيت الوتر وسماع المرجع)</string>
+    <string name="tuner_course_strings_fmt">%1$d أوتار</string>
+    <string name="tuner_course_bam_tag">بم (أوكتاف)</string>
+    <string name="tuner_course_thin_tag">فولاذ 0.18 مم</string>
+    <string name="tuner_a11y_locked">تم ضبط %1$s بثبات %2$d بالمئة</string>
+    <string name="tuner_a11y_course_fmt">يتم رصد %1$s، %2$s</string>
+
+    <!-- Safety Guard -->
+    <string name="safety_new_string_on">🧵 حماية الوتر الجديد: مفعّلة</string>
+    <string name="safety_new_string_off">🧵 حماية الوتر الجديد: متوقفة</string>
+    <string name="safety_ready_title">حماية قطع الأوتار جاهزة</string>
+    <string name="safety_ready_body">تراقب الشد الزائد للأوتار الرفيعة وسرعة الشد وتداخل الأوكتاف.</string>
+    <string name="safety_danger_title">⚠️ خطر قطع الوتر! توقف وأرخِ فوراً</string>
+    <string name="safety_danger_body">النغمة أعلى من الهدف بـ +%1$s نصف تون. أرخِ المفتاح فوراً لتفادي انقطاع الوتر.</string>
+    <string name="safety_caution_title">شد مرتفع — أدر المفتاح ببطء</string>
+    <string name="safety_caution_body">النغمة أعلى من الهدف (+%1$s). أرخِ قليلاً وأعد العزف.</string>
+    <string name="safety_bam_title">احتمال قراءة أوكتاف / بم (±12 نصف تون)</string>
+    <string name="safety_bam_body">القراءة تختلف بأوكتاف واحد تقريباً، قد تكون من وتر مجاور أو توافقيات. اكتم الوتر المجاور وأعد الضرب.</string>
+    <string name="safety_wrong_peg_title">⚠️ النغمة ثابتة — تأكد من المفتاح الصحيح</string>
+    <string name="safety_wrong_peg_body">التردد لم يتغير لأكثر من 3.5 ثانية. تأكد أنك تدير المفتاح التابع للوتر الذي تعزفه.</string>
+    <string name="safety_extreme_flat_title">الوتر مرتخٍ جداً — لا ترخِ أكثر</string>
+    <string name="safety_extreme_flat_body">الوتر منخفض بـ %1$s نصف تون. تحقق من ثبات المفتاح الخشبي قبل الشد التدريجي.</string>
+    <string name="safety_flat_title">أقل من الهدف — شد تدريجياً</string>
+    <string name="safety_flat_body">الوتر منخفض بـ %1$s نصف تون. شد بخطوات صغيرة مع التجربة.</string>
+
+    <!-- Mic Dialog & Nomination -->
+    <string name="mic_dialog_title">🎙️ مطلوب إذن الميكروفون</string>
+    <string name="mic_dialog_body">يحلل التطبيق الترددات محلياً على جهازك في الوقت الفعلي ولا يسجل أو يرفع أي صوت أبداً.</string>
+    <string name="mic_dialog_allow">سماح وبدء</string>
+    <string name="mic_dialog_deny">ليس الآن</string>
+    <string name="nominate_chip">+ هل تنقصك آلة أو دوزان؟</string>
+    <string name="nominate_title">اقترح آلة موسيقية أو دوزاناً</string>
+    <string name="nominate_desc">أخبرنا ما الآلة المقامية التي تود دعمها تالياً.</string>
+    <string name="nominate_name_label">اسم الآلة أو الدوزان</string>
+    <string name="nominate_name_hint">مثل: قانون، كمنجة، ناي، بزق…</string>
+    <string name="nominate_note_label">نغمات الأوتار أو المنطقة (اختياري)</string>
+    <string name="nominate_empty_toast">يرجى إدخال اسم الآلة</string>
+    <string name="nominate_submit">إرسال</string>
+    <string name="nominate_thanks_toast">تم حفظ اقتراح «%1$s»، شكراً لك!</string>
+
+    <!-- Makam Scales & Drone -->
+    <string name="scales_heading">مقامات ربع التون وصوت القرار المستمر</string>
+    <string name="scales_sub">تدرّب على الكوما التركية (53-TET) أو ربع التون العربي (24-TET) بالميكروفون أو الصوت المرجعي.</string>
+    <string name="scales_system_53">تركي 53-TET (كوما)</string>
+    <string name="scales_system_24">عربي 24-TET (ربع تون)</string>
+    <string name="scales_karar_label">درجة القرار</string>
+    <string name="scales_drone_on">🔊 صوت القرار: يعمل</string>
+    <string name="scales_drone_off">🔈 صوت القرار: متوقف</string>
+    <string name="scales_mic_on">🎙️ فحص العزف الحي: يعمل</string>
+    <string name="scales_mic_off">🎙️ افحص ضبط المقام بالميكروفون</string>
+    <string name="scales_echo_guard_note">يتناوب صوت القرار والميكروفون تلقائياً لمنع الصدى والتداخل الصوتي.</string>
+    <string name="scales_degrees_heading">درجات المقام (اضغط للاستماع)</string>
+
+    <!-- Usul Metronome -->
+    <string name="usul_heading">مترونوم الإيقاعات الشرقية (Usul)</string>
+    <string name="usul_sub">تدرّب على الإيقاعات التركية والعربية المركبة بنقرات الدُم (العميق) والتَك (الحاد).</string>
+    <string name="usul_bpm_fmt">%1$d BPM</string>
+    <string name="usul_bpm_eighth_fmt">♪ = %1$d BPM (ثُمن)</string>
+    <string name="usul_bpm_quarter_fmt">♩ = %1$d BPM</string>
+    <string name="usul_start_btn">▶ تشغيل الإيقاع</string>
+    <string name="usul_stop_btn">⏹ إيقاف</string>
+    <string name="usul_legend">دُم = ضربة عميقة · تَك = ضربة حادة · ka = خفيفة · · = سكتة</string>
+    <string name="usul_beat_dum">دُم</string>
+    <string name="usul_beat_tek">تَك</string>
+    <string name="usul_beat_ka">ka</string>
+
+    <!-- Settings & Paywall -->
+    <string name="settings_title">الإعدادات و Pro</string>
+    <string name="settings_pro_card_title">✨ اشتراك Makam Tuner PRO مفعّل</string>
+    <string name="settings_free_card_title">🎵 النسخة المجانية</string>
+    <string name="settings_pro_card_desc">جميع الأنظمة الـ 15 والمقامات الـ 8 والإيقاعات وإزاحة السنت مفتوحة%1$s.</string>
+    <string name="settings_debug_suffix"> (معاينة Debug)</string>
+    <string name="settings_free_card_desc">دوزان الباغلاما والعود ومقاما الراست والعشاق وإيقاع 9/8 وحماية الأوتار مجانية للأبد.</string>
+    <string name="settings_upgrade_btn">الترقية إلى Pro</string>
+    <string name="settings_view_pro_btn">عرض مزايا Pro</string>
+    <string name="settings_restore_btn">استعادة المشتريات</string>
+    <string name="settings_restoring_btn">جارٍ الفحص…</string>
+    <string name="settings_debug_toggle">Debug: تبديل حالة Pro محلياً</string>
+    <string name="settings_privacy_heading">الخصوصية والأمان</string>
+    <string name="settings_privacy_note">🔒 لا تسجيل ولا رفع لأي ملفات صوتية. كل المعالجة محلية على جهازك.</string>
+    <string name="settings_analytics_title">إحصائيات استخدام مجهولة</string>
+    <string name="settings_analytics_desc">تشخيص اختياري بدون هوية أو صوت، لمتابعة طلبات الآلات.</string>
+    <string name="settings_privacy_btn">📄 سياسة الخصوصية</string>
+    <string name="settings_qa_note">المرجع: الكوما التركية 53-TET (22.64 سنت) وربع التون العربي 24-TET (50 سنت).</string>
+
+    <string name="paywall_title_active">Makam Tuner Pro مفعّل</string>
+    <string name="paywall_title_upgrade">فتح مزايا Makam Tuner Pro</string>
+    <string name="paywall_reason_tuning">افتح دوزانات Cura و Divan و Misket و Müstezat والطنبور والجمبش والقانون والتار والدومبرا.</string>
+    <string name="paywall_reason_scale">افتح جميع المقامات الـ 8 (حجاز، حسيني، كرد، سيكاه، صبا، نهاوند) بدقة ربع التون والكوما.</string>
+    <string name="paywall_reason_usul">افتح الإيقاعات الأعرجية 5/8 و 7/8 الدوري الهندي و 10/8 الجرجونا بأصوات الدُم والتَك.</string>
+    <string name="paywall_reason_song">افتح مقطوعات Pro (لما بدا يتثنى 10/8، لونجا نهاوند) والمدرب الذكي الكامل.</string>
+    <string name="paywall_reason_offset">افتح الضبط الدقيق المخصص ±50 سنت / كوما لمواءمة الفرق والمقامات الإقليمية.</string>
+
+    <!-- Play & AI Coach & Arena -->
+    <string name="play_xp_streak_fmt">%1$d XP · 🔥 %2$d يوم</string>
+    <string name="play_next_rank_fmt">متبقي %1$d XP للرتبة %2$s</string>
+    <string name="play_max_rank">وصلت إلى أعلى رتبة أستاذ!</string>
+    <string name="play_league_heading">دوري المدينة / الجالية</string>
+    <string name="play_arena_you">أنت</string>
+    <string name="play_arena_title">🏆 التحدي الأسبوعي · %1$s</string>
+    <string name="play_arena_cta">ابدأ التحدي</string>
+    <string name="play_catalog_heading">مكتبة تراثية عامة 100% بدون حقوق نشر</string>
+    <string name="play_catalog_pd_note">كلاسيكيات عربية وعثمانية عامة · رصد حي لربع التون والكوما</string>
+    <string name="play_song_open_btn">اعزف ▶</string>
+    <string name="play_back_library">← المقطوعات والساحة</string>
+    <string name="play_diff_cirak">L1 مبتدئ</string>
+    <string name="play_diff_kalfa">L2 متوسط</string>
+    <string name="play_diff_usta">L3 محترف</string>
+    <string name="play_mode_wait">انتظار النغمة</string>
+    <string name="play_mode_tempo">إيقاع حي</string>
+    <string name="play_input_mic">🎙️ الميكروفون</string>
+    <string name="play_input_touch">👆 لوحة اللمس</string>
+    <string name="play_demo_play">▶ استماع</string>
+    <string name="play_demo_stop">⏹ إيقاف</string>
+    <string name="play_start_btn">ابدأ العزف</string>
+    <string name="play_restart_btn">إعادة</string>
+    <string name="play_hit_perfect">✨ ممتاز! %1$s</string>
+    <string name="play_hit_good">👍 جيد %1$s</string>
+    <string name="play_hit_retry">الهدف %1$s (%2$sc)</string>
+    <string name="play_fretboard_heading">زند باغلاما تفاعلي بثلاثة أوتار (k = دستان كوما)</string>
+    <string name="play_string_ust">أعلى</string>
+    <string name="play_string_orta">وسط</string>
+    <string name="play_string_alt">أسفل</string>
+    <string name="play_result_score_fmt">النتيجة %1$d/100 · %2$s</string>
+    <string name="play_result_metrics_fmt">دقة الكوما: %1$d%% · الإصابة: %2$d%% · التتابع: %3$dx</string>
+    <string name="play_ai_mastered">المدرب الذكي: رائع! دقة ربع التون %1$d%% — جاهز لسرعة أعلى.</string>
+    <string name="play_ai_koma_sharp">المدرب الذكي: درجات الكوما مرتفعة بمعدل +%1$dc. حرّك إصبعك قليلاً نحو الأنف.</string>
+    <string name="play_ai_koma_flat">المدرب الذكي: درجات الكوما منخفضة بمعدل -%1$dc. قرّب إصبعك قليلاً نحو الفرسة.</string>
+    <string name="play_ai_slow_phrase">المدرب الذكي: المقطع #%1$d–#%2$d يحتاج تمريناً. جرّب تمرين 60 ثانية المبطأ!</string>
+    <string name="play_ai_pitch_drift">المدرب الذكي: أداء جميل! ثبّت النغمات الطويلة بتمرين التركيز أدناه.</string>
+    <string name="play_ai_drill_btn">🤖 تمرين 60ث ذكي (%1$d%%)</string>
+    <string name="play_share_poster_btn">📤 مشاركة بطاقة 9:16</string>
+    <string name="play_share_chooser">مشاركة بطاقة النتيجة</string>
+    <string name="play_share_challenge_text">حققت %2$d/100 (دقة كوما %3$d%%) في "%1$s" ضمن دوري %4$s (%5$s) على Makam Tuner! هل تتحداني؟</string>
+    <string name="paywall_reason_default">احصل على كل الدوزانات الـ 15 والمقامات الـ 8 والإيقاعات المركبة. الدوزان الأساسي مجاني للأبد.</string>
+    <string name="paywall_promise_heading">تسعير شفاف · بدون إعلانات</string>
+    <string name="paywall_promise_free">• مجاني للأبد: دوزان العود العربي والتركي والباغلاما، حماية 6 طبقات للأوتار، راست وعشاق، إيقاع 9/8، بدون إعلانات</string>
+    <string name="paywall_promise_pro">• مزايا Pro: جميع الأنظمة الـ 15 (القانون، الطنبور، التار، الجورة) + المقامات الـ 8 + إيقاعات 5/8 و 7/8 و 10/8 + إزاحة ±50c</string>
+    <string name="paywall_yearly_title">اشتراك Pro سنوي</string>
+    <string name="paywall_yearly_sub">إلغاء في أي وقت عبر Google Play · بدون رسوم خفية</string>
+    <string name="paywall_yearly_fallback">$14.99 / سنة</string>
+    <string name="paywall_lifetime_title">Pro مدى الحياة</string>
+    <string name="paywall_lifetime_sub">شراء لمرة واحدة · فتح دائم بدون تجديد</string>
+    <string name="paywall_lifetime_fallback">$24.99 مرة واحدة</string>
+    <string name="paywall_billing_disclosure">يتجدد الاشتراك السنوي تلقائياً حتى إلغائه عبر Google Play. يظهر السعر النهائي لبلدك قبل إتمام الدفع.</string>
+    <string name="paywall_store_connected">متصل بفوترة Google Play</string>
+    <string name="paywall_store_disconnected">الموالف المجاني يعمل دون إنترنت</string>
+    <string name="paywall_cta_busy">جارٍ التنفيذ…</string>
+    <string name="paywall_cta_unlock">فتح Pro</string>
+    <string name="paywall_dismiss_later">ليس الآن</string>
+
+    <string name="billing_not_ready">منتجات Google Play غير جاهزة بعد. ثبّت من مسار الاختبار للشراء.</string>
+    <string name="billing_missing_offer">تفاصيل الاشتراك غير جاهزة، يرجى المحاولة لاحقاً.</string>
+    <string name="billing_launch_failed">تعذر فتح شاشة الدفع (%1$s)</string>
+    <string name="billing_play_disconnected">غير متصل بخدمات Google Play. تحقق من المتجر.</string>
+    <string name="billing_canceled">تم إلغاء الشراء. المزايا المجانية متاحة.</string>
+    <string name="billing_incomplete">لم يكتمل الشراء (%1$s)</string>
+    <string name="billing_unlocked">تم فتح Makam Tuner Pro</string>
+    <string name="billing_pending">الطلب بانتظار تأكيد Google Play.</string>
+    <string name="billing_restore_empty">لم يتم العثور على مشتريات Pro سابقة.</string>
+</resources>

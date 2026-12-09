@@ -33,10 +33,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.guitatuna.app.BuildConfig
+import com.guitatuna.app.R
+import com.guitatuna.app.billing.EntitlementSnapshot
+import com.guitatuna.app.billing.FREE_MONTHLY_PRIVATE_IMPORT_LIMIT
 import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.data.CatalogBundle
@@ -80,7 +84,10 @@ fun LibraryScreen(
     learnerState: LearnerState,
     onCatalogSynced: (CatalogBundle) -> Unit,
     onOpenSongWithConfig: (SongItem, PracticeLaunchConfig) -> Unit,
-    onOpenSongInVirtualGuitar: (SongItem) -> Unit = {}
+    onOpenSongInVirtualGuitar: (SongItem) -> Unit = {},
+    entitlement: EntitlementSnapshot = EntitlementSnapshot(),
+    onOpenPaywall: (String) -> Unit = {},
+    onPrivateImportConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var keyword by remember { mutableStateOf("") }
@@ -131,25 +138,25 @@ fun LibraryScreen(
     if (showPasteDialog) {
         AlertDialog(
             onDismissRequest = { showPasteDialog = false },
-            title = { Text("📋 一键粘贴外部吉他谱入库") },
+            title = { Text(stringResource(R.string.library_paste_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "支持粘贴双行文本谱（上一行和弦、下一行歌词）或 ChordPro，自动对齐生成可升降调练习谱。\n⚠️ 合规提示：导入曲谱仅保存在本机个人私有曲库，不提供公开分享或分发。",
+                        stringResource(R.string.library_paste_desc),
                         fontSize = 11.sp
                     )
                     OutlinedTextField(
                         value = pasteTitle,
                         onValueChange = { pasteTitle = it },
                         singleLine = true,
-                        label = { Text("歌曲名称") },
+                        label = { Text(stringResource(R.string.library_paste_song_label)) },
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = pasteArtist,
                         onValueChange = { pasteArtist = it },
                         singleLine = true,
-                        label = { Text("歌手名称") },
+                        label = { Text(stringResource(R.string.library_paste_artist_label)) },
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -157,7 +164,7 @@ fun LibraryScreen(
                         onValueChange = { pasteBody = it },
                         minLines = 4,
                         maxLines = 7,
-                        label = { Text("粘贴双行和弦歌词谱或 ChordPro") },
+                        label = { Text(stringResource(R.string.library_paste_body_label)) },
                         modifier = Modifier.fillMaxWidth()
                     )
                     TextButton(onClick = {
@@ -165,14 +172,19 @@ fun LibraryScreen(
                         pasteArtist = "李叔同 / J.P. Ordway (公版)"
                         pasteBody = "Capo: 0\n选调: G  速度: 68\nEm7      Cadd9      G          D\n把你在网上找到的双行文本吉他谱粘贴进来\nEm7      Cadd9      G          D\n系统自动对齐和弦与歌词并生成四轨伴奏"
                     }) {
-                        Text("✨ 点此填入双行网谱示例", fontSize = 12.sp)
+                        Text(stringResource(R.string.library_paste_sample_btn), fontSize = 12.sp)
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     if (pasteBody.isBlank()) {
-                        Toast.makeText(context, "请先粘贴曲谱内容", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.library_paste_empty_toast), Toast.LENGTH_SHORT).show()
+                        return@TextButton
+                    }
+                    if (!entitlement.canImportPrivateScore()) {
+                        showPasteDialog = false
+                        onOpenPaywall("private_import_limit")
                         return@TextButton
                     }
                     val newSong = CatalogRepository.importPastedWebTab(
@@ -182,6 +194,7 @@ fun LibraryScreen(
                         artist = pasteArtist.ifBlank { "本地导入" },
                         chordCatalog = chords
                     )
+                    onPrivateImportConsumed()
                     val refreshed = CatalogRepository.loadCatalog(context)
                     onCatalogSynced(refreshed)
                     showPasteDialog = false
@@ -191,12 +204,12 @@ fun LibraryScreen(
                         PracticeLaunchConfig(entry = "import", initialSpeed = 0.75, initialMode = PracticeMode.SLOW)
                     )
                 }) {
-                    Text("解析入库并打开")
+                    Text(stringResource(R.string.library_paste_confirm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showPasteDialog = false }) {
-                    Text("取消")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         )
@@ -273,13 +286,13 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "🎵 导入你自己的歌（AI 私教陪练）",
+                    text = stringResource(R.string.library_hero_title),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFFECFDF5)
                 )
                 Text(
-                    text = "一键粘贴导谱 →",
+                    text = stringResource(R.string.library_hero_cta),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF042F2E),
@@ -291,9 +304,21 @@ fun LibraryScreen(
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "支持双行吉他谱 / ChordPro · 仅保存在本机私有曲库，绝不上传或公开分发 · 自动适配 Lv.1–Lv.4 难度与等你模式",
+                text = stringResource(R.string.library_hero_desc),
                 fontSize = 11.sp,
                 color = Color(0xFFA7F3D0)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            val remainingImports = entitlement.remainingFreeImports()
+            Text(
+                text = if (entitlement.isPro) {
+                    stringResource(R.string.library_quota_pro)
+                } else {
+                    stringResource(R.string.library_quota_free, remainingImports, FREE_MONTHLY_PRIVATE_IMPORT_LIMIT)
+                },
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (entitlement.isPro || remainingImports > 0) Color(0xFF6EE7B7) else Color(0xFFFBBF24)
             )
         }
 
@@ -308,12 +333,12 @@ fun LibraryScreen(
             OutlinedTextField(
                 value = keyword,
                 onValueChange = { keyword = it },
-                placeholder = { Text("搜歌名/拼音首字母/和弦（如：kn、sb、C G Am）", fontSize = 12.sp) },
+                placeholder = { Text(stringResource(R.string.library_search_hint), fontSize = 12.sp) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "➕ 导谱",
+                text = stringResource(R.string.library_import_btn),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF34D399),

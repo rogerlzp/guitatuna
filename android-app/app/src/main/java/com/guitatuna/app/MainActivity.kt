@@ -1,8 +1,12 @@
 package com.guitatuna.app
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
+import android.widget.Toast
 import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -19,12 +23,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -35,8 +43,10 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,9 +56,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.guitatuna.app.R
+import com.guitatuna.app.billing.EntitlementSnapshot
+import com.guitatuna.app.billing.PlayBillingManager
 import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.core.GuitarAudioEngineFactory
 import com.guitatuna.app.core.InstrumentPreset
@@ -65,8 +79,10 @@ import com.guitatuna.app.ui.ResponsiveSpec
 import com.guitatuna.app.ui.rememberResponsiveSpec
 import com.guitatuna.app.ui.screens.CourseScreen
 import com.guitatuna.app.ui.screens.LibraryScreen
+import com.guitatuna.app.ui.screens.PaywallDialog
 import com.guitatuna.app.ui.screens.ProfileScreen
 import com.guitatuna.app.ui.screens.SongDetailScreen
+import com.guitatuna.app.ui.screens.SplashGuitarMotif
 import com.guitatuna.app.ui.screens.ToolkitScreen
 import com.guitatuna.app.ui.screens.TunerScreen
 import com.guitatuna.app.ui.screens.VirtualGuitarScreen
@@ -86,6 +102,7 @@ private val GuitaDarkColorScheme = darkColorScheme(
 class MainActivity : ComponentActivity() {
 
     private lateinit var audioEngine: GuitarAudioEngine
+    private lateinit var billingManager: PlayBillingManager
     private val pendingDeepLinkIntent = mutableStateOf<Intent?>(null)
     private var sessionForegroundStartMs: Long = 0L
     private var currentActiveTabName: String = "tuner"
@@ -104,8 +121,26 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
 
+        if (BuildConfig.DEBUG) {
+            val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                try {
+                    val sw = java.io.StringWriter()
+                    throwable.printStackTrace(java.io.PrintWriter(sw))
+                    java.io.File(filesDir, "last_debug_crash.txt").writeText(
+                        "Thread: ${thread.name}\n$sw",
+                        Charsets.UTF_8
+                    )
+                } catch (_: Throwable) {
+                }
+                prevHandler?.uncaughtException(thread, throwable)
+            }
+        }
+
         audioEngine = GuitarAudioEngineFactory.create(this)
         audioEngine.loadBundledSamplesAsync(this)
+        billingManager = PlayBillingManager(this)
+        billingManager.startConnection()
         val learnerRepo = LearnerRepository(this)
         val initialLearnerState = learnerRepo.incrementSessionCount()
         if (initialLearnerState.profile.preferredTimbreMode > 0) {
@@ -147,11 +182,11 @@ class MainActivity : ComponentActivity() {
         val initialCatalog = CatalogRepository.loadCatalog(this)
 
         val navTabs = listOf(
-            Triple("tuner", "🎯", "调音台"),
-            Triple("play", "🎸", "弹吉他"),
-            Triple("library", "📚", "曲库"),
-            Triple("course", "🏆", "课程"),
-            Triple("toolkit", "⏱️", "工具")
+            Triple("tuner", "🎯", getString(R.string.tab_tuner)),
+            Triple("play", "🎸", getString(R.string.tab_play)),
+            Triple("library", "📚", getString(R.string.tab_library)),
+            Triple("course", "🏆", getString(R.string.tab_course)),
+            Triple("toolkit", "⏱️", getString(R.string.tab_toolkit))
         )
 
         setContent {
@@ -181,8 +216,30 @@ class MainActivity : ComponentActivity() {
                 var activeSong by remember { mutableStateOf<SongItem?>(null) }
                 var activeLaunchConfig by remember { mutableStateOf<PracticeLaunchConfig?>(null) }
                 var showProfile by remember { mutableStateOf(false) }
-                var showSplash by remember { mutableStateOf(!launchedFromReminder) }
+                val entitlement by billingManager.entitlement.collectAsState()
+                val billingUiState by billingManager.uiState.collectAsState()
+                var paywallSource by remember { mutableStateOf<String?>(null) }
+                var showSplash by remember {
+                    mutableStateOf(
+                        SplashGuitarMotif.shouldShowOnColdStart(
+                            launchedFromReminder = launchedFromReminder,
+                            hasCompletedWelcome = initialLearnerState.profile.hasCompletedWelcome
+                        )
+                    )
+                }
                 var splashForceFirstRun by remember { mutableStateOf(!initialLearnerState.profile.hasCompletedWelcome) }
+                var debugCrashText by remember {
+                    mutableStateOf(
+                        if (BuildConfig.DEBUG) {
+                            runCatching {
+                                java.io.File(filesDir, "last_debug_crash.txt")
+                                    .takeIf { it.exists() }
+                                    ?.readText(Charsets.UTF_8)
+                                    ?.takeIf { it.isNotBlank() }
+                            }.getOrNull()
+                        } else null
+                    )
+                }
 
                 val selectTab: (String) -> Unit = { next ->
                     if (next != currentTab) {
@@ -272,7 +329,7 @@ class MainActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     val isFullScreenStage = activeSong != null || currentTab == "play" || showProfile
-                    val currentTabTitle = navTabs.firstOrNull { it.first == currentTab }?.third ?: "调音台"
+                    val currentTabTitle = navTabs.firstOrNull { it.first == currentTab }?.third ?: getString(R.string.tab_tuner)
                     Box(modifier = Modifier.fillMaxSize()) {
                         if (showProfile) {
                             ProfileScreen(
@@ -296,7 +353,15 @@ class MainActivity : ComponentActivity() {
                                     splashForceFirstRun = true
                                     showSplash = true
                                 },
-                                onBack = { showProfile = false }
+                                onBack = { showProfile = false },
+                                entitlement = entitlement,
+                                billingUiState = billingUiState,
+                                onOpenPaywall = {
+                                    billingManager.clearStatusMessage()
+                                    paywallSource = it
+                                },
+                                onRestorePurchases = { billingManager.restorePurchases() },
+                                onDebugProOverride = { billingManager.setDebugProOverride(it) }
                             )
                         } else if (spec.useSideRail) {
                             Row(modifier = Modifier.fillMaxSize()) {
@@ -334,6 +399,7 @@ class MainActivity : ComponentActivity() {
                                             tabTitle = currentTabTitle,
                                             avatarEmoji = learnerState.profile.avatarEmoji,
                                             displayName = learnerState.profile.displayName,
+                                            isPro = entitlement.isPro,
                                             onOpenProfile = { showProfile = true }
                                         )
                                     }
@@ -389,7 +455,13 @@ class MainActivity : ComponentActivity() {
                                                 activeSong = null
                                                 activeLaunchConfig = null
                                                 selectTab("tuner")
-                                            }
+                                            },
+                                            entitlement = entitlement,
+                                            onOpenPaywall = {
+                                                billingManager.clearStatusMessage()
+                                                paywallSource = it
+                                            },
+                                            onPrivateImportConsumed = { billingManager.recordPrivateImport() }
                                         )
                                     }
                                 }
@@ -438,6 +510,7 @@ class MainActivity : ComponentActivity() {
                                             tabTitle = currentTabTitle,
                                             avatarEmoji = learnerState.profile.avatarEmoji,
                                             displayName = learnerState.profile.displayName,
+                                            isPro = entitlement.isPro,
                                             onOpenProfile = { showProfile = true }
                                         )
                                     }
@@ -493,7 +566,13 @@ class MainActivity : ComponentActivity() {
                                                 activeSong = null
                                                 activeLaunchConfig = null
                                                 selectTab("tuner")
-                                            }
+                                            },
+                                            entitlement = entitlement,
+                                            onOpenPaywall = {
+                                                billingManager.clearStatusMessage()
+                                                paywallSource = it
+                                            },
+                                            onPrivateImportConsumed = { billingManager.recordPrivateImport() }
                                         )
                                     }
                                 }
@@ -530,6 +609,61 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
                         }
+
+                        if (paywallSource != null) {
+                            PaywallDialog(
+                                source = paywallSource!!,
+                                entitlement = entitlement,
+                                billingUiState = billingUiState,
+                                onPurchase = { product -> billingManager.launchPurchase(this@MainActivity, product) },
+                                onRestorePurchases = { billingManager.restorePurchases() },
+                                onDismiss = {
+                                    billingManager.clearStatusMessage()
+                                    paywallSource = null
+                                }
+                            )
+                        }
+
+                        if (BuildConfig.DEBUG && debugCrashText != null) {
+                            AlertDialog(
+                                onDismissRequest = {
+                                    runCatching { java.io.File(filesDir, "last_debug_crash.txt").delete() }
+                                    debugCrashText = null
+                                },
+                                title = { Text("上次运行异常崩溃堆栈（Debug）") },
+                                text = {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 280.dp)
+                                            .verticalScroll(rememberScrollState())
+                                    ) {
+                                        Text(
+                                            text = debugCrashText.orEmpty(),
+                                            fontSize = 11.sp,
+                                            color = Color(0xFFFCA5A5)
+                                        )
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("DaishuTunerCrash", debugCrashText.orEmpty()))
+                                        Toast.makeText(this@MainActivity, "已复制崩溃堆栈，请发给开发者定位", Toast.LENGTH_SHORT).show()
+                                    }) {
+                                        Text("复制报错日志")
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = {
+                                        runCatching { java.io.File(filesDir, "last_debug_crash.txt").delete() }
+                                        debugCrashText = null
+                                    }) {
+                                        Text("清除并关闭")
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -561,6 +695,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (::billingManager.isInitialized) {
+            billingManager.release()
+        }
         if (::audioEngine.isInitialized) {
             audioEngine.shutdown()
         }
@@ -592,7 +729,10 @@ private fun MainContentStage(
     onOpenVirtualGuitar: (InstrumentPreset, String, Int, SongItem?) -> Unit,
     onToggleGuitarOrientation: () -> Unit,
     onExitVirtualGuitar: () -> Unit,
-    onJumpToTuning: (String) -> Unit
+    onJumpToTuning: (String) -> Unit,
+    entitlement: EntitlementSnapshot = EntitlementSnapshot(),
+    onOpenPaywall: (String) -> Unit = {},
+    onPrivateImportConsumed: () -> Unit = {}
 ) {
     if (activeSong != null) {
         SongDetailScreen(
@@ -704,7 +844,10 @@ private fun MainContentStage(
                     }
                     val tId = song.tuningId.ifBlank { preset.defaultTuningId }
                     onOpenVirtualGuitar(preset, tId, song.capo, song)
-                }
+                },
+                entitlement = entitlement,
+                onOpenPaywall = onOpenPaywall,
+                onPrivateImportConsumed = onPrivateImportConsumed
             )
 
             "course" -> CourseScreen(
@@ -743,6 +886,7 @@ private fun TopBrandAvatarBar(
     tabTitle: String,
     avatarEmoji: String,
     displayName: String,
+    isPro: Boolean = false,
     onOpenProfile: () -> Unit
 ) {
     Row(
@@ -758,11 +902,23 @@ private fun TopBrandAvatarBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "袋鼠调音",
+                text = stringResource(R.string.brand_title),
                 color = Color(0xFFF8FAFC),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.ExtraBold
             )
+            if (isPro) {
+                Text(
+                    text = stringResource(R.string.badge_pro),
+                    color = Color(0xFF042F2E),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFF34D399))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                )
+            }
             Text(
                 text = "· $tabTitle",
                 color = Color(0xFF64748B),
@@ -791,7 +947,7 @@ private fun TopBrandAvatarBar(
                 Text(avatarEmoji, fontSize = 13.sp)
             }
             Text(
-                text = displayName.ifBlank { "我的" },
+                text = displayName.ifBlank { stringResource(R.string.common_me) },
                 color = Color(0xFFE2E8F0),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,

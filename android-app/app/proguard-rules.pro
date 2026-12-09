@@ -14,3 +14,7 @@
 -keep class com.guitatuna.app.core.AcousticGuitarSynthesizer** { *; }
 -keep class com.guitatuna.app.data.** { *; }
 -keep class com.guitatuna.app.learner.** { *; }
+
+# Preserve Google Play Billing & entitlement models
+-keep class com.android.billingclient.** { *; }
+-keep class com.guitatuna.app.billing.** { *; }

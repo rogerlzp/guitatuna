@@ -1,0 +1,201 @@
+<resources>
+    <string name="app_name">Makam Akort</string>
+    <string name="brand_subtitle">Bağlama · Ud · Koma Hassasiyeti</string>
+    <string name="badge_pro">PRO</string>
+    <string name="badge_free">ÜCRETSİZ</string>
+    <string name="common_cancel">İptal</string>
+    <string name="common_close">Kapat</string>
+
+    <!-- Bottom Nav -->
+    <string name="tab_tuner">Akort</string>
+    <string name="tab_play">Çal &amp; AI</string>
+    <string name="tab_scales">Makamlar</string>
+    <string name="tab_usul">Usul Ritim</string>
+    <string name="tab_settings">Ayarlar &amp; Pro</string>
+
+    <!-- Tuner Screen -->
+    <string name="tuner_presets_heading">Enstrüman &amp; Düzen Seçimi</string>
+    <string name="tuner_solfege_first">Solfej: Re (D4)</string>
+    <string name="tuner_letter_first">Harf: D4 (Re)</string>
+    <string name="tuner_tekne_heading">Tekne Boyu (cm) → Güvenli Karar Sesi</string>
+    <string name="tuner_karar_open">Karar: 0</string>
+    <string name="tuner_karar_shift">Karar: %1$s</string>
+    <string name="tuner_a4_fmt">La = %1$dHz</string>
+    <string name="tuner_offset_fmt">Koma Ayarı: %1$s c</string>
+    <string name="tuner_offset_locked">🔒 Koma ±50c</string>
+    <string name="tuner_mode_auto">Otomatik Tel</string>
+    <string name="tuner_mode_manual">Tel Kilitle</string>
+    <string name="tuner_repeat_pluck_on">🔁 Sürekli Çal: AÇIK</string>
+    <string name="tuner_repeat_pluck_off">🔁 Sürekli Çal</string>
+    <string name="tuner_listening_on">🎙️ Dinleniyor</string>
+    <string name="tuner_listening_off">🎙️ Mikrofonu Aç</string>
+    <string name="tuner_waiting_input">Tek bir tele vurun</string>
+    <string name="tuner_target_hz_fmt">%1$s Hz / Hedef %2$s Hz</string>
+    <string name="tuner_cents_fmt">%1$s cent</string>
+    <string name="tuner_locked_badge">✨ Tam Akort (%1$d%%)</string>
+    <string name="tuner_hint_tighten">Pes · Burgudan biraz sıkın ↑</string>
+    <string name="tuner_hint_tighten_fine">Çok hafif pes · İnce ayar yukarı ↑</string>
+    <string name="tuner_hint_loosen">Tiz · Burgudan gevşetin ↓</string>
+    <string name="tuner_hint_loosen_fine">Çok hafif tiz · İnce ayar aşağı ↓</string>
+    <string name="tuner_hint_in_tune">Sabit tutun, kilitleniyor…</string>
+    <string name="tuner_courses_heading">Tel Grupları (Kilitlemek ve Ses Duymak İçin Dokunun)</string>
+    <string name="tuner_course_strings_fmt">%1$d tel</string>
+    <string name="tuner_course_bam_tag">Bam (Oktav)</string>
+    <string name="tuner_course_thin_tag">0.18mm İnce Çelik</string>
+    <string name="tuner_a11y_locked">%1$s tam akort kilitlendi, kararlılık yüzde %2$d</string>
+    <string name="tuner_a11y_course_fmt">Algılanan %1$s, %2$s</string>
+
+    <!-- Safety Guard -->
+    <string name="safety_new_string_on">🧵 Yeni Tel Koruması: AÇIK</string>
+    <string name="safety_new_string_off">🧵 Yeni Tel Koruması: KAPALI</string>
+    <string name="safety_ready_title">Tel Kopma Koruması Hazır</string>
+    <string name="safety_ready_body">İnce bağlama telinde aşırı gerilimi, ani yükselişi ve bam teli oktav karışmasını izler.</string>
+    <string name="safety_danger_title">⚠️ Tel Kopma Riski! Durun ve Gevşetin</string>
+    <string name="safety_danger_body">Ses hedefin +%1$s yarım ton üzerinde. İnce çelik telin kopmaması için burguyu hemen gevşetin.</string>
+    <string name="safety_caution_title">Yüksek Gerilim — Yavaş Çevirin</string>
+    <string name="safety_caution_body">Ses hedefin üzerinde (+%1$s yt). Yavaşça aşağı indirin ve teli tekrar kontrol edin.</string>
+    <string name="safety_bam_title">Bam Teli / Oktav Karışması Olabilir (±12 yt)</string>
+    <string name="safety_bam_body">Ölçüm yaklaşık 1 oktav farklı; yanındaki bam telinden veya doğuşkandan geliyor olabilir. Tek tele dokunarak tekrar çalın.</string>
+    <string name="safety_wrong_peg_title">⚠️ Ses Değişmiyor — Yanlış Burguyu Çeviriyor Olabilirsiniz</string>
+    <string name="safety_wrong_peg_body">3.5+ saniyedir perdede değişim yok. Çaldığınız tel ile çevirdiğiniz burgunun aynı gruba ait olduğundan emin olun.</string>
+    <string name="safety_extreme_flat_title">Tel Çok Gevşek — Daha Fazla Gevşetmeyin</string>
+    <string name="safety_extreme_flat_body">Ses hedefin %1$s yarım ton altında. Burgu yerinden çıkmaması için kontrol edip yavaşça sıkın.</string>
+    <string name="safety_flat_title">Hedefin Altında — Yavaşça Sıkın</string>
+    <string name="safety_flat_body">Tel %1$s yarım ton pes. Küçük adımlarla sıkıp her turda sesi kontrol edin.</string>
+
+    <!-- Mic Dialog & Nomination -->
+    <string name="mic_dialog_title">🎙️ Akort İçin Mikrofon İzni Gerekli</string>
+    <string name="mic_dialog_body">Makam Akort sesi yalnızca cihazınızda gerçek zamanlı analiz eder; hiçbir ses kaydı saklanmaz veya sunucuya gönderilmez.</string>
+    <string name="mic_dialog_allow">İzin Ver ve Başlat</string>
+    <string name="mic_dialog_deny">Şimdi Değil</string>
+    <string name="nominate_chip">+ Enstrüman / düzen öner</string>
+    <string name="nominate_title">Yeni Enstrüman veya Düzen Önerin</string>
+    <string name="nominate_desc">Sırada hangi makam enstrümanını veya düzeni görmek istersiniz?</string>
+    <string name="nominate_name_label">Enstrüman veya düzen adı</string>
+    <string name="nominate_name_hint">Örn: Kemençe, Mey, Kabak Kemane, Tar…</string>
+    <string name="nominate_note_label">Tel notaları veya bölge (isteğe bağlı)</string>
+    <string name="nominate_empty_toast">Lütfen bir isim yazın</string>
+    <string name="nominate_submit">Gönder</string>
+    <string name="nominate_thanks_toast">“%1$s” öneriniz alındı, teşekkürler!</string>
+
+    <!-- Makam Scales & Drone -->
+    <string name="scales_heading">Makam Komaları &amp; Karar Dem Sesi</string>
+    <string name="scales_sub">Türk 53-TET koma veya Arap 24-TET çeyrek ses aralıklarını canlı mikrofon veya referans sesle çalışın.</string>
+    <string name="scales_system_53">Türk Müziği 53-TET (Koma)</string>
+    <string name="scales_system_24">Arap 24-TET (Çeyrek Ses)</string>
+    <string name="scales_karar_label">Karar Perdesi</string>
+    <string name="scales_drone_on">🔊 Karar Dem: AÇIK</string>
+    <string name="scales_drone_off">🔈 Karar Dem: KAPALI</string>
+    <string name="scales_mic_on">🎙️ Canlı Perde Kontrolü: AÇIK</string>
+    <string name="scales_mic_off">🎙️ Mikrofonla Perde Kontrol Et</string>
+    <string name="scales_echo_guard_note">Yankı ve geri beslemeyi önlemek için hoparlör Dem sesi ile canlı mikrofon sırayla çalışır.</string>
+    <string name="scales_degrees_heading">Makam Perdeleri (Dinlemek İçin Dokunun)</string>
+
+    <!-- Usul Metronome -->
+    <string name="usul_heading">Türk Müziği Usul Metronomu</string>
+    <string name="usul_sub">Gerçek Düm (pes) ve Tek (tiz) vuruşlarıyla 9/8 Aksak, 7/8 Devr-i Hindi ve diğer aksak usulleri çalışın.</string>
+    <string name="usul_bpm_fmt">%1$d BPM</string>
+    <string name="usul_bpm_eighth_fmt">♪ = %1$d BPM (8\'lik)</string>
+    <string name="usul_bpm_quarter_fmt">♩ = %1$d BPM</string>
+    <string name="usul_start_btn">▶ Usulü Başlat</string>
+    <string name="usul_stop_btn">⏹ Durdur</string>
+    <string name="usul_legend">DÜM = göbek vuruşu · TEK = kenar vuruşu · ka = ara vuruş · · = es</string>
+    <string name="usul_beat_dum">DÜM</string>
+    <string name="usul_beat_tek">TEK</string>
+    <string name="usul_beat_ka">ka</string>
+
+    <!-- Settings & Paywall -->
+    <string name="settings_title">Ayarlar &amp; Pro</string>
+    <string name="settings_pro_card_title">✨ Makam Akort PRO Aktif</string>
+    <string name="settings_free_card_title">🎵 Makam Akort Ücretsiz</string>
+    <string name="settings_pro_card_desc">15 düzen, 8 makam dizisi, usul metronomu ve koma kaydırma açık%1$s.</string>
+    <string name="settings_debug_suffix"> (Debug önizleme)</string>
+    <string name="settings_free_card_desc">Bağlama ve Ud temel akortları, Rast/Uşşak, 9/8 Aksak ve tel kopma koruması sonsuza dek ücretsizdir.</string>
+    <string name="settings_upgrade_btn">Pro\'ya Geç</string>
+    <string name="settings_view_pro_btn">Pro Avantajları</string>
+    <string name="settings_restore_btn">Satın Alımı Geri Yükle</string>
+    <string name="settings_restoring_btn">Kontrol ediliyor…</string>
+    <string name="settings_debug_toggle">Debug: Yerel Pro durumunu değiştir</string>
+    <string name="settings_privacy_heading">Gizlilik &amp; Güvenlik</string>
+    <string name="settings_privacy_note">🔒 Ses kaydı alınmaz ve yüklenmez. Tüm analiz cihazınızda yerel çalışır.</string>
+    <string name="settings_analytics_title">Anonim kullanım istatistikleri</string>
+    <string name="settings_analytics_desc">Kişisel veri ve ses içermez; enstrüman önerileri için kullanılır. İstediğiniz an kapatabilirsiniz.</string>
+    <string name="settings_privacy_btn">📄 Gizlilik Politikası</string>
+    <string name="settings_qa_note">Koma Referansı: 53-TET Holdrian koması (22.64c/koma) ve 24-TET çeyrek ses (50c).</string>
+
+    <string name="paywall_title_active">Makam Akort Pro Aktif</string>
+    <string name="paywall_title_upgrade">Makam Akort Pro\'ya Geçin</string>
+    <string name="paywall_reason_tuning">Cura, Divan Sazı, Misket, Müstezat, Abdal, Fidayda, Tanbur, Cümbüş, Kanun, Tar ve Dombra akortlarını açın.</string>
+    <string name="paywall_reason_scale">Hicaz, Hüseyni, Kürdi, Segâh, Saba ve Nihavend dahil tüm 8 makamın koma hedeflerini açın.</string>
+    <string name="paywall_reason_usul">5/8 Türk Aksağı, 7/8 Devr-i Hindi ve 10/8 Curcuna Düm/Tek ritim döngülerini açın.</string>
+    <string name="paywall_reason_song">Pro repertuvarı (Lamma Bada 24-TET 10/8, Nihavend Longa) ve tam AI koçluğu açın.</string>
+    <string name="paywall_reason_offset">Özel ±50 cent / Holdrian koma referans kaydırma ayarını açın.</string>
+
+    <!-- Play & AI Coach & Arena -->
+    <string name="play_xp_streak_fmt">%1$d XP · 🔥 %2$d gün seri</string>
+    <string name="play_next_rank_fmt">%2$s rütbesine %1$d XP</string>
+    <string name="play_max_rank">En Üst Üstat Rütbesine Ulaşıldı!</string>
+    <string name="play_league_heading">Şehir / Diaspora Ligi Seçimi</string>
+    <string name="play_arena_you">Sen</string>
+    <string name="play_arena_title">🏆 Haftalık Meydan · %1$s</string>
+    <string name="play_arena_cta">Meydana Çık</string>
+    <string name="play_catalog_heading">%100 Anonim / Kamu Malı Repertuvar</string>
+    <string name="play_catalog_pd_note">Telif haklarından arınmış Osmanlı &amp; Anadolu klasikleri · 53-TET / 24-TET canlı algılama</string>
+    <string name="play_song_open_btn">Çal ▶</string>
+    <string name="play_back_library">← Türküler &amp; Arena</string>
+    <string name="play_diff_cirak">L1 Çırak</string>
+    <string name="play_diff_kalfa">L2 Kalfa</string>
+    <string name="play_diff_usta">L3 Usta</string>
+    <string name="play_mode_wait">Seni Bekle</string>
+    <string name="play_mode_tempo">Canlı Ritim</string>
+    <string name="play_input_mic">🎙️ Mikrofon</string>
+    <string name="play_input_touch">👆 Dokunmatik Klavye</string>
+    <string name="play_demo_play">▶ Dinle</string>
+    <string name="play_demo_stop">⏹ Durdur</string>
+    <string name="play_start_btn">Başla</string>
+    <string name="play_restart_btn">Yeniden</string>
+    <string name="play_hit_perfect">✨ Mükemmel! %1$s</string>
+    <string name="play_hit_good">👍 Güzel %1$s</string>
+    <string name="play_hit_retry">Hedef %1$s (%2$sc)</string>
+    <string name="play_fretboard_heading">3 Telli Etkileşimli Bağlama Klavyesi (k = Komalı Perde)</string>
+    <string name="play_string_ust">Üst</string>
+    <string name="play_string_orta">Orta</string>
+    <string name="play_string_alt">Alt</string>
+    <string name="play_result_score_fmt">Puan %1$d/100 · %2$s</string>
+    <string name="play_result_metrics_fmt">Koma İsabeti: %%%1$d · Doğruluk: %%%2$d · Seri: %3$dx</string>
+    <string name="play_ai_mastered">AI Koç: Harika! %%%1$d koma hassasiyeti ile bir üst hıza veya Usta seviyesine hazırsın.</string>
+    <string name="play_ai_koma_sharp">AI Koç: Komalı perdeler ortalama +%1$dc tiz kaldı (Batı perdesine yakın). Parmağını üst eşiğe biraz kaydır.</string>
+    <string name="play_ai_koma_flat">AI Koç: Komalı perdeler ortalama -%1$dc pes kaldı. Tam Segâh tınısı için köprüye doğru hafifçe bas.</string>
+    <string name="play_ai_slow_phrase">AI Koç: %1$d–%2$d. notalar arası zorlandın. Aşağıdan 60 sn yavaşlatılmış tekrar çalışmasını başlat!</string>
+    <string name="play_ai_pitch_drift">AI Koç: Akış güzel! Uzun seslerde kararlılığı artırmak için odaklı tekrarı dene.</string>
+    <string name="play_ai_drill_btn">🤖 60 sn AI Tekrar (%%%1$d)</string>
+    <string name="play_share_poster_btn">📤 9:16 Kart Paylaş</string>
+    <string name="play_share_chooser">Makam Skor Kartını Paylaş</string>
+    <string name="play_share_challenge_text">Makam Akort\'ta "%1$s" eserinde %2$d/100 puan (%%%3$d koma doğruluğu) aldım! (%4$s · %5$s) Var mısın geçmeye?</string>
+    <string name="paywall_reason_default">Tüm 15 düzeni, 8 makam dizisini, aksak usulleri ve özel koma ayarını açın. Temel Bağlama &amp; Ud daima ücretsizdir.</string>
+    <string name="paywall_promise_heading">Şeffaf Fiyat · Reklamsız</string>
+    <string name="paywall_promise_free">• Daima Ücretsiz: Kısa/Uzun Sap Bağlama, Türk/Arap Udu, 6 katmanlı tel koruma, Rast/Uşşak, 9/8 Aksak, sıfır reklam</string>
+    <string name="paywall_promise_pro">• Pro Özellikler: 15 düzen (Cura, Divan, Misket, Tanbur, Kanun, Tar) + 8 makam + 5/8·7/8·10/8 Usuller + ±50c kaydırma</string>
+    <string name="paywall_yearly_title">Yıllık Pro</string>
+    <string name="paywall_yearly_sub">Google Play\'den dilediğiniz zaman iptal edin · Gizli ücret yok</string>
+    <string name="paywall_yearly_fallback">₺129 / yıl</string>
+    <string name="paywall_lifetime_title">Ömür Boyu Pro</string>
+    <string name="paywall_lifetime_sub">Tek seferlik ödeme · Yenileme olmadan kalıcı erişim</string>
+    <string name="paywall_lifetime_fallback">₺249 tek sefer</string>
+    <string name="paywall_billing_disclosure">Yıllık plan Google Play\'den iptal edilene kadar otomatik yenilenir. Kesin bölge fiyatı satın alma ekranında gösterilir.</string>
+    <string name="paywall_store_connected">Google Play Faturalandırma bağlı</string>
+    <string name="paywall_store_disconnected">Çevrimdışıyken ücretsiz akort kullanılabilir</string>
+    <string name="paywall_cta_busy">İşleniyor…</string>
+    <string name="paywall_cta_unlock">Pro\'yu Aç</string>
+    <string name="paywall_dismiss_later">Şimdi Değil</string>
+
+    <string name="billing_not_ready">Google Play ürünleri henüz hazır değil. Satın almak için Google Play test sürümünden yükleyin.</string>
+    <string name="billing_missing_offer">Abonelik teklifi henüz hazır değil, lütfen biraz sonra tekrar deneyin.</string>
+    <string name="billing_launch_failed">Google Play ödeme ekranı açılamadı (%1$s)</string>
+    <string name="billing_play_disconnected">Google Play Hizmetlerine bağlanılamadı. Play Store oturumunuzu kontrol edin.</string>
+    <string name="billing_canceled">Satın alma iptal edildi. Ücretsiz özellikler kullanılabilir.</string>
+    <string name="billing_incomplete">Satın alma tamamlanmadı (%1$s)</string>
+    <string name="billing_unlocked">Makam Akort Pro açıldı</string>
+    <string name="billing_pending">Sipariş Google Play onayı bekliyor.</string>
+    <string name="billing_restore_empty">Geri yüklenecek aktif Pro satın alımı bulunamadı.</string>
+</resources>

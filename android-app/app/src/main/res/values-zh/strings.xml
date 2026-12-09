@@ -1,0 +1,143 @@
+<resources>
+    <string name="app_name">袋鼠调音</string>
+    <string name="brand_title">袋鼠调音</string>
+    <string name="brand_subtitle">DaishuTuner</string>
+    <string name="badge_pro">PRO</string>
+    <string name="badge_free">FREE</string>
+    <string name="common_cancel">取消</string>
+    <string name="common_close">关闭</string>
+    <string name="common_back">← 返回</string>
+    <string name="common_skip">跳过</string>
+    <string name="common_me">我的</string>
+
+    <!-- Navigation Tabs -->
+    <string name="tab_tuner">调音台</string>
+    <string name="tab_play">弹吉他</string>
+    <string name="tab_library">曲库</string>
+    <string name="tab_course">课程</string>
+    <string name="tab_toolkit">工具</string>
+
+    <!-- Welcome & Onboarding -->
+    <string name="splash_tagline_audio">拨响今天的第一声</string>
+    <string name="splash_tagline_silent">静静准备好了，一起进入音乐时光</string>
+    <string name="splash_tap_anywhere">轻触任意处立即进入</string>
+    <string name="splash_skip_first">轻点跳过 ›</string>
+    <string name="splash_skip">跳过 ›</string>
+    <string name="onboarding_title">随时随地，轻松玩音乐</string>
+    <string name="onboarding_subtitle">不用注册登录，无开屏广告、无隐藏自动续费；所有练习数据仅安静保存在本机。</string>
+    <string name="onboarding_instrument_heading">手边常用的乐器</string>
+    <string name="onboarding_inst_guitar">民谣吉他</string>
+    <string name="onboarding_inst_guitar_sub">钢弦清亮</string>
+    <string name="onboarding_inst_classical">古典吉他</string>
+    <string name="onboarding_inst_classical_sub">尼龙温润</string>
+    <string name="onboarding_inst_ukulele">尤克里里</string>
+    <string name="onboarding_inst_ukulele_sub">四弦轻快</string>
+    <string name="onboarding_inst_bass">贝斯</string>
+    <string name="onboarding_inst_bass_sub">低音沉稳</string>
+    <string name="onboarding_intent_heading">此刻最想先试试什么？</string>
+    <string name="onboarding_intent_tuner_title">给手里的琴调个音</string>
+    <string name="onboarding_intent_tuner_desc">高灵敏拾音、互动琴头参考音与防断弦安全护栏，十秒把琴调舒服</string>
+    <string name="onboarding_intent_play_title">先在屏幕上拨几下</string>
+    <string name="onboarding_intent_play_desc">手边没琴也能直接弹，钢弦/尼龙/电琴任选</string>
+    <string name="onboarding_intent_library_title">选首喜欢的歌练一练</string>
+    <string name="onboarding_intent_library_desc">支持慢速陪练、等你模式与私有导谱练你想弹的歌</string>
+    <string name="onboarding_skip_browse">先随便逛逛，直接进入 ›</string>
+
+    <!-- Tuner Screen -->
+    <string name="inst_steel_guitar">民谣吉他</string>
+    <string name="inst_nylon_guitar">古典吉他</string>
+    <string name="inst_ukulele">尤克里里</string>
+    <string name="inst_bass">贝斯</string>
+    <string name="tuner_mode_auto">自动识弦</string>
+    <string name="tuner_mode_manual">手动锁弦</string>
+    <string name="tuner_mode_chromatic">半音阶</string>
+    <string name="tuner_listening_on">🎙️ 监听中</string>
+    <string name="tuner_listening_off">🎙️ 开启拾音</string>
+    <string name="tuner_waiting_pluck">等待拨弦输入</string>
+    <string name="tuner_target_hz_fmt">%1$dHz / 目标 %2$dHz</string>
+    <string name="tuner_new_string_on">🧵 新换弦保护：开</string>
+    <string name="tuner_new_string_off">🧵 新换弦保护：关</string>
+    <string name="tuner_capo_open">Capo 原调</string>
+    <string name="tuner_capo_fret">Capo %1$d品</string>
+    <string name="tuner_virtual_stage_title">🎸 进入全屏拟真吉他演奏台（默认横屏）</string>
+    <string name="tuner_virtual_stage_desc">全屏指板拨弦 · 和弦扫弦 · 高保真录音 · 连续跟弹节奏型</string>
+    <string name="tuner_virtual_stage_cta">立即弹出 →</string>
+    <string name="tuner_headstock_hint">%1$s 拟真琴头试听（点弦钮或横滑琴弦拨响）</string>
+    <string name="tuner_mic_dialog_title">🎙️ 需要麦克风权限来听琴声</string>
+    <string name="tuner_mic_dialog_body">袋鼠调音会在手机本地实时分析琴弦振动频率，绝不录制或上传您的任何音频。请允许录音权限以开启高精度调音与和弦反馈。</string>
+    <string name="tuner_mic_dialog_allow">允许并开启调音</string>
+    <string name="tuner_mic_dialog_deny">暂不开启</string>
+    <string name="tuner_nominate_chip">+ 没找到你的乐器？提名一下</string>
+    <string name="tuner_nominate_title">没找到你的乐器？提名一下</string>
+    <string name="tuner_nominate_desc">告诉我们你还想调什么乐器，高频提名将优先排期支持。</string>
+    <string name="tuner_nominate_name_label">想支持的乐器名称</string>
+    <string name="tuner_nominate_name_hint">如：古筝、萨兹琴、五弦贝斯、班卓琴…</string>
+    <string name="tuner_nominate_note_label">常用定弦或补充说明（可选）</string>
+    <string name="tuner_nominate_empty_toast">请填写你想支持的乐器名称</string>
+    <string name="tuner_nominate_submit">提交提名</string>
+    <string name="tuner_nominate_thanks_toast">已收到提名「%1$s」，感谢反馈！</string>
+
+    <!-- Library & Private Import -->
+    <string name="library_hero_title">🎵 导入你自己的歌（AI 私教陪练）</string>
+    <string name="library_hero_cta">一键粘贴导谱 →</string>
+    <string name="library_hero_desc">支持双行吉他谱 / ChordPro · 仅保存在本机私有曲库，绝不上传或公开分发 · 自动适配 Lv.1–Lv.4 难度与等你模式</string>
+    <string name="library_quota_pro">✨ Pro 权益：无限私有导谱已解锁</string>
+    <string name="library_quota_free">免费额度：本月剩余 %1$d / %2$d 首（调音与公版曲库永久免费）</string>
+    <string name="library_search_hint">搜歌名/拼音首字母/和弦（如：kn、sb、C G Am）</string>
+    <string name="library_import_btn">➕ 导谱</string>
+    <string name="library_paste_title">📋 一键粘贴外部吉他谱入库</string>
+    <string name="library_paste_desc">支持粘贴双行文本谱（上一行和弦、下一行歌词）或 ChordPro，自动对齐生成可升降调练习谱。\n⚠️ 合规提示：导入曲谱仅保存在本机个人私有曲库，不提供公开分享或分发。</string>
+    <string name="library_paste_song_label">歌曲名称</string>
+    <string name="library_paste_artist_label">歌手名称</string>
+    <string name="library_paste_body_label">粘贴双行和弦歌词谱或 ChordPro</string>
+    <string name="library_paste_sample_btn">✨ 点此填入双行网谱示例</string>
+    <string name="library_paste_empty_toast">请先粘贴曲谱内容</string>
+    <string name="library_paste_confirm">解析入库并打开</string>
+
+    <!-- Paywall & Billing -->
+    <string name="paywall_title_active">已激活袋鼠调音 Pro</string>
+    <string name="paywall_title_upgrade">升级袋鼠调音 Pro</string>
+    <string name="paywall_reason_import">本月 %1$d 首免费私有导谱额度已用完，升级 Pro 解锁无限导入。</string>
+    <string name="paywall_reason_hd">389 音区 CC0 高清音色包属于 Pro 权益，内置 123 音区轻量音色仍可免费使用。</string>
+    <string name="paywall_reason_default">解锁无限私有导谱、高清音色与完整 AI 私教，核心调音与防断弦护栏永久免费。</string>
+    <string name="paywall_promise_heading">透明承诺 · 不坑钱</string>
+    <string name="paywall_promise_free">• Free 永久免费：吉他 / 贝斯 / 尤克里里全调弦 + 防断弦安全护栏 + 公版曲库 + 每月 %1$d 首私有导谱，零开屏/插屏广告</string>
+    <string name="paywall_promise_pro">• Pro 专属增强：无限私有导谱 + 389 音区 CC0 高清包 + 完整 AI 私教诊断与间隔复习 + 自定义调弦</string>
+    <string name="paywall_yearly_title">Pro 年度会员</string>
+    <string name="paywall_yearly_sub">随时可在 Google Play 取消，到期前明示提醒，无隐藏扣费</string>
+    <string name="paywall_yearly_fallback">¥198 / 年</string>
+    <string name="paywall_lifetime_title">Pro 终身买断</string>
+    <string name="paywall_lifetime_sub">一次买断，永久解锁全部 Pro 功能，无任何续费</string>
+    <string name="paywall_lifetime_fallback">¥328 终身</string>
+    <string name="paywall_store_connected">Google Play 商店已连接</string>
+    <string name="paywall_store_disconnected">商店未连接时可继续使用免费功能</string>
+    <string name="paywall_restore">恢复购买</string>
+    <string name="paywall_cta_busy">处理中…</string>
+    <string name="paywall_cta_unlock">立即解锁</string>
+    <string name="paywall_dismiss_later">暂不升级</string>
+    <string name="billing_not_ready">Google Play 商品尚未就绪，请在 Play 商店安装测试版本后购买</string>
+    <string name="billing_missing_offer">订阅优惠信息未就绪，请稍后再试</string>
+    <string name="billing_launch_failed">未能打开 Google Play 支付界面（%1$s）</string>
+    <string name="billing_play_disconnected">未连接到 Google Play 服务，请确认已安装商店并登录账号</string>
+    <string name="billing_canceled">已取消购买，免费功能可继续使用</string>
+    <string name="billing_incomplete">购买未完成（%1$s）</string>
+    <string name="billing_unlocked">已解锁袋鼠调音 Pro 权益</string>
+    <string name="billing_pending">订单正在等待 Google Play 确认，确认后将自动解锁</string>
+    <string name="billing_restore_empty">未发现可恢复的 Pro 购买记录</string>
+
+    <!-- Profile / My Studio -->
+    <string name="profile_title">我的琴房</string>
+    <string name="profile_offline_subtitle">离线本机琴房 · 无需登录，数据只属于你</string>
+    <string name="profile_card_pro_title">✨ 会员与权益 · PRO 已解锁</string>
+    <string name="profile_card_free_title">🎁 会员与权益 · Free 免费版</string>
+    <string name="profile_card_pro_desc">无限私有导谱、389 音区高清音色包与完整 AI 私教已启用%1$s</string>
+    <string name="profile_card_debug_suffix">（Debug 预览）</string>
+    <string name="profile_card_free_desc">吉他/贝斯/尤克里里调音永久免费 · 本月私有导谱剩余 %1$d / %2$d 首</string>
+    <string name="profile_view_pro_btn">查看 Pro 权益</string>
+    <string name="profile_upgrade_pro_btn">升级 Pro 方案</string>
+    <string name="profile_restoring_btn">恢复中…</string>
+    <string name="profile_debug_toggle">Debug 本地切换 Pro 权益（仅测试可见）</string>
+    <string name="profile_hd_title">✨ 高清音色扩展包（约 15–22 MB · 按需下载 · PRO）</string>
+    <string name="profile_hd_unlock_btn">🔒 解锁 Pro 后下载</string>
+    <string name="profile_privacy_policy_btn">📄 隐私政策 (Privacy Policy)</string>
+</resources>

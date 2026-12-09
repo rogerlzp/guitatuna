@@ -580,7 +580,7 @@ object CatalogRepository {
     }
 
     @VisibleForTesting
-    internal fun parseCatalogJson(jsonStr: String): CatalogBundle {
+    fun parseCatalogJson(jsonStr: String): CatalogBundle {
         val root = JSONObject(jsonStr)
         val tuningsArr = root.optJSONArray("tunings") ?: JSONArray()
         val chordsArr = root.optJSONArray("chords") ?: JSONArray()

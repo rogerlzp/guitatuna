@@ -26,8 +26,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -87,6 +89,7 @@ import com.guitatuna.app.core.TransitionBottleneckTracker
 import com.guitatuna.app.learner.PracticeMode
 import com.guitatuna.app.learner.ReviewReminderScheduler
 import com.guitatuna.app.learner.ScoredChordEvent
+import com.guitatuna.app.learner.SongSection
 import com.guitatuna.app.ui.ResponsiveSpec
 import com.guitatuna.app.ui.components.NoteHighwayView
 import kotlinx.coroutines.delay
@@ -94,18 +97,22 @@ import kotlin.math.roundToInt
 
 private fun hasExternalHeadsetConnected(audioManager: AudioManager?): Boolean {
     if (audioManager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
-    val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-    return devices.any { dev ->
-        when (dev.type) {
-            AudioDeviceInfo.TYPE_WIRED_HEADSET,
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_USB_DEVICE,
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> true
-            else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                (dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET || dev.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+    return try {
+        val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        devices.any { dev ->
+            when (dev.type) {
+                AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                AudioDeviceInfo.TYPE_USB_HEADSET,
+                AudioDeviceInfo.TYPE_USB_DEVICE,
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> true
+                else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    (dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET || dev.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+            }
         }
+    } catch (_: Throwable) {
+        false
     }
 }
 
@@ -132,22 +139,37 @@ fun SongDetailScreen(
         mutableStateOf(hasExternalHeadsetConnected(audioManager))
     }
     var autoMutedStemsByMic by remember { mutableStateOf<Set<String>>(emptySet()) }
-    val scrollState = rememberScrollState()
+    val lyricsScrollState = rememberScrollState()
+    val tabScrollState = rememberScrollState()
+    val stemsScrollState = rememberScrollState()
+    val gameScrollState = rememberScrollState()
+    var activeCapoShift by remember(song.id) { mutableIntStateOf(0) }
+    var showDiffDetail by remember(song.id) { mutableStateOf(false) }
+    var showAdvancedDrawer by remember(song.id) { mutableStateOf(false) }
+    var scrollToTopSeq by remember { mutableIntStateOf(0) }
     val chromaLookup = remember(chords) { CatalogRepository.buildChromaLookup(chords) }
     val homework = launchConfig?.homework
 
+    val fallbackSection = remember(song.id) {
+        SongSection(
+            sectionId = "sec_full",
+            label = "全曲",
+            barStart = 1,
+            barEnd = song.tabMeasures.size.coerceAtLeast(1),
+            sectionSkills = emptyList(),
+            hardestChange = null,
+            chords = song.chords
+        )
+    }
     val sections = remember(song.id, learnerState.skills) {
-        LearnerEngine.extractSections(song, learnerState.skills)
+        LearnerEngine.extractSections(song, learnerState.skills).ifEmpty { listOf(fallbackSection) }
     }
     val initialSec = remember(song.id, launchConfig?.initialSectionId) {
-        sections.find { it.sectionId == launchConfig?.initialSectionId } ?: sections.first()
-    }
-    val bestArrangement = remember(song.id, learnerState.skills) {
-        LearnerEngine.findBestArrangement(song, learnerState.knownChordSymbols(), allowCapoSearch = true)
+        sections.find { it.sectionId == launchConfig?.initialSectionId } ?: sections.firstOrNull() ?: fallbackSection
     }
 
-    var selectedSectionId by remember { mutableStateOf(initialSec.sectionId) }
-    val currentSection = sections.find { it.sectionId == selectedSectionId } ?: sections.first()
+    var selectedSectionId by remember(song.id) { mutableStateOf(initialSec.sectionId) }
+    val currentSection = sections.find { it.sectionId == selectedSectionId } ?: sections.firstOrNull() ?: fallbackSection
 
     var practiceMode by remember {
         mutableStateOf(launchConfig?.initialMode ?: PracticeMode.SLOW)
@@ -218,12 +240,29 @@ fun SongDetailScreen(
     }
 
     val isMinorKey = song.arrangedKey.endsWith("m")
-    val displayedKey = ScoreTheoryEngine.transformChord(
+    val soundingKey = ScoreTheoryEngine.transformChord(
         song.arrangedKey.removeSuffix("m"), transpose, false, false, "C"
     ) + if (isMinorKey) "m" else ""
+    val effectiveCapo = (song.capo + activeCapoShift).coerceIn(0, 9)
+    val shapeSemitones = transpose - activeCapoShift
+    val displayedKey = ScoreTheoryEngine.transformChord(
+        song.arrangedKey.removeSuffix("m"), shapeSemitones, false, false, "C"
+    ) + if (isMinorKey) "m" else ""
 
-    val parsedScore = remember(song.chordPro, transpose, simplify, toDegree, displayedKey, playLevel) {
-        val rawParsed = ScoreTheoryEngine.parseChordPro(song.chordPro, transpose, simplify, toDegree, displayedKey)
+    val compiledPlan = remember(song.id, song.chords, song.arrangedKey, song.capo, learnerState.skills, playLevel, song.instrument) {
+        AdaptiveArrangementEngine.compileSongPlan(
+            originalChords = song.chords.ifEmpty { song.simplifiedChords },
+            baseKey = song.arrangedKey,
+            baseCapo = song.capo,
+            knownChords = learnerState.knownChordSymbols(),
+            level = playLevel,
+            instrument = song.instrument,
+            allowCapoSearch = true
+        )
+    }
+
+    val parsedScore = remember(song.chordPro, shapeSemitones, simplify, toDegree, displayedKey, playLevel) {
+        val rawParsed = ScoreTheoryEngine.parseChordPro(song.chordPro, shapeSemitones, simplify, toDegree, displayedKey)
         if (playLevel == SongPlayLevel.L4_ORIGINAL_GROOVE || toDegree) {
             rawParsed
         } else {
@@ -259,11 +298,14 @@ fun SongDetailScreen(
     var gameFeedback by remember { mutableStateOf("准备就绪：开启麦克风，按节拍或「等你模式」弹响目标和弦") }
     var gameTimingBadge by remember { mutableStateOf("READY") }
     var gameDiagTip by remember { mutableStateOf("仅在当前曲目和弦范围内校验，低置信信号不误报") }
-    var gameTargetChord by remember {
+    var gameTargetChord by remember(song.id, shapeSemitones, simplify, playLevel, displayedKey) {
         mutableStateOf(
-            ScoreTheoryEngine.transformChord(
-                currentSection.chords.firstOrNull() ?: song.chords.firstOrNull() ?: "C",
-                transpose, simplify, false, displayedKey
+            AdaptiveArrangementEngine.simplifyChordForLevel(
+                ScoreTheoryEngine.transformChord(
+                    currentSection.chords.firstOrNull() ?: song.chords.firstOrNull() ?: "C",
+                    shapeSemitones, simplify, false, displayedKey
+                ),
+                playLevel
             )
         )
     }
@@ -276,8 +318,8 @@ fun SongDetailScreen(
     var loopAttemptCount by remember { mutableIntStateOf(0) }
     var loopHitCount by remember { mutableIntStateOf(0) }
     var autoTempoState by remember { mutableStateOf(AutoTempoState()) }
-    val highwayBlocks = remember(song.id, loopStartBar, loopEndBar, transpose, simplify) {
-        NoteHighwayEngine.buildSongHighway(song, loopStartBar, loopEndBar, transpose, simplify)
+    val highwayBlocks = remember(song.id, loopStartBar, loopEndBar, shapeSemitones, simplify) {
+        NoteHighwayEngine.buildSongHighway(song, loopStartBar, loopEndBar, shapeSemitones, simplify)
     }
     val highwayHitStates = remember { mutableStateMapOf<Int, HighwayHitState>() }
     var highwayCurrentBeat by remember(loopStartBar, song.beatsPerBar) {
@@ -286,12 +328,12 @@ fun SongDetailScreen(
     val scoredEvents = remember { mutableStateListOf<ScoredChordEvent>() }
     var lastAttemptResult by remember { mutableStateOf<PracticeAttempt?>(null) }
 
-    var scoreFollower by remember(song.id, currentSection.sectionId, loopStartBar, loopEndBar, transpose, simplify, displayedKey) {
+    var scoreFollower by remember(song.id, currentSection.sectionId, loopStartBar, loopEndBar, shapeSemitones, simplify, displayedKey) {
         mutableStateOf(
             OnlineScoreFollower.buildForSection(
                 song = song,
                 section = currentSection,
-                transpose = transpose,
+                transpose = shapeSemitones,
                 simplify = simplify,
                 baseKey = displayedKey,
                 barStart = loopStartBar,
@@ -342,7 +384,7 @@ fun SongDetailScreen(
         scoreFollower = OnlineScoreFollower.buildForSection(
             song = song,
             section = sec,
-            transpose = transpose,
+            transpose = shapeSemitones,
             simplify = simplify,
             baseKey = displayedKey,
             barStart = loopStartBar,
@@ -399,14 +441,18 @@ fun SongDetailScreen(
         )
     }
 
-    // 歌词模式按 BPM 与倍速推进的智能滚屏（取代固定步长）
+    LaunchedEffect(song.id, scrollToTopSeq) {
+        lyricsScrollState.scrollTo(0)
+    }
+
+    // 仅在歌词视口容器内按 BPM 与倍速平滑滚屏，绝不带动顶部控制栏与底部播放栏移动
     LaunchedEffect(autoScroll, isPlaying, viewMode, speed) {
         while (autoScroll && viewMode == "lyrics") {
             delay(120L)
-            if (scrollState.maxValue > 0) {
+            if (lyricsScrollState.maxValue > 0) {
                 val estTotalMs = (song.totalMs / speed.coerceAtLeast(0.4)).coerceAtLeast(8000.0)
-                val stepPx = ((scrollState.maxValue * 120.0) / estTotalMs).roundToInt().coerceAtLeast(1)
-                scrollState.scrollTo((scrollState.value + stepPx).coerceAtMost(scrollState.maxValue))
+                val stepPx = ((lyricsScrollState.maxValue * 120.0) / estTotalMs).roundToInt().coerceAtLeast(1)
+                lyricsScrollState.scrollTo((lyricsScrollState.value + stepPx).coerceAtMost(lyricsScrollState.maxValue))
             }
         }
     }
@@ -496,7 +542,8 @@ fun SongDetailScreen(
             currentBar = bar
             currentBeat = beat
             if (practiceMode != PracticeMode.WAIT && !rawChord.isNullOrEmpty()) {
-                gameTargetChord = ScoreTheoryEngine.transformChord(rawChord, transpose, simplify, false, displayedKey)
+                val shapeChord = ScoreTheoryEngine.transformChord(rawChord, shapeSemitones, simplify, false, displayedKey)
+                gameTargetChord = AdaptiveArrangementEngine.simplifyChordForLevel(shapeChord, playLevel)
             }
         }
     }
@@ -616,8 +663,25 @@ fun SongDetailScreen(
         )
         sessionStartedAtMs = System.currentTimeMillis()
         lastBeatAnchorMs = sessionStartedAtMs
+        val soundingCandidates = parsedScore.usedChords
+            .map { sym ->
+                val clean = sym.removeSuffix(" (根音)").trim()
+                if (activeCapoShift != 0) {
+                    ScoreTheoryEngine.transformChord(clean, activeCapoShift, false, false, soundingKey)
+                } else {
+                    clean
+                }
+            }
+            .distinct()
+            .ifEmpty { song.chords }
         val ok = audioEngine.startMicrophoneStream(22050, enableAec = !isHeadsetConnected) { pcm, len ->
             if (practiceMode != PracticeMode.WAIT && lastJudgedBar == currentBar) return@startMicrophoneStream
+            val cleanTargetShape = gameTargetChord.removeSuffix(" (根音)").trim()
+            val soundingTargetChord = if (activeCapoShift != 0) {
+                ScoreTheoryEngine.transformChord(cleanTargetShape, activeCapoShift, false, false, soundingKey)
+            } else {
+                cleanTargetShape
+            }
             val rawOffsetMs = NoteHighwayEngine.computeBeatPhaseOffsetMs(
                 System.currentTimeMillis(),
                 lastBeatAnchorMs,
@@ -627,12 +691,12 @@ fun SongDetailScreen(
             val verified = if (refLen > 0) {
                 ChordDetectorEngine.verifyTargetChordWithReference(
                     pcm, len, 22050, refBuf, refLen, audioEngine.referenceSampleRateHz(),
-                    parsedScore.usedChords, chromaLookup, gameTargetChord, rawOffsetMs, latencyMs, prevRms
+                    soundingCandidates, chromaLookup, soundingTargetChord, rawOffsetMs, latencyMs, prevRms
                 )
             } else {
                 ChordDetectorEngine.verifyTargetChord(
-                    pcm, len, 22050, parsedScore.usedChords, chromaLookup,
-                    gameTargetChord, rawOffsetMs, latencyMs, prevRms
+                    pcm, len, 22050, soundingCandidates, chromaLookup,
+                    soundingTargetChord, rawOffsetMs, latencyMs, prevRms
                 )
             }
             prevRms = verified.rms
@@ -833,7 +897,10 @@ fun SongDetailScreen(
                     isHeadsetConnected = hasExternalHeadsetConnected(am)
                 }
             }
-            am.registerAudioDeviceCallback(cb, Handler(Looper.getMainLooper()))
+            try {
+                am.registerAudioDeviceCallback(cb, Handler(Looper.getMainLooper()))
+            } catch (_: Throwable) {
+            }
             onDispose {
                 try {
                     am.unregisterAudioDeviceCallback(cb)
@@ -939,132 +1006,109 @@ fun SongDetailScreen(
     val needSpecialTuning = song.tuningId != currentTuningId
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        // 大屏平板自动居中限制最佳阅谱视宽 (max 880dp)，小屏手机 100% 铺满
+        // 三段式固定视口结构：顶部固定控制区 + 中间独立滚动内容区(weight(1f)) + 底部固定播放条
+        // 自动滚屏仅滚动歌词容器，顶部导航/模式条/Capo提示与底部播放条均纹丝不动
         Column(
             modifier = Modifier
                 .widthIn(max = 880.dp)
                 .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(start = spec.horizontalPadding, end = spec.horizontalPadding, top = 8.dp, bottom = 92.dp)
+                .padding(start = spec.horizontalPadding, end = spec.horizontalPadding, top = 6.dp, bottom = 0.dp)
         ) {
+            // ===== Band 1: 顶部固定头部 + 极简 2 排主控 + Capo差异透明条 =====
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "‹ 返回曲库",
+                    text = "‹ 返回",
                     color = Color(0xFF38BDF8),
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clickable { onBack() }
-                        .padding(vertical = 6.dp)
+                        .padding(vertical = 4.dp, horizontal = 2.dp)
                 )
                 Text(
-                    text = "${displayedKey}调 · ${(song.bpm * speed).toInt()} BPM",
-                    color = Color(0xFF34D399),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
+                    text = song.title,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp)
                 )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = buildString {
+                            append("${displayedKey}调")
+                            if (effectiveCapo > 0) append(" · Capo${effectiveCapo}")
+                            append(" · ${(song.bpm * speed).toInt()}")
+                        },
+                        color = Color(0xFF34D399),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (showAdvancedDrawer) "⚙️ 收起" else "⚙️ 编配/混音",
+                        color = if (showAdvancedDrawer) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (showAdvancedDrawer) Color(0xFF38BDF8) else Color(0xFF182235))
+                            .border(1.dp, Color(0xFF283548), RoundedCornerShape(8.dp))
+                            .clickable { showAdvancedDrawer = !showAdvancedDrawer }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .padding(top = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(Color(0xFF131A26))
-                    .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
-                    .padding(14.dp)
+                    .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(song.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-                    if (song.qualityTier == "L3") {
-                        Text(
-                            text = "★ L3 精修",
-                            color = Color(0xFFFBBF24),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(Color(0x2BF59E0B))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-                Text("${song.artist} · ${song.license}", color = Color(0xFF94A3B8), fontSize = 11.sp)
-                if (song.sourceReference.isNotEmpty()) {
-                    Text("来源核验: ${song.sourceReference}", color = Color(0xFF64748B), fontSize = 10.sp)
-                }
-
                 if (homework != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "🎓 老师布置作业：${homework.teacherNote}",
+                        text = "🎓 作业：${homework.teacherNote}",
                         color = Color(0xFF93C5FD),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(9.dp))
+                            .clip(RoundedCornerShape(7.dp))
                             .background(Color(0x263B82F6))
-                            .border(1.dp, Color(0x663B82F6), RoundedCornerShape(9.dp))
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
-
                 if (needSpecialTuning) {
-                    Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(Color(0x29F59E0B))
-                            .border(1.dp, Color(0x73F59E0B), RoundedCornerShape(10.dp))
                             .clickable { onJumpToTuning(song.tuningId) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("⚠️ 需「${reqTuning?.name ?: song.tuningId}」", color = Color(0xFFFBBF24), fontSize = 12.sp)
-                        Text("去调音 ▸", color = Color(0xFFFBBF24), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("⚠️ 需「${reqTuning?.name ?: song.tuningId}」", color = Color(0xFFFBBF24), fontSize = 11.sp)
+                        Text("去调音 ▸", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
-                // 难度自适应改编横幅
-                if (bestArrangement.adaptationReason != null &&
-                    (transpose != bestArrangement.transposeSemitones || simplify != bestArrangement.simplifyBarre)
-                ) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0x1F10B981))
-                            .border(1.dp, Color(0x6610B981), RoundedCornerShape(10.dp))
-                            .clickable {
-                                transpose = bestArrangement.transposeSemitones
-                                simplify = bestArrangement.simplifyBarre
-                            }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "✨ ${bestArrangement.adaptationReason}",
-                            color = Color(0xFF34D399),
-                            fontSize = 11.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text("一键适配", color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                }
-
-                // S3 语义段落选择 + 4 级渐进模式 + 延迟校准徽章
-                Spacer(modifier = Modifier.height(10.dp))
+                // 极简第 1 排：练习模式 + 视图切换
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1072,42 +1116,11 @@ fun SongDetailScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    sections.forEach { sec ->
-                        val active = sec.sectionId == currentSection.sectionId
-                        Text(
-                            text = "${sec.label} (${sec.barStart}-${sec.barEnd}小节)",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (active) Color(0xFF042F2E) else Color(0xFFCBD5E1),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(if (active) Color(0xFF38BDF8) else Color(0xFF0B0F17))
-                                .border(1.dp, if (active) Color(0xFF38BDF8) else Color(0xFF263248), RoundedCornerShape(99.dp))
-                                .clickable { selectSection(sec.sectionId) }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-
-                if (currentSection.hardestChange != null) {
-                    Text(
-                        text = "🎯 本段重点换和弦：${currentSection.hardestChange}",
-                        color = Color(0xFFFBBF24),
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
                     listOf(
-                        PracticeMode.LISTEN to "① 试听",
-                        PracticeMode.SLOW to "② 慢速 60%",
-                        PracticeMode.WAIT to "③ 等你模式",
-                        PracticeMode.FULL to "④ 原速"
+                        PracticeMode.LISTEN to "①试听",
+                        PracticeMode.SLOW to "②慢速",
+                        PracticeMode.WAIT to "③等你",
+                        PracticeMode.FULL to "④原速"
                     ).forEach { (pm, lbl) ->
                         val active = practiceMode == pm
                         Text(
@@ -1116,7 +1129,7 @@ fun SongDetailScreen(
                             fontWeight = FontWeight.Bold,
                             color = if (active) Color(0xFF042F2E) else Color(0xFFE2E8F0),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(7.dp))
                                 .background(if (active) Color(0xFF10B981) else Color(0xFF1C2536))
                                 .clickable {
                                     practiceMode = pm
@@ -1139,40 +1152,34 @@ fun SongDetailScreen(
                                         }
                                     }
                                 }
-                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
 
-                    val cal = learnerState.calibration
-                    Text(
-                        text = if (cal.isCalibrated) "⏱ 延迟 ${cal.roundTripLatencyMs}ms ✓" else "⏱ 点此校准延迟",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (cal.isCalibrated) Color(0xFF34D399) else Color(0xFFFBBF24),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF0B0F17))
-                            .border(1.dp, if (cal.isCalibrated) Color(0x6610B981) else Color(0x88F59E0B), RoundedCornerShape(8.dp))
-                            .clickable { showCalibDialog = true }
-                            .padding(horizontal = 9.dp, vertical = 5.dp)
-                    )
+                    Text("|", color = Color(0xFF334155), fontSize = 12.sp)
 
-                    Text(
-                        text = "🎸 虚拟吉他试弹",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFFDE68A),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0x28F59E0B))
-                            .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenInVirtualGuitar)
-                            .padding(horizontal = 9.dp, vertical = 5.dp)
-                    )
+                    listOf(
+                        "lyrics" to "词谱",
+                        "tab" to "六线",
+                        "stems" to "四轨",
+                        "game" to "听音"
+                    ).forEach { (m, label) ->
+                        val active = viewMode == m
+                        Text(
+                            text = label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active) Color(0xFF042F2E) else Color(0xFF94A3B8),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (active) Color(0xFF38BDF8) else Color(0xFF0B0F17))
+                                .clickable { viewMode = m }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
 
-                // Phase B2: Lv.1–Lv.4 自适应手指降维条 + 瓶颈卡点 2 小节等你微循环入口
-                Spacer(modifier = Modifier.height(8.dp))
+                // 极简第 2 排：Lv.1–Lv.4 自适应编配阶梯 + 延迟校准徽章
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1194,6 +1201,9 @@ fun SongDetailScreen(
                                 .clickable {
                                     playLevel = lv
                                     simplify = lv.levelIndex <= 2
+                                    if (lv == SongPlayLevel.L4_ORIGINAL_GROOVE) {
+                                        activeCapoShift = 0
+                                    }
                                     OpsTelemetryClient.track(
                                         "play_level_switch",
                                         mapOf("song_id" to song.id, "level" to lv.name)
@@ -1202,9 +1212,138 @@ fun SongDetailScreen(
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
+                    val cal = learnerState.calibration
+                    Text(
+                        text = if (cal.isCalibrated) "⏱ ${cal.roundTripLatencyMs}ms" else "⏱ 校准",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (cal.isCalibrated) Color(0xFF34D399) else Color(0xFFFBBF24),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(Color(0xFF0B0F17))
+                            .border(1.dp, if (cal.isCalibrated) Color(0x6610B981) else Color(0x88F59E0B), RoundedCornerShape(7.dp))
+                            .clickable { showCalibDialog = true }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
                 }
+
+                // Capo 约束求解编配建议 + 差异透明条
+                if (compiledPlan.capoShift > 0 || compiledPlan.diffEntries.isNotEmpty() || activeCapoShift > 0) {
+                    val capoApplied = activeCapoShift == compiledPlan.capoShift && (compiledPlan.capoShift > 0 || compiledPlan.diffEntries.isNotEmpty())
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color(0x1A10B981))
+                            .border(1.dp, Color(0x5510B981), RoundedCornerShape(9.dp))
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "✨ ${compiledPlan.summaryHeadlineZh}",
+                                color = Color(0xFF34D399),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (compiledPlan.capoShift > 0 && activeCapoShift != compiledPlan.capoShift) {
+                                    Text(
+                                        text = "一键应用",
+                                        color = Color(0xFF042F2E),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF34D399))
+                                            .clickable {
+                                                activeCapoShift = compiledPlan.capoShift
+                                                simplify = playLevel.levelIndex <= 2
+                                                OpsTelemetryClient.track(
+                                                    "capo_plan_applied",
+                                                    mapOf("song_id" to song.id, "capo" to compiledPlan.recommendedCapo)
+                                                )
+                                            }
+                                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                } else if (capoApplied && activeCapoShift > 0) {
+                                    Text(
+                                        text = "已夹Capo",
+                                        color = Color(0xFF34D399),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                if (compiledPlan.diffEntries.isNotEmpty()) {
+                                    Text(
+                                        text = if (showDiffDetail) "收起差异 ▲" else "差异(${compiledPlan.diffEntries.size}) ▾",
+                                        color = Color(0xFF93C5FD),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF0B0F17))
+                                            .clickable { showDiffDetail = !showDiffDetail }
+                                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (showDiffDetail && compiledPlan.diffEntries.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 135.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(Color(0xFF0B0F17))
+                                    .padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                compiledPlan.diffEntries.forEach { d ->
+                                    Text(
+                                        text = "• ${d.originalChord} → ${d.compiledChord}：${d.reasonZh}",
+                                        color = Color(0xFFE2E8F0),
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                Text(
+                                    text = compiledPlan.transparencyNoteZh,
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(top = 3.dp)
+                                )
+                                if (activeCapoShift != 0 || playLevel != SongPlayLevel.L4_ORIGINAL_GROOVE) {
+                                    Text(
+                                        text = "↺ 恢复原版原调 (Capo ${song.capo})",
+                                        color = Color(0xFFFBBF24),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .padding(top = 4.dp)
+                                            .clickable {
+                                                activeCapoShift = 0
+                                                playLevel = SongPlayLevel.L4_ORIGINAL_GROOVE
+                                                simplify = false
+                                                showDiffDetail = false
+                                            }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 瓶颈卡点 2 小节等你微循环入口
                 recommendedBottleneck?.let { bn ->
-                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1229,12 +1368,12 @@ fun SongDetailScreen(
                                     )
                                 )
                             }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "🎯 发现转换卡点 ${bn.transitionKey}（已卡${bn.missCount}次）：点此开启第 ${bn.loopStartBar}~${bn.loopEndBar} 小节「等你微循环 0.75x」",
+                            text = "🎯 卡点 ${bn.transitionKey}（${bn.missCount}次）：点此练第 ${bn.loopStartBar}~${bn.loopEndBar} 小节「等你微循环」",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFFBAE6FD)
@@ -1242,463 +1381,537 @@ fun SongDetailScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF0B0F17))
-                        .padding(4.dp)
-                ) {
-                    listOf(
-                        "lyrics" to "弹唱词谱",
-                        "tab" to "六线谱",
-                        "stems" to "四轨伴奏",
-                        "game" to "听音打分"
-                    ).forEach { (m, label) ->
-                        val active = viewMode == m
-                        Text(
-                            text = label,
-                            fontSize = if (spec.widthDp < 360) 11.sp else 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (active) Color(0xFF042F2E) else Color(0xFF94A3B8),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) Color(0xFF10B981) else Color.Transparent)
-                                .clickable { viewMode = m }
-                                .padding(vertical = 7.dp),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF0B0F17))
-                            .border(1.dp, Color(0xFF263248), RoundedCornerShape(8.dp))
-                    ) {
-                        Text(
-                            text = "降调♭",
-                            fontSize = 11.sp,
-                            color = Color(0xFF38BDF8),
-                            modifier = Modifier
-                                .clickable { transpose = (transpose - 1).coerceIn(-6, 6) }
-                                .padding(horizontal = 8.dp, vertical = 5.dp)
-                        )
-                        Text(
-                            text = if (transpose == 0) "原调" else if (transpose > 0) "+$transpose" else "$transpose",
-                            fontSize = 11.sp,
-                            color = Color(0xFFFBBF24),
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp)
-                        )
-                        Text(
-                            text = "升调♯",
-                            fontSize = 11.sp,
-                            color = Color(0xFF38BDF8),
-                            modifier = Modifier
-                                .clickable { transpose = (transpose + 1).coerceIn(-6, 6) }
-                                .padding(horizontal = 8.dp, vertical = 5.dp)
-                        )
-                    }
-
-                    Text(
-                        text = "免横按简化",
-                        fontSize = 11.sp,
-                        color = if (simplify) Color(0xFF34D399) else Color(0xFFCBD5E1),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (simplify) Color(0x3310B981) else Color(0xFF1C2536))
-                            .clickable {
-                                val nextSimple = !simplify
-                                simplify = nextSimple
-                                playLevel = if (nextSimple) SongPlayLevel.L2_SIMPLE_OPEN_CHORD else SongPlayLevel.L4_ORIGINAL_GROOVE
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-
-                    Text(
-                        text = "级数谱",
-                        fontSize = 11.sp,
-                        color = if (toDegree) Color(0xFF34D399) else Color(0xFFCBD5E1),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (toDegree) Color(0x3310B981) else Color(0xFF1C2536))
-                            .clickable { toDegree = !toDegree }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-
-                    if (viewMode == "lyrics") {
-                        Text(
-                            text = if (autoScroll) "⏸ 滚屏中" else "⇣ 自动滚屏",
-                            fontSize = 11.sp,
-                            color = if (autoScroll) Color(0xFF34D399) else Color(0xFFCBD5E1),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (autoScroll) Color(0x3310B981) else Color(0xFF1C2536))
-                                .clickable { autoScroll = !autoScroll }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF131A26))
-                    .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
-                    .padding(12.dp)
-            ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text("点按试听指法：", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
-                    parsedScore.usedChords.forEach { sym ->
-                        Text(
-                            text = "🔊 $sym",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF34D399),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(Color(0xFF1C2536))
-                                .clickable {
-                                    val cObj = chords.find { it.instrument == song.instrument && it.symbol == sym }
-                                        ?: chords.find { it.symbol == sym }
-                                    if (cObj != null) {
-                                        audioEngine.strumMidiNotes(cObj.midiNotes, 0.30)
-                                        selectedPopupChord = cObj
-                                    }
-                                }
-                                .padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-
-                selectedPopupChord?.let { c ->
-                    Spacer(modifier = Modifier.height(8.dp))
+                // 折叠高级设置抽屉：段落、Capo/升降调、级数谱、虚拟吉他、本曲和弦试听
+                if (showAdvancedDrawer) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState())
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF0B0F17))
-                            .padding(10.dp)
+                            .border(1.dp, Color(0xFF263248), RoundedCornerShape(10.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("${c.symbol} · ${c.nameZh}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Text("收起 ✕", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.clickable { selectedPopupChord = null })
+                            Text("段落:", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                            sections.forEach { sec ->
+                                val active = sec.sectionId == currentSection.sectionId
+                                Text(
+                                    text = "${sec.label}(${sec.barStart}-${sec.barEnd})",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(if (active) Color(0xFF38BDF8) else Color(0xFF182235))
+                                        .clickable { selectSection(sec.sectionId) }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
                         }
-                        Text(
-                            text = "弦品(低→高): ${c.frets.joinToString(" ") { if (it < 0) "X" else it.toString() }}  |  指法: ${c.fingers.joinToString(" ") { if (it == 0) "-" else it.toString() }}",
-                            color = Color(0xFFFBBF24),
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                        Text(c.description, color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(Color(0xFF131A26))
+                                    .border(1.dp, Color(0xFF263248), RoundedCornerShape(7.dp))
+                            ) {
+                                Text(
+                                    text = "Capo -",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFF34D399),
+                                    modifier = Modifier
+                                        .clickable { activeCapoShift = (activeCapoShift - 1).coerceIn(0, 7) }
+                                        .padding(horizontal = 7.dp, vertical = 4.dp)
+                                )
+                                Text(
+                                    text = "${effectiveCapo}品",
+                                    fontSize = 10.sp,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                                Text(
+                                    text = "Capo +",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFF34D399),
+                                    modifier = Modifier
+                                        .clickable { activeCapoShift = (activeCapoShift + 1).coerceIn(0, 7) }
+                                        .padding(horizontal = 7.dp, vertical = 4.dp)
+                                )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(Color(0xFF131A26))
+                                    .border(1.dp, Color(0xFF263248), RoundedCornerShape(7.dp))
+                            ) {
+                                Text(
+                                    text = "降调♭",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFF38BDF8),
+                                    modifier = Modifier
+                                        .clickable { transpose = (transpose - 1).coerceIn(-6, 6) }
+                                        .padding(horizontal = 7.dp, vertical = 4.dp)
+                                )
+                                Text(
+                                    text = if (transpose == 0) "原调" else if (transpose > 0) "+$transpose" else "$transpose",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFFFBBF24),
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 5.dp)
+                                )
+                                Text(
+                                    text = "升调♯",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFF38BDF8),
+                                    modifier = Modifier
+                                        .clickable { transpose = (transpose + 1).coerceIn(-6, 6) }
+                                        .padding(horizontal = 7.dp, vertical = 4.dp)
+                                )
+                            }
+
+                            Text(
+                                text = "级数谱",
+                                fontSize = 10.sp,
+                                color = if (toDegree) Color(0xFF34D399) else Color(0xFFCBD5E1),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(if (toDegree) Color(0x3310B981) else Color(0xFF1C2536))
+                                    .clickable { toDegree = !toDegree }
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+
+                            Text(
+                                text = "🎸 虚拟吉他试弹",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFDE68A),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(Color(0x28F59E0B))
+                                    .clickable(onClick = onOpenInVirtualGuitar)
+                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("点按试听：", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+                            parsedScore.usedChords.forEach { sym ->
+                                val lookup = sym.removeSuffix(" (根音)").trim()
+                                Text(
+                                    text = "🔊 $sym",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF34D399),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFF1C2536))
+                                        .clickable {
+                                            val cObj = chords.find { it.instrument == song.instrument && it.symbol == lookup }
+                                                ?: chords.find { it.symbol == lookup }
+                                            if (cObj != null) {
+                                                audioEngine.strumMidiNotes(cObj.midiNotes.map { it + activeCapoShift }, 0.30)
+                                                selectedPopupChord = cObj
+                                            }
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            when (viewMode) {
-                "lyrics" -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF131A26))
-                            .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
-                            .padding(14.dp)
-                    ) {
-                        val lyricFont = if (spec.widthDp >= 600) 17.sp else 15.sp
-                        parsedScore.blocks.forEach { block ->
-                            if (block.isSection) {
-                                Text(
-                                    text = "▎${block.sectionTitle}",
-                                    color = Color(0xFFFBBF24),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
-                                )
-                            } else {
-                                FlowRow(modifier = Modifier.padding(bottom = 8.dp)) {
-                                    block.tokens.forEach { tk ->
-                                        Column(
-                                            modifier = Modifier
-                                                .padding(end = 3.dp, bottom = 3.dp)
-                                                .clickable(enabled = tk.lookupChord.isNotEmpty()) {
-                                                    val targetChordObj = chords.find {
-                                                        it.instrument == song.instrument && it.symbol == tk.lookupChord
-                                                    } ?: chords.find { it.symbol == tk.lookupChord }
-                                                    targetChordObj?.let {
-                                                        audioEngine.strumMidiNotes(it.midiNotes, 0.30)
-                                                        selectedPopupChord = it
-                                                    }
-                                                }
-                                        ) {
-                                            Text(
-                                                text = tk.displayChord.ifEmpty { " " },
-                                                color = Color(0xFF10B981),
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.ExtraBold
-                                            )
-                                            Text(
-                                                text = tk.lyric,
-                                                color = Color(0xFFF1F5F9),
-                                                fontSize = lyricFont
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                "tab" -> {
-                    val isUku = song.instrument == "ukulele"
-                    val strLabels = if (isUku) listOf("A", "E", "C", "G") else listOf("e", "B", "G", "D", "A", "E")
-                    val tabCols = if (spec.widthDp >= 700) 2 else 1
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF131A26))
-                            .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
-                            .padding(14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+            // ===== Band 2: 独立可滚动乐谱/练琴视口 (weight(1f)) =====
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                when (viewMode) {
+                    "lyrics" -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF131A26))
+                                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
-                            Text("🔁 循环区间: 第 $loopStartBar ~ $loopEndBar 小节", color = Color(0xFFFBBF24), fontSize = 12.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = "切换A-B段",
-                                    color = Color(0xFF93C5FD),
-                                    fontSize = 11.sp,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF1C2536))
-                                        .clickable {
-                                            if (totalBars > 2) {
-                                                val nextA = if (loopStartBar >= totalBars - 1) 1 else loopStartBar + 1
-                                                loopStartBar = nextA
-                                                loopEndBar = (nextA + 1).coerceAtMost(totalBars)
-                                            }
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                                Text(
-                                    text = "全曲",
-                                    color = Color(0xFF93C5FD),
-                                    fontSize = 11.sp,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF1C2536))
-                                        .clickable {
-                                            loopStartBar = 1
-                                            loopEndBar = totalBars
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        song.tabMeasures.withIndex().chunked(tabCols).forEach { pair ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    .padding(bottom = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                pair.forEach { (idx, measure) ->
-                                    val barNum = idx + 1
-                                    val isCurBar = currentBar == barNum
-                                    val firstChord = measure.events.firstOrNull { !it.chord.isNullOrEmpty() }?.chord?.let {
-                                        ScoreTheoryEngine.transformChord(it, transpose, simplify, toDegree, displayedKey)
-                                    } ?: ""
-
-                                    Column(
+                                Text(
+                                    text = "🎼 弹唱词谱 · ${currentSection.label}" +
+                                        (currentSection.hardestChange?.let { " · 重点 $it" } ?: ""),
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "↺ 回顶",
+                                        color = Color(0xFF93C5FD),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color(0xFF0B0F17))
-                                            .border(
-                                                1.dp,
-                                                if (isCurBar) Color(0xFF10B981) else Color(0xFF1E293B),
-                                                RoundedCornerShape(10.dp)
-                                            )
-                                            .padding(10.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF182235))
+                                            .clickable { scrollToTopSeq += 1 }
+                                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                    Text(
+                                        text = if (autoScroll) "⏸ 滚屏中" else "⇣ 自动滚屏",
+                                        color = if (autoScroll) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (autoScroll) Color(0xFF34D399) else Color(0xFF182235))
+                                            .clickable { autoScroll = !autoScroll }
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+
+                            selectedPopupChord?.let { c ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 8.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF0B0F17))
+                                        .border(1.dp, Color(0x4410B981), RoundedCornerShape(10.dp))
+                                        .padding(9.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text(
-                                                text = "第 $barNum 小节 ${if (firstChord.isNotEmpty()) "[$firstChord]" else ""}",
-                                                color = Color(0xFF94A3B8),
-                                                fontSize = 11.sp
-                                            )
-                                            // 显示扫弦方向箭头 ↓ ↑ 与节拍时值提示
-                                            val strokes = measure.events.mapNotNull { it.stroke.takeIf { s -> s.isNotEmpty() } }
-                                            if (strokes.isNotEmpty()) {
-                                                Text(
-                                                    text = "扫弦: ${strokes.joinToString(" ")}",
-                                                    color = Color(0xFFFBBF24),
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                        }
-                                        strLabels.forEachIndexed { sIdx, lbl ->
-                                            val strNum = sIdx + 1
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(lbl, color = Color(0xFF64748B), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                                                measure.events.forEach { ev ->
-                                                    val found = ev.notes.find { it.stringNum == strNum }
-                                                    val textVal = if (found != null) {
-                                                        val shifted = found.fret + transpose
-                                                        val fVal = if (shifted < 0) shifted + 12 else shifted
-                                                        val techSym = when (found.tech) {
-                                                            "h" -> "⌒h"
-                                                            "p" -> "⌒p"
-                                                            "s" -> "/s"
-                                                            "b" -> "⤴b"
-                                                            "v" -> "~"
-                                                            "<>" -> "◇"
-                                                            else -> ""
+                                        Text("${c.symbol} · ${c.nameZh}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text("收起 ✕", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.clickable { selectedPopupChord = null })
+                                    }
+                                    Text(
+                                        text = "弦品(低→高): ${c.frets.joinToString(" ") { if (it < 0) "X" else it.toString() }}  |  指法: ${c.fingers.joinToString(" ") { if (it == 0) "-" else it.toString() }}",
+                                        color = Color(0xFFFBBF24),
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.padding(top = 3.dp)
+                                    )
+                                }
+                            }
+
+                            // 独立滚动歌词与和弦区：自动滚屏仅作用于此 Column
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .verticalScroll(lyricsScrollState)
+                            ) {
+                                val lyricFont = if (spec.widthDp >= 600) 17.sp else 15.sp
+                                parsedScore.blocks.forEach { block ->
+                                    if (block.isSection) {
+                                        Text(
+                                            text = "▎${block.sectionTitle}",
+                                            color = Color(0xFFFBBF24),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+                                        )
+                                    } else {
+                                        FlowRow(modifier = Modifier.padding(bottom = 8.dp)) {
+                                            block.tokens.forEach { tk ->
+                                                Column(
+                                                    modifier = Modifier
+                                                        .padding(end = 3.dp, bottom = 3.dp)
+                                                        .clickable(enabled = tk.lookupChord.isNotEmpty()) {
+                                                            val targetChordObj = chords.find {
+                                                                it.instrument == song.instrument && it.symbol == tk.lookupChord
+                                                            } ?: chords.find { it.symbol == tk.lookupChord }
+                                                            targetChordObj?.let {
+                                                                audioEngine.strumMidiNotes(it.midiNotes.map { m -> m + activeCapoShift }, 0.30)
+                                                                selectedPopupChord = it
+                                                            }
                                                         }
-                                                        "$fVal$techSym"
-                                                    } else "—"
-                                                    val highlight = isCurBar && currentBeat == ev.beat.toInt()
+                                                ) {
                                                     Text(
-                                                        text = textVal,
-                                                        color = if (highlight) Color.White else if (found?.tech?.isNotEmpty() == true) Color(0xFFFBBF24) else Color(0xFF34D399),
-                                                        fontSize = 11.sp,
-                                                        fontFamily = FontFamily.Monospace,
-                                                        fontWeight = FontWeight.Bold,
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .background(if (highlight) Color(0x4410B981) else Color.Transparent),
-                                                        textAlign = TextAlign.Center
+                                                        text = tk.displayChord.ifEmpty { " " },
+                                                        color = Color(0xFF10B981),
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.ExtraBold
+                                                    )
+                                                    Text(
+                                                        text = tk.lyric,
+                                                        color = Color(0xFFF1F5F9),
+                                                        fontSize = lyricFont
                                                     )
                                                 }
                                             }
                                         }
                                     }
                                 }
-                                repeat(tabCols - pair.size) {
-                                    Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    "tab" -> {
+                        val isUku = song.instrument == "ukulele"
+                        val strLabels = if (isUku) listOf("A", "E", "C", "G") else listOf("e", "B", "G", "D", "A", "E")
+                        val tabCols = if (spec.widthDp >= 700) 2 else 1
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF131A26))
+                                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
+                                .verticalScroll(tabScrollState)
+                                .padding(14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("🔁 循环区间: 第 $loopStartBar ~ $loopEndBar 小节", color = Color(0xFFFBBF24), fontSize = 12.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "切换A-B段",
+                                        color = Color(0xFF93C5FD),
+                                        fontSize = 11.sp,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF1C2536))
+                                            .clickable {
+                                                if (totalBars > 2) {
+                                                    val nextA = if (loopStartBar >= totalBars - 1) 1 else loopStartBar + 1
+                                                    loopStartBar = nextA
+                                                    loopEndBar = (nextA + 1).coerceAtMost(totalBars)
+                                                }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                    Text(
+                                        text = "全曲",
+                                        color = Color(0xFF93C5FD),
+                                        fontSize = 11.sp,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF1C2536))
+                                            .clickable {
+                                                loopStartBar = 1
+                                                loopEndBar = totalBars
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            song.tabMeasures.withIndex().chunked(tabCols).forEach { pair ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    pair.forEach { (idx, measure) ->
+                                        val barNum = idx + 1
+                                        val isCurBar = currentBar == barNum
+                                        val firstChord = measure.events.firstOrNull { !it.chord.isNullOrEmpty() }?.chord?.let {
+                                            AdaptiveArrangementEngine.simplifyChordForLevel(
+                                                ScoreTheoryEngine.transformChord(it, shapeSemitones, simplify, toDegree, displayedKey),
+                                                playLevel
+                                            )
+                                        } ?: ""
+
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Color(0xFF0B0F17))
+                                                .border(
+                                                    1.dp,
+                                                    if (isCurBar) Color(0xFF10B981) else Color(0xFF1E293B),
+                                                    RoundedCornerShape(10.dp)
+                                                )
+                                                .padding(10.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = "第 $barNum 小节 ${if (firstChord.isNotEmpty()) "[$firstChord]" else ""}",
+                                                    color = Color(0xFF94A3B8),
+                                                    fontSize = 11.sp
+                                                )
+                                                val strokes = measure.events.mapNotNull { it.stroke.takeIf { s -> s.isNotEmpty() } }
+                                                if (strokes.isNotEmpty()) {
+                                                    Text(
+                                                        text = "扫弦: ${strokes.joinToString(" ")}",
+                                                        color = Color(0xFFFBBF24),
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                            strLabels.forEachIndexed { sIdx, lbl ->
+                                                val strNum = sIdx + 1
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(lbl, color = Color(0xFF64748B), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                                                    measure.events.forEach { ev ->
+                                                        val found = ev.notes.find { it.stringNum == strNum }
+                                                        val textVal = if (found != null) {
+                                                            val shifted = found.fret + shapeSemitones
+                                                            val fVal = if (shifted < 0) shifted + 12 else shifted
+                                                            val techSym = when (found.tech) {
+                                                                "h" -> "⌒h"
+                                                                "p" -> "⌒p"
+                                                                "s" -> "/s"
+                                                                "b" -> "⤴b"
+                                                                "v" -> "~"
+                                                                "<>" -> "◇"
+                                                                else -> ""
+                                                            }
+                                                            "$fVal$techSym"
+                                                        } else "—"
+                                                        val highlight = isCurBar && currentBeat == ev.beat.toInt()
+                                                        Text(
+                                                            text = textVal,
+                                                            color = if (highlight) Color.White else if (found?.tech?.isNotEmpty() == true) Color(0xFFFBBF24) else Color(0xFF34D399),
+                                                            fontSize = 11.sp,
+                                                            fontFamily = FontFamily.Monospace,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .background(if (highlight) Color(0x4410B981) else Color.Transparent),
+                                                            textAlign = TextAlign.Center
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    repeat(tabCols - pair.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                "stems" -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF131A26))
-                            .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                    "stems" -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF131A26))
+                                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
+                                .verticalScroll(stemsScrollState)
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "🎛️ 四轨伴奏混音台（点按静音「吉他伴奏轨」用你的真琴合奏）",
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = if (speakerOpt) "🔊 手机外放增强" else "🎧 耳机监听模式",
-                                color = Color(0xFF38BDF8),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(Color(0x2238BDF8))
-                                    .clickable {
-                                        val next = !speakerOpt
-                                        speakerOpt = next
-                                        audioEngine.setSpeakerOptimization(next)
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                        listOf(
-                            "lead" to "🎵 主旋律轨 (Lead Melody)",
-                            "guitar" to "🎸 吉他伴奏轨 (Acoustic Backing)",
-                            "bass" to "🔊 贝斯低音轨 (Bassline)",
-                            "drums" to "🥁 鼓组节拍轨 (Drums & Groove)"
-                        ).forEach { (key, name) ->
-                            val muted = stemMute[key] == true
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF0B0F17))
-                                    .border(1.dp, Color(0xFF263248), RoundedCornerShape(10.dp))
-                                    .clickable { stemMute[key] = !muted }
-                                    .padding(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    text = if (muted) "已静音 MUTE" else "发声中 ON",
-                                    color = if (muted) Color(0xFFFB7185) else Color(0xFF34D399),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
+                                    text = "🎛️ 四轨伴奏混音台（点按静音「吉他伴奏轨」用你的真琴合奏）",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                Text(
+                                    text = if (speakerOpt) "🔊 手机外放增强" else "🎧 耳机监听模式",
+                                    color = Color(0xFF38BDF8),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(Color(0x2238BDF8))
+                                        .clickable {
+                                            val next = !speakerOpt
+                                            speakerOpt = next
+                                            audioEngine.setSpeakerOptimization(next)
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                            listOf(
+                                "lead" to "🎵 主旋律轨 (Lead Melody)",
+                                "guitar" to "🎸 吉他伴奏轨 (Acoustic Backing)",
+                                "bass" to "🔊 贝斯低音轨 (Bassline)",
+                                "drums" to "🥁 鼓组节拍轨 (Drums & Groove)"
+                            ).forEach { (key, name) ->
+                                val muted = stemMute[key] == true
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF0B0F17))
+                                        .border(1.dp, Color(0xFF263248), RoundedCornerShape(10.dp))
+                                        .clickable { stemMute[key] = !muted }
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = if (muted) "已静音 MUTE" else "发声中 ON",
+                                        color = if (muted) Color(0xFFFB7185) else Color(0xFF34D399),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
-                "game" -> {
-                    val acc = if (gameTotal == 0) 100 else (gameHits * 100 / gameTotal)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF131A26))
-                            .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
+                    "game" -> {
+                        val acc = if (gameTotal == 0) 100 else (gameHits * 100 / gameTotal)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF131A26))
+                                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
+                                .verticalScroll(gameScrollState)
+                                .padding(14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceEvenly
@@ -1822,8 +2035,10 @@ fun SongDetailScreen(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Color(0xFF10B981))
                                     .clickable {
-                                        chords.find { it.symbol == gameTargetChord }?.let {
-                                            audioEngine.strumMidiNotes(it.midiNotes, 0.30)
+                                        val lookupTarget = gameTargetChord.removeSuffix(" (根音)").trim()
+                                        (chords.find { it.instrument == song.instrument && it.symbol == lookupTarget }
+                                            ?: chords.find { it.symbol == lookupTarget })?.let {
+                                            audioEngine.strumMidiNotes(it.midiNotes.map { m -> m + activeCapoShift }, 0.30)
                                         }
                                         if (practiceMode == PracticeMode.WAIT) {
                                             val adv = scoreFollower.confirmCurrentStep()
@@ -2036,63 +2251,63 @@ fun SongDetailScreen(
                     }
                 }
             }
-        }
+            }
 
-        // 底部播放控制条
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(Color(0xF50F1522))
-                .border(1.dp, Color(0xFF263248))
-                .padding(horizontal = spec.horizontalPadding, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val playLockedInWait = practiceMode == PracticeMode.WAIT
-            Text(
-                text = when {
-                    playLockedInWait -> "⏸ 等你模式步进中"
-                    isPlaying -> "⏸ 暂停伴奏"
-                    else -> "▶ 播放伴奏"
-                },
-                color = if (playLockedInWait) Color(0xFFCBD5E1) else Color(0xFF042F2E),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.ExtraBold,
+            // ===== Band 3: 固定底部播放控制条（永不随歌词滚动，也不遮挡歌词末行） =====
+            Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(
-                        when {
-                            playLockedInWait -> Color(0xFF1E293B)
-                            isPlaying -> Color(0xFFF59E0B)
-                            else -> Color(0xFF10B981)
+                    .fillMaxWidth()
+                    .background(Color(0xF50F1522))
+                    .border(1.dp, Color(0xFF263248))
+                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val playLockedInWait = practiceMode == PracticeMode.WAIT
+                Text(
+                    text = when {
+                        playLockedInWait -> "⏸ 等你模式步进中"
+                        isPlaying -> "⏸ 暂停伴奏"
+                        else -> "▶ 播放伴奏"
+                    },
+                    color = if (playLockedInWait) Color(0xFFCBD5E1) else Color(0xFF042F2E),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(
+                            when {
+                                playLockedInWait -> Color(0xFF1E293B)
+                                isPlaying -> Color(0xFFF59E0B)
+                                else -> Color(0xFF10B981)
+                            }
+                        )
+                        .clickable {
+                            if (playLockedInWait) {
+                                isPlaying = false
+                                gameFeedback = "等你模式下请先开启麦克风按拍弹响目标和弦，或切回「慢速 60%」自由播放"
+                            } else {
+                                isPlaying = !isPlaying
+                            }
                         }
-                    )
-                    .clickable {
-                        if (playLockedInWait) {
-                            isPlaying = false
-                            gameFeedback = "等你模式下请先开启麦克风按拍弹响目标和弦，或切回「慢速 60%」自由播放"
-                        } else {
-                            isPlaying = !isPlaying
-                        }
-                    }
-                    .padding(horizontal = 16.dp, vertical = 9.dp)
-            )
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                listOf(0.5, 0.75, 1.0, 1.25).forEach { sp ->
-                    val active = speed == sp
-                    Text(
-                        text = "${sp}x",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (active) Color.White else Color(0xFFCBD5E1),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(if (active) Color(0xFF3B82F6) else Color(0xFF1C2536))
-                            .clickable { speed = sp }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(0.5, 0.75, 1.0, 1.25).forEach { sp ->
+                        val active = speed == sp
+                        Text(
+                            text = "${sp}x",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active) Color.White else Color(0xFFCBD5E1),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (active) Color(0xFF3B82F6) else Color(0xFF1C2536))
+                                .clickable { speed = sp }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
         }

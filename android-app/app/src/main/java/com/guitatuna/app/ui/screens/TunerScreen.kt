@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
@@ -37,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,12 +65,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.guitatuna.app.BuildConfig
+import com.guitatuna.app.R
 import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.core.InstrumentPreset
 import com.guitatuna.app.core.OpsTelemetryClient
@@ -133,6 +137,9 @@ fun TunerScreen(
     var mode by remember { mutableStateOf("auto") }
     var isListening by remember { mutableStateOf(false) }
     var showMicPrePrompt by remember { mutableStateOf(false) }
+    var showNominateDialog by remember { mutableStateOf(false) }
+    var nominateInstrument by remember { mutableStateOf("") }
+    var nominateNote by remember { mutableStateOf("") }
     var pitchTrainMode by remember { mutableStateOf(false) }
     var pitchDrillRecorded by remember { mutableStateOf(false) }
     var tunerSessionCompleteSent by remember { mutableStateOf(false) }
@@ -402,13 +409,94 @@ fun TunerScreen(
         }
     }
 
+    if (showNominateDialog) {
+        AlertDialog(
+            onDismissRequest = { showNominateDialog = false },
+            containerColor = Color(0xFF131A26),
+            titleContentColor = Color(0xFFF8FAFC),
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text(stringResource(R.string.tuner_nominate_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.tuner_nominate_desc),
+                        fontSize = 12.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                    OutlinedTextField(
+                        value = nominateInstrument,
+                        onValueChange = { if (it.length <= 40) nominateInstrument = it },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.tuner_nominate_name_label)) },
+                        placeholder = { Text(stringResource(R.string.tuner_nominate_name_hint)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = nominateNote,
+                        onValueChange = { if (it.length <= 120) nominateNote = it },
+                        minLines = 2,
+                        maxLines = 3,
+                        label = { Text(stringResource(R.string.tuner_nominate_note_label)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val trimmed = nominateInstrument.trim()
+                    if (trimmed.isEmpty()) {
+                        Toast.makeText(context, context.getString(R.string.tuner_nominate_empty_toast), Toast.LENGTH_SHORT).show()
+                        return@TextButton
+                    }
+                    val noteTrimmed = nominateNote.trim()
+                    OpsTelemetryClient.track(
+                        "instrument_nomination",
+                        mapOf(
+                            "instrument_name" to trimmed,
+                            "note" to noteTrimmed,
+                            "current_tuning_id" to selectedTuningId
+                        )
+                    )
+                    runCatching {
+                        val prefs = context.getSharedPreferences("daishu_instrument_nominations", Context.MODE_PRIVATE)
+                        val arr = org.json.JSONArray(prefs.getString("items", "[]") ?: "[]")
+                        arr.put(
+                            org.json.JSONObject().apply {
+                                put("instrument_name", trimmed)
+                                put("note", noteTrimmed)
+                                put("current_tuning_id", selectedTuningId)
+                                put("ts_ms", System.currentTimeMillis())
+                            }
+                        )
+                        prefs.edit().putString("items", arr.toString()).apply()
+                    }
+                    nominateInstrument = ""
+                    nominateNote = ""
+                    showNominateDialog = false
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.tuner_nominate_thanks_toast, trimmed),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }) {
+                    Text(stringResource(R.string.tuner_nominate_submit), color = Color(0xFF34D399), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNominateDialog = false }) {
+                    Text(stringResource(R.string.common_cancel), color = Color(0xFF94A3B8))
+                }
+            }
+        )
+    }
+
     if (showMicPrePrompt) {
         AlertDialog(
             onDismissRequest = { showMicPrePrompt = false },
-            title = { Text("🎙️ 需要麦克风权限来听琴声") },
+            title = { Text(stringResource(R.string.tuner_mic_dialog_title)) },
             text = {
                 Text(
-                    "袋鼠调音会在手机本地实时分析琴弦振动频率，绝不录制或上传您的任何音频。请允许录音权限以开启高精度调音与和弦反馈。",
+                    stringResource(R.string.tuner_mic_dialog_body),
                     fontSize = 13.sp
                 )
             },
@@ -417,12 +505,12 @@ fun TunerScreen(
                     showMicPrePrompt = false
                     permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }) {
-                    Text("允许并开启调音")
+                    Text(stringResource(R.string.tuner_mic_dialog_allow))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showMicPrePrompt = false }) {
-                    Text("暂不开启")
+                    Text(stringResource(R.string.tuner_mic_dialog_deny))
                 }
             }
         )
@@ -535,7 +623,11 @@ fun TunerScreen(
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 )
                 Text(
-                    text = if (currentHz > 0) "${currentHz}Hz / 目标 ${targetHz}Hz" else "等待拨弦输入",
+                    text = if (currentHz > 0) {
+                        stringResource(R.string.tuner_target_hz_fmt, currentHz, targetHz)
+                    } else {
+                        stringResource(R.string.tuner_waiting_pluck)
+                    },
                     fontSize = 12.sp,
                     color = Color(0xFF94A3B8)
                 )
@@ -591,7 +683,9 @@ fun TunerScreen(
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = if (isNewStringMode) "🧵 新换弦保护：开" else "🧵 新换弦保护：关",
+                        text = stringResource(
+                            if (isNewStringMode) R.string.tuner_new_string_on else R.string.tuner_new_string_off
+                        ),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (isNewStringMode) Color(0xFF042F2E) else Color(0xFF94A3B8),
@@ -1030,9 +1124,16 @@ fun TunerScreen(
                             }
                             .padding(vertical = 6.dp, horizontal = 2.dp)
                     ) {
+                        val instLabelRes = when (preset) {
+                            InstrumentPreset.STEEL_GUITAR -> R.string.inst_steel_guitar
+                            InstrumentPreset.NYLON_GUITAR -> R.string.inst_nylon_guitar
+                            InstrumentPreset.UKULELE -> R.string.inst_ukulele
+                            InstrumentPreset.BASS -> R.string.inst_bass
+                            else -> null
+                        }
                         Text(preset.icon, fontSize = 14.sp)
                         Text(
-                            text = preset.labelZh,
+                            text = if (instLabelRes != null) stringResource(instLabelRes) else preset.labelZh,
                             fontSize = 10.sp,
                             fontWeight = if (sel) FontWeight.ExtraBold else FontWeight.Medium,
                             color = if (sel) Color(0xFF34D399) else Color(0xFFCBD5E1),
@@ -1065,6 +1166,18 @@ fun TunerScreen(
                             .padding(horizontal = 9.dp, vertical = 5.dp)
                     )
                 }
+                Text(
+                    text = stringResource(R.string.tuner_nominate_chip),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF34D399),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0x1E10B981))
+                        .border(1.dp, Color(0x5510B981), RoundedCornerShape(8.dp))
+                        .clickable { showNominateDialog = true }
+                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                )
             }
 
             FlowRow(
@@ -1090,7 +1203,11 @@ fun TunerScreen(
                             .padding(horizontal = 6.dp)
                     )
                     Text(
-                        text = if (capo == 0) "Capo 原调" else "Capo ${capo}品",
+                        text = if (capo == 0) {
+                            stringResource(R.string.tuner_capo_open)
+                        } else {
+                            stringResource(R.string.tuner_capo_fret, capo)
+                        },
                         color = if (capo > 0) Color(0xFFFDE68A) else Color(0xFFCBD5E1),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
@@ -1159,19 +1276,19 @@ fun TunerScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "🎸 进入全屏拟真吉他演奏台（默认横屏）",
+                        text = stringResource(R.string.tuner_virtual_stage_title),
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "全屏指板拨弦 · 和弦扫弦 · 高保真录音 · 连续跟弹节奏型",
+                        text = stringResource(R.string.tuner_virtual_stage_desc),
                         color = Color(0xFFD1FAE5),
                         fontSize = 10.sp
                     )
                 }
                 Text(
-                    text = "立即弹出 →",
+                    text = stringResource(R.string.tuner_virtual_stage_cta),
                     color = Color(0xFFFDE68A),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold
@@ -1188,10 +1305,14 @@ fun TunerScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("auto" to "自动识弦", "manual" to "手动锁弦", "chromatic" to "半音阶").forEach { (key, label) ->
+                listOf(
+                    "auto" to R.string.tuner_mode_auto,
+                    "manual" to R.string.tuner_mode_manual,
+                    "chromatic" to R.string.tuner_mode_chromatic
+                ).forEach { (key, labelRes) ->
                     val selected = mode == key
                     Text(
-                        text = label,
+                        text = stringResource(labelRes),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (selected) Color(0xFF042F2E) else Color(0xFFE2E8F0),
@@ -1208,7 +1329,7 @@ fun TunerScreen(
             }
 
             Text(
-                text = if (isListening) "🎙️ 监听中" else "🎙️ 开启拾音",
+                text = stringResource(if (isListening) R.string.tuner_listening_on else R.string.tuner_listening_off),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (isListening) Color(0xFF34D399) else Color(0xFFCBD5E1),
@@ -1297,7 +1418,7 @@ private fun InteractiveHeadstockPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "${instrument.icon} 拟真琴头试听（点弦钮或横滑琴弦拨响）",
+                text = stringResource(R.string.tuner_headstock_hint, instrument.icon),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFFCBD5E1)

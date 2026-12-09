@@ -1,3 +1,143 @@
 <resources>
-    <string name="app_name">袋鼠调音 Daishu Tuner</string>
+    <string name="app_name">Daishu Tuner</string>
+    <string name="brand_title">Daishu Tuner</string>
+    <string name="brand_subtitle">DaishuTuner</string>
+    <string name="badge_pro">PRO</string>
+    <string name="badge_free">FREE</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_close">Close</string>
+    <string name="common_back">← Back</string>
+    <string name="common_skip">Skip</string>
+    <string name="common_me">Me</string>
+
+    <!-- Navigation Tabs -->
+    <string name="tab_tuner">Tuner</string>
+    <string name="tab_play">Play</string>
+    <string name="tab_library">Library</string>
+    <string name="tab_course">Course</string>
+    <string name="tab_toolkit">Tools</string>
+
+    <!-- Welcome & Onboarding -->
+    <string name="splash_tagline_audio">Pluck your first note today</string>
+    <string name="splash_tagline_silent">Ready whenever you are — let\'s play</string>
+    <string name="splash_tap_anywhere">Tap anywhere to enter</string>
+    <string name="splash_skip_first">Tap to skip ›</string>
+    <string name="splash_skip">Skip ›</string>
+    <string name="onboarding_title">Play music anywhere, pressure-free</string>
+    <string name="onboarding_subtitle">No sign-in, no splash ads, and no hidden auto-renew. All practice data stays locally on your device.</string>
+    <string name="onboarding_instrument_heading">Your primary instrument</string>
+    <string name="onboarding_inst_guitar">Acoustic Guitar</string>
+    <string name="onboarding_inst_guitar_sub">Bright steel strings</string>
+    <string name="onboarding_inst_classical">Classical Guitar</string>
+    <string name="onboarding_inst_classical_sub">Warm nylon tone</string>
+    <string name="onboarding_inst_ukulele">Ukulele</string>
+    <string name="onboarding_inst_ukulele_sub">Crisp 4-string</string>
+    <string name="onboarding_inst_bass">Bass</string>
+    <string name="onboarding_inst_bass_sub">Deep low end</string>
+    <string name="onboarding_intent_heading">Where would you like to start?</string>
+    <string name="onboarding_intent_tuner_title">Tune my instrument</string>
+    <string name="onboarding_intent_tuner_desc">Precision pitch detection, headstock reference tones &amp; anti-string-break guard</string>
+    <string name="onboarding_intent_play_title">Strum on screen first</string>
+    <string name="onboarding_intent_play_desc">Play steel, nylon, or electric guitar right on your screen without a guitar nearby</string>
+    <string name="onboarding_intent_library_title">Pick a song to practice</string>
+    <string name="onboarding_intent_library_desc">Slow tempo, Wait Mode &amp; private tab import for your own songs</string>
+    <string name="onboarding_skip_browse">Just browse around ›</string>
+
+    <!-- Tuner Screen -->
+    <string name="inst_steel_guitar">Acoustic</string>
+    <string name="inst_nylon_guitar">Classical</string>
+    <string name="inst_ukulele">Ukulele</string>
+    <string name="inst_bass">Bass</string>
+    <string name="tuner_mode_auto">Auto String</string>
+    <string name="tuner_mode_manual">Manual Lock</string>
+    <string name="tuner_mode_chromatic">Chromatic</string>
+    <string name="tuner_listening_on">🎙️ Listening</string>
+    <string name="tuner_listening_off">🎙️ Start Mic</string>
+    <string name="tuner_waiting_pluck">Waiting for string pluck</string>
+    <string name="tuner_target_hz_fmt">%1$dHz / Target %2$dHz</string>
+    <string name="tuner_new_string_on">🧵 New-String Guard: ON</string>
+    <string name="tuner_new_string_off">🧵 New-String Guard: OFF</string>
+    <string name="tuner_capo_open">Capo Open</string>
+    <string name="tuner_capo_fret">Capo Fret %1$d</string>
+    <string name="tuner_virtual_stage_title">🎸 Open Full-Screen Virtual Guitar Stage</string>
+    <string name="tuner_virtual_stage_desc">Full-screen fretboard · Chord strumming · Studio recording · Groove playback</string>
+    <string name="tuner_virtual_stage_cta">Launch →</string>
+    <string name="tuner_headstock_hint">%1$s Interactive Headstock (tap peg or swipe string)</string>
+    <string name="tuner_mic_dialog_title">🎙️ Microphone Access Needed for Tuning</string>
+    <string name="tuner_mic_dialog_body">Daishu Tuner analyzes string vibrations locally in real time and never records or uploads your audio. Allow microphone permission to enable precision tuning and chord feedback.</string>
+    <string name="tuner_mic_dialog_allow">Allow &amp; Start Tuning</string>
+    <string name="tuner_mic_dialog_deny">Not Now</string>
+    <string name="tuner_nominate_chip">+ Missing your instrument?</string>
+    <string name="tuner_nominate_title">Missing your instrument? Nominate it</string>
+    <string name="tuner_nominate_desc">Tell us which instrument you want next — top requests get prioritized first.</string>
+    <string name="tuner_nominate_name_label">Instrument name</string>
+    <string name="tuner_nominate_name_hint">e.g., Guzheng, Bağlama/Saz, 5-String Bass, Banjo…</string>
+    <string name="tuner_nominate_note_label">Common tuning or notes (optional)</string>
+    <string name="tuner_nominate_empty_toast">Please enter an instrument name</string>
+    <string name="tuner_nominate_submit">Submit</string>
+    <string name="tuner_nominate_thanks_toast">Thanks! Nomination received for “%1$s”.</string>
+
+    <!-- Library & Private Import -->
+    <string name="library_hero_title">🎵 Import Your Own Songs (AI Coach)</string>
+    <string name="library_hero_cta">Paste Tab →</string>
+    <string name="library_hero_desc">Supports 2-line chord/lyric tabs &amp; ChordPro · Stored locally in your private library only, never uploaded or shared</string>
+    <string name="library_quota_pro">✨ Pro Active: Unlimited private tab imports unlocked</string>
+    <string name="library_quota_free">Free quota: %1$d / %2$d private imports left this month (tuning &amp; PD catalog always free)</string>
+    <string name="library_search_hint">Search title, artist, or chords (e.g., C G Am)</string>
+    <string name="library_import_btn">➕ Import</string>
+    <string name="library_paste_title">📋 Import Your Own Guitar Tab</string>
+    <string name="library_paste_desc">Paste 2-line chord/lyric tabs or ChordPro for automatic alignment and transpose.\n⚠️ Local-only: imported tabs stay privately on your device and are never shared.</string>
+    <string name="library_paste_song_label">Song title</string>
+    <string name="library_paste_artist_label">Artist</string>
+    <string name="library_paste_body_label">Paste 2-line chord/lyric tab or ChordPro</string>
+    <string name="library_paste_sample_btn">✨ Fill sample 2-line tab</string>
+    <string name="library_paste_empty_toast">Please paste tab content first</string>
+    <string name="library_paste_confirm">Import &amp; Open</string>
+
+    <!-- Paywall & Billing -->
+    <string name="paywall_title_active">Daishu Tuner Pro Active</string>
+    <string name="paywall_title_upgrade">Upgrade to Daishu Tuner Pro</string>
+    <string name="paywall_reason_import">You\'ve used all %1$d free private tab imports this month. Upgrade to Pro for unlimited local imports.</string>
+    <string name="paywall_reason_hd">The 389-zone CC0 HD Sound Pack is a Pro feature. The built-in 123-zone pack remains free.</string>
+    <string name="paywall_reason_default">Unlock unlimited private tab imports, HD sound pack &amp; full AI coach — core tuning and string-safety guard stay free forever.</string>
+    <string name="paywall_promise_heading">Transparent Promise · Zero Dark Patterns</string>
+    <string name="paywall_promise_free">• Free Forever: Guitar / Bass / Ukulele tunings + anti-string-break guard + public-domain songs + %1$d private imports/month, zero splash or interstitial ads</string>
+    <string name="paywall_promise_pro">• Pro Exclusives: Unlimited private tab imports + 389-zone CC0 HD sound pack + full AI coach diagnostics &amp; spaced repetition + custom tunings</string>
+    <string name="paywall_yearly_title">Pro Yearly</string>
+    <string name="paywall_yearly_sub">Cancel anytime on Google Play · Clear renewal notice · No hidden charges</string>
+    <string name="paywall_yearly_fallback">$29.99 / yr</string>
+    <string name="paywall_lifetime_title">Pro Lifetime</string>
+    <string name="paywall_lifetime_sub">One-time purchase · Unlock all Pro features forever with zero renewals</string>
+    <string name="paywall_lifetime_fallback">$49.99 once</string>
+    <string name="paywall_store_connected">Google Play Billing connected</string>
+    <string name="paywall_store_disconnected">Free features remain available while offline</string>
+    <string name="paywall_restore">Restore Purchases</string>
+    <string name="paywall_cta_busy">Processing…</string>
+    <string name="paywall_cta_unlock">Unlock Now</string>
+    <string name="paywall_dismiss_later">Not Now</string>
+    <string name="billing_not_ready">Google Play products are not ready yet. Install via Google Play testing track to purchase.</string>
+    <string name="billing_missing_offer">Subscription offer details not ready. Please try again shortly.</string>
+    <string name="billing_launch_failed">Unable to open Google Play billing (%1$s)</string>
+    <string name="billing_play_disconnected">Not connected to Google Play Services. Check Play Store and sign in.</string>
+    <string name="billing_canceled">Purchase canceled. Free features remain available.</string>
+    <string name="billing_incomplete">Purchase not completed (%1$s)</string>
+    <string name="billing_unlocked">Daishu Tuner Pro unlocked</string>
+    <string name="billing_pending">Order pending Google Play confirmation — Pro will unlock automatically once confirmed.</string>
+    <string name="billing_restore_empty">No active Pro purchases found to restore.</string>
+
+    <!-- Profile / My Studio -->
+    <string name="profile_title">My Studio</string>
+    <string name="profile_offline_subtitle">Offline local studio · No sign-in required, your data stays yours</string>
+    <string name="profile_card_pro_title">✨ Membership · PRO Active</string>
+    <string name="profile_card_free_title">🎁 Membership · Free Plan</string>
+    <string name="profile_card_pro_desc">Unlimited private imports, 389-zone HD sound pack &amp; full AI coach unlocked%1$s</string>
+    <string name="profile_card_debug_suffix"> (Debug preview)</string>
+    <string name="profile_card_free_desc">Guitar/Bass/Ukulele tuners free forever · %1$d / %2$d private imports left this month</string>
+    <string name="profile_view_pro_btn">View Pro Benefits</string>
+    <string name="profile_upgrade_pro_btn">Upgrade to Pro</string>
+    <string name="profile_restoring_btn">Restoring…</string>
+    <string name="profile_debug_toggle">Debug: toggle local Pro state (Dev only)</string>
+    <string name="profile_hd_title">✨ HD Sound Expansion Pack (~15–22 MB · PRO)</string>
+    <string name="profile_hd_unlock_btn">🔒 Unlock Pro to Download</string>
+    <string name="profile_privacy_policy_btn">📄 Privacy Policy</string>
 </resources>

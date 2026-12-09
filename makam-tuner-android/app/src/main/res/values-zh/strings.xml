@@ -1,0 +1,201 @@
+<resources>
+    <string name="app_name">Makam 调音器</string>
+    <string name="brand_subtitle">萨兹琴 · 乌德琴 · 微分音</string>
+    <string name="badge_pro">PRO</string>
+    <string name="badge_free">免费</string>
+    <string name="common_cancel">取消</string>
+    <string name="common_close">关闭</string>
+
+    <!-- Bottom Nav -->
+    <string name="tab_tuner">调音台</string>
+    <string name="tab_play">曲库与 AI 陪练</string>
+    <string name="tab_scales">Makam 音阶</string>
+    <string name="tab_usul">Usul 节奏</string>
+    <string name="tab_settings">设置与 Pro</string>
+
+    <!-- Tuner Screen -->
+    <string name="tuner_presets_heading">乐器与定弦模式 (Düzen)</string>
+    <string name="tuner_solfege_first">唱名优先: Re (D4)</string>
+    <string name="tuner_letter_first">音名优先: D4 (Re)</string>
+    <string name="tuner_tekne_heading">琴箱尺寸 (Tekne Boyu) → 安全主音 (Karar)</string>
+    <string name="tuner_karar_open">移调: 0</string>
+    <string name="tuner_karar_shift">移调: %1$s</string>
+    <string name="tuner_a4_fmt">A4 = %1$dHz</string>
+    <string name="tuner_offset_fmt">微调: %1$s c</string>
+    <string name="tuner_offset_locked">🔒 微调 ±50c</string>
+    <string name="tuner_mode_auto">自动识弦</string>
+    <string name="tuner_mode_manual">锁定单弦</string>
+    <string name="tuner_repeat_pluck_on">🔁 连续拨弦: 开</string>
+    <string name="tuner_repeat_pluck_off">🔁 连续参考音</string>
+    <string name="tuner_listening_on">🎙️ 正在收音</string>
+    <string name="tuner_listening_off">🎙️ 打开麦克风</string>
+    <string name="tuner_waiting_input">请拨动单组琴弦（或哼唱测试）</string>
+    <string name="tuner_target_hz_fmt">实测 %1$s Hz / 目标 %2$s Hz</string>
+    <string name="tuner_cents_fmt">%1$s 音分</string>
+    <string name="tuner_locked_badge">✨ 已调准锁定 (%1$d%%)</string>
+    <string name="tuner_hint_tighten">音偏低 · 请拧紧弦轴 ↑</string>
+    <string name="tuner_hint_tighten_fine">略偏低 · 微调拧紧 ↑</string>
+    <string name="tuner_hint_loosen">音偏高 · 请放松弦轴 ↓</string>
+    <string name="tuner_hint_loosen_fine">略偏高 · 微调放松 ↓</string>
+    <string name="tuner_hint_in_tune">音已准，保持稳定即可锁定…</string>
+    <string name="tuner_courses_heading">琴弦分组（点击锁定并试听参考音）</string>
+    <string name="tuner_course_strings_fmt">%1$d 根弦</string>
+    <string name="tuner_course_bam_tag">Bam 低音伴弦</string>
+    <string name="tuner_course_thin_tag">0.18mm 细钢弦</string>
+    <string name="tuner_a11y_locked">已调准并锁定 %1$s，稳定度百分之 %2$d</string>
+    <string name="tuner_a11y_course_fmt">正在识别 %1$s，%2$s</string>
+
+    <!-- Safety Guard -->
+    <string name="safety_new_string_on">🧵 新弦保护: 开</string>
+    <string name="safety_new_string_off">🧵 新弦保护: 关</string>
+    <string name="safety_ready_title">防断弦 6 层安全守卫已就绪</string>
+    <string name="safety_ready_body">实时监测 0.18mm 细钢弦过张力、升温速度、拧错弦轴与 Bam 倍频混淆。</string>
+    <string name="safety_danger_title">⚠️ 断弦危险！请立刻停止拧紧并放松</string>
+    <string name="safety_danger_body">音高已超出目标 +%1$s 个半音，请立即放松弦轴以免拉断细钢弦。</string>
+    <string name="safety_caution_title">张力偏高 — 请慢速调整</string>
+    <string name="safety_caution_body">音高高于目标 (+%1$s 半音)，请轻柔向下放松后重拨。</string>
+    <string name="safety_bam_title">疑似 Bam 伴音弦 / 八度倍频误读 (±12 半音)</string>
+    <string name="safety_bam_body">读数相差约 1 个八度，请轻按静音相邻伴弦后再单独拨响。</string>
+    <string name="safety_wrong_peg_title">⚠️ 音高无变化 — 请确认是否拧错弦轴</string>
+    <string name="safety_wrong_peg_body">音高已连续 3.5 秒以上无变化，请确认你拧的弦轴（Burgu）是否对应当前拨响的琴弦。</string>
+    <string name="safety_extreme_flat_title">琴弦已极松 — 切勿再继续放松</string>
+    <string name="safety_extreme_flat_body">当前低于目标 %1$s 个半音，请先检查木质弦轴是否快滑脱，再逐步轻拧收紧。</string>
+    <string name="safety_flat_title">低于目标音 — 请分步拧紧</string>
+    <string name="safety_flat_body">当前偏低 %1$s 个半音，每次轻拧一点并拨弦确认。</string>
+
+    <!-- Mic Dialog & Nomination -->
+    <string name="mic_dialog_title">🎙️ 需要麦克风权限</string>
+    <string name="mic_dialog_body">Makam 调音器仅在手机本地实时分析音高，绝不录音、不上传任何音频。</string>
+    <string name="mic_dialog_allow">允许并开始</string>
+    <string name="mic_dialog_deny">暂不</string>
+    <string name="nominate_chip">+ 想补充新乐器/定弦？</string>
+    <string name="nominate_title">提交新乐器或定弦需求</string>
+    <string name="nominate_desc">告诉我们你接下来想适配哪种中东/民族乐器或调式。</string>
+    <string name="nominate_name_label">乐器或定弦名称</string>
+    <string name="nominate_name_hint">例如：Kemençe、Mey、Tar、新疆热瓦普…</string>
+    <string name="nominate_note_label">空弦音高或地区说明（可选）</string>
+    <string name="nominate_empty_toast">请先输入乐器名称</string>
+    <string name="nominate_submit">提交</string>
+    <string name="nominate_thanks_toast">已保存“%1$s”的需求，感谢反馈！</string>
+
+    <!-- Makam Scales & Drone -->
+    <string name="scales_heading">Makam 微分音阶与持续主音 (Drone)</string>
+    <string name="scales_sub">使用实时麦克风或参考音练习土耳其 53-TET Koma 与阿拉伯 24-TET 四分之一音。</string>
+    <string name="scales_system_53">土耳其 53-TET (Koma)</string>
+    <string name="scales_system_24">阿拉伯 24-TET (¼ 音)</string>
+    <string name="scales_karar_label">主音基准 (Karar)</string>
+    <string name="scales_drone_on">🔊 主音持续音: 开</string>
+    <string name="scales_drone_off">🔈 主音持续音: 关</string>
+    <string name="scales_mic_on">🎙️ 实时音准检测: 开</string>
+    <string name="scales_mic_off">🎙️ 打开麦克风测音阶</string>
+    <string name="scales_echo_guard_note">为避免扬声器回灌麦克风产生啸叫，主音持续音与麦克风会自动交替工作。</string>
+    <string name="scales_degrees_heading">音阶音级（点击试听标准参考音）</string>
+
+    <!-- Usul Metronome -->
+    <string name="usul_heading">东方 Usul 节奏节拍器</string>
+    <string name="usul_sub">内置 Düm（低音鼓心）与 Tek（清脆鼓边）双音色，专练 9/8 Aksak、7/8 等非对称节奏。</string>
+    <string name="usul_bpm_fmt">%1$d BPM</string>
+    <string name="usul_bpm_eighth_fmt">♪ = %1$d BPM (八分音符)</string>
+    <string name="usul_bpm_quarter_fmt">♩ = %1$d BPM</string>
+    <string name="usul_start_btn">▶ 开始打拍</string>
+    <string name="usul_stop_btn">⏹ 停止</string>
+    <string name="usul_legend">DÜM = 低沉鼓心 · TEK = 清脆鼓边 · ka = 轻拍填充 · · = 休止</string>
+    <string name="usul_beat_dum">DÜM</string>
+    <string name="usul_beat_tek">TEK</string>
+    <string name="usul_beat_ka">ka</string>
+
+    <!-- Settings & Paywall -->
+    <string name="settings_title">设置与 Pro 会员</string>
+    <string name="settings_pro_card_title">✨ Makam Pro 已解锁</string>
+    <string name="settings_free_card_title">🎵 Makam 免费版</string>
+    <string name="settings_pro_card_desc">全部 15 种定弦、8 套 Makam 音阶、Usul 节奏与 ±50c 微调已开启%1$s。</string>
+    <string name="settings_debug_suffix">（测试预览模式）</string>
+    <string name="settings_free_card_desc">Bağlama（短/长颈）、土耳其/阿拉伯乌德琴、6 层防断弦保护、Rast/Uşşak 与 9/8 Aksak 永久免费。</string>
+    <string name="settings_upgrade_btn">升级 Pro</string>
+    <string name="settings_view_pro_btn">查看 Pro 权益</string>
+    <string name="settings_restore_btn">恢复购买</string>
+    <string name="settings_restoring_btn">检查中…</string>
+    <string name="settings_debug_toggle">测试开关：一键切换本地 Pro 状态（仅 Debug 包可见）</string>
+    <string name="settings_privacy_heading">隐私与安全</string>
+    <string name="settings_privacy_note">🔒 零录音、零上传，所有音频 DSP 均在手机本地运行。</string>
+    <string name="settings_analytics_title">匿名使用诊断统计</string>
+    <string name="settings_analytics_desc">仅收集可选的无个人身份诊断与新乐器许愿（绝不含音频），默认关闭。</string>
+    <string name="settings_privacy_btn">📄 查看隐私政策</string>
+    <string name="settings_qa_note">微分音基准：土耳其 53-TET Holdrian Koma (22.64c/koma) 与阿拉伯 24-TET 四分之一音 (50c)。</string>
+
+    <string name="paywall_title_active">Makam Pro 已激活</string>
+    <string name="paywall_title_upgrade">解锁 Makam Pro 全部专业功能</string>
+    <string name="paywall_reason_tuning">解锁 Cura、Divan 大琴、Misket、Müstezat、Abdal、Tanbur、Kanun 与伊朗 Tar 等 15 种定弦。</string>
+    <string name="paywall_reason_scale">解锁全部 8 套 Makam 音阶（Hicaz、Hüseyni、Kürdi、Segâh、Saba、Nihavend）实时微分音检测。</string>
+    <string name="paywall_reason_usul">解锁 5/8 Türk Aksağı、7/8 Devr-i Hindi 与 10/8 Curcuna Düm/Tek 节奏循环。</string>
+    <string name="paywall_reason_song">解锁 Pro 曲目（阿拉伯 Lamma Bada 10/8、Nihavend Longa 炫技曲）与完整 AI 教练特训。</string>
+    <string name="paywall_reason_offset">解锁 ±50 音分 / Holdrian Koma 自定义基准偏移微调。</string>
+
+    <!-- Play & AI Coach & Arena -->
+    <string name="play_xp_streak_fmt">%1$d XP · 🔥 连续 %2$d 天</string>
+    <string name="play_next_rank_fmt">距离 %2$s 还需 %1$d XP</string>
+    <string name="play_max_rank">已登顶最高宗师段位！</string>
+    <string name="play_league_heading">选择赛区（土耳其 / 德国侨民城市榜）</string>
+    <string name="play_arena_you">我</string>
+    <string name="play_arena_title">🏆 本周擂台赛 · %1$s 赛区</string>
+    <string name="play_arena_cta">立刻打榜</string>
+    <string name="play_catalog_heading">100% 无版权风险 · 百年公版曲库</string>
+    <string name="play_catalog_pd_note">严选奥斯曼/安纳托利亚/阿拉伯百年公版曲目 · 实时识别 53-TET 与 24-TET 微分音</string>
+    <string name="play_song_open_btn">跟弹 ▶</string>
+    <string name="play_back_library">← 返回曲库与榜单</string>
+    <string name="play_diff_cirak">L1 学徒单弦版</string>
+    <string name="play_diff_kalfa">L2 匠人三弦版</string>
+    <string name="play_diff_usta">L3 宗师原速版</string>
+    <string name="play_mode_wait">等你弹对模式</string>
+    <string name="play_mode_tempo">实时节拍打分</string>
+    <string name="play_input_mic">🎙️ 麦克风收音</string>
+    <string name="play_input_touch">👆 触屏弹指板</string>
+    <string name="play_demo_play">▶ 示范试听</string>
+    <string name="play_demo_stop">⏹ 停止示范</string>
+    <string name="play_start_btn">开始挑战</string>
+    <string name="play_restart_btn">重玩本曲</string>
+    <string name="play_hit_perfect">✨ Perfect! %1$s</string>
+    <string name="play_hit_good">👍 Good %1$s</string>
+    <string name="play_hit_retry">请弹 %1$s (偏差 %2$sc)</string>
+    <string name="play_fretboard_heading">交互式 Bağlama 三弦指板（点击发光品格即可发声过关 · k=微分音品）</string>
+    <string name="play_string_ust">顶弦</string>
+    <string name="play_string_orta">中弦</string>
+    <string name="play_string_alt">底弦</string>
+    <string name="play_result_score_fmt">总分 %1$d/100 · %2$s</string>
+    <string name="play_result_metrics_fmt">Koma 精准度: %1$d%% · 命中率: %2$d%% · 最高连击: %3$dx</string>
+    <string name="play_ai_mastered">AI 私教诊断：太稳了！Koma 微分音准确度高达 %1$d%%，可以直接挑战更快速度或 Usta 大师版。</string>
+    <string name="play_ai_koma_sharp">AI 私教诊断：Koma 音偏高了 +%1$dc（按得太靠西洋十二平均律），指腹稍微往琴头方向移一点。</string>
+    <string name="play_ai_koma_flat">AI 私教诊断：Koma 音偏低了 -%1$dc，指腹稍微往琴桥方向按一点即可精准共鸣。</string>
+    <string name="play_ai_slow_phrase">AI 私教诊断：第 #%1$d–#%2$d 个音衔接掉速了，点下方直接开始「60 秒慢速错句特训」！</string>
+    <string name="play_ai_pitch_drift">AI 私教诊断：整体流畅度不错！建议用下方靶向特训巩固长音稳定性。</string>
+    <string name="play_ai_drill_btn">🤖 AI 60秒错句特训 (%1$d%%)</string>
+    <string name="play_share_poster_btn">📤 分享 9:16 战报海报</string>
+    <string name="play_share_chooser">分享 Makam 战绩海报到朋友圈 / TikTok / WhatsApp</string>
+    <string name="play_share_challenge_text">我在 Makam 调音器《%1$s》拿到 %2$d/100 分（Koma 准确度 %3$d%%），位列 %4$s 赛区 · %5$s！敢来破我记录吗？</string>
+    <string name="paywall_reason_default">一次升级解锁 15 种定弦、8 套 Makam、非对称 Usul 节奏与微调；核心定弦永久免费。</string>
+    <string name="paywall_promise_heading">透明定价 · 永久零广告</string>
+    <string name="paywall_promise_free">• 永久免费：Bağlama（长/短颈）、土耳其/阿拉伯乌德琴、6 层防断弦保护、Rast/Uşşak、9/8 Aksak、零广告</string>
+    <string name="paywall_promise_pro">• Pro 专享：全部 15 种地区定弦 + 8 套 Makam + 5/8·7/8·10/8 Usul + ±50c 自定义微调</string>
+    <string name="paywall_yearly_title">年度 Pro 订阅</string>
+    <string name="paywall_yearly_sub">随时可在 Google Play 取消 · 无隐藏收费</string>
+    <string name="paywall_yearly_fallback">$14.99 / 年</string>
+    <string name="paywall_lifetime_title">终身买断 Pro</string>
+    <string name="paywall_lifetime_sub">一次性付费 · 永久解锁，永不续费</string>
+    <string name="paywall_lifetime_fallback">$24.99 买断</string>
+    <string name="paywall_billing_disclosure">年度订阅将自动续费，可随时在 Google Play 取消；支付前将在 Play 弹窗显示所在地区的最终价格。</string>
+    <string name="paywall_store_connected">Google Play 计费已连接</string>
+    <string name="paywall_store_disconnected">离线状态下免费调音功能仍可正常使用</string>
+    <string name="paywall_cta_busy">处理中…</string>
+    <string name="paywall_cta_unlock">解锁 Pro</string>
+    <string name="paywall_dismiss_later">暂不升级</string>
+
+    <string name="billing_not_ready">Google Play 商品尚未就绪，请通过 Play 测试渠道安装后再购买。</string>
+    <string name="billing_missing_offer">订阅报价尚未就绪，请稍后再试。</string>
+    <string name="billing_launch_failed">无法打开 Google Play 支付页面 (%1$s)</string>
+    <string name="billing_play_disconnected">未连接 Google Play 服务，请检查网络或商店登录状态。</string>
+    <string name="billing_canceled">已取消购买，免费功能可继续正常使用。</string>
+    <string name="billing_incomplete">支付未完成 (%1$s)</string>
+    <string name="billing_unlocked">Makam Pro 已成功解锁</string>
+    <string name="billing_pending">订单正在等待 Google Play 确认。</string>
+    <string name="billing_restore_empty">未发现可恢复的历史 Pro 购买记录。</string>
+</resources>
