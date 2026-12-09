@@ -14,6 +14,8 @@ import com.daishu.makamtuner.core.MakamSafetyGuard
 import com.daishu.makamtuner.core.MakamSafetyLevel
 import com.daishu.makamtuner.core.MakamSongCatalog
 import com.daishu.makamtuner.core.MakamTheoryCatalog
+import com.daishu.makamtuner.core.MakamIntonationMode
+import com.daishu.makamtuner.core.MakamIntonationProfile
 import com.daishu.makamtuner.core.MicrotonalPitchEngine
 import com.daishu.makamtuner.core.MicrotonalSystem
 import com.daishu.makamtuner.core.MicrotonalTarget
@@ -394,6 +396,54 @@ class MakamEngineAndBillingUnitTest {
             )
         }
         assertEquals(MakamSafetyLevel.WRONG_PEG_NO_CHANGE, courseTwoAssessment.level)
+    }
+
+    @Test
+    fun testPerformerIntonationProfileOffsetsAreExplicitAndDoNotClaimExpertValidation() {
+        val rast = MakamTheoryCatalog.MAKAM_SCALES.first { it.id == "rast" }
+        val theory = rast.targetDegreesHz(
+            kararMidi = 57, a4Hz = 440.0,
+            system = MicrotonalSystem.TURKISH_53_TET
+        ).first { it.label.startsWith("Segâh") }
+
+        val performerProfile = MakamIntonationProfile.performerCalibrated(
+            id = "performer-session-001",
+            sourceLabel = "Authorized performer calibration session 001",
+            offsetsCentsByScaleDegree = mapOf("rast" to mapOf(3 to 12.5))
+        )
+        val calibrated = rast.targetDegreesHz(
+            kararMidi = 57, a4Hz = 440.0,
+            system = MicrotonalSystem.TURKISH_53_TET,
+            intonationProfile = performerProfile
+        ).first { it.label.startsWith("Segâh") }
+
+        val measuredShiftCents = 1200.0 * kotlin.math.ln(calibrated.targetHz / theory.targetHz) / kotlin.math.ln(2.0)
+        assertTrue("Performer offset must be applied to the actual target frequency", abs(measuredShiftCents - 12.5) < 0.01)
+        assertEquals(MakamIntonationMode.PERFORMER_CALIBRATED, calibrated.referenceMode)
+        assertEquals(12.5, calibrated.referenceAdjustmentCents, 0.001)
+        assertFalse("Calibration is not expert validation unless explicitly reviewed", performerProfile.expertValidated)
+        assertTrue(performerProfile.statusLabel.contains("unverified"))
+    }
+
+    @Test
+    fun testIntonationProfilesRejectUnboundedOrNonFiniteOffsets() {
+        val tooLarge = runCatching {
+            MakamIntonationProfile.custom(
+                id = "bad",
+                sourceLabel = "test",
+                offsetsCentsByScaleDegree = mapOf("rast" to mapOf(3 to 150.0))
+            )
+        }
+        assertTrue(tooLarge.isFailure)
+
+        val notFinite = runCatching {
+            MakamIntonationProfile.custom(
+                id = "bad-nan",
+                sourceLabel = "test",
+                offsetsCentsByScaleDegree = mapOf("rast" to mapOf(3 to Double.NaN))
+            )
+        }
+        assertTrue(notFinite.isFailure)
     }
 
 }
