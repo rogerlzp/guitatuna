@@ -532,6 +532,7 @@ class MakamEngineAndBillingUnitTest {
                 sampleId = id,
                 scaleId = "rast",
                 degreeIndex = 3,
+                recordingSessionId = "session-001",
                 instrumentId = "baglama_short",
                 traditionId = "central_anatolian",
                 referenceMode = MakamIntonationMode.THEORY_GRID,
@@ -555,6 +556,8 @@ class MakamEngineAndBillingUnitTest {
 
         assertEquals(5, report.sampleCount)
         assertEquals(1, report.rejectedSampleCount)
+        assertEquals(1, report.recordingSessionCount)
+        assertEquals(5, report.byScaleDegree["rast#3"]?.sampleCount)
         assertEquals(3.6, report.meanBiasCents, 0.05)
         assertEquals(6.0, report.meanAbsoluteErrorCents, 0.05)
         assertEquals(3.0, report.medianAbsoluteErrorCents, 0.05)
@@ -569,6 +572,7 @@ class MakamEngineAndBillingUnitTest {
             sampleId = "sample-1",
             scaleId = "rast",
             degreeIndex = 1,
+            recordingSessionId = "session-oud-001",
             instrumentId = "oud_turkish",
             traditionId = "istanbul_turkish",
             referenceMode = MakamIntonationMode.THEORY_GRID,
