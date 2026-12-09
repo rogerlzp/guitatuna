@@ -606,6 +606,23 @@ class MakamEngineAndBillingUnitTest {
                 minSamplesPerDegree = 5
             )
         }.isFailure)
+
+        val complete = MakamPerformanceCalibration(
+            sourceId = "complete-cohort",
+            sourceLabel = "Consented complete test cohort",
+            instrument = "Bağlama",
+            tradition = "Central Anatolian",
+            recordingConsentGranted = true
+        )
+        repeat(5) { complete.record("rast", 1, 2.0) }
+        repeat(5) { complete.record("rast", 2, -3.0) }
+        val profile = complete.buildCompleteProfile(
+            expectedDegreesByScale = mapOf("rast" to setOf(1, 2)),
+            minSamplesPerDegree = 5
+        )
+        assertEquals(2.0, profile.offsetCents("rast", 1), 0.001)
+        assertEquals(-3.0, profile.offsetCents("rast", 2), 0.001)
+        assertFalse(profile.expertValidated)
     }
 
 
