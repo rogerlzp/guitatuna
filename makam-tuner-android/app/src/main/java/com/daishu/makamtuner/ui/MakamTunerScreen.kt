@@ -231,7 +231,8 @@ fun MakamTunerScreen(
                     targetHz = res.targetHz,
                     isNewStringMode = latestNewString,
                     isThinSteel = matchedCourse.isThinSteel,
-                    hasOctaveBamString = matchedCourse.hasOctaveBamString
+                    hasOctaveBamString = matchedCourse.hasOctaveBamString,
+                    courseId = matchedCourse.courseIndex
                 )
                 mainHandler.post {
                     val prevSafety = safetyAssessment.level
