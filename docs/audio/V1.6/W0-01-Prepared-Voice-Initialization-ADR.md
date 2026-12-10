@@ -248,7 +248,7 @@ W0-01 与 W0-03 有依赖关系：
 ### 11.3 失效与循环
 
 - Plan replacement 由 generation 隔离；seek/参数修改由 loop epoch 与 schedule revision 隔离。
-- SampleBank load/register/commit/clear、sample-rate reconfigure、guitar timbre change 会递增 schedule revision 并清空 ready generation；worker 重新评估 sample availability。
+- SampleBank load/register/commit/clear、sample-rate reconfigure、guitar timbre change 会递增 schedule revision 并清空 ready generation；worker 重新评估 sample availability。 Readiness 同时记录 `readyGeneration + readyRevision`，消费门禁以稳定双读确认当前 revision，避免 worker 最终 publish 与非 RT 配置变更交错时把旧准备态误判为 ready。
 - stale descriptor 由 RT 侧 `discardReadyFromRealtime()` 回收；PlanSlot 复用受 worker reader refcount 保护。
 - Loop 未来 epoch 的 descriptor 可以留在 cache；已过期 epoch 会被丢弃。Loop wrap 不改变事件 sample offset 计算。
 
@@ -256,7 +256,7 @@ W0-01 与 W0-03 有依赖关系：
 
 新增 Host tests：
 1. `SchedulerLookAheadEventIdentity`：验证 48 kHz / 120 BPM / 960 PPQ 下 tick 10 对应 block offset 250，并验证 loop epoch 和 occurrence ID。
-2. `SchedulerLookAheadRealtimeAndUnderrun`：验证 tick-zero event 通过精确 slot 播放、没有 prepared miss、输出非静音；暂停 worker 后推进超过 look-ahead horizon，确认 miss/underrun 计数上升且 callback allocation count 为 0。
+2. `SchedulerLookAheadRealtimeAndUnderrun`：验证 tick-zero event 通过精确 slot 播放、没有 prepared miss、输出非静音；新增 tick 10 与 tick 0 的端到端波形平移对照，确认事件延后 250 samples 而音频内容保持对齐；暂停 worker 后推进超过 look-ahead horizon，确认 miss/underrun 计数上升且 callback allocation count 为 0。
 3. 原有 `GuitarEngineOfflineSuite` 改走 offline driver，验证高速离线渲染不依赖后台 worker 的实时调度速度。
 
 当前已知 Host CTest 为 6/6 通过（CI run `48488017967`；最新代码还需以 `48488647633` 的 Android 完成状态为最终 CI 依据）。
@@ -269,3 +269,8 @@ W0-01 与 W0-03 有依赖关系：
 - Worker horizon 固定为 16 个 sub-block、pool 固定 32 slots；密集事件超过可用 prepared 容量时会显式 miss，不能据此宣称任意密度都无丢音。
 
 **裁决**：Scheduler 无采样 fallback 已完成第一版有界 look-ahead 实现与 Host 自动化验证；W0-01 整体仍未完成，PR #3 继续保持 Draft，直到普通外部 PLUCK fallback、W0-03 生命周期和硬件实时门禁关闭。
+
+
+### 11.6 并发 readiness 修正（2026-12-10）
+
+独立复核发现，若 worker 在非 RT 配置变更清空 ready generation 与 schedule revision 递增之间完成旧 snapshot 的最后一次检查，单独按 generation 发布 readiness 可能留下过期 ready 标记。现已增加 `schedulerReadyRevision_`：worker 先发布 revision 再发布 generation；callback/offline driver 同时核对 active generation、ready generation、active revision、ready revision，并对 revision 做前后稳定读取。旧 revision 的 worker 结果无法打开新 revision 的播放门禁。
