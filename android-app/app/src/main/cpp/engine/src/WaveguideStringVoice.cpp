@@ -377,7 +377,8 @@ void WaveguideStringVoice::noteOn(
         transientData_ = preparedState->transient.data();
         transientLen_ = preparedState->transientLen;
     } else if (sampleZone != nullptr && sampleZone->sampleRate > 0 &&
-               sampleZone->pcmMono.size() > static_cast<size_t>(sampleZone->sampleRate * 0.230) + 4u) {
+               (static_cast<double>(sampleZone->pcmMono.size()) / sampleZone->sampleRate) >
+                   (0.230 + static_cast<double>(kMaxDelayLine - 4) / sampleRate_)) {
         // Sample-backed voices capture a complete real-sample period into both
         // rings before the later waveguide handoff. Their initial harmonic
         // excitation and noise transient are overwritten/unused, so only the
