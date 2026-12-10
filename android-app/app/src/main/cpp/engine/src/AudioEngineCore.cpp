@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <chrono>
+#include <thread>
 
 namespace guitatuna::engine {
 
@@ -41,6 +43,12 @@ AudioEngineCore::AudioEngineCore() {
         slot.reserveMax();
     }
     prepare(kDefaultSampleRate);
+    schedulerWorkerThread_ = std::thread([this] { schedulerLookAheadWorker(); });
+}
+
+AudioEngineCore::~AudioEngineCore() {
+    stopSchedulerWorker_.store(true, std::memory_order_release);
+    if (schedulerWorkerThread_.joinable()) schedulerWorkerThread_.join();
 }
 
 void AudioEngineCore::prepare(int32_t sampleRate) {
@@ -49,7 +57,7 @@ void AudioEngineCore::prepare(int32_t sampleRate) {
     clock_.setSampleRate(sampleRate_);
     drumBank_.prepare(sampleRate_);
     mixingBus_.prepare(sampleRate_);
-    for (auto& v : stringVoices_) v.reset();
+    for (auto& v : stringVoices_) { releasePreparedVoice(v); v.reset(); }
     for (auto& d : drumVoices_) d.reset();
     initSympatheticStrings(sampleRate_);
     leadDuckEnv_ = 0.0f;
@@ -57,6 +65,8 @@ void AudioEngineCore::prepare(int32_t sampleRate) {
     leadDuckRel_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.140 * sampleRate_)));
     snapSampleRate_.store(sampleRate_, std::memory_order_relaxed);
     prepared_ = true;
+    schedulerReadyGeneration_.store(0, std::memory_order_release);
+    schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
 }
 
 void AudioEngineCore::syncSampleRateIfNeeded(int32_t sampleRate) {
@@ -72,11 +82,113 @@ void AudioEngineCore::syncSampleRateIfNeeded(int32_t sampleRate) {
     initSympatheticStrings(sampleRate_);
     snapSampleRate_.store(sampleRate_, std::memory_order_relaxed);
     prepared_ = true;
+    schedulerReadyGeneration_.store(0, std::memory_order_release);
+    schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
 }
 
-bool AudioEngineCore::enqueueCommand(const EngineCommand& cmd) noexcept {
+bool AudioEngineCore::enqueueCommand(const EngineCommand& input) noexcept {
     std::lock_guard<std::mutex> lock(nonRtMutex_);
-    return cmdQueue_.push(cmd);
+    std::lock_guard<std::mutex> producerLock(preparedProducerMutex_);
+    EngineCommand cmd = input;
+    cmd.reserved = kNoPreparedVoiceSlot;
+    std::size_t preparedIndex = 0;
+    bool hasPrepared = false;
+    if (static_cast<CmdType>(cmd.cmdType) == CmdType::STRUM_CHORD) {
+        const int32_t noteCount = std::clamp<int32_t>(cmd.noteCount, 0, 6);
+        if (noteCount == 0) return false;
+        uint8_t sorted[6]{};
+        uint8_t ordered[6]{};
+        for (int32_t i = 0; i < noteCount; ++i) sorted[i] = cmd.notes[i];
+        std::sort(sorted, sorted + noteCount);
+        const bool upstroke = (cmd.flags & CMD_FLAG_UPSTROKE) != 0;
+        const int32_t playCount = upstroke ? std::min<int32_t>(4, noteCount) : noteCount;
+        for (int32_t i = 0; i < playCount; ++i) {
+            ordered[i] = upstroke ? sorted[noteCount - 1 - i] : sorted[i];
+        }
+
+        // All-or-nothing batch: a chord must never consume only a subset of
+        // prepared slots and then silently fall back note-by-note on the RT thread.
+        std::array<std::size_t, 6> indices{};
+        int32_t acquiredCount = 0;
+        const float baseGain = cmd.f2 > 0.0f ? cmd.f2 : 0.28f;
+        const uint8_t baseVel = velocityFromGain(baseGain);
+        const uint32_t batchSeed = 0x5354524Du ^ static_cast<uint32_t>(ordered[0]) ^
+                                   (static_cast<uint32_t>(playCount) << 16);
+        for (int32_t idx = 0; idx < playCount; ++idx) {
+            const uint32_t h = (batchSeed + static_cast<uint32_t>(idx) * 131u) * 2654435761u ^
+                               ((batchSeed + static_cast<uint32_t>(idx) * 131u) * 2654435761u >> 16);
+            const float jitterGain = 1.0f +
+                ((static_cast<float>((h >> 16) & 0xFFFFu) / 32767.5f) - 1.0f) * 0.04f;
+            const int32_t midi = ordered[idx];
+            const int32_t channel = upstroke ? std::clamp(idx + 1, 1, 6) : std::clamp(6 - idx, 1, 6);
+            float noteGain = baseGain * jitterGain;
+            if (upstroke) noteGain *= 0.72f * (1.0f - idx * 0.05f);
+            else noteGain *= (idx == 0) ? 1.04f : ((idx == playCount - 1) ? 0.84f : 0.92f);
+            const float warmth = upstroke ? 0.15f : std::clamp(0.21f - idx * 0.010f, 0.14f, 0.22f);
+            const float pan = std::clamp(-0.48f + (6 - channel) * 0.175f, -0.50f, 0.42f);
+            const uint32_t noteSeed = static_cast<uint32_t>(idx & 3);
+            PreparedVoiceState* state = preparedVoicePool_.acquireForBuild(&indices[idx]);
+            if (!state || indices[idx] >= kNoPreparedVoiceSlot) break;
+            ++acquiredCount;
+            WaveguideStringVoice::prepareNoteOn(
+                *state, midiToHz(midi), 1.95, noteGain, warmth, pan, channel,
+                StemId::GUITAR, upstroke ? ArticulationId::UPSTROKE : ArticulationId::NONE,
+                false, false, sampleRate_, noteSeed, baseVel
+            );
+        }
+        if (acquiredCount != playCount) {
+            for (int32_t i = 0; i < acquiredCount; ++i) preparedVoicePool_.cancelBuild(indices[i]);
+            return false;
+        }
+        uint32_t packedSlots = 0;
+        for (int32_t i = 0; i < playCount; ++i) {
+            if (!preparedVoicePool_.publishReady(indices[i])) {
+                for (int32_t j = 0; j < playCount; ++j) {
+                    preparedVoicePool_.cancelReady(indices[j]);
+                    preparedVoicePool_.cancelBuild(indices[j]);
+                }
+                return false;
+            }
+            packedSlots |= (static_cast<uint32_t>(indices[i]) & 0x1Fu) << (i * 5);
+        }
+        cmd.i0 = static_cast<int32_t>(packedSlots);
+        cmd.transpose = static_cast<int8_t>(0x40u | static_cast<uint8_t>(playCount));
+        hasPrepared = true;
+    } else if (static_cast<CmdType>(cmd.cmdType) == CmdType::PLUCK_NOTE &&
+        (cmd.flags & CMD_FLAG_EXACT_PITCH) != 0) {
+        PreparedVoiceState* state = preparedVoicePool_.acquireForBuild(&preparedIndex);
+        if (!state || preparedIndex >= kNoPreparedVoiceSlot) return false;
+        const bool isBass = (cmd.flags & CMD_FLAG_IS_BASS) != 0;
+        const double hz = cmd.f0 > 1.0f ? static_cast<double>(cmd.f0) : midiToHz(cmd.notes[0]);
+        const double dur = cmd.f1 > 0.05f ? static_cast<double>(cmd.f1) : 1.55;
+        const float gain = cmd.f2 > 0.0f ? cmd.f2 : 0.38f;
+        const float warmth = cmd.i0 > 0 ? (static_cast<float>(cmd.i0) / 65536.0f) : 0.24f;
+        const int32_t midi = hzToApproxMidi(hz);
+        const int32_t channel = cmd.channel > 0 ? static_cast<int32_t>(cmd.channel) : (isBass ? 7 : inferGuitarStringChannel(midi));
+        const float pan = isBass ? 0.0f : std::clamp(-0.18f + (6 - channel) * 0.06f, -0.25f, 0.25f);
+        WaveguideStringVoice::prepareNoteOn(*state, hz, dur, gain, warmth, pan, channel,
+            (channel >= 8) ? StemId::LEAD : (isBass ? StemId::BASS : StemId::GUITAR),
+            static_cast<ArticulationId>(cmd.articulation), isBass, true, sampleRate_, 0u, velocityFromGain(gain));
+        if (!preparedVoicePool_.publishReady(preparedIndex)) {
+            preparedVoicePool_.cancelBuild(preparedIndex);
+            return false;
+        }
+        cmd.reserved = static_cast<uint8_t>(preparedIndex);
+        hasPrepared = true;
+    }
+    if (cmdQueue_.push(cmd)) return true;
+    if (hasPrepared) {
+        if (static_cast<CmdType>(cmd.cmdType) == CmdType::STRUM_CHORD) {
+            const int32_t count = cmd.transpose & 0x07;
+            const uint32_t packed = static_cast<uint32_t>(cmd.i0);
+            for (int32_t i = 0; i < count; ++i) {
+                preparedVoicePool_.cancelReady((packed >> (i * 5)) & 0x1Fu);
+            }
+        } else {
+            preparedVoicePool_.cancelReady(preparedIndex);
+        }
+    }
+    return false;
 }
 
 void AudioEngineCore::setSpeakerOptimization(bool enabled) noexcept {
@@ -115,19 +227,29 @@ bool AudioEngineCore::loadPlaybackPlanGpl1(
 
     std::lock_guard<std::mutex> lock(nonRtMutex_);
     const int32_t activeIdx = activePlanSlot_.load(std::memory_order_acquire);
-    int32_t chosen = nextWritePlanSlot_;
+    int32_t pendingIdx = pendingPlanSlot_.load(std::memory_order_acquire);
+    if (pendingIdx >= 0 && pendingIdx != activeIdx) return false;
+    if (pendingIdx == activeIdx) {
+        pendingPlanSlot_.store(-1, std::memory_order_release);
+        pendingIdx = -1;
+    }
+    int32_t chosen = -1;
     for (int32_t attempt = 0; attempt < kPlanSlotCount; ++attempt) {
         const int32_t candidate = (nextWritePlanSlot_ + attempt) % kPlanSlotCount;
-        if (candidate != activeIdx && candidate != pendingPlanSlot_) {
+        if (candidate != activeIdx && candidate != pendingIdx &&
+            planSlots_[candidate].workerReaders.load(std::memory_order_acquire) == 0) {
             chosen = candidate;
             break;
         }
     }
+    if (chosen < 0) return false;
     nextWritePlanSlot_ = (chosen + 1) % kPlanSlotCount;
-    pendingPlanSlot_ = chosen;
+    pendingPlanSlot_.store(chosen, std::memory_order_release);
 
     PlanSlot& slot = planSlots_[chosen];
     slot.header = hdr;
+    slot.generation = nextPlanGeneration_++;
+    if (slot.generation == 0) slot.generation = nextPlanGeneration_++;
     slot.activeCount = hdr.eventCount;
     if (hdr.eventCount > 0) {
         std::memcpy(slot.events.data(), data + sizeof(Gpl1Header),
@@ -188,7 +310,12 @@ bool AudioEngineCore::loadPlaybackPlanGpl1(
 
     EngineCommand cmd = EngineCommand::makeEmpty(CmdType::ACTIVATE_PLAN);
     cmd.channel = static_cast<uint8_t>(chosen);
-    return cmdQueue_.push(cmd);
+    if (!cmdQueue_.push(cmd)) {
+        int32_t expectedPending = chosen;
+        pendingPlanSlot_.compare_exchange_strong(expectedPending, -1, std::memory_order_acq_rel);
+        return false;
+    }
+    return true;
 }
 
 void AudioEngineCore::pushSampleStatusCommandLocked() noexcept {
@@ -218,6 +345,8 @@ bool AudioEngineCore::loadGbankV1(const uint8_t* data, size_t len) {
     const uint64_t curEpoch = rtEpoch_.load(std::memory_order_acquire);
     const bool ok = sampleBank_.loadGbankV1(data, len, curCounter, curEpoch);
     if (ok) {
+        schedulerReadyGeneration_.store(0, std::memory_order_release);
+        schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
         pushSampleStatusCommandLocked();
     }
     return ok;
@@ -229,6 +358,8 @@ bool AudioEngineCore::registerWavZone(uint8_t midiNote, const float* pcmMono, in
     const uint64_t curEpoch = rtEpoch_.load(std::memory_order_acquire);
     const bool ok = sampleBank_.registerPcmZone(midiNote, pcmMono, frames, sampleRate, INSTR_NYLON_GUITAR, 0, 0, 0, curCounter, curEpoch);
     if (ok) {
+        schedulerReadyGeneration_.store(0, std::memory_order_release);
+        schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
         pushSampleStatusCommandLocked();
     }
     return ok;
@@ -261,6 +392,8 @@ void AudioEngineCore::commitWavBatch() {
     const uint64_t curCounter = static_cast<uint64_t>(std::max<int64_t>(0, snapSampleCounter_.load(std::memory_order_relaxed)));
     const uint64_t curEpoch = rtEpoch_.load(std::memory_order_acquire);
     sampleBank_.commitBatch(curCounter, curEpoch);
+    schedulerReadyGeneration_.store(0, std::memory_order_release);
+    schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
     pushSampleStatusCommandLocked();
 }
 
@@ -269,6 +402,8 @@ void AudioEngineCore::clearSampleBank() {
     const uint64_t curCounter = static_cast<uint64_t>(std::max<int64_t>(0, snapSampleCounter_.load(std::memory_order_relaxed)));
     const uint64_t curEpoch = rtEpoch_.load(std::memory_order_acquire);
     sampleBank_.clear(curCounter, curEpoch);
+    schedulerReadyGeneration_.store(0, std::memory_order_release);
+    schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
     pushSampleStatusCommandLocked();
 }
 
@@ -286,17 +421,18 @@ TransportSnapshot AudioEngineCore::readTransportSnapshot() const noexcept {
 }
 
 uint8_t AudioEngineCore::resolveGuitarInstrumentLockedOrRt(bool preferNylon) const noexcept {
-    if (timbreMode_ == TIMBRE_NYLON) {
+    const GuitarTimbreMode mode = timbreMode_.load(std::memory_order_relaxed);
+    if (mode == TIMBRE_NYLON) {
         return sampleBank_.hasInstrument(INSTR_NYLON_GUITAR) ? INSTR_NYLON_GUITAR : INSTR_STEEL_GUITAR;
     }
-    if (timbreMode_ == TIMBRE_STEEL) {
+    if (mode == TIMBRE_STEEL) {
         return sampleBank_.hasInstrument(INSTR_STEEL_GUITAR) ? INSTR_STEEL_GUITAR : INSTR_NYLON_GUITAR;
     }
-    if (timbreMode_ == TIMBRE_ELECTRIC_CLEAN) {
+    if (mode == TIMBRE_ELECTRIC_CLEAN) {
         if (sampleBank_.hasInstrument(INSTR_ELECTRIC_CLEAN)) return INSTR_ELECTRIC_CLEAN;
         return sampleBank_.hasInstrument(INSTR_STEEL_GUITAR) ? INSTR_STEEL_GUITAR : INSTR_NYLON_GUITAR;
     }
-    if (timbreMode_ == TIMBRE_ELECTRIC_DRIVE) {
+    if (mode == TIMBRE_ELECTRIC_DRIVE) {
         if (sampleBank_.hasInstrument(INSTR_ELECTRIC_DRIVE)) return INSTR_ELECTRIC_DRIVE;
         if (sampleBank_.hasInstrument(INSTR_ELECTRIC_CLEAN)) return INSTR_ELECTRIC_CLEAN;
         return sampleBank_.hasInstrument(INSTR_STEEL_GUITAR) ? INSTR_STEEL_GUITAR : INSTR_NYLON_GUITAR;
@@ -307,6 +443,13 @@ uint8_t AudioEngineCore::resolveGuitarInstrumentLockedOrRt(bool preferNylon) con
     return sampleBank_.hasInstrument(INSTR_STEEL_GUITAR) ? INSTR_STEEL_GUITAR : INSTR_NYLON_GUITAR;
 }
 
+void AudioEngineCore::releasePreparedVoice(WaveguideStringVoice& voice) noexcept {
+    const uint8_t index = voice.preparedSlotIndex();
+    if (index != kNoPreparedVoiceSlot) {
+        preparedVoicePool_.releaseFromRealtime(index);
+        voice.detachPreparedState();
+    }
+}
 WaveguideStringVoice* AudioEngineCore::allocateStringVoice(
     int32_t stringChannel,
     ArticulationId articulation,
@@ -363,34 +506,86 @@ void AudioEngineCore::triggerNote(
     bool exactPitch,
     uint8_t velocity,
     bool preferNylon,
-    int32_t startOffsetInBlock
+    int32_t startOffsetInBlock,
+    uint8_t preparedSlotIndex,
+    bool requirePreparedForNoSample
 ) noexcept {
+    PreparedVoiceState* preparedState = nullptr;
+    if (preparedSlotIndex != kNoPreparedVoiceSlot) {
+        preparedState = preparedVoicePool_.acquireReadyAt(preparedSlotIndex);
+        if (!preparedState && !requirePreparedForNoSample) return;
+        if (preparedState && preparedState->sampleRate != sampleRate_) {
+            preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
+            preparedState = nullptr;
+            if (!requirePreparedForNoSample) return;
+        }
+    }
+
+    // Scheduler fallback preparation is used only when no playable sample zone
+    // exists. Preserve the established sample RR sequence for sample-backed
+    // events; the deterministic event-derived seed is used only by the
+    // waveguide-only path that consumes the prepared ring/transient.
+    const uint32_t sampleLookupSeed = requirePreparedForNoSample
+        ? (exactPitch ? 0u : rrSeedCounter_++)
+        : (preparedState ? preparedState->rrSeed : (exactPitch ? 0u : rrSeedCounter_++));
+    const double approxMidi = 69.0 + 12.0 * std::log2(std::max(25.0, freqHz) / 440.0);
+    const uint8_t instr = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
+    const uint8_t effRr = exactPitch ? 0u : static_cast<uint8_t>(sampleLookupSeed);
+    const SampleZoneData* zone = nullptr;
+    if (!exactPitch) {
+        zone = sampleBank_.findZone(
+            approxMidi, instr, velocity, effRr,
+            static_cast<uint8_t>(articulation), 2.5
+        );
+        if (zone == nullptr) {
+            zone = sampleBank_.findZone(
+                approxMidi, instr, velocity, effRr,
+                static_cast<uint8_t>(articulation), 4.5
+            );
+        }
+    }
+
+    uint32_t rrSeed = sampleLookupSeed;
+    if (articulation == ArticulationId::FRET_NOISE && zone == nullptr) {
+        if (preparedState && preparedSlotIndex != kNoPreparedVoiceSlot)
+            preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
+        return;
+    }
+    if (requirePreparedForNoSample) {
+        if (zone == nullptr) {
+            if (!preparedState) {
+                schedulerPreparedMissCount_.fetch_add(1, std::memory_order_relaxed);
+                schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            rrSeed = preparedState->rrSeed;
+        } else if (preparedState) {
+            // A real sample path does not need the prepared waveguide payload.
+            preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
+            preparedState = nullptr;
+            preparedSlotIndex = kNoPreparedVoiceSlot;
+        }
+    }
+
     bool reuseLegato = false;
     WaveguideStringVoice* voice = allocateStringVoice(stringChannel, articulation, &reuseLegato);
-    if (!voice) return;
+    if (!voice) {
+        if (preparedSlotIndex != kNoPreparedVoiceSlot && preparedState) {
+            preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
+        }
+        return;
+    }
 
     if (reuseLegato) {
+        if (preparedSlotIndex != kNoPreparedVoiceSlot && preparedState) {
+            preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
+        }
         voice->legatoTo(freqHz, gain, articulation, startOffsetInBlock);
         return;
     }
 
-    const uint32_t rrSeed = exactPitch ? 0u : rrSeedCounter_++;
-    if (isBass) {
-        rhythmHoldSamples_ = sampleRate_ * 2;
-    }
-    const double approxMidi = 69.0 + 12.0 * std::log2(std::max(25.0, freqHz) / 440.0);
-    const uint8_t instr = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
-    const uint8_t effRr = exactPitch ? 0u : static_cast<uint8_t>(rrSeed);
-    const SampleZoneData* zone = sampleBank_.findZone(
-        approxMidi, instr, velocity, effRr,
-        static_cast<uint8_t>(articulation), 2.5
-    );
-    if (zone == nullptr) {
-        zone = sampleBank_.findZone(
-            approxMidi, instr, velocity, effRr,
-            static_cast<uint8_t>(articulation), 4.5
-        );
-    }
+    if (voice->isActive()) releasePreparedVoice(*voice);
+    if (isBass) rhythmHoldSamples_ = sampleRate_ * 2;
 
     voice->setTriggerOrder(voiceTriggerSeq_++);
     voice->noteOn(
@@ -408,8 +603,11 @@ void AudioEngineCore::triggerNote(
         rrSeed,
         startOffsetInBlock,
         zone,
-        velocity
+        velocity,
+        preparedState,
+        preparedState ? preparedSlotIndex : kNoPreparedVoiceSlot
     );
+    if (!voice->isActive()) releasePreparedVoice(*voice);
 }
 
 void AudioEngineCore::triggerStrum(
@@ -418,7 +616,9 @@ void AudioEngineCore::triggerStrum(
     float gain,
     bool upstroke,
     bool preferNylon,
-    int32_t startOffsetInBlock
+    int32_t startOffsetInBlock,
+    uint32_t packedPreparedSlots,
+    bool hasPreparedBatch
 ) noexcept {
     if (!midis || count <= 0) return;
     compHoldSamples_ = sampleRate_ * 2;
@@ -467,9 +667,12 @@ void AudioEngineCore::triggerStrum(
             startOffsetInBlock + static_cast<int32_t>(noteDelaySec * sampleRate_)
         );
 
+        const uint8_t preparedSlot = hasPreparedBatch
+            ? static_cast<uint8_t>((packedPreparedSlots >> (idx * 5)) & 0x1Fu)
+            : kNoPreparedVoiceSlot;
         triggerNote(hz, 1.95, noteGain, warmth, pan, strCh, StemId::GUITAR,
                     upstroke ? ArticulationId::UPSTROKE : ArticulationId::NONE,
-                    false, false, baseVel, preferNylon, offset);
+                    false, false, baseVel, preferNylon, offset, preparedSlot);
         delayAccSec += upstroke ? 0.010 : std::max(0.010, 0.018 - idx * 0.0014);
     }
 }
@@ -543,7 +746,7 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
                 hz, dur, gain, warmth, pan, ch,
                 (ch >= 8) ? StemId::LEAD : (isBass ? StemId::BASS : StemId::GUITAR),
                 static_cast<ArticulationId>(cmd.articulation),
-                isBass, exactPitch, velocityFromGain(gain), preferNylon, 0
+                isBass, exactPitch, velocityFromGain(gain), preferNylon, 0, cmd.reserved
             );
             break;
         }
@@ -551,7 +754,9 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
             const bool upstroke = (cmd.flags & CMD_FLAG_UPSTROKE) != 0;
             const bool preferNylon = (cmd.flags & CMD_FLAG_PREFER_NYLON) != 0;
             const float gain = cmd.f2 > 0.0f ? cmd.f2 : 0.28f;
-            triggerStrum(cmd.notes, static_cast<int32_t>(cmd.noteCount), gain, upstroke, preferNylon, 0);
+            const bool hasPreparedBatch = (static_cast<uint8_t>(cmd.transpose) & 0x40u) != 0;
+            triggerStrum(cmd.notes, static_cast<int32_t>(cmd.noteCount), gain, upstroke, preferNylon, 0,
+                         hasPreparedBatch ? static_cast<uint32_t>(cmd.i0) : 0u, hasPreparedBatch);
             break;
         }
         case CmdType::PLAY_DRUM: {
@@ -593,7 +798,12 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
         case CmdType::ACTIVATE_PLAN: {
             const int32_t slotIdx = static_cast<int32_t>(cmd.channel) % kPlanSlotCount;
             activePlanSlot_.store(slotIdx, std::memory_order_release);
-            scheduler_.activatePlan(&planSlots_[slotIdx]);
+            int32_t expectedPending = slotIdx;
+            pendingPlanSlot_.compare_exchange_strong(expectedPending, -1, std::memory_order_acq_rel);
+            activePlanGeneration_.store(planSlots_[slotIdx].generation, std::memory_order_release);
+            schedulerReadyGeneration_.store(0, std::memory_order_release);
+            schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
+            scheduler_.activatePlan(&planSlots_[slotIdx], planSlots_[slotIdx].generation);
             break;
         }
         case CmdType::UPDATE_PLAYBACK_PARAMS: {
@@ -601,11 +811,17 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
             const int32_t endBar = cmd.i0;
             scheduler_.updateParams(startBar, endBar, static_cast<double>(cmd.f0),
                                     static_cast<int32_t>(cmd.transpose), cmd.muteMask);
+            schedulerReadyGeneration_.store(0, std::memory_order_release);
+            schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
             break;
         }
         case CmdType::STOP_PLAYBACK: {
             scheduler_.stop();
             activePlanSlot_.store(-1, std::memory_order_release);
+            pendingPlanSlot_.store(-1, std::memory_order_release);
+            activePlanGeneration_.store(0, std::memory_order_release);
+            schedulerReadyGeneration_.store(0, std::memory_order_release);
+            schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
             for (auto& v : stringVoices_) {
                 if (v.isActive()) v.beginChoke();
             }
@@ -621,7 +837,9 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
         }
         case CmdType::SET_GUITAR_TIMBRE: {
             const uint8_t m = std::min<uint8_t>(cmd.channel, static_cast<uint8_t>(TIMBRE_ELECTRIC_DRIVE));
-            timbreMode_ = static_cast<GuitarTimbreMode>(m);
+            timbreMode_.store(static_cast<GuitarTimbreMode>(m), std::memory_order_relaxed);
+            schedulerReadyGeneration_.store(0, std::memory_order_release);
+            schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
             if (timbreMode_ == TIMBRE_ELECTRIC_CLEAN) {
                 mixingBus_.setGuitarCabMode(static_cast<uint8_t>(GuitarCabMode::ELECTRIC_CLEAN_2X12));
             } else if (timbreMode_ == TIMBRE_ELECTRIC_DRIVE) {
@@ -645,12 +863,14 @@ void AudioEngineCore::processPendingCommands() noexcept {
 
 void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames) noexcept {
     processPendingCommands();
+    publishSchedulerLookAheadSnapshot(numFrames);
+    drainPreparedSchedulerEvents();
     const float trimDb = masterTrimDb_.load(std::memory_order_relaxed);
     mixingBus_.setMasterTrimDb(trimDb, !masterTrimAppliedOnce_);
     masterTrimAppliedOnce_ = true;
 
     // 1. Advance sample-accurate song scheduler
-    if (scheduler_.isRunning()) {
+    if (scheduler_.isRunning() && schedulerWorkerReady()) {
         const int32_t triggeredCount = scheduler_.advanceBlock(
             numFrames, sampleRate_, triggeredScratch_.data(), EventScheduler::kMaxTriggeredPerBlock
         );
@@ -675,7 +895,8 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
                     const int32_t ch = ev.stringChannel > 0 ? ev.stringChannel : 8;
                     const double dur = std::clamp(rawDur, 0.28, 6.0);
                     triggerNote(midiToHz(m), dur, 0.425f * velGain, 0.16f, pan, ch,
-                                StemId::LEAD, art, false, false, ev.velocity, preferNylon, off);
+                                StemId::LEAD, art, false, false, ev.velocity, preferNylon, off,
+                                takePreparedSchedulerEvent(triggeredScratch_[t]), true);
                     break;
                 }
                 case StemId::GUITAR: {
@@ -697,13 +918,15 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
                         const int32_t m = std::clamp(static_cast<int32_t>(ev.midiNote) + tr, 36, 84);
                         const double dur = std::clamp(rawDur, 0.065, 0.32);
                         triggerNote(midiToHz(m), dur, 0.135f * velGain, 0.20f, pan, 0,
-                                    StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off);
+                                    StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off,
+                                    takePreparedSchedulerEvent(triggeredScratch_[t]), true);
                     } else if (art == ArticulationId::PALM_MUTE) {
                         const int32_t m = std::clamp(static_cast<int32_t>(ev.midiNote) + tr, 28, 88);
                         const int32_t ch = ev.stringChannel > 0 ? ev.stringChannel : inferGuitarStringChannel(m);
                         const double dur = std::clamp(rawDur, 0.060, 0.45);
                         triggerNote(midiToHz(m), dur, 0.215f * velGain * polyScale, 0.40f + polyWarmthAdd, pan, ch,
-                                    StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off);
+                                    StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off,
+                                    takePreparedSchedulerEvent(triggeredScratch_[t]), true);
                     } else {
                         const int32_t m = std::clamp(static_cast<int32_t>(ev.midiNote) + tr, 28, 88);
                         const int32_t ch = ev.stringChannel > 0 ? ev.stringChannel : inferGuitarStringChannel(m);
@@ -711,7 +934,8 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
                         const double minDur = isPolyCompBlock ? 0.085 : 0.22;
                         const double dur = std::clamp(rawDur, minDur, 6.0);
                         triggerNote(midiToHz(m), dur, 0.220f * velGain * polyScale, baseWarmth + polyWarmthAdd, pan, ch,
-                                    StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off);
+                                    StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off,
+                                    takePreparedSchedulerEvent(triggeredScratch_[t]), true);
                     }
                     break;
                 }
@@ -719,7 +943,8 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
                     const int32_t m = std::clamp(static_cast<int32_t>(ev.midiNote) + tr, 24, 68);
                     const double dur = std::clamp(rawDur, 0.22, 6.0);
                     triggerNote(midiToHz(m), dur, 0.38f * velGain, 0.34f, 0.0f, 7,
-                                StemId::BASS, art, true, false, ev.velocity, false, off);
+                                StemId::BASS, art, true, false, ev.velocity, false, off,
+                                takePreparedSchedulerEvent(triggeredScratch_[t]), true);
                     break;
                 }
                 case StemId::DRUMS: {
@@ -790,6 +1015,7 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
             v.renderBlock(gtrBusL_.data(), gtrBusR_.data(), numFrames);
             hasAcousticGuitarSignal = true;
         }
+        if (!v.isActive()) releasePreparedVoice(v);
     }
 
     if (hasLeadSignal) {
@@ -935,6 +1161,35 @@ void AudioEngineCore::renderInterleavedStereo(float* outInterleavedLR, int32_t n
     rtEpoch_.fetch_add(1, std::memory_order_release);
 }
 
+
+void AudioEngineCore::renderOfflineInterleavedStereo(float* outInterleavedLR, int32_t numFrames) noexcept {
+    // This entry point is for deterministic offline renderers only. It is
+    // deliberately separate from the real-time callback and may wait here.
+    if (!outInterleavedLR || numFrames <= 0) return;
+    processPendingCommands();
+    int32_t offset = 0;
+    while (offset < numFrames) {
+        const int32_t chunk = std::min<int32_t>(kSubBlockFrames, numFrames - offset);
+        if (scheduler_.isRunning()) {
+            uint64_t target = schedulerPublishedSequence_.load(std::memory_order_acquire);
+            bool published = false;
+            for (int32_t retry = 0; retry < 5000 && !published; ++retry) {
+                const uint64_t before = schedulerPublishedSequence_.load(std::memory_order_acquire);
+                published = publishSchedulerLookAheadSnapshot(chunk);
+                target = schedulerPublishedSequence_.load(std::memory_order_acquire);
+                if (!published || target == before) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            for (int32_t waitMs = 0; waitMs < 5000; ++waitMs) {
+                if (published && schedulerCompletedSequence_.load(std::memory_order_acquire) >= target &&
+                    schedulerWorkerReady()) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        }
+        renderInterleavedStereo(outInterleavedLR + static_cast<size_t>(offset) * 2, chunk);
+        offset += chunk;
+    }
+}
+
 void AudioEngineCore::renderGuitarBusImpulseResponse(float* outInterleavedLR, int32_t numFrames, float amplitude) noexcept {
     RealtimeCallbackScope guard;
     if (!outInterleavedLR || numFrames <= 0) return;
@@ -971,6 +1226,289 @@ void AudioEngineCore::renderGuitarBusImpulseResponse(float* outInterleavedLR, in
             outInterleavedLR[(offset + i) * 2 + 1] = masterBusR_[i];
         }
         offset += chunk;
+    }
+}
+
+
+bool AudioEngineCore::publishSchedulerLookAheadSnapshot(int32_t blockFrames) noexcept {
+    if (!scheduler_.isRunning()) return false;
+    const int32_t slotIndex = activePlanSlot_.load(std::memory_order_acquire);
+    if (slotIndex < 0 || slotIndex >= kPlanSlotCount) return false;
+
+    PlanSlot& slot = planSlots_[slotIndex];
+    slot.workerReaders.fetch_add(1, std::memory_order_acq_rel);
+    LookAheadSnapshot snapshot{};
+    snapshot.scheduler = scheduler_;
+    snapshot.generation = scheduler_.generation();
+    snapshot.scheduleRevision = schedulerScheduleRevision_.load(std::memory_order_acquire);
+    snapshot.sequence = schedulerPublishedSequence_.load(std::memory_order_relaxed) + 1;
+    snapshot.sampleRate = sampleRate_;
+    snapshot.blockFrames = std::max<int32_t>(1, blockFrames);
+    snapshot.planSlotIndex = slotIndex;
+    if (!lookAheadSnapshots_.push(snapshot)) {
+        slot.workerReaders.fetch_sub(1, std::memory_order_release);
+        schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    schedulerPublishedSequence_.store(snapshot.sequence, std::memory_order_release);
+    return true;
+}
+
+void AudioEngineCore::discardPreparedSchedulerEvent(const PreparedSchedulerEvent& event) noexcept {
+    if (event.slotIndex != kNoPreparedVoiceSlot) {
+        preparedVoicePool_.discardReadyFromRealtime(event.slotIndex);
+    }
+}
+
+void AudioEngineCore::drainPreparedSchedulerEvents() noexcept {
+    PreparedSchedulerEvent event{};
+    const uint32_t activeGeneration = activePlanGeneration_.load(std::memory_order_acquire);
+    const uint32_t activeLoopEpoch = scheduler_.loopEpoch();
+    while (preparedSchedulerEvents_.pop(event)) {
+        if (event.generation != activeGeneration ||
+            event.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire) ||
+            event.loopEpoch < activeLoopEpoch ||
+            preparedSchedulerCacheCount_ >= static_cast<int32_t>(preparedSchedulerCache_.size())) {
+            discardPreparedSchedulerEvent(event);
+            continue;
+        }
+        preparedSchedulerCache_[preparedSchedulerCacheCount_++] = event;
+    }
+
+    for (int32_t i = 0; i < preparedSchedulerCacheCount_;) {
+        const auto& cached = preparedSchedulerCache_[i];
+        if (cached.generation != activeGeneration ||
+            cached.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire) ||
+            cached.loopEpoch < activeLoopEpoch) {
+            discardPreparedSchedulerEvent(cached);
+            preparedSchedulerCache_[i] = preparedSchedulerCache_[--preparedSchedulerCacheCount_];
+        } else {
+            ++i;
+        }
+    }
+}
+
+uint8_t AudioEngineCore::takePreparedSchedulerEvent(const TriggeredEventItem& event) noexcept {
+    for (int32_t i = 0; i < preparedSchedulerCacheCount_;) {
+        const PreparedSchedulerEvent cached = preparedSchedulerCache_[i];
+        if (cached.generation != event.generation ||
+            cached.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire) ||
+            cached.loopEpoch < event.loopEpoch ||
+            (cached.loopEpoch == event.loopEpoch && cached.occurrenceId < event.occurrenceId)) {
+            discardPreparedSchedulerEvent(cached);
+            preparedSchedulerCache_[i] = preparedSchedulerCache_[--preparedSchedulerCacheCount_];
+            continue;
+        }
+        if (cached.occurrenceId == event.occurrenceId && cached.eventIndex == event.eventIndex) {
+            preparedSchedulerCache_[i] = preparedSchedulerCache_[--preparedSchedulerCacheCount_];
+            return cached.slotIndex;
+        }
+        ++i;
+    }
+    return kNoPreparedVoiceSlot;
+}
+
+void AudioEngineCore::schedulerLookAheadWorker() noexcept {
+    constexpr int32_t kLookAheadBlocks = 16;
+    constexpr int32_t kWorkerPollMs = 1;
+    uint32_t lastGeneration = 0;
+    uint32_t lastScheduleRevision = 0;
+    uint64_t lastProducedOccurrence = 0;
+    bool hasLastProducedOccurrence = false;
+    std::array<TriggeredEventItem, EventScheduler::kMaxTriggeredPerBlock> scratch{};
+
+    while (!stopSchedulerWorker_.load(std::memory_order_acquire)) {
+        if (schedulerWorkerPausedForTest_.load(std::memory_order_acquire)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(kWorkerPollMs));
+            continue;
+        }
+
+        LookAheadSnapshot snapshot{};
+        if (!lookAheadSnapshots_.pop(snapshot)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(kWorkerPollMs));
+            continue;
+        }
+
+        // Prefer the freshest cursor snapshot. Older snapshots are no longer
+        // useful for look-ahead and are released without touching their plans.
+        LookAheadSnapshot newer{};
+        while (lookAheadSnapshots_.pop(newer)) {
+            if (snapshot.planSlotIndex >= 0 && snapshot.planSlotIndex < kPlanSlotCount) {
+                planSlots_[snapshot.planSlotIndex].workerReaders.fetch_sub(1, std::memory_order_release);
+            }
+            snapshot = newer;
+        }
+
+        if (snapshot.planSlotIndex < 0 || snapshot.planSlotIndex >= kPlanSlotCount) {
+            schedulerCompletedSequence_.store(snapshot.sequence, std::memory_order_release);
+            continue;
+        }
+        PlanSlot& plan = planSlots_[snapshot.planSlotIndex];
+        if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire) ||
+            snapshot.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire)) {
+            plan.workerReaders.fetch_sub(1, std::memory_order_release);
+            schedulerCompletedSequence_.store(snapshot.sequence, std::memory_order_release);
+            continue;
+        }
+        if (snapshot.generation != lastGeneration || snapshot.scheduleRevision != lastScheduleRevision) {
+            lastGeneration = snapshot.generation;
+            lastScheduleRevision = snapshot.scheduleRevision;
+            lastProducedOccurrence = 0;
+            hasLastProducedOccurrence = false;
+        }
+
+        EventScheduler future = snapshot.scheduler;
+        bool stopLookAhead = false;
+        for (int32_t block = 0; block < kLookAheadBlocks && !stopLookAhead; ++block) {
+            const int32_t count = future.advanceBlock(
+                snapshot.blockFrames, snapshot.sampleRate, scratch.data(),
+                EventScheduler::kMaxTriggeredPerBlock
+            );
+            for (int32_t i = 0; i < count; ++i) {
+                const TriggeredEventItem& item = scratch[i];
+                if (snapshot.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire)) {
+                    stopLookAhead = true;
+                    break;
+                }
+                if (item.generation != snapshot.generation ||
+                    (hasLastProducedOccurrence && item.occurrenceId <= lastProducedOccurrence)) continue;
+
+                const EventRecord& ev = item.event;
+                const StemId stem = static_cast<StemId>(ev.stem);
+                const ArticulationId articulation = static_cast<ArticulationId>(ev.articulation);
+                if (stem == StemId::DRUMS ||
+                    (stem == StemId::GUITAR &&
+                     (articulation == ArticulationId::CHUCK ||
+                      articulation == ArticulationId::FRET_NOISE))) {
+                    lastProducedOccurrence = item.occurrenceId;
+                    hasLastProducedOccurrence = true;
+                    continue;
+                }
+
+                int32_t midi = static_cast<int32_t>(ev.midiNote) + future.transpose();
+                bool isBass = false;
+                int32_t channel = 0;
+                switch (stem) {
+                    case StemId::LEAD:
+                        midi = std::clamp(midi, 28, 96);
+                        channel = ev.stringChannel > 0 ? ev.stringChannel : 8;
+                        break;
+                    case StemId::GUITAR:
+                        midi = std::clamp(midi, 28, 88);
+                        channel = ev.stringChannel > 0 ? ev.stringChannel : inferGuitarStringChannel(midi);
+                        break;
+                    case StemId::BASS:
+                        midi = std::clamp(midi, 24, 68);
+                        channel = 7;
+                        isBass = true;
+                        break;
+                    default:
+                        lastProducedOccurrence = item.occurrenceId;
+                        hasLastProducedOccurrence = true;
+                        continue;
+                }
+
+                const uint32_t seedMix = snapshot.generation * 0x9E3779B9u ^
+                    item.loopEpoch * 0x85EBCA6Bu ^ item.eventIndex * 0xC2B2AE35u;
+                const uint32_t rrSeed = (seedMix ^ (seedMix >> 16)) & 3u;
+                float prepareWarmth = 0.24f;
+                if (stem == StemId::LEAD) prepareWarmth = 0.16f;
+                else if (isBass) prepareWarmth = 0.34f;
+                else if (articulation == ArticulationId::PALM_MUTE) prepareWarmth = 0.40f;
+                else if (articulation == ArticulationId::UPSTROKE) prepareWarmth = 0.19f;
+
+                bool hasMatchingSample = false;
+                {
+                    std::lock_guard<std::mutex> nonRtLock(nonRtMutex_);
+                    const bool preferNylon = (ev.flags & EVENT_FLAG_PREFER_NYLON) != 0;
+                    const uint8_t instrument = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
+                    for (uint8_t sampleRr = 0; sampleRr < 4 && !hasMatchingSample; ++sampleRr) {
+                        hasMatchingSample = sampleBank_.findZone(
+                            static_cast<double>(midi), instrument, ev.velocity, sampleRr,
+                            static_cast<uint8_t>(articulation), 2.5) != nullptr;
+                        if (!hasMatchingSample) {
+                            hasMatchingSample = sampleBank_.findZone(
+                                static_cast<double>(midi), instrument, ev.velocity, sampleRr,
+                                static_cast<uint8_t>(articulation), 4.5) != nullptr;
+                        }
+                    }
+                }
+                if (hasMatchingSample) {
+                    lastProducedOccurrence = item.occurrenceId;
+                    hasLastProducedOccurrence = true;
+                    continue;
+                }
+
+                std::lock_guard<std::mutex> producerLock(preparedProducerMutex_);
+                if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire) ||
+                    snapshot.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire)) {
+                    stopLookAhead = true;
+                    break;
+                }
+                std::size_t slotIndex = 0;
+                PreparedVoiceState* state = preparedVoicePool_.acquireForBuild(&slotIndex);
+                if (!state || slotIndex >= kNoPreparedVoiceSlot) {
+                    schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
+                    stopLookAhead = true;
+                    break;
+                }
+
+                // Ring excitation depends on pitch, articulation and RR seed.
+                // Runtime gain/pan/duration/polyphony scalars are recomputed by
+                // noteOn() at the exact event offset; no future voice-state guess
+                // is baked into the prepared payload.
+                WaveguideStringVoice::prepareNoteOn(
+                    *state, midiToHz(midi), 1.0, 0.30f, prepareWarmth, 0.0f, channel,
+                    stem, articulation, isBass, false, snapshot.sampleRate,
+                    rrSeed, ev.velocity
+                );
+
+                if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire) ||
+                    snapshot.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire)) {
+                    preparedVoicePool_.cancelBuild(slotIndex);
+                    stopLookAhead = true;
+                    break;
+                }
+                if (!preparedVoicePool_.publishReady(slotIndex)) {
+                    preparedVoicePool_.cancelBuild(slotIndex);
+                    schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
+                    stopLookAhead = true;
+                    break;
+                }
+
+                PreparedSchedulerEvent prepared{};
+                prepared.generation = item.generation;
+                prepared.scheduleRevision = snapshot.scheduleRevision;
+                prepared.eventIndex = item.eventIndex;
+                prepared.loopEpoch = item.loopEpoch;
+                prepared.occurrenceId = item.occurrenceId;
+                prepared.slotIndex = static_cast<uint8_t>(slotIndex);
+                if (!preparedSchedulerEvents_.push(prepared)) {
+                    preparedVoicePool_.cancelReady(slotIndex);
+                    schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
+                    stopLookAhead = true;
+                    break;
+                }
+                schedulerPreparedCount_.fetch_add(1, std::memory_order_relaxed);
+                lastProducedOccurrence = item.occurrenceId;
+                hasLastProducedOccurrence = true;
+            }
+        }
+
+        if (snapshot.generation == activePlanGeneration_.load(std::memory_order_acquire) &&
+            snapshot.scheduleRevision == schedulerScheduleRevision_.load(std::memory_order_acquire)) {
+            schedulerReadyRevision_.store(snapshot.scheduleRevision, std::memory_order_release);
+            schedulerReadyGeneration_.store(snapshot.generation, std::memory_order_release);
+        }
+        plan.workerReaders.fetch_sub(1, std::memory_order_release);
+        schedulerCompletedSequence_.store(snapshot.sequence, std::memory_order_release);
+    }
+
+    LookAheadSnapshot pending{};
+    while (lookAheadSnapshots_.pop(pending)) {
+        if (pending.planSlotIndex >= 0 && pending.planSlotIndex < kPlanSlotCount) {
+            planSlots_[pending.planSlotIndex].workerReaders.fetch_sub(1, std::memory_order_release);
+        }
     }
 }
 

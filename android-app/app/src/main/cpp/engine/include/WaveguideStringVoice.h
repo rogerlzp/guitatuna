@@ -2,6 +2,7 @@
 
 #include "EngineTypes.h"
 #include "SampleBank.h"
+#include "PreparedVoiceState.h"
 #include <array>
 
 namespace guitatuna::engine {
@@ -36,6 +37,28 @@ public:
         uint32_t rrSeed,
         int32_t startOffsetInBlock,
         const SampleZoneData* sampleZone,
+        uint8_t velocity = 96,
+        PreparedVoiceState* preparedState = nullptr,
+        uint8_t preparedSlotIndex = kNoPreparedVoiceSlot
+    ) noexcept;
+
+    // Non-RT only: build the expensive waveguide rings and transient into caller-owned
+    // storage. The storage must remain alive and exclusively owned by this voice
+    // until the voice has finished rendering.
+    static void prepareNoteOn(
+        PreparedVoiceState& out,
+        double freqHz,
+        double durationSec,
+        float gain,
+        float toneWarmth,
+        float pan,
+        int32_t stringChannel,
+        StemId stem,
+        ArticulationId articulation,
+        bool isBass,
+        bool exactPitch,
+        int32_t sampleRate,
+        uint32_t rrSeed,
         uint8_t velocity = 96
     ) noexcept;
 
@@ -45,6 +68,17 @@ public:
     void beginChoke() noexcept;
 
     bool isActive() const noexcept { return active_; }
+    // Non-owning handle used by the engine to return the prepared slot only
+    // after this voice has stopped rendering. The slot must outlive the voice.
+    PreparedVoiceState* preparedState() noexcept { return preparedState_; }
+    uint8_t preparedSlotIndex() const noexcept { return preparedSlotIndex_; }
+    void detachPreparedState() noexcept {
+        preparedState_ = nullptr;
+        preparedSlotIndex_ = kNoPreparedVoiceSlot;
+        vert_.ring = vert_.ownedRing.data();
+        horiz_.ring = horiz_.ownedRing.data();
+        transientData_ = ownedTransient_.data();
+    }
     bool isChoking() const noexcept { return choking_; }
     bool isExactPitch() const noexcept { return exactPitch_; }
     int32_t stringChannel() const noexcept { return stringChannel_; }
@@ -62,7 +96,8 @@ public:
 
 private:
     struct ModeState {
-        std::array<float, kMaxDelayLine> ring{};
+        std::array<float, kMaxDelayLine> ownedRing{};
+        float* ring{ownedRing.data()};
         int32_t intDelay{100};
         int32_t pos{0};
         float eta{0.0f};
@@ -109,8 +144,11 @@ private:
     // Waveguide modes
     ModeState vert_;
     ModeState horiz_;
-    std::array<float, kMaxTransientLen> transient_{};
+    std::array<float, kMaxTransientLen> ownedTransient_{};
+    float* transientData_{ownedTransient_.data()};
     int32_t transientLen_{0};
+    PreparedVoiceState* preparedState_{nullptr};
+    uint8_t preparedSlotIndex_{kNoPreparedVoiceSlot};
 
     // Optional real sample playback state (attack/hybrid or full zone)
     const SampleZoneData* zone_{nullptr};

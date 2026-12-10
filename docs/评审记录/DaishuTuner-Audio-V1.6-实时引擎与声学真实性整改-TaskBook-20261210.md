@@ -121,6 +121,26 @@ V1.6 的目标不是增加更多 DSP 名词或一次性替换音频栈，而是�
 - 不得在 callback 中调用文件解码、锁等待、日志格式化或动态内存分配。
 - 不得通过减少测试复音数来制造性能通过。
 
+
+#### W0-01 实施进度（PR #3 / 2026-12-10）
+
+当前实现分支：`feat/audio-v16-w0-01-prepared-voice`。本轮代码推进包含：
+
+- **A/B**：固定 PreparedVoiceState / pool、非 RT prepare 与 RT pointer install、Release-safe host checks、逐样本输出 parity。
+- **C（部分）**：外部 `PLUCK_NOTE + EXACT_PITCH` 在 `enqueueCommand()` 非 RT prepare；`EngineCommand.reserved` 与 prepared slot index 同一条命令传递；RT 通过 `acquireReadyAt()` 精准认领。
+- **C 回收**：command queue 满取消 Ready 槽；Voice stealing 覆盖旧 Voice 前回收；正常 render 完成、choke 完成和 `prepare()` reset 前回收；pool 耗尽或 sample-rate 不匹配时确定性拒绝，不执行昂贵 RT fallback。
+- **D（部分）**：长于 `230ms + (kMaxDelayLine-4)/outputSampleRate` 完整 period-capture 窗口的 sample-backed Voice 跳过初始谐波 ring 填充与 transient 构造；sample capture 从 index 0 开始写 ring。短 sample 保留原初始化，避免 handoff 读取未捕获 ring。
+- **新增验证**：`PreparedVoicePoolOwnership` 增加精准索引/取消测试；新增 `PreparedVoiceCommandLifecycle`，覆盖 32 槽填满、超额拒绝、render 后再次填满。
+
+**明确未完成项**：
+
+1. 外部 `STRUM_CHORD` 尚未展开为非 RT 批量 prepare 请求；普通 PLUCK 无采样 fallback 仍有 RT 初始化。
+2. EventScheduler 的无采样 fallback 仍有 RT 初始化；没有 per-event 完整状态模板，也没有 look-ahead worker。当前 D 仅优化 sample-backed 命中，不能标记 scheduler 路径完全实时安全。
+3. 需要补 sample fast-path 对照测试（长短采样、FRET_NOISE、PALM_MUTE、HARMONIC、tail handoff），以及 callback P99.9/max 测量。
+4. W0-03 SampleBank storage lifetime 协议未完成，不能宣称 prepared voice 与 sample bank 热切换已安全。
+5. 当前代码已推送并触发 PR #3 CI；只有最新 head 的 Python、C++ Host、Android NDK/Kotlin 三个 job 全部 success 后，才可确认本切片构建通过。
+
+因此 W0-01 仍为 P0 未完成，不得进入发布验收或将 PR #3 标记为 ready for review。
 ### W0-02：修复 ExactPitch 的真实 gbank 路径语义
 
 **风险等级：P0（调音参考音准确性）**
@@ -482,3 +502,70 @@ Audio Engine V1.1 Stabilization & Asset CI run `48450475272` 在 `c904d451` 基�
 10. 独立复审者应只读核对源码、测试和报告，重点挑战最坏执行时间、并发生命周期、真实路由和声学指标是否能支撑产品声明。
 
 **最终原则：先保证每个声音事件在正确线程、正确生命周期、正确输出设备上确定地发生，再证明它听起来更像真实吉他。**
+
+---
+
+## 13. W0-01-C/D 增量实施记录（2026-12-10）
+
+### STRUM_CHORD 批量准备：第一切片已接线
+
+- `AudioEngineCore::enqueueCommand()` 对 `STRUM_CHORD` 在非 RT 侧按扫弦方向展开音符并批量构建 `PreparedVoiceState`。
+- 使用 `EngineCommand` 现有字段编码最多 6 个 slot token，不扩大命令结构。
+- 批次 all-or-nothing；pool 不足、prepare/publish 失败或 command queue 满时取消并回收，不让部分 slot 泄漏。
+- RT 侧按音符索引精准认领 slot，RR seed 从准备态恢复。
+- `PreparedVoiceCommandLifecycle` 覆盖 30-slot 占用、整批拒绝和消费后回收再入队。
+
+### EventScheduler look-ahead worker：第一版已实现
+
+**数据路径**
+
+1. `TriggeredEventItem` 新增 `generation / eventIndex / loopEpoch / occurrenceId`，事件身份不依赖 MIDI/音符值反查。
+2. RT 侧将 `EventScheduler` cursor snapshot 推入固定容量 SPSC；PlanSlot reader refcount 防止 worker 读取期间 plan slot 被复用。
+3. 独立 worker 最多向前模拟 16 个 sub-block；仅对当前无可用 SampleZone 的 LEAD/GUITAR/BASS 事件执行 `prepareNoteOn()`，sample-backed 事件继续走现有 sample path。
+4. Worker 以固定容量 PreparedVoicePool 构建状态，再通过 descriptor SPSC 发布 `generation + scheduleRevision + loopEpoch + eventIndex + occurrenceId + slotIndex`。
+5. RT 侧只按完整身份匹配并 `acquireReadyAt()`；过期 descriptor 走 RT-safe ready discard。没有匹配 slot 且没有 sample zone 时，事件显式 miss，不回退到 RT ring/transient 构造。
+
+**失效策略**
+
+- Plan replacement 由 generation 隔离；seek/播放参数修改由 loop epoch 与 schedule revision 隔离。
+- SampleBank load/register/commit/clear、sample-rate reconfigure、guitar timbre change 会使当前 look-ahead revision 失效并要求 worker 重新准备。
+- 首次启动和 revision 变化后，Scheduler 暂停推进，直到 worker 完成当前 revision 的首个 look-ahead snapshot；事件原始 sample offset 不变。
+- `renderOfflineInterleavedStereo()` 供离线 renderer 在 callback 外等待 worker，避免高速离线渲染把后台 worker 饿死；实时 callback 本身仍不等待、不加锁、不分配。
+
+**容量与明确降级**
+
+- Snapshot SPSC：8；Prepared descriptor SPSC：64；RT cache：64；PreparedVoicePool：32；look-ahead：16 sub-blocks。
+- Pool exhaustion、snapshot/descriptor queue full、RT 到点未匹配 slot 都计入 underrun/miss 诊断；不在 callback 里执行高成本 fallback。
+- 32-slot pool 与 16-block horizon 是有界预算，不代表任意密集 MIDI 计划都不会 miss；容量耗尽必须从 telemetry 中可见。
+
+### 自动化验证
+
+新增：
+- `SchedulerLookAheadEventIdentity`：48 kHz / 120 BPM / 960 PPQ，tick 10 对应 250-frame sample offset；验证 loop epoch、event index 和 occurrence ID。
+- `SchedulerLookAheadRealtimeAndUnderrun`：tick-zero event 精准 slot 消费、非静音输出、无 prepared miss；暂停 worker 后超过 look-ahead horizon，验证 miss/underrun 增长且 RT allocation count 为 0。
+- 原 `GuitarEngineOfflineSuite` 与 `SongRendererCli` 改用 offline driver，保留高速离线渲染确定性。
+
+代码与测试 commit `65fefebdc35d345e2c2cfe196ced792597fb6afd` 的 CI run `48491452598` 已三 Gate 全部通过：C++ Host CTest 6/6、Python Gate、Android NDK/Kotlin Gate；Android 日志确认 Daishu 与 Makam Debug build 均 `BUILD SUCCESSFUL`。
+
+### 尚未关闭的事项
+
+- 普通非 ExactPitch 外部 `PLUCK_NOTE` fallback 尚未全部迁移；本次不能声明所有 `noteOn()` 重初始化都已移出 RT。
+- W0-03 SampleBank storage/zone 生命周期协议仍未完成；look-ahead revision invalidation 不是 SampleZone 裸指针生命周期证明。
+- 仍需高密度事件、rapid loop/seek/plan replacement、SampleBank swap race、TSan 和真机 P99.9/XRun 压测。
+- PR #3 继续 Draft；W0-01 整体不关闭，直到上述发布阻断项有证据。
+
+**本轮裁决**：STRUM 批量准备和 Scheduler 无采样 look-ahead worker 第一版代码已实现；Host 6/6 通过；最新 Android Gate 等待结束。不得将 Host 结果写成真机 callback 性能认证。
+
+
+---
+
+## 14. Scheduler look-ahead 收尾复核（2026-12-10）
+
+- 增加 `schedulerReadyRevision_`，播放门禁不再只按 plan generation 判定 ready；同时核对当前 schedule revision，并以 revision 前后双读避免并发 invalidation 造成旧 worker 结果误开门。
+- `renderOfflineInterleavedStereo()` 也复用同一 readiness 判定，避免离线等待条件与实时 callback 门禁口径不一致。
+- `SchedulerLookAheadRealtimeTest` 增加 tick 0 / tick 10 双引擎波形平移对照：tick 10 在 48 kHz、120 BPM、960 PPQ 下应精确延后 250 frames，且事件前 250 frames 保持静音；同时核对两个 callback 的 allocation count 为 0。
+- 对一次过严的 onset 绝对帧阈值测试做了修正：波导起音包络与 bus 处理会影响第一个非零输出帧，不能把该帧简单等同于调度 offset；改用同一音符波形的精确平移比较，直接验证调度 offset 而不误判声学 attack latency。
+
+**当前验证**：CI run `48491452598` 已三 Gate 全部通过：C++ Host CTest 6/6、Python Gate、Android NDK/Kotlin Gate。Android 日志确认 Daishu 与 Makam Debug build 均 `BUILD SUCCESSFUL`。前一版 CTest 中新增测试曾因把“首个非零声学输出帧”错误限制在 offset 后 10 帧内而失败；该断言已改为 tick 0/tick 10 波形平移对照，最新 CTest 通过。
+
+**仍然不关闭**：W0-03 SampleBank storage/zone lifetime、TSan/高密度事件/rapid seek-loop-plan replacement 压力、真机 callback P99.9/XRun。Look-ahead 的容量是有界预算，超限显式 miss，不保证任意密度计划无丢音。PR #3 保持 Draft。

@@ -35,8 +35,10 @@ void EventScheduler::seekCursorToTick(double tick) noexcept {
     nextEventIdx_ = static_cast<uint32_t>(it - begin);
 }
 
-void EventScheduler::activatePlan(const PlanSlot* slot) noexcept {
+void EventScheduler::activatePlan(const PlanSlot* slot, uint32_t generation) noexcept {
     activeSlot_ = slot;
+    generation_ = generation;
+    loopEpoch_ = 0;
     if (!slot || slot->activeCount == 0) {
         running_ = false;
         return;
@@ -62,7 +64,12 @@ void EventScheduler::updateParams(
     mutedStemMask_ = muteMask;
     applyLoopBars(loopStartBar, loopEndBar);
     if (tickCursor_ < loopStartTick_ || tickCursor_ >= loopEndTick_) {
+        ++loopEpoch_;
         seekCursorToTick(loopStartTick_);
+    } else {
+        // Parameter changes invalidate already prepared occurrences even when
+        // the cursor remains inside the loop window.
+        ++loopEpoch_;
     }
 }
 
@@ -132,6 +139,11 @@ int32_t EventScheduler::advanceBlock(
                         numFrames - 1
                     );
                     outItems[outCount].sampleOffsetInBlock = offset;
+                    outItems[outCount].eventIndex = nextEventIdx_;
+                    outItems[outCount].loopEpoch = loopEpoch_;
+                    outItems[outCount].generation = generation_;
+                    outItems[outCount].occurrenceId =
+                        static_cast<uint64_t>(loopEpoch_) * totalEvents + nextEventIdx_;
                     outItems[outCount].event = ev;
                     ++outCount;
                 }
@@ -144,6 +156,7 @@ int32_t EventScheduler::advanceBlock(
         tickCursor_ = segEnd;
 
         if (tickCursor_ >= loopEndTick_ - 1e-6) {
+            ++loopEpoch_;
             seekCursorToTick(loopStartTick_);
             if (remainingTicks > loopSpan) {
                 remainingTicks = std::fmod(remainingTicks, loopSpan);

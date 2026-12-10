@@ -14,6 +14,8 @@ constexpr uint32_t kMaxPlanEvents = 16384;
 constexpr int32_t kPlanSlotCount = 4;
 constexpr int32_t kMaxStringVoices = 24;
 constexpr int32_t kMaxDrumVoices = 16;
+constexpr uint8_t kNoPreparedVoiceSlot = 0xFFu;
+constexpr uint32_t kPreparedVoicePoolCapacity = 32;
 
 constexpr uint32_t kGpl1Magic = 0x314C5047u; // "GPL1" LE
 constexpr uint32_t kGbankMagic = 0x4B4E4247u; // "GBNK" LE
@@ -187,6 +189,7 @@ struct EngineCommand {
         EngineCommand cmd{};
         std::memset(&cmd, 0, sizeof(cmd));
         cmd.cmdType = static_cast<uint16_t>(type);
+        cmd.reserved = kNoPreparedVoiceSlot;
         return cmd;
     }
 };

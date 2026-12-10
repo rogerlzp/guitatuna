@@ -10,6 +10,11 @@ constexpr double kPi = 3.14159265358979323846;
 
 void WaveguideStringVoice::reset() noexcept {
     active_ = false;
+    preparedState_ = nullptr;
+    preparedSlotIndex_ = kNoPreparedVoiceSlot;
+    vert_.ring = vert_.ownedRing.data();
+    horiz_.ring = horiz_.ownedRing.data();
+    transientData_ = ownedTransient_.data();
     choking_ = false;
     chokeGain_ = 1.0f;
     zone_ = nullptr;
@@ -84,7 +89,7 @@ void WaveguideStringVoice::buildTransient(double pickBeta, double fActual, bool 
         const float comb = (noiseBurst[i] - 0.82f * delayed) * combGain;
         const double bridgeTap = std::exp(-static_cast<double>(i) / (sampleRate_ * 0.006)) *
                                  std::sin(2.0 * kPi * 125.0 * i / sampleRate_) * thumpGain;
-        transient_[i] = comb + static_cast<float>(bridgeTap);
+        transientData_[i] = comb + static_cast<float>(bridgeTap);
     }
 }
 
@@ -140,7 +145,7 @@ void WaveguideStringVoice::setupModeParameters(
     mode.lpPrev = 0.0f;
     mode.apX1 = 0.0f;
     mode.apY1 = 0.0f;
-    std::fill_n(mode.ring.data(), intDelay, 0.0f);
+    std::fill_n(mode.ring, intDelay, 0.0f);
 
     const int32_t maxHarmonic = std::min<int32_t>(
         isBass ? 12 : 28,
@@ -209,6 +214,60 @@ float WaveguideStringVoice::readSampleZoneHermite(double pos) const noexcept {
     return ((c3 * t + c2) * t + c1) * t + c0;
 }
 
+void WaveguideStringVoice::prepareNoteOn(
+    PreparedVoiceState& out,
+    double freqHz,
+    double durationSec,
+    float gain,
+    float toneWarmth,
+    float pan,
+    int32_t stringChannel,
+    StemId stem,
+    ArticulationId articulation,
+    bool isBass,
+    bool exactPitch,
+    int32_t sampleRate,
+    uint32_t rrSeed,
+    uint8_t velocity
+) noexcept {
+    // Build through the canonical implementation off the audio thread, then
+    // transfer only the prepared DSP buffers and their scalar mode parameters.
+    // No SampleZone pointer is captured; W0-03 owns that lifetime contract.
+    WaveguideStringVoice builder;
+    builder.noteOn(freqHz, durationSec, gain, toneWarmth, pan, stringChannel,
+                   stem, articulation, isBass, exactPitch, sampleRate, rrSeed,
+                   0, nullptr, velocity, nullptr);
+
+    auto copyMode = [](PreparedVoiceModeState& dst, const ModeState& src) noexcept {
+        std::copy_n(src.ring, kMaxDelayLine, dst.ring.data());
+        dst.intDelay = src.intDelay;
+        dst.pos = src.pos;
+        dst.eta = src.eta;
+        dst.lpAlpha = src.lpAlpha;
+        dst.loopDecay = src.loopDecay;
+        dst.lpPrev = src.lpPrev;
+        dst.apX1 = src.apX1;
+        dst.apY1 = src.apY1;
+    };
+    copyMode(out.vertical, builder.vert_);
+    copyMode(out.horizontal, builder.horiz_);
+    std::copy_n(builder.transientData_, kMaxTransientLen, out.transient.data());
+    out.transientLen = builder.transientLen_;
+    out.sampleRate = builder.sampleRate_;
+    out.totalSamples = builder.totalSamples_;
+    out.attackSamples = builder.attackSamples_;
+    out.releaseSamples = builder.releaseSamples_;
+    out.baseFreqHz = builder.baseFreqHz_;
+    out.toneWarmth = builder.toneWarmth_;
+    out.gain = builder.gain_;
+    out.gainL = builder.gainL_;
+    out.gainR = builder.gainR_;
+    out.palmMuteDecay = builder.palmMuteDecay_;
+    out.sampleLpAlpha = builder.sampleLpAlpha_;
+    out.rrSeed = rrSeed;
+    out.articulation = static_cast<uint8_t>(articulation);
+}
+
 void WaveguideStringVoice::noteOn(
     double freqHz,
     double durationSec,
@@ -224,8 +283,15 @@ void WaveguideStringVoice::noteOn(
     uint32_t rrSeed,
     int32_t startOffsetInBlock,
     const SampleZoneData* sampleZone,
-    uint8_t velocity
+    uint8_t velocity,
+    PreparedVoiceState* preparedState,
+    uint8_t preparedSlotIndex
 ) noexcept {
+    vert_.ring = vert_.ownedRing.data();
+    horiz_.ring = horiz_.ownedRing.data();
+    transientData_ = ownedTransient_.data();
+    preparedState_ = preparedState;
+    preparedSlotIndex_ = preparedState ? preparedSlotIndex : kNoPreparedVoiceSlot;
     sampleRate_ = sampleRate > 0 ? sampleRate : kDefaultSampleRate;
     stringChannel_ = stringChannel;
     stem_ = stem;
@@ -294,15 +360,71 @@ void WaveguideStringVoice::noteOn(
     }
     const double effLoopAlpha = isBass ? (adaptiveAlpha * 0.55) : adaptiveAlpha;
 
-    setupModeParameters(vert_, effFreq, effLoopAlpha, verticalTau, true, beta, rr, isBass, 0.0);
-    const double horizFreq = exactPitch ? effFreq : effFreq * std::pow(2.0, 0.75 / 1200.0);
-    setupModeParameters(horiz_, horizFreq, std::clamp(effLoopAlpha * 0.85, 0.04, 0.30),
-                        verticalTau * 1.32, true, beta, rr, isBass, 0.65);
-
-    if (articulation == ArticulationId::HARMONIC || articulation == ArticulationId::FRET_NOISE) {
+    if (preparedState != nullptr) {
+        auto installMode = [](ModeState& dst, PreparedVoiceModeState& src) noexcept {
+            dst.ring = src.ring.data();
+            dst.intDelay = src.intDelay;
+            dst.pos = src.pos;
+            dst.eta = src.eta;
+            dst.lpAlpha = src.lpAlpha;
+            dst.loopDecay = src.loopDecay;
+            dst.lpPrev = src.lpPrev;
+            dst.apX1 = src.apX1;
+            dst.apY1 = src.apY1;
+        };
+        installMode(vert_, preparedState->vertical);
+        installMode(horiz_, preparedState->horizontal);
+        // Recompute inexpensive scalar coefficients from the actual callback
+        // parameters. Prepared rings/transient are independent of gain, pan,
+        // duration and warmth; this keeps dynamic comping/polyphony scalars exact.
+        auto updatePreparedMode = [this, beta, rr, isBass](ModeState& mode, double fMode,
+                                                              double lpAlpha, double tauSec) noexcept {
+            const int32_t preparedDelay = mode.intDelay;
+            setupModeParameters(mode, fMode, lpAlpha, tauSec, false, beta, rr, isBass, 0.0);
+            // Keep the ring's prepared length; recompute the fractional delay
+            // coefficient against the exact runtime damping coefficient.
+            mode.intDelay = preparedDelay;
+            const double exactPeriod = static_cast<double>(sampleRate_) /
+                std::clamp(fMode, 28.0, 2600.0);
+            const double targetDelay = std::clamp(exactPeriod - lpAlpha, 2.2,
+                                                   static_cast<double>(kMaxDelayLine - 4));
+            const double fracDelay = std::clamp(targetDelay - preparedDelay, 0.15, 1.15);
+            mode.eta = static_cast<float>((1.0 - fracDelay) / (1.0 + fracDelay));
+        };
+        updatePreparedMode(vert_, effFreq, effLoopAlpha, verticalTau);
+        const double preparedHorizFreq = exactPitch ? effFreq : effFreq * std::pow(2.0, 0.75 / 1200.0);
+        updatePreparedMode(horiz_, preparedHorizFreq, std::clamp(effLoopAlpha * 0.85, 0.04, 0.30),
+                           verticalTau * 1.32);
+        transientData_ = preparedState->transient.data();
+        transientLen_ = preparedState->transientLen;
+    } else if (sampleZone != nullptr && sampleZone->sampleRate > 0 &&
+               (static_cast<double>(sampleZone->pcmMono.size()) / sampleZone->sampleRate) >
+                   (0.230 + static_cast<double>(kMaxDelayLine - 4) / sampleRate_)) {
+        // Sample-backed voices capture a complete real-sample period into both
+        // rings before the later waveguide handoff. Their initial harmonic
+        // excitation and noise transient are overwritten/unused, so only the
+        // scalar mode coefficients are needed on the callback.
+        setupModeParameters(vert_, effFreq, effLoopAlpha, verticalTau, false, beta, rr, isBass, 0.0);
+        const double horizFreq = exactPitch ? effFreq : effFreq * std::pow(2.0, 0.75 / 1200.0);
+        setupModeParameters(horiz_, horizFreq, std::clamp(effLoopAlpha * 0.85, 0.04, 0.30),
+                            verticalTau * 1.32, false, beta, rr, isBass, 0.65);
+        // The first sample-capture pass writes sequentially from ring index 0.
+        // Reset cursors/filter history without clearing or synthesizing ring data.
+        vert_.pos = horiz_.pos = 0;
+        vert_.lpPrev = horiz_.lpPrev = 0.0f;
+        vert_.apX1 = horiz_.apX1 = 0.0f;
+        vert_.apY1 = horiz_.apY1 = 0.0f;
         transientLen_ = 0;
     } else {
-        buildTransient(beta, effFreq, isBass, rr);
+        setupModeParameters(vert_, effFreq, effLoopAlpha, verticalTau, true, beta, rr, isBass, 0.0);
+        const double horizFreq = exactPitch ? effFreq : effFreq * std::pow(2.0, 0.75 / 1200.0);
+        setupModeParameters(horiz_, horizFreq, std::clamp(effLoopAlpha * 0.85, 0.04, 0.30),
+                            verticalTau * 1.32, true, beta, rr, isBass, 0.65);
+        if (articulation == ArticulationId::HARMONIC || articulation == ArticulationId::FRET_NOISE) {
+            transientLen_ = 0;
+        } else {
+            buildTransient(beta, effFreq, isBass, rr);
+        }
     }
 
     // Real sample hybrid setup (exactPitch keeps rr=0, centsShift=0, kVelHuman=1.0, allowOrganicVibrato_=false)
@@ -551,7 +673,7 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
             // Branch B: pure waveguide synthesis (exactPitch or fallback)
             const float vSample = stepMode(vert_);
             const float hSample = stepMode(horiz_);
-            const float trans = (sIdx < transientLen_) ? transient_[sIdx] : 0.0f;
+            const float trans = (sIdx < transientLen_) ? transientData_[sIdx] : 0.0f;
             bodyMix = 0.62f * vSample + 0.38f * hSample + trans;
         }
 

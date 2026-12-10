@@ -11,12 +11,14 @@
 #include <array>
 #include <atomic>
 #include <mutex>
+#include <thread>
 
 namespace guitatuna::engine {
 
 class AudioEngineCore {
 public:
     AudioEngineCore();
+    ~AudioEngineCore();
 
     void prepare(int32_t sampleRate);
     void syncSampleRateIfNeeded(int32_t sampleRate);
@@ -64,9 +66,26 @@ public:
     void resetExciterDiagnostics() noexcept { mixingBus_.resetExciterDiagnostics(); }
     int32_t loadedZoneCount() const noexcept { return snapLoadedZones_.load(std::memory_order_relaxed); }
     bool isRealSamplesActiveSnapshot() const noexcept { return snapRealSamplesActive_.load(std::memory_order_relaxed) != 0; }
+    uint64_t schedulerPreparedCount() const noexcept { return schedulerPreparedCount_.load(std::memory_order_relaxed); }
+    uint64_t schedulerPreparedMissCount() const noexcept { return schedulerPreparedMissCount_.load(std::memory_order_relaxed); }
+    uint64_t schedulerLookAheadUnderrunCount() const noexcept { return schedulerLookAheadUnderrunCount_.load(std::memory_order_relaxed); }
+    bool schedulerWorkerReady() const noexcept {
+        const uint32_t revisionBefore = schedulerScheduleRevision_.load(std::memory_order_acquire);
+        const uint32_t gen = activePlanGeneration_.load(std::memory_order_acquire);
+        const uint32_t readyRevision = schedulerReadyRevision_.load(std::memory_order_acquire);
+        const uint32_t readyGeneration = schedulerReadyGeneration_.load(std::memory_order_acquire);
+        const uint32_t revisionAfter = schedulerScheduleRevision_.load(std::memory_order_acquire);
+        return gen != 0 && revisionBefore == revisionAfter &&
+            readyGeneration == gen && readyRevision == revisionAfter;
+    }
+    void setSchedulerWorkerPausedForTest(bool paused) noexcept {
+        schedulerWorkerPausedForTest_.store(paused, std::memory_order_release);
+    }
 
     // Real-time audio callback entry: zero locks, zero heap allocations.
     void renderInterleavedStereo(float* outInterleavedLR, int32_t numFrames) noexcept;
+    // Offline-only driver: primes and waits for the bounded worker outside the callback.
+    void renderOfflineInterleavedStereo(float* outInterleavedLR, int32_t numFrames) noexcept;
 
     // Host test helper: inject an impulse into guitar bus and render dry+reverb response.
     void renderGuitarBusImpulseResponse(float* outInterleavedLR, int32_t numFrames, float amplitude) noexcept;
@@ -90,21 +109,69 @@ private:
         bool exactPitch,
         uint8_t velocity,
         bool preferNylon,
-        int32_t startOffsetInBlock
+        int32_t startOffsetInBlock,
+        uint8_t preparedSlotIndex = kNoPreparedVoiceSlot,
+        bool requirePreparedForNoSample = false
     ) noexcept;
-    void triggerStrum(const uint8_t* midis, int32_t count, float gain, bool upstroke, bool preferNylon, int32_t startOffsetInBlock) noexcept;
+    void triggerStrum(const uint8_t* midis, int32_t count, float gain, bool upstroke, bool preferNylon,
+                      int32_t startOffsetInBlock, uint32_t packedPreparedSlots = 0,
+                      bool hasPreparedBatch = false) noexcept;
     void triggerDrum(DrumPieceId piece, float gain, float pan, int32_t startOffsetInBlock) noexcept;
     WaveguideStringVoice* allocateStringVoice(int32_t stringChannel, ArticulationId articulation, bool* outReuseLegato) noexcept;
+    void releasePreparedVoice(WaveguideStringVoice& voice) noexcept;
+    struct PreparedSchedulerEvent {
+        uint32_t generation{0};
+        uint32_t scheduleRevision{0};
+        uint32_t eventIndex{0};
+        uint32_t loopEpoch{0};
+        uint64_t occurrenceId{0};
+        uint8_t slotIndex{kNoPreparedVoiceSlot};
+    };
+    struct LookAheadSnapshot {
+        EventScheduler scheduler{};
+        uint32_t generation{0};
+        uint32_t scheduleRevision{0};
+        uint64_t sequence{0};
+        int32_t sampleRate{kDefaultSampleRate};
+        int32_t blockFrames{kSubBlockFrames};
+        int32_t planSlotIndex{-1};
+    };
+    void schedulerLookAheadWorker() noexcept;
+    bool publishSchedulerLookAheadSnapshot(int32_t blockFrames) noexcept;
+    void drainPreparedSchedulerEvents() noexcept;
+    uint8_t takePreparedSchedulerEvent(const TriggeredEventItem& event) noexcept;
+    void discardPreparedSchedulerEvent(const PreparedSchedulerEvent& event) noexcept;
 
     bool prepared_{false};
     int32_t sampleRate_{kDefaultSampleRate};
     std::mutex nonRtMutex_;
+    std::mutex preparedProducerMutex_;
+    std::atomic<bool> stopSchedulerWorker_{false};
+    std::atomic<bool> schedulerWorkerPausedForTest_{false};
+    std::thread schedulerWorkerThread_;
+    SpscRingBuffer<LookAheadSnapshot, 8> lookAheadSnapshots_;
+    SpscRingBuffer<PreparedSchedulerEvent, 64> preparedSchedulerEvents_;
+    std::array<PreparedSchedulerEvent, 64> preparedSchedulerCache_{};
+    int32_t preparedSchedulerCacheCount_{0};
 
     SpscRingBuffer<EngineCommand, 1024> cmdQueue_;
     std::array<PlanSlot, kPlanSlotCount> planSlots_;
     int32_t nextWritePlanSlot_{0};
-    int32_t pendingPlanSlot_{-1};
+    std::atomic<int32_t> pendingPlanSlot_{-1};
     std::atomic<int32_t> activePlanSlot_{-1};
+    uint32_t nextPlanGeneration_{1};
+    std::atomic<uint32_t> activePlanGeneration_{0};
+    std::atomic<uint32_t> schedulerReadyGeneration_{0};
+    // Readiness is revision-scoped as well as plan-scoped. A non-RT sample-bank
+    // or timbre update can race the worker's final publish; generation alone
+    // must never make an obsolete preparation snapshot look ready.
+    std::atomic<uint32_t> schedulerReadyRevision_{0};
+    std::atomic<uint32_t> schedulerScheduleRevision_{1};
+    std::atomic<uint64_t> schedulerPublishedSequence_{0};
+    std::atomic<uint64_t> schedulerCompletedSequence_{0};
+    std::atomic<uint64_t> schedulerPreparedCount_{0};
+    std::atomic<uint64_t> schedulerPreparedMissCount_{0};
+    std::atomic<uint64_t> schedulerLookAheadUnderrunCount_{0};
 
     SampleClock clock_;
     EventScheduler scheduler_;
@@ -113,6 +180,7 @@ private:
     MixingBus mixingBus_;
 
     std::array<WaveguideStringVoice, kMaxStringVoices> stringVoices_;
+    PreparedVoicePool<kPreparedVoicePoolCapacity> preparedVoicePool_;
     std::array<DrumPlaybackVoice, kMaxDrumVoices> drumVoices_;
     struct SympatheticString {
         std::array<float, 2048> ring{};
@@ -125,7 +193,7 @@ private:
     void initSympatheticStrings(int32_t sampleRate) noexcept;
     uint64_t voiceTriggerSeq_{1};
     uint32_t rrSeedCounter_{0};
-    GuitarTimbreMode timbreMode_{TIMBRE_AUTO};
+    std::atomic<GuitarTimbreMode> timbreMode_{TIMBRE_AUTO};
 
     // Pre-allocated scratch buffers for sub-block rendering (size = kSubBlockFrames)
     std::array<TriggeredEventItem, EventScheduler::kMaxTriggeredPerBlock> triggeredScratch_{};
