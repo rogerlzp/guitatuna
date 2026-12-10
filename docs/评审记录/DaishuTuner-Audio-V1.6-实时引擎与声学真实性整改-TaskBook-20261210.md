@@ -835,3 +835,57 @@ PR #5：`feat(audio): add guitar acoustic quality gate foundation`
 本轮不能凭远端 GitHub 操作宣称完成的部分：W0-01 所有 RT 路径关闭、W0-03 生命周期证明、真实 gbank 的目标设备播放路径、Android 真机 callback 压测、钢弦吉他录音采集和正式盲听。它们需要继续的 C++ 源码实现、宿主/Android 构建、实体设备或授权录音，并须逐项保留证据。
 
 **当前裁决**：W0-01、W0-03 继续 P0 OPEN；W0-02 代码路径正确方向已存在，真实 gbank 完整验证 OPEN；W2-02 扩展分析器第一切片已实现待 CI；DRGS 与盲听 NOT_RUN。
+
+
+---
+
+## 20. 算法推进 PR 与最新 CI 证据（2026-12-10）
+
+### 20.1 W2-02 / GAB 分析器扩展 — PR #5
+
+- PR： https://github.com/rogerlzp/guitatuna/pull/5
+- 分支：feat/audio-v16-acoustic-quality-gate
+- 和弦分析：参考条件逐音 f0/cents、谐波显著度和覆盖率。
+- 条件矩阵：按 register / intensity / articulation / mono-or-chord 分组批量报告。
+- 最新修复 commit：e08840c186a4f274353f3e9c7507f9d4f0e4802f。
+- CI run：48503691948；Python Gate 已通过。Android NDK/Kotlin Gate 在记录时仍运行。
+- 早期 run 48503183241 曾暴露 FFT 初始化代码的 NameError；已修复并由新 run 的 Python Gate 复核通过。早期失败不能被隐藏或算作通过。
+
+### 20.2 W0-03 保守回收修复 — PR #8
+
+- PR：https://github.com/rogerlzp/guitatuna/pull/8
+- 分支：fix/audio-w0-03-conservative-reclaim-guard
+- 回收条件现在要求 epoch grace、elapsed horizon、active voice count == 0 同时满足。
+- 增加 retired storage 诊断计数和 SampleBankLifetimeSuite。
+- CI run：48503357921；Python Gate 与 C++17 Host Gate 已通过，Android NDK/Kotlin Gate 在记录时仍运行。
+
+**限制**：这只是已知错误回收条件的保守加固。SampleZone 裸指针仍存在，没有 per-voice lease/hazard pointer，也没有完整的并发发布/获取证明。W0-03 继续 P0 OPEN。
+
+### 20.3 W0-01 普通 PLUCK 与短采样准备 — PR #9
+
+- PR：https://github.com/rogerlzp/guitatuna/pull/9
+- 分支：fix/audio-w0-01-all-pluck-preparation
+- 所有外部 PLUCK_NOTE（包括非 ExactPitch）现在在 enqueue 前构建 PreparedVoiceState。
+- 使用 producer-side atomic RR seed，避免在非 RT 线程读取 RT 所有的可变 RR 状态。
+- Scheduler worker 区分长采样 fast-path 与短采样 handoff；短采样准备 waveguide ring/transient。
+- 短采样到达 callback 时若缺失 prepared slot，则记录 miss/underrun 并拒绝事件，不再退回昂贵初始化。
+- PreparedVoiceCommandLifecycle 增加普通 PLUCK 和全部声明 articulation 的覆盖。
+- CI run：48503633505；C++17 Host Gate 与 Python Gate 已通过，Android NDK/Kotlin Gate 在记录时仍运行。
+
+**限制**：CHUCK 特殊语义、全部采样时长边界 × articulation × sample-rate 矩阵、高密度 pool/queue 压力、rapid seek/loop/plan replacement、TSan 和真机 callback P99.9/XRun 仍未完成。W0-01 继续 P0 OPEN。
+
+### 20.4 证据状态表
+
+| 工作 | 代码状态 | 最新自动化证据 | 最终验收 |
+|---|---|---|---|
+| 普通外部 PLUCK prepare | PR #9 已实现 | C++ Host / Python 通过；Android 仍运行 | 待完整触发矩阵、TSan、真机 |
+| Scheduler 短采样 handoff | PR #9 已实现 | C++ Host / Python 通过；Android 仍运行 | 待短采样专项回归与密集事件压力 |
+| SampleBank 回收条件 | PR #8 保守修复 | C++ Host / Python 通过；Android 仍运行 | lease/hazard 协议未完成 |
+| 多音区/力度矩阵 | PR #5 已实现 | Python 通过 | 待真实录音集验证 |
+| 参考条件和弦分析 | PR #5 已实现 | 修复后 Python 通过 | 待真实和弦/扫弦录音验证 |
+| 真实 gbank ExactPitch | 既有代码路径已修正 | Host gbank render gate 正在执行/已有基线 | 待完整 ExactPitch 分支与 cents 报告 |
+| Android 真机 RT | 未执行 | 无真机证据 | BLOCKED / 需要目标设备 |
+| DRGS 钢弦参考录音 | 未执行 | 无授权录音 | NOT_RUN |
+| 正式盲听 | 未执行 | 无受控听音数据 | NOT_RUN |
+
+**裁决**：上述三个 PR 均保持 Draft。任何 PR 的 C++ Host / Python Gate 通过，都不等于 Android 真机性能、SampleBank 最终生命周期安全或真实吉他声学真实性通过。
