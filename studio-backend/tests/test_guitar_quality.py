@@ -72,3 +72,52 @@ def test_silent_wav_is_rejected(tmp_path: Path) -> None:
     wavfile.write(str(path), 48000, np.zeros(48000, dtype=np.int16))
     with pytest.raises(ValueError, match="silent"):
         load_wav(path)
+
+
+def _chord(sample_rate: int = 48000, duration: float = 1.2) -> tuple[np.ndarray, list[float]]:
+    t = np.arange(int(sample_rate * duration), dtype=np.float64) / sample_rate
+    frequencies = [130.8128, 164.8138, 195.9977]  # C3-E3-G3
+    attack = np.clip(t / 0.02, 0.0, 1.0)
+    decay = np.exp(-t / 1.0)
+    signal = np.zeros_like(t)
+    for index, frequency in enumerate(frequencies):
+        for harmonic, amplitude in ((1, 1.0), (2, 0.42), (3, 0.18), (4, 0.08)):
+            signal += amplitude * np.sin(2.0 * np.pi * frequency * harmonic * t + index * 0.11)
+    signal = signal / 3.0 * attack * decay * 0.35
+    return signal.astype(np.float32), frequencies
+
+
+def test_chord_analysis_finds_reference_conditioned_notes() -> None:
+    from audio_quality.guitar_quality import analyze_chord_audio
+
+    audio, expected = _chord()
+    result = analyze_chord_audio(48000, audio, expected)
+    assert result["classification"] == "REFERENCE_CONDITIONED_CHORD_DIAGNOSTIC"
+    assert result["expected_note_count"] == 3
+    assert result["detected_note_count"] == 3
+    assert result["coverage_ratio"] == 1.0
+    assert result["max_absolute_cents_error"] < 3.0
+
+
+def test_condition_matrix_stratifies_register_intensity_and_articulation(tmp_path: Path) -> None:
+    from audio_quality.guitar_quality import analyze_condition_matrix
+
+    low = tmp_path / "low_soft.wav"
+    high = tmp_path / "high_hard.wav"
+    _write(low, _tone(110.0))
+    _write(high, _tone(440.0))
+    report = analyze_condition_matrix([
+        {"path": low, "register": "low", "intensity": "soft", "articulation": "finger", "expected_f0_hz": 110.0},
+        {"path": high, "register": "high", "intensity": "hard", "articulation": "pick", "expected_f0_hz": 440.0},
+    ])
+    assert report["classification"] == "BATCH_CONDITION_MATRIX_ANALYSIS"
+    assert report["item_count"] == 2
+    assert len(report["groups"]) == 2
+    assert all(abs(row["metrics"]["f0_error_cents"]) < 2.0 for row in report["items"])
+
+
+def test_chord_analysis_rejects_empty_expected_notes() -> None:
+    from audio_quality.guitar_quality import analyze_chord_audio
+
+    with pytest.raises(ValueError, match="expected_frequencies"):
+        analyze_chord_audio(48000, _tone(), [])
