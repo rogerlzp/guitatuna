@@ -569,3 +569,40 @@ Audio Engine V1.1 Stabilization & Asset CI run `48450475272` 在 `c904d451` 基�
 **当前验证**：CI run `48491452598` 已三 Gate 全部通过：C++ Host CTest 6/6、Python Gate、Android NDK/Kotlin Gate。Android 日志确认 Daishu 与 Makam Debug build 均 `BUILD SUCCESSFUL`。前一版 CTest 中新增测试曾因把“首个非零声学输出帧”错误限制在 offset 后 10 帧内而失败；该断言已改为 tick 0/tick 10 波形平移对照，最新 CTest 通过。
 
 **仍然不关闭**：W0-03 SampleBank storage/zone lifetime、TSan/高密度事件/rapid seek-loop-plan replacement 压力、真机 callback P99.9/XRun。Look-ahead 的容量是有界预算，超限显式 miss，不保证任意密度计划无丢音。PR #3 保持 Draft。
+
+
+---
+
+## 15. W0-03 — SampleBank / SampleZone 生命周期与热切换安全（2026-12-10）
+
+### 问题确认
+
+旧实现通过 activeStorage_ 原子指针发布快照，但 findZone() 返回裸 SampleZoneData*。WaveguideStringVoice::zone_ 与 DrumPlaybackVoice::buf_ 会在播放期间继续读取其 PCM。旧快照按“10 秒 + RT epoch + active voice”启发式回收，无法证明任一读取者已停止访问；这不是严格的所有权协议。
+
+### 本轮实现
+
+- SampleBankStorage 增加原子 reader lease count；SampleBank 增加 acquisition-window guard。
+- acquireZone() 先进入全局 acquisition window，再读取 active snapshot 并增加该 snapshot 的 lease count，最后退出 acquisition window。active pointer publication、acquisition guard 使用 sequentially-consistent 顺序，覆盖“读取旧指针但尚未增加快照引用”这一危险窗口。
+- SampleZoneHandle 将 zone pointer 与 storage lease 一起返回；未命中时在函数内立即释放。
+- WaveguideStringVoice 在 sample-backed voice 生命周期内持有 storage lease；voice 完成、被 stealing 覆盖、prepare/reset、引擎销毁时由 engine 显式 detach 并释放。
+- DrumPlaybackVoice 同样持有 percussion SampleZone lease；自然结束、choke 结束、steal、prepare/reset、engine destruction 都释放。
+- Scheduler worker 的 sample availability 查询使用临时 lease；hasInstrument() / zoneCount() 也通过 lease 读取，消除其对活动快照裸指针的访问。
+- RT 释放只做原子 decrement，不执行 delete/free；旧快照只由非 RT reclaimRetired() 在 acquisition window 为 0 且该快照 lease count 为 0 时删除。
+- 移除原有固定 10 秒 / active voice / epoch 作为内存安全判据。时间与 epoch 不再参与安全性证明。
+
+### 新增自动化验证
+
+- SampleBankLeaseLifetimeAndHotSwap：持有旧快照 lease 时连续发布 64 次新快照并主动 reclaim，验证旧 PCM 始终有效；释放 lease 后旧快照可回收。
+- 并发读写压力：reader 线程持续获取并读取 SampleZone，writer 线程连续发布 4,000 次 zone replacement；校验读到的 PCM 只能属于完整旧版或新版，且结束后 lease 和 retired snapshot 全部归零。
+- Engine 集成：启动 sample-backed voice 后执行 clearSampleBank()，确认旧快照 lease 在 voice 播放期间仍存在，voice 结束后 lease 归零。
+- C++ Host Gate 当前提交已通过的日志仍是旧提交，不能据此宣称新增 W0-03 测试通过；必须以包含 SampleBankLifetimeTest.cpp 的最新 PR HEAD 三 Gate 结果为准。
+
+### 安全边界与未关闭项
+
+- SampleBank writer API 仍要求由 engine nonRtMutex_ 串行化；禁止多个非 RT writer 并发调用 builder/publish/reclaim。
+- AudioEngineCore 析构前必须停止并 quiesce 音频 callback；析构随后 join look-ahead worker 并释放所有 voice leases。不能在 callback 仍运行时销毁 engine。
+- 当前并发测试不是 TSan 证明；仍需 TSan/ASan、rapid clear/load/register、长音持续播放期间反复 hot swap、drum voice/choke/steal 生命周期压力。
+- 真机 callback P99.9/XRun 和 Android 实机热切换仍未验证。
+- PR #3 保持 Draft，不合并。
+
+**当前裁决**：W0-03 已完成显式 lease ownership 的第一版实现与自动化测试接入；待最新提交 C++ / Python / Android 三 Gate 全绿，并完成 sanitizer 与真机压力验证后，才可关闭 W0-03 发布门禁。
