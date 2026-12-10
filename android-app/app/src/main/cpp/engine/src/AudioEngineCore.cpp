@@ -95,12 +95,10 @@ bool AudioEngineCore::enqueueCommand(const EngineCommand& input) noexcept {
 
         // All-or-nothing batch: a chord must never consume only a subset of
         // prepared slots and then silently fall back note-by-note on the RT thread.
-        std::array<uint8_t, 6> acquired{};
         std::array<std::size_t, 6> indices{};
         int32_t acquiredCount = 0;
         const float baseGain = cmd.f2 > 0.0f ? cmd.f2 : 0.28f;
         const uint8_t baseVel = velocityFromGain(baseGain);
-        double delayAccSec = 0.0;
         const uint32_t batchSeed = 0x5354524Du ^ static_cast<uint32_t>(ordered[0]) ^
                                    (static_cast<uint32_t>(playCount) << 16);
         for (int32_t idx = 0; idx < playCount; ++idx) {
@@ -118,14 +116,12 @@ bool AudioEngineCore::enqueueCommand(const EngineCommand& input) noexcept {
             const uint32_t noteSeed = static_cast<uint32_t>(idx & 3);
             PreparedVoiceState* state = preparedVoicePool_.acquireForBuild(&indices[idx]);
             if (!state || indices[idx] >= kNoPreparedVoiceSlot) break;
-            acquired[idx] = 1;
             ++acquiredCount;
             WaveguideStringVoice::prepareNoteOn(
                 *state, midiToHz(midi), 1.95, noteGain, warmth, pan, channel,
                 StemId::GUITAR, upstroke ? ArticulationId::UPSTROKE : ArticulationId::NONE,
                 false, false, sampleRate_, noteSeed, baseVel
             );
-            delayAccSec += upstroke ? 0.010 : std::max(0.010, 0.018 - idx * 0.0014);
         }
         if (acquiredCount != playCount) {
             for (int32_t i = 0; i < acquiredCount; ++i) preparedVoicePool_.cancelBuild(indices[i]);
@@ -135,8 +131,8 @@ bool AudioEngineCore::enqueueCommand(const EngineCommand& input) noexcept {
         for (int32_t i = 0; i < playCount; ++i) {
             if (!preparedVoicePool_.publishReady(indices[i])) {
                 for (int32_t j = 0; j < playCount; ++j) {
-                    if (j <= i) preparedVoicePool_.cancelReady(indices[j]);
-                    else preparedVoicePool_.cancelBuild(indices[j]);
+                    preparedVoicePool_.cancelReady(indices[j]);
+                    preparedVoicePool_.cancelBuild(indices[j]);
                 }
                 return false;
             }
