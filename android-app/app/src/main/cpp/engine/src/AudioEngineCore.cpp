@@ -223,6 +223,7 @@ bool AudioEngineCore::loadPlaybackPlanGpl1(
 
     std::lock_guard<std::mutex> lock(nonRtMutex_);
     const int32_t activeIdx = activePlanSlot_.load(std::memory_order_acquire);
+    if (pendingPlanSlot_ == activeIdx) pendingPlanSlot_ = -1;
     int32_t chosen = -1;
     for (int32_t attempt = 0; attempt < kPlanSlotCount; ++attempt) {
         const int32_t candidate = (nextWritePlanSlot_ + attempt) % kPlanSlotCount;
@@ -1190,7 +1191,7 @@ void AudioEngineCore::drainPreparedSchedulerEvents() noexcept {
     const uint32_t activeGeneration = activePlanGeneration_.load(std::memory_order_acquire);
     const uint32_t activeLoopEpoch = scheduler_.loopEpoch();
     while (preparedSchedulerEvents_.pop(event)) {
-        if (event.generation != activeGeneration || event.loopEpoch != activeLoopEpoch ||
+        if (event.generation != activeGeneration || event.loopEpoch < activeLoopEpoch ||
             preparedSchedulerCacheCount_ >= static_cast<int32_t>(preparedSchedulerCache_.size())) {
             discardPreparedSchedulerEvent(event);
             continue;
@@ -1200,7 +1201,7 @@ void AudioEngineCore::drainPreparedSchedulerEvents() noexcept {
 
     for (int32_t i = 0; i < preparedSchedulerCacheCount_;) {
         const auto& cached = preparedSchedulerCache_[i];
-        if (cached.generation != activeGeneration || cached.loopEpoch != activeLoopEpoch) {
+        if (cached.generation != activeGeneration || cached.loopEpoch < activeLoopEpoch) {
             discardPreparedSchedulerEvent(cached);
             preparedSchedulerCache_[i] = preparedSchedulerCache_[--preparedSchedulerCacheCount_];
         } else {
@@ -1212,8 +1213,8 @@ void AudioEngineCore::drainPreparedSchedulerEvents() noexcept {
 uint8_t AudioEngineCore::takePreparedSchedulerEvent(const TriggeredEventItem& event) noexcept {
     for (int32_t i = 0; i < preparedSchedulerCacheCount_;) {
         const PreparedSchedulerEvent cached = preparedSchedulerCache_[i];
-        if (cached.generation != event.generation || cached.loopEpoch != event.loopEpoch ||
-            cached.occurrenceId < event.occurrenceId) {
+        if (cached.generation != event.generation || cached.loopEpoch < event.loopEpoch ||
+            (cached.loopEpoch == event.loopEpoch && cached.occurrenceId < event.occurrenceId)) {
             discardPreparedSchedulerEvent(cached);
             preparedSchedulerCache_[i] = preparedSchedulerCache_[--preparedSchedulerCacheCount_];
             continue;
