@@ -2,6 +2,7 @@
 
 #include "EngineTypes.h"
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <thread>
@@ -126,6 +127,7 @@ private:
     mutable std::atomic<uint32_t> acquiringReaders_{0};
     std::vector<SampleZoneData> builderZones_;
     mutable std::mutex retiredMutex_;
+    std::condition_variable retiredCv_;
     SampleBankStorage* retiredHead_{nullptr};
     int32_t retiredCount_{0};
     std::atomic<bool> stopReclaimer_{false};

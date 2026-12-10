@@ -48,8 +48,22 @@ AudioEngineCore::AudioEngineCore() {
 }
 
 AudioEngineCore::~AudioEngineCore() {
-    stopSchedulerWorker_.store(true, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lk(schedulerWakeMutex_);
+        stopSchedulerWorker_.store(true, std::memory_order_release);
+    }
+    schedulerWakeCv_.notify_all();
     if (schedulerWorkerThread_.joinable()) schedulerWorkerThread_.join();
+}
+
+void AudioEngineCore::wakeSchedulerWorker(bool armPlan) noexcept {
+    {
+        std::lock_guard<std::mutex> lk(schedulerWakeMutex_);
+        if (armPlan) {
+            schedulerPlanArmed_.store(true, std::memory_order_release);
+        }
+    }
+    schedulerWakeCv_.notify_all();
 }
 
 void AudioEngineCore::prepare(int32_t sampleRate) {
@@ -319,6 +333,7 @@ bool AudioEngineCore::loadPlaybackPlanGpl1(
         pendingPlanSlot_.compare_exchange_strong(expectedPending, -1, std::memory_order_acq_rel);
         return false;
     }
+    wakeSchedulerWorker(/*armPlan=*/true);
     return true;
 }
 
@@ -835,6 +850,7 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
         }
         case CmdType::STOP_PLAYBACK: {
             scheduler_.stop();
+            schedulerPlanArmed_.store(false, std::memory_order_release);
             activePlanSlot_.store(-1, std::memory_order_release);
             pendingPlanSlot_.store(-1, std::memory_order_release);
             activePlanGeneration_.store(0, std::memory_order_release);
@@ -1185,6 +1201,9 @@ void AudioEngineCore::renderOfflineInterleavedStereo(float* outInterleavedLR, in
     // deliberately separate from the real-time callback and may wait here.
     if (!outInterleavedLR || numFrames <= 0) return;
     processPendingCommands();
+    if (scheduler_.isRunning() || activePlanSlot_.load(std::memory_order_acquire) >= 0) {
+        wakeSchedulerWorker(/*armPlan=*/true);
+    }
     int32_t offset = 0;
     while (offset < numFrames) {
         const int32_t chunk = std::min<int32_t>(kSubBlockFrames, numFrames - offset);
@@ -1343,7 +1362,19 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
 
         LookAheadSnapshot snapshot{};
         if (!lookAheadSnapshots_.pop(snapshot)) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(kWorkerPollMs));
+            if (!schedulerPlanArmed_.load(std::memory_order_acquire) &&
+                activePlanSlot_.load(std::memory_order_acquire) < 0 &&
+                pendingPlanSlot_.load(std::memory_order_acquire) < 0) {
+                std::unique_lock<std::mutex> lk(schedulerWakeMutex_);
+                schedulerWakeCv_.wait(lk, [this]() noexcept {
+                    return stopSchedulerWorker_.load(std::memory_order_acquire) ||
+                           schedulerPlanArmed_.load(std::memory_order_acquire) ||
+                           activePlanSlot_.load(std::memory_order_acquire) >= 0 ||
+                           pendingPlanSlot_.load(std::memory_order_acquire) >= 0;
+                });
+            } else {
+                std::this_thread::sleep_for(std::chrono::milliseconds(kWorkerPollMs));
+            }
             continue;
         }
 

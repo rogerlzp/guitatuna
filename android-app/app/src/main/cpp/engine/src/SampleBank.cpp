@@ -91,7 +91,11 @@ SampleBank::SampleBank() {
 }
 
 SampleBank::~SampleBank() {
-    stopReclaimer_.store(true, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lock(retiredMutex_);
+        stopReclaimer_.store(true, std::memory_order_release);
+    }
+    retiredCv_.notify_all();
     if (reclaimerThread_.joinable()) reclaimerThread_.join();
 
     // AudioEngineCore destroys its voices before SampleBank. No lease may
@@ -142,8 +146,22 @@ void SampleBank::reclaimRetired() noexcept {
 }
 
 void SampleBank::reclaimerLoop() noexcept {
-    while (!stopReclaimer_.load(std::memory_order_acquire)) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    while (true) {
+        {
+            std::unique_lock<std::mutex> lock(retiredMutex_);
+            if (stopReclaimer_.load(std::memory_order_acquire)) break;
+            if (!retiredHead_) {
+                retiredCv_.wait(lock, [this]() noexcept {
+                    return stopReclaimer_.load(std::memory_order_acquire) || retiredHead_ != nullptr;
+                });
+                if (stopReclaimer_.load(std::memory_order_acquire)) break;
+            } else {
+                retiredCv_.wait_for(lock, std::chrono::milliseconds(20), [this]() noexcept {
+                    return stopReclaimer_.load(std::memory_order_acquire);
+                });
+                if (stopReclaimer_.load(std::memory_order_acquire)) break;
+            }
+        }
         reclaimRetired();
     }
 }
@@ -160,10 +178,13 @@ void SampleBank::publishBuilder(uint64_t currentSampleCounter, uint64_t currentR
     if (prev) {
         prev->retiredAtSample = currentSampleCounter;
         prev->retiredAtEpoch = currentRtEpoch;
-        std::lock_guard<std::mutex> lock(retiredMutex_);
-        prev->retiredNext = retiredHead_;
-        retiredHead_ = prev;
-        ++retiredCount_;
+        {
+            std::lock_guard<std::mutex> lock(retiredMutex_);
+            prev->retiredNext = retiredHead_;
+            retiredHead_ = prev;
+            ++retiredCount_;
+        }
+        retiredCv_.notify_one();
     }
 }
 
@@ -174,10 +195,13 @@ void SampleBank::clear(uint64_t currentSampleCounter, uint64_t currentRtEpoch) n
     if (prev) {
         prev->retiredAtSample = currentSampleCounter;
         prev->retiredAtEpoch = currentRtEpoch;
-        std::lock_guard<std::mutex> lock(retiredMutex_);
-        prev->retiredNext = retiredHead_;
-        retiredHead_ = prev;
-        ++retiredCount_;
+        {
+            std::lock_guard<std::mutex> lock(retiredMutex_);
+            prev->retiredNext = retiredHead_;
+            retiredHead_ = prev;
+            ++retiredCount_;
+        }
+        retiredCv_.notify_one();
     }
 }
 

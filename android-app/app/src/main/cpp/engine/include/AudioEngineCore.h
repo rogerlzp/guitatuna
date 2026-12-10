@@ -10,6 +10,7 @@
 #include "WaveguideStringVoice.h"
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <mutex>
 #include <thread>
 
@@ -79,7 +80,11 @@ public:
             readyGeneration == gen && readyRevision == revisionAfter;
     }
     void setSchedulerWorkerPausedForTest(bool paused) noexcept {
-        schedulerWorkerPausedForTest_.store(paused, std::memory_order_release);
+        {
+            std::lock_guard<std::mutex> lk(schedulerWakeMutex_);
+            schedulerWorkerPausedForTest_.store(paused, std::memory_order_release);
+        }
+        schedulerWakeCv_.notify_all();
     }
 
     // Real-time audio callback entry: zero locks, zero heap allocations.
@@ -137,6 +142,7 @@ private:
         int32_t planSlotIndex{-1};
     };
     void schedulerLookAheadWorker() noexcept;
+    void wakeSchedulerWorker(bool armPlan = false) noexcept;
     bool publishSchedulerLookAheadSnapshot(int32_t blockFrames) noexcept;
     void drainPreparedSchedulerEvents() noexcept;
     uint8_t takePreparedSchedulerEvent(const TriggeredEventItem& event) noexcept;
@@ -147,6 +153,9 @@ private:
     std::mutex nonRtMutex_;
     std::mutex preparedProducerMutex_;
     std::atomic<uint32_t> externalPreparedSeed_{0};
+    std::mutex schedulerWakeMutex_;
+    std::condition_variable schedulerWakeCv_;
+    std::atomic<bool> schedulerPlanArmed_{false};
     std::atomic<bool> stopSchedulerWorker_{false};
     std::atomic<bool> schedulerWorkerPausedForTest_{false};
     std::thread schedulerWorkerThread_;
