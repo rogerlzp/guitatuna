@@ -114,23 +114,23 @@ int main() {
         const auto piece = DrumPieceId::SNARE;
         if (!drumBank.registerPcmZone(static_cast<uint8_t>(piece), drumPcm.data(),
                                       static_cast<int32_t>(drumPcm.size()), 48000,
-                                      INSTR_PERCUSSION, 0, 0, 0, 0, 1)) return 12;
+                                      INSTR_PERCUSSION, 0, 0, 0, 0, 1)) return 16;
         SampleZoneLease drumLease = drumBank.acquireZone(
             static_cast<double>(piece), INSTR_PERCUSSION, 100, 0, 0, 0.4);
-        if (!drumLease) return 13;
+        if (!drumLease) return 17;
         DrumPlaybackVoice voice;
         const std::vector<float>& leasedDrumPcm = drumLease->pcmMono;
         voice.trigger(leasedDrumPcm, piece, 0.8f, 0.0f, 0, std::move(drumLease));
         drumBank.clear();
         std::this_thread::sleep_for(std::chrono::milliseconds(60));
-        if (drumBank.retiredStorageCountForDiagnostics() != 1) return 14;
+        if (drumBank.retiredStorageCountForDiagnostics() != 1) return 18;
         std::array<float, 64> left{}, right{};
         while (voice.isActive()) {
             left.fill(0.0f);
             right.fill(0.0f);
             voice.renderBlock(left.data(), right.data(), static_cast<int32_t>(left.size()));
         }
-        if (!waitForRetiredCount(drumBank, 0, 1000)) return 15;
+        if (!waitForRetiredCount(drumBank, 0, 1000)) return 19;
     }
 
     // Race repeated publication/reclamation against real-time-style lookups.
