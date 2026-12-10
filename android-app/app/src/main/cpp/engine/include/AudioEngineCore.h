@@ -69,7 +69,10 @@ public:
     uint64_t schedulerLookAheadUnderrunCount() const noexcept { return schedulerLookAheadUnderrunCount_.load(std::memory_order_relaxed); }
     bool schedulerWorkerReady() const noexcept {
         const uint32_t gen = activePlanGeneration_.load(std::memory_order_acquire);
-        return gen != 0 && schedulerReadyGeneration_.load(std::memory_order_acquire) == gen;
+        const uint32_t revision = schedulerScheduleRevision_.load(std::memory_order_acquire);
+        return gen != 0 &&
+            schedulerReadyGeneration_.load(std::memory_order_acquire) == gen &&
+            schedulerReadyRevision_.load(std::memory_order_acquire) == revision;
     }
     void setSchedulerWorkerPausedForTest(bool paused) noexcept {
         schedulerWorkerPausedForTest_.store(paused, std::memory_order_release);
@@ -155,6 +158,10 @@ private:
     uint32_t nextPlanGeneration_{1};
     std::atomic<uint32_t> activePlanGeneration_{0};
     std::atomic<uint32_t> schedulerReadyGeneration_{0};
+    // Readiness is revision-scoped as well as plan-scoped. A non-RT sample-bank
+    // or timbre update can race the worker's final publish; generation alone
+    // must never make an obsolete preparation snapshot look ready.
+    std::atomic<uint32_t> schedulerReadyRevision_{0};
     std::atomic<uint32_t> schedulerScheduleRevision_{1};
     std::atomic<uint64_t> schedulerPublishedSequence_{0};
     std::atomic<uint64_t> schedulerCompletedSequence_{0};
