@@ -119,11 +119,11 @@ W0-01 与 W0-03 有依赖关系：
 
 ### W0-01-D：EventScheduler 采样事件快路径（实现切片）
 
-对 `sampleZone != nullptr` 且采样长度足以覆盖 230ms period-capture 窗口的 Voice：
+对 `sampleZone != nullptr` 且采样长度足以覆盖 230ms period-capture 窗口 + 最长 waveguide delay capture 的 Voice：
 
 - `noteOn()` 仍计算标量模式参数，但跳过谐波 ring 激励填充和 transient 构造。
 - 将两个 ring cursor/filter history 初始化为 period-capture 所需的起点；真实采样先写入 ring，后续交接阶段再读取 waveguide。
-- 短于 period-capture 窗口的 sample zone 保留原完整初始化路径，避免未完整捕获时从未初始化 ring 进入 handoff。
+- 短于 `230ms + (kMaxDelayLine-4)/outputSampleRate` 的 sample zone 保留原完整初始化路径，避免未完整捕获时从未初始化 ring 进入 handoff。
 - 该优化由统一 `triggerNote()` 承接，因此适用于 EventScheduler 触发的采样命中和 STRUM 中的采样命中，不需要为 16K 计划事件保存完整 DSP 状态。
 
 **D 尚未关闭的范围**：
