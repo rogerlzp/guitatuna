@@ -251,7 +251,8 @@ void DrumPlaybackVoice::trigger(
     DrumPieceId piece,
     float gain,
     float pan,
-    int32_t startOffsetInBlock
+    int32_t startOffsetInBlock,
+    SampleBankStorage* sampleStorageLease
 ) noexcept {
     if (pcm.empty()) {
         active_ = false;
@@ -261,6 +262,7 @@ void DrumPlaybackVoice::trigger(
     choking_ = false;
     chokeGain_ = 1.0f;
     buf_ = pcm.data();
+    sampleStorageLease_ = sampleStorageLease;
     len_ = static_cast<int32_t>(pcm.size());
     cursor_ = 0;
     startOffset_ = std::max(0, startOffsetInBlock);
