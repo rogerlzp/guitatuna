@@ -377,10 +377,24 @@ void WaveguideStringVoice::noteOn(
         // Recompute inexpensive scalar coefficients from the actual callback
         // parameters. Prepared rings/transient are independent of gain, pan,
         // duration and warmth; this keeps dynamic comping/polyphony scalars exact.
-        setupModeParameters(vert_, effFreq, effLoopAlpha, verticalTau, false, beta, rr, isBass, 0.0);
+        auto updatePreparedMode = [this, beta, rr, isBass](ModeState& mode, double fMode,
+                                                              double lpAlpha, double tauSec) noexcept {
+            const int32_t preparedDelay = mode.intDelay;
+            setupModeParameters(mode, fMode, lpAlpha, tauSec, false, beta, rr, isBass, 0.0);
+            // Keep the ring's prepared length; recompute the fractional delay
+            // coefficient against the exact runtime damping coefficient.
+            mode.intDelay = preparedDelay;
+            const double exactPeriod = static_cast<double>(sampleRate_) /
+                std::clamp(fMode, 28.0, 2600.0);
+            const double targetDelay = std::clamp(exactPeriod - lpAlpha, 2.2,
+                                                   static_cast<double>(kMaxDelayLine - 4));
+            const double fracDelay = std::clamp(targetDelay - preparedDelay, 0.15, 1.15);
+            mode.eta = static_cast<float>((1.0 - fracDelay) / (1.0 + fracDelay));
+        };
+        updatePreparedMode(vert_, effFreq, effLoopAlpha, verticalTau);
         const double preparedHorizFreq = exactPitch ? effFreq : effFreq * std::pow(2.0, 0.75 / 1200.0);
-        setupModeParameters(horiz_, preparedHorizFreq, std::clamp(effLoopAlpha * 0.85, 0.04, 0.30),
-                            verticalTau * 1.32, false, beta, rr, isBass, 0.65);
+        updatePreparedMode(horiz_, preparedHorizFreq, std::clamp(effLoopAlpha * 0.85, 0.04, 0.30),
+                           verticalTau * 1.32);
         transientData_ = preparedState->transient.data();
         transientLen_ = preparedState->transientLen;
     } else if (sampleZone != nullptr && sampleZone->sampleRate > 0 &&
