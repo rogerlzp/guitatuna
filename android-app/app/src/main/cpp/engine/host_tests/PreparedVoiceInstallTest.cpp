@@ -34,11 +34,11 @@ void comparePreparedAndInline(
     WaveguideStringVoice preparedVoice;
     inlineVoice.noteOn(
         frequency, 0.17, 0.48f, 0.22f, -0.15f, 3, StemId::GUITAR,
-        articulation, isBass, exactPitch, 48000, seed, 0, nullptr, velocity
+        articulation, isBass, exactPitch, 48000, seed, 0, SampleZoneLease{}, velocity
     );
     preparedVoice.noteOn(
         frequency, 0.17, 0.48f, 0.22f, -0.15f, 3, StemId::GUITAR,
-        articulation, isBass, exactPitch, 48000, seed, 0, nullptr, velocity,
+        articulation, isBass, exactPitch, 48000, seed, 0, SampleZoneLease{}, velocity,
         &preparedState
     );
 
