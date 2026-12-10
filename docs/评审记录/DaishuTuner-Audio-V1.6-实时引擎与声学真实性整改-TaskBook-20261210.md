@@ -698,3 +698,24 @@ PR #4 的 Guitar-only Exciter、Oboe 活动流路由确认和 callback histogram
 - 本节只确认源码中已存在的第一切片，不把先前某个 commit 的 CI success 外推为当前所有分支/最新 head 均通过。
 
 **当前 Wave 0 裁决**：W0-01 未关闭；W0-02 代码路径已修正、真实 gbank 验证待补；W0-03 未关闭且为 P0；W0-04 已实现但真机行为仍待验证。
+
+
+---
+
+## 18. W2-02 自动化工具 CI 首轮结果（2026-12-10）
+
+PR #5：`feat(audio): add guitar acoustic quality gate foundation`
+
+- PR：https://github.com/rogerlzp/guitatuna/pull/5
+- 分支：`feat/audio-v16-acoustic-quality-gate`
+- 初始 CI run：`48500059767`
+
+### 已完成的 Gate
+
+- Python Clean-Room DSP / CC0 / Catalog Gate：**31 passed**；新增的四个 `test_guitar_quality.py` 测试全部通过。
+- C++17 Native Engine Host Gate：**success**；CTest、离线 gbank 渲染和现有 Guitar Engine Host Bench 均通过。
+- Android NDK / Kotlin Gate：记录时仍在执行 Daishu Debug build 与 Kotlin tests；未将其提前标记为通过。
+
+### 裁决
+
+本轮证明第一版 WAV 指标工具已进入现有 Python CI，并能稳定计算/拒绝基础输入异常；不证明真实吉他音色已通过验收。PR #5 保持 Draft，待 Android Gate 结束、独立代码审查和后续真实录音集建设。
