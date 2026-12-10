@@ -1,0 +1,114 @@
+# W0-01 ADR：预计算 Voice 初始化与 RT 所有权协议
+
+- 状态：Proposed（实现前架构决策，尚未批准为完成）
+- 日期：2026-12-10
+- 基线：`fix/audio-v16-wave0-exactpitch@568e5d88162ac4ab74a56a0fcd4c22e3b45a9c73`
+- 关联任务：DaishuTuner Audio V1.6 Task Book / W0-01
+
+## 1. 当前问题已复核
+
+实时音频线程存在两条进入昂贵初始化的路径：
+
+1. 外部命令：`renderSubBlock → processPendingCommands → handleCommand → triggerNote → WaveguideStringVoice::noteOn`。
+2. 乐谱事件：`renderSubBlock → EventScheduler::advanceBlock → scheduled event dispatch → triggerNote → WaveguideStringVoice::noteOn`。
+
+`noteOn()` 中的主要高成本工作：
+- `setupModeParameters()`：按谐波数 × 延迟长度循环，执行 `sin()`、`pow()`、`exp()` 并填充两个 delay ring。
+- `buildTransient()`：生成噪声、执行滤波与衰减计算，写入 transient buffer。
+
+只迁移外部命令不能关闭乐谱路径；只检查零分配也不能证明 callback deadline。
+
+## 2. 决策目标
+
+- RT callback 不再执行谐波环初始化与瞬态波形构造。
+- Voice 的运行态只由音频线程拥有和修改。
+- 非 RT 线程构建不可变的 PreparedVoiceState；RT 线程只消费已发布状态。
+- 准备队列耗尽时采用明确、可计数的降级策略，不阻塞、不加锁、不分配。
+- SampleZone 指针不得因为准备状态排队而延长/伪造生命周期；其稳定所有权交由 W0-03 协议解决。
+
+## 3. 拟定架构
+
+### 3.1 分离准备态与运行态
+
+新增固定布局的 `PreparedVoiceState`，保存 noteOn 期间需要构造的静态 DSP 状态：
+- 两个模式的 delay 长度、滤波/衰减参数、初始 ring 内容；
+- transient 内容与长度；
+- noteOn 计算得到的标量参数（频率、包络、声像、时长、力度、articulation 等）。
+
+它不拥有 SampleBank storage，也不把裸 `SampleZoneData*` 当作跨线程生命周期凭证。SampleZone 的绑定应在明确的存储代际/引用协议下完成。
+
+`WaveguideStringVoice` 拆为两类操作：
+- 非 RT：构建 PreparedVoiceState（允许三角函数、指数计算和固定数组填充）。
+- RT：将已准备状态安装到一个空闲 Voice slot，并设置事件偏移；不得重新构造 ring/transient。
+
+### 3.2 固定容量槽与发布协议
+
+采用预分配槽池和 SPSC 索引队列，不在 callback 中复制大型状态或释放内存：
+
+`FREE → BUILDING → READY → RT_OWNED → FREE`
+
+- Producer 仅写 BUILDING 槽；完成全部字段后以 release 发布 READY 索引。
+- Audio callback 以 acquire 消费 READY 索引，接管该槽的不可变状态。
+- Voice 安装完成后，或状态生命周期结束后，按明确协议把槽索引归还给非 RT 回收端。
+- 任何队列满、槽池耗尽、过期计划或取消路径都必须有计数器和确定性行为。
+- 禁止 producer 覆写 READY/RT_OWNED 槽；禁止 callback 等待 producer。
+
+最终实现需验证 SPSC 的实际生产者数量。若控制 API 允许多生产者，必须在非 RT 侧串行化生产，不能把多生产者误用成 SPSC。
+
+### 3.3 两类事件入口必须统一
+
+**外部命令**：在非 RT 入队阶段准备状态；命令与 PreparedVoiceState 的关联必须原子地表达，不能依赖两个独立队列“碰巧同序”。
+
+**乐谱事件**：在 `loadPlaybackPlanGpl1()` 非 RT 阶段预处理计划事件，或使用有界 look-ahead worker。必须覆盖循环播放、seek、transpose、loop 更新、计划替换和 SampleBank 变化。不能在 callback 中临时补算，也不能把 16K 个事件直接展开成每事件完整的 20KB 左右 ring/transient 副本。
+
+计划预处理需有明确内存预算和唯一模板上限；超出预算时应在加载计划阶段拒绝/降级并报告，不得在 RT 侧退回昂贵路径后仍标记 W0-01 通过。
+
+### 3.4 SampleBank 生命周期边界
+
+W0-01 与 W0-03 有依赖关系：
+- PreparedVoiceState 不应隐式持有旧 bank 的裸指针。
+- 若 SampleZone 在 RT 安装时绑定，必须保证 bank storage 在绑定与 Voice 播放期间受保护。
+- W0-03 完成前，不能声称热更新与预计算队列并发安全。
+- 不允许在 callback 中析构 shared ownership 对象或触发最后一次引用释放。
+
+## 4. 禁止采用的伪修复
+
+- 只把外部 PLUCK_NOTE 改为预计算，遗漏 EventScheduler 路径。
+- 把完整 WaveguideStringVoice 临时对象直接放进大队列而不核算固定内存和拷贝成本。
+- 在 callback 中复制两个完整 2048 样本 ring 后宣称初始化已移出 callback。
+- 让 UI/控制线程直接写正在播放的 Voice 对象。
+- 依靠固定 sleep、延迟若干毫秒或增大 buffer 来规避初始化峰值。
+- 队列满时在 callback 中等待、加锁、分配或执行昂贵 fallback。
+- 把无堆分配测试作为最坏时延验收的替代。
+
+## 5. 实施分解
+
+| 子项 | 交付 | 验证 |
+|---|---|---|
+| W0-01-A | 准备态数据结构、固定槽池、所有权状态机 | 状态转换单测、队列满/取消/回收测试 |
+| W0-01-B | WaveguideStringVoice 拆分 prepare/install，移出 ring/transient 构造 | 新旧输出 null/diff 对照、固定音高/力度/音区测试 |
+| W0-01-C | 外部命令入口关联 prepared state | 连续命令、六弦和多生产者压力、TSan |
+| W0-01-D | PlanSlot/EventScheduler 预处理和计划替换/循环/seek 语义 | 事件时间精度、循环边界、transpose/seek 回归 |
+| W0-01-E | callback 计时与最坏负载门禁 | P50/P95/P99/P99.9/max、deadline、XRun；设备门禁另在 Wave 1 完成 |
+
+## 6. 验收门槛
+
+- RT callback 不再调用 `setupModeParameters(initRing=true)` 或 `buildTransient()`。
+- 手动命令和 EventScheduler 两条路径都消费已准备状态。
+- RT 路径无锁、无堆分配、无文件/解码 I/O、无等待。
+- 队列/槽池耗尽行为可预测并有诊断计数；不得静默丢音或执行高成本 fallback。
+- 事件 sample offset 不变；若因准备未完成无法按时触发，必须计为 missed/deferred event 并使验收失败，不能通过整体延迟隐藏。
+- 六弦扫弦、最大复音、快速重复音、混合声部和计划循环压力测试通过。
+- Host 报告 callback P50/P95/P99/P99.9/max；真实设备仍需满足 Task Book 的 P99.9 ≤ callback 周期 50%、max ≤ 80%，并连续压力运行 30 分钟。
+- 对照输出的频率、包络和波形差异有明确阈值；不得仅凭“听起来一样”通过。
+
+## 7. 当前状态与未决事项
+
+本 ADR 是基于当前源码调用链的架构方案，不是实现完成声明。实现前仍需在代码中确认：
+- `PlanSlot` 的完整定义、内存预算及其四槽复用/并发规则；
+- `TriggeredEventItem` 到原始事件索引的传递方式；
+- `SampleBank` storage/zone 所有权与正在播放 Voice 的关系；
+- `enqueueCommand()` 的真实生产者模型与队列满处理；
+- Android callback 的实际 block/burst 配置和计时采样开销。
+
+这些事项必须通过源码、测试和 CI 证据关闭后，才能将 W0-01 标为完成。
