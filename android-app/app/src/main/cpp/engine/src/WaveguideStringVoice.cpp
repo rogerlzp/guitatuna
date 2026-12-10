@@ -476,6 +476,8 @@ void WaveguideStringVoice::noteOn(
             hybridSampleAttack_ = true;
         } else {
             active_ = false;
+            zoneLease_.reset();
+            zone_ = nullptr;
             return;
         }
     } else if (articulation == ArticulationId::PALM_MUTE) {
