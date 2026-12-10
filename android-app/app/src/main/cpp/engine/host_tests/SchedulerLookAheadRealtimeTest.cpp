@@ -67,32 +67,37 @@ int main() {
     }
 
     {
-        // End-to-end sample timing: the worker prepares the event before the
-        // callback, but the event must still begin at its original tick offset.
-        AudioEngineCore engine;
-        const auto plan = makePlan(1, 10); // 10 ticks = 250 samples at 48 kHz / 120 BPM.
-        CHECK(engine.loadPlaybackPlanGpl1(plan.data(), plan.size(), 1, 1, 1.0, 0, 0));
-        std::array<float, 512 * 2> output{};
-        engine.renderInterleavedStereo(output.data(), 512);
-        CHECK(waitUntilPrepared(engine, 1));
+        // End-to-end sample timing: compare the same prepared event at tick 0
+        // and tick 10. The latter must be an exact 250-frame shift, not an
+        // early trigger or a worker-induced transport delay.
+        AudioEngineCore immediateEngine;
+        AudioEngineCore delayedEngine;
+        const auto immediatePlan = makePlan(1, 0);
+        const auto delayedPlan = makePlan(1, 10); // 10 ticks = 250 samples at 48 kHz / 120 BPM.
+        CHECK(immediateEngine.loadPlaybackPlanGpl1(
+            immediatePlan.data(), immediatePlan.size(), 1, 1, 1.0, 0, 0));
+        CHECK(delayedEngine.loadPlaybackPlanGpl1(
+            delayedPlan.data(), delayedPlan.size(), 1, 1, 1.0, 0, 0));
+        std::array<float, 512 * 2> immediateOutput{};
+        std::array<float, 512 * 2> delayedOutput{};
+        immediateEngine.renderInterleavedStereo(immediateOutput.data(), 512);
+        delayedEngine.renderInterleavedStereo(delayedOutput.data(), 512);
+        CHECK(waitUntilPrepared(immediateEngine, 1));
+        CHECK(waitUntilPrepared(delayedEngine, 1));
         resetRealtimeAllocCount();
-        engine.renderInterleavedStereo(output.data(), 512);
+        immediateEngine.renderInterleavedStereo(immediateOutput.data(), 512);
+        delayedEngine.renderInterleavedStereo(delayedOutput.data(), 512);
         CHECK(getRealtimeAllocCount() == 0);
-        CHECK(engine.schedulerPreparedMissCount() == 0);
+        CHECK(immediateEngine.schedulerPreparedMissCount() == 0);
+        CHECK(delayedEngine.schedulerPreparedMissCount() == 0);
         for (int32_t frame = 0; frame < 250; ++frame) {
-            CHECK(std::abs(output[frame * 2]) <= 1.0e-12f);
-            CHECK(std::abs(output[frame * 2 + 1]) <= 1.0e-12f);
+            CHECK(std::abs(delayedOutput[frame * 2]) <= 1.0e-12f);
+            CHECK(std::abs(delayedOutput[frame * 2 + 1]) <= 1.0e-12f);
         }
-        int32_t firstAudibleFrame = -1;
-        for (int32_t frame = 250; frame < 512; ++frame) {
-            if (std::abs(output[frame * 2]) + std::abs(output[frame * 2 + 1]) > 1.0e-12f) {
-                firstAudibleFrame = frame;
-                break;
-            }
+        for (int32_t frame = 0; frame < 512 - 250; ++frame) {
+            CHECK(std::abs(delayedOutput[(frame + 250) * 2] - immediateOutput[frame * 2]) <= 1.0e-5f);
+            CHECK(std::abs(delayedOutput[(frame + 250) * 2 + 1] - immediateOutput[frame * 2 + 1]) <= 1.0e-5f);
         }
-        CHECK(firstAudibleFrame >= 250);
-        // The scheduler's exact 250-frame offset is asserted above; the output bus may add an attack/filter onset after that sample.
-        CHECK(firstAudibleFrame < 512);
     }
 
     {
