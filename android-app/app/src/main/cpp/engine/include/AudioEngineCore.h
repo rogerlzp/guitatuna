@@ -130,7 +130,7 @@ private:
         int32_t planSlotIndex{-1};
     };
     void schedulerLookAheadWorker() noexcept;
-    void publishSchedulerLookAheadSnapshot(int32_t blockFrames) noexcept;
+    bool publishSchedulerLookAheadSnapshot(int32_t blockFrames) noexcept;
     void drainPreparedSchedulerEvents() noexcept;
     uint8_t takePreparedSchedulerEvent(const TriggeredEventItem& event) noexcept;
     void discardPreparedSchedulerEvent(const PreparedSchedulerEvent& event) noexcept;
