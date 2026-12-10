@@ -545,7 +545,7 @@ Audio Engine V1.1 Stabilization & Asset CI run `48450475272` 在 `c904d451` 基�
 - `SchedulerLookAheadRealtimeAndUnderrun`：tick-zero event 精准 slot 消费、非静音输出、无 prepared miss；暂停 worker 后超过 look-ahead horizon，验证 miss/underrun 增长且 RT allocation count 为 0。
 - 原 `GuitarEngineOfflineSuite` 与 `SongRendererCli` 改用 offline driver，保留高速离线渲染确定性。
 
-Host CTest 已观察到 6/6 通过（run `48488017967`，包括离线音频套件、PreparedVoice pool/install/command lifecycle 和两个 Scheduler 新测试）。最新代码 commit `aeadcc6899b0ed5767954feffb1bc8d5b79b2696` 的 run `48488647633`：C++ Host 与 Python 已通过，Android NDK/Kotlin 尚在运行。
+代码与测试 commit `65fefebdc35d345e2c2cfe196ced792597fb6afd` 的 CI run `48491452598` 已三 Gate 全部通过：C++ Host CTest 6/6、Python Gate、Android NDK/Kotlin Gate；Android 日志确认 Daishu 与 Makam Debug build 均 `BUILD SUCCESSFUL`。
 
 ### 尚未关闭的事项
 
@@ -566,6 +566,6 @@ Host CTest 已观察到 6/6 通过（run `48488017967`，包括离线音频套�
 - `SchedulerLookAheadRealtimeTest` 增加 tick 0 / tick 10 双引擎波形平移对照：tick 10 在 48 kHz、120 BPM、960 PPQ 下应精确延后 250 frames，且事件前 250 frames 保持静音；同时核对两个 callback 的 allocation count 为 0。
 - 对一次过严的 onset 绝对帧阈值测试做了修正：波导起音包络与 bus 处理会影响第一个非零输出帧，不能把该帧简单等同于调度 offset；改用同一音符波形的精确平移比较，直接验证调度 offset 而不误判声学 attack latency。
 
-**当前验证**：C++ Host Gate 的 CTest 6/6 已通过，Python Gate 已通过；最新 commit 的 Android NDK/Kotlin Gate 仍在运行，以 run 48491452598 的最终状态为准。前一版 CTest 中新增测试曾因把“首个非零声学输出帧”错误限制在 offset 后 10 帧内而失败；该断言已改为 tick 0/tick 10 波形平移对照，最新 CTest 通过。未通过 Android 前不宣称三 Gate 全绿。
+**当前验证**：CI run `48491452598` 已三 Gate 全部通过：C++ Host CTest 6/6、Python Gate、Android NDK/Kotlin Gate。Android 日志确认 Daishu 与 Makam Debug build 均 `BUILD SUCCESSFUL`。前一版 CTest 中新增测试曾因把“首个非零声学输出帧”错误限制在 offset 后 10 帧内而失败；该断言已改为 tick 0/tick 10 波形平移对照，最新 CTest 通过。
 
 **仍然不关闭**：W0-03 SampleBank storage/zone lifetime、TSan/高密度事件/rapid seek-loop-plan replacement 压力、真机 callback P99.9/XRun。Look-ahead 的容量是有界预算，超限显式 miss，不保证任意密度计划无丢音。PR #3 保持 Draft。
