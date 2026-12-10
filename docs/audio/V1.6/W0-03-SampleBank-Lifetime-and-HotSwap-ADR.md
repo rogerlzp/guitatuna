@@ -31,7 +31,7 @@ The acquisition-window counter closes the race where a reader has loaded an old 
 
 - A writer builds a complete immutable snapshot off the audio thread and atomically exchanges it into activeStorage_.
 - The previous active snapshot moves to the non-RT retired list.
-- RT release only decrements the storage lease and aggregate diagnostic count. It never deletes storage or frees PCM.
+- RT release only decrements the storage lease and aggregate diagnostic count. It never deletes storage or frees PCM. The look-ahead worker periodically reclaims drained retired snapshots on a non-RT thread, including when no new plan snapshots arrive.
 - Non-RT reclaimRetired() deletes a retired snapshot only when acquiringReaders_ == 0 and that snapshot's readers == 0.
 - The old time/epoch/active-voice heuristic is no longer used as a memory-safety condition.
 
@@ -54,7 +54,7 @@ The acquisition-window counter closes the race where a reader has loaded an old 
 
 - SampleBankLeaseLifetimeAndHotSwap: hold an old zone lease across 64 successive publications and reclamation attempts; verify the old PCM remains readable; release and verify reclamation.
 - Concurrent reader/writer test: one reader repeatedly acquires and reads zones while a writer publishes 4,000 replacements; values must match a complete published version, with no outstanding leases or retired snapshots after quiescence.
-- Engine integration test: a sample-backed voice remains leased across clearSampleBank(); its lease reaches zero only after voice completion.
+- Engine integration tests: sample-backed guitar and percussion voices remain leased across clear/while reading; their leases reach zero only after voice completion.
 - Existing C++ offline, prepared voice, and scheduler suites remain enabled.
 
 ## 5. Remaining Gates
