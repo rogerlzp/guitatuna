@@ -150,7 +150,7 @@ private:
     SpscRingBuffer<EngineCommand, 1024> cmdQueue_;
     std::array<PlanSlot, kPlanSlotCount> planSlots_;
     int32_t nextWritePlanSlot_{0};
-    int32_t pendingPlanSlot_{-1};
+    std::atomic<int32_t> pendingPlanSlot_{-1};
     std::atomic<int32_t> activePlanSlot_{-1};
     uint32_t nextPlanGeneration_{1};
     std::atomic<uint32_t> activePlanGeneration_{0};
