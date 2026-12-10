@@ -146,6 +146,7 @@ private:
     int32_t sampleRate_{kDefaultSampleRate};
     std::mutex nonRtMutex_;
     std::mutex preparedProducerMutex_;
+    std::atomic<uint32_t> externalPreparedSeed_{0};
     std::atomic<bool> stopSchedulerWorker_{false};
     std::atomic<bool> schedulerWorkerPausedForTest_{false};
     std::thread schedulerWorkerThread_;
