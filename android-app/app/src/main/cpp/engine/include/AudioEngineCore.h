@@ -77,6 +77,8 @@ public:
 
     // Real-time audio callback entry: zero locks, zero heap allocations.
     void renderInterleavedStereo(float* outInterleavedLR, int32_t numFrames) noexcept;
+    // Offline-only driver: primes and waits for the bounded worker outside the callback.
+    void renderOfflineInterleavedStereo(float* outInterleavedLR, int32_t numFrames) noexcept;
 
     // Host test helper: inject an impulse into guitar bus and render dry+reverb response.
     void renderGuitarBusImpulseResponse(float* outInterleavedLR, int32_t numFrames, float amplitude) noexcept;
@@ -122,6 +124,7 @@ private:
         EventScheduler scheduler{};
         uint32_t generation{0};
         uint32_t scheduleRevision{0};
+        uint64_t sequence{0};
         int32_t sampleRate{kDefaultSampleRate};
         int32_t blockFrames{kSubBlockFrames};
         int32_t planSlotIndex{-1};
@@ -153,6 +156,8 @@ private:
     std::atomic<uint32_t> activePlanGeneration_{0};
     std::atomic<uint32_t> schedulerReadyGeneration_{0};
     std::atomic<uint32_t> schedulerScheduleRevision_{1};
+    std::atomic<uint64_t> schedulerPublishedSequence_{0};
+    std::atomic<uint64_t> schedulerCompletedSequence_{0};
     std::atomic<uint64_t> schedulerPreparedCount_{0};
     std::atomic<uint64_t> schedulerPreparedMissCount_{0};
     std::atomic<uint64_t> schedulerLookAheadUnderrunCount_{0};
