@@ -126,6 +126,10 @@ void testConcurrentLookupAndPublication() {
         }
     });
 
+    // Ensure the reader has actually pinned and inspected the initial snapshot
+    // before the writer starts replacing it.
+    while (reads.load(std::memory_order_acquire) == 0) std::this_thread::yield();
+
     for (int i = 0; i < 4000; ++i) {
         const auto& pcm = (i & 1) ? pcmA : pcmB;
         CHECK(bank.registerPcmZone(64, pcm.data(), static_cast<int32_t>(pcm.size()),
