@@ -140,6 +140,18 @@ W0-01 与 W0-03 有依赖关系：
 
 **范围声明**：这只是 W0-01-A 的基础设施切片。当前 `WaveguideStringVoice::noteOn()` 仍在 RT 路径中执行 ring 初始化与 transient 构造；尚未完成 prepare/install 接线，也未解决计划事件、STRUM 批处理和 SampleBank 生命周期。因此 W0-01 仍未通过，不能用于发布验收。
 
+
+
+### W0-01-A 并发测试补充
+
+在基础所有权测试之上，新增真实双线程 SPSC 发布压力测试（100,000 次交接）：
+- Producer 在线程 A 获取 BUILDING 槽，写入序号、采样率、频率和两个 ring 哨兵值，再 release-publish。
+- Consumer 在线程 B acquire-consume，逐项核对同一序号对应的全部字段，再 release-return。
+- 测试校验消费序号严格递增、无重复/跳号/撕裂读取，并核对总 checksum。
+- Host CMake 显式链接 Threads::Threads。
+
+该测试是内存可见性与所有权交接的宿主机压力验证，不等同于 ThreadSanitizer，也不替代 Android 设备上的 callback 压测。当前 commit 尚未取得 GitHub Actions 结果；CI 以 PR 触发后结果为准。
+
 ### W0-01-A 后续必须补齐
 
 - 将 pool 状态机测试扩展到非法状态转换、重复 publish/release、并发可见性与压力循环。
