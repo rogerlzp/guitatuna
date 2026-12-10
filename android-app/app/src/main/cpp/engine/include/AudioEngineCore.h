@@ -120,6 +120,7 @@ private:
     struct LookAheadSnapshot {
         EventScheduler scheduler{};
         uint32_t generation{0};
+        uint32_t scheduleRevision{0};
         int32_t sampleRate{kDefaultSampleRate};
         int32_t blockFrames{kSubBlockFrames};
         int32_t planSlotIndex{-1};
@@ -150,6 +151,7 @@ private:
     uint32_t nextPlanGeneration_{1};
     std::atomic<uint32_t> activePlanGeneration_{0};
     std::atomic<uint32_t> schedulerReadyGeneration_{0};
+    std::atomic<uint32_t> schedulerScheduleRevision_{1};
     std::atomic<uint64_t> schedulerPreparedCount_{0};
     std::atomic<uint64_t> schedulerPreparedMissCount_{0};
     std::atomic<uint64_t> schedulerLookAheadUnderrunCount_{0};
