@@ -569,3 +569,323 @@ Audio Engine V1.1 Stabilization & Asset CI run `48450475272` 在 `c904d451` 基�
 **当前验证**：CI run `48491452598` 已三 Gate 全部通过：C++ Host CTest 6/6、Python Gate、Android NDK/Kotlin Gate。Android 日志确认 Daishu 与 Makam Debug build 均 `BUILD SUCCESSFUL`。前一版 CTest 中新增测试曾因把“首个非零声学输出帧”错误限制在 offset 后 10 帧内而失败；该断言已改为 tick 0/tick 10 波形平移对照，最新 CTest 通过。
 
 **仍然不关闭**：W0-03 SampleBank storage/zone lifetime、TSan/高密度事件/rapid seek-loop-plan replacement 压力、真机 callback P99.9/XRun。Look-ahead 的容量是有界预算，超限显式 miss，不保证任意密度计划无丢音。PR #3 保持 Draft。
+
+
+---
+
+## 15. 吉他声音真实性规范补充（2026-12-10）
+
+新增独立规范：
+
+`docs/评审记录/DaishuTuner-吉他声音真实性原理与质量验收规范-20261210.md`
+
+该规范补充了以下内容：
+
+1. **声音形成机理**：基频、谐波、拨弦瞬态、衰减、琴体/空气共鸣、弦间行为、演奏细节与拾音/空间链路。
+2. **当前引擎路线**：真实采样层 + 波导弦模型 + 起音瞬态 + 采样/波导交接 + 分轨/总线处理；明确各模块的能力边界，禁止把双延迟环或采样数量直接等同于完整物理真实性。
+3. **参考数据集治理**：DEV / VALIDATION / FROZEN-TEST / LISTENING 分层；每条录音记录授权、来源、SHA-256、乐器/弦/力度/演奏动作及录音链路元数据。
+4. **客观声学指标**：音高、起音、谐波包络、频带距离、衰减、动态、和弦行为；多维报告，不以单一频谱分数或响度值代表真实性。
+5. **主观评测方法**：区分 ABX 的可辨别性与“更像真实吉他”的属性评分；根据任务选择 ITU-R BS.1116-3 或 BS.1534-3（MUSHRA），ISO 226:2023 仅作为等响度感知基础，不误称为吉他音质标准。
+6. **阈值治理**：此前提到的 5 cents、20 人、4/5 等只能作为预实验草案，不能写成行业统一标准；正式阈值须在预注册和功效分析后冻结。
+7. **发布证据口径**：没有真实参考录音时标记 SYNTHETIC_SELF_TEST；没有真实 Android 设备数据时标记 HOST_OR_SIMULATED，不得宣传成真实声学或硬件验收通过。
+
+### 本轮执行裁决
+
+- 现有 W2-02 / W2-03 任务定义保留，并以新规范作为数据集、指标和盲听协议的详细实施依据。
+- 先完成 W0 工程风险门禁；声学评测工具可以并行开发，但不得用工具存在替代真实参考录音和盲听结果。
+- 第一版自动化质量工具只负责可复现的 WAV 读取、基础信号有效性检查、单音基频/起音/频谱/衰减指标和 JSON 报告；多音和弦、感知模型分数、MUSHRA/ABX 统计后续分阶段实现。
+- 不预置“真实吉他通过”结论。自动化指标只能发现回归和比较候选版本，最终结论仍需受控听音和目标设备验证。
+
+**状态**：规范已建立；声学质量工具实现与真实录音数据集采集尚未完成。
+
+
+---
+
+## 16. W2-02 第一版自动化分析工具（2026-12-10）
+
+### 已实现内容
+
+新增：
+
+- `studio-backend/audio_quality/guitar_quality.py`
+- `studio-backend/audio_quality/__init__.py`
+- `studio-backend/tests/test_guitar_quality.py`
+
+第一版工具支持：
+
+1. 读取 PCM/float WAV，支持 mono/stereo 输入并转换为单声道分析信号。
+2. 检查空文件、静音、NaN/Inf 和采样率不一致。
+3. 计算 onset、单音基频、频谱质心、RMS/Peak、clipping ratio 和衰减斜率。
+4. 对齐起音后计算稳定段 mean log-spectral distance。
+5. 输出机器可读 JSON，保留 reference/candidate 的原始指标与差值。
+6. 对采样率不一致明确报错，不在工具内部偷偷重采样或时间拉伸。
+
+### 当前限制
+
+- 这是第一版单音 WAV 回归分析器，不是完整声学真实性模型。
+- 暂不支持多基频和弦分离、弦号识别、复杂 articulation 分类、ERB 感知加权或 MUSHRA/ABX 统计。
+- 没有真实录音 manifest 时，报告不能标记为真实参考对照通过；当前测试使用合成信号，仅验证工具自身的计算稳定性。
+- 目前指标阈值未冻结；工具只输出度量值，不自动判定“像真实吉他”。
+
+### 自动化测试
+
+新增四类测试：
+
+- 合成单音基础指标有效性；
+- 同一 WAV 自比较时各差值为零；
+- 采样率不一致时明确拒绝；
+- 静音输入时明确拒绝。
+
+仓库现有 Audio Engine CI 已执行 `python -m pytest -v studio-backend/tests`，因此该测试会进入现有 Python Gate，无需新增平行 CI workflow。
+
+### 下一步
+
+1. 在 CI 运行结果通过后，再把工具作为 W2-02 第一切片合入。
+2. 增加真实录音 manifest 校验：许可字段、文件存在性、SHA-256、sample rate/bit depth 和元数据必填项。
+3. 增加多力度/多音区测试矩阵和批量报告。
+4. 采集并冻结第一批钢弦木吉他 FROZEN-TEST 录音。
+5. 再实现和弦/扫弦指标与盲听报告，不以单音分析器替代 W2-03。
+
+**状态**：第一版代码已提交到独立分支，等待 CI 与代码审查；尚无真实录音验收结论。
+
+
+---
+
+## 17. main 当前源码复核：W0 关闭状态校准（2026-12-10）
+
+本节基于当前 `main@2f43f27c2c7256fdf2c8672808099f64a5b3dda5` 复核，不以旧分支记录代替当前源码。
+
+### 17.1 W0-01：仍未关闭
+
+已确认 main 包含 PreparedVoiceState、PreparedVoicePool、外部 STRUM_CHORD 批量准备和 Scheduler look-ahead worker 的第一版实现；对应 host tests 已注册。
+
+但当前 main 仍有以下 RT 初始化路径：
+
+1. `AudioEngineCore::enqueueCommand()` 只对 STRUM_CHORD 和带 EXACT_PITCH 的 PLUCK_NOTE 执行外部非 RT prepare；普通非 ExactPitch 外部 PLUCK_NOTE 没有同等准备路径。
+2. `AudioEngineCore::triggerNote()` 在没有 prepared slot、且没有满足 sample fast-path 条件时，仍调用 `WaveguideStringVoice::noteOn()`。
+3. `WaveguideStringVoice::noteOn()` 在 `preparedState == nullptr` 且 sample 不满足长采样 fast-path 条件时，仍会执行两条 delay ring 初始化和 `buildTransient()`。
+4. sample-backed fast-path 有最小时长条件；短采样/边界样本仍可能落入完整 ring/transient 初始化分支。
+5. Scheduler look-ahead 的固定容量与 miss/underrun 是明确的有界降级，不等于所有密集计划均不会 miss；仍需高密度事件和 revision/seek/loop/plan 替换压力证据。
+
+**结论**：W0-01 仍为 P0 未完成。后续实现必须覆盖普通外部 PLUCK、Scheduler sample/no-sample 两条路径、短采样边界、所有 articulation 和 sample-rate 变更；任何 fallback 不得在 RT callback 内执行无界初始化。
+
+### 17.2 W0-02：代码路由已有关键修正，验证仍需补齐
+
+当前 main 的 `AudioEngineCore::triggerNote()` 仅在 `!exactPitch` 时查询 SampleBank；ExactPitch 不再因 gbank 是否加载而进入 SampleZone 路径。这是正确的代码方向。
+
+但仍须用真实 `guitar_v1.gbank` 已加载的状态执行全支持音高、重复触发、不同采样率与 buffer 配置的测试，并输出可审计的实际渲染分支与 cents error。未完成该验证前，不宣称 W0-02 完整关闭。
+
+### 17.3 W0-03：仍是 P0 阻断项
+
+当前 main 的 SampleBank 仍以 atomic active storage 指针和 retired storage 列表管理快照；Voice 的 sample lookup 返回指向 storage 内部 SampleZone 的裸指针。当前 Voice 接口没有可证明的 storage lease/ref token。
+
+当前 reclaim 条件包含“至少两个 RT epoch”与“达到时间 horizon”；但时间经过并不能证明某个旧 Voice 已不再读取旧 SampleZone。只要 Voice 仍持有旧 zone 指针，单纯经过固定时间后释放 retired storage 就不能构成安全证明。
+
+此外，main 当前 host CMake 中没有独立的 SampleBankLifetimeSuite。已有普通 sample playback / allocation 测试不能替代 hot-swap + active voice lifetime 测试。
+
+**结论**：在实现并验证稳定 storage lease、epoch/quiescent-state 或等价可证明协议前，W0-03 不得关闭；不能以“等待 10 秒”“两个 epoch”或压力测试暂未崩溃替代生命周期证明。
+
+### 17.4 W0-04 / W1 实施状态
+
+PR #4 的 Guitar-only Exciter、Oboe 活动流路由确认和 callback histogram/诊断 UI 已进入 main。其 host 测试和 Android 构建记录见 PR #4。
+
+但 W1 的真实设备矩阵仍须由实体 Android 设备验证；host histogram、Android build 和模拟路由均不能冒充真机 P99.9/XRun/route evidence。
+
+### 17.5 PR / CI 状态口径
+
+- main 上已有合并提交 `eeb20438766f498d178f2942a6099f0f6e181d05`，其提交说明包含 PR #3 与 PR #4 的合并。
+- GitHub PR 列表仍将 PR #3 显示为 Open / Draft。代码进入 main 与 PR 元数据状态是两个不同事实；后续应清理 PR 元数据或明确保留原因，不得在报告中把它们写成同一状态。
+- 本节只确认源码中已存在的第一切片，不把先前某个 commit 的 CI success 外推为当前所有分支/最新 head 均通过。
+
+**当前 Wave 0 裁决**：W0-01 未关闭；W0-02 代码路径已修正、真实 gbank 验证待补；W0-03 未关闭且为 P0；W0-04 已实现但真机行为仍待验证。
+
+
+---
+
+## 18. W2-02 自动化工具 CI 首轮结果（2026-12-10）
+
+PR #5：`feat(audio): add guitar acoustic quality gate foundation`
+
+- PR：https://github.com/rogerlzp/guitatuna/pull/5
+- 分支：`feat/audio-v16-acoustic-quality-gate`
+- 初始 CI run：`48500059767`
+
+### 已完成的 Gate
+
+- Python Clean-Room DSP / CC0 / Catalog Gate：**31 passed**；新增的四个 `test_guitar_quality.py` 测试全部通过。
+- C++17 Native Engine Host Gate：**success**；CTest、离线 gbank 渲染和现有 Guitar Engine Host Bench 均通过。
+- Android NDK / Kotlin Gate：记录时仍在执行 Daishu Debug build 与 Kotlin tests；未将其提前标记为通过。
+
+### 裁决
+
+本轮证明第一版 WAV 指标工具已进入现有 Python CI，并能稳定计算/拒绝基础输入异常；不证明真实吉他音色已通过验收。PR #5 保持 Draft，待 Android Gate 结束、独立代码审查和后续真实录音集建设。
+
+
+---
+
+## 19. 六项算法推进任务的执行拆分（2026-12-10 增补）
+
+本节将后续六项工作拆为可独立验证的工程切片。状态按当前已核对源码填写，不把计划、CI 或离线测试误记为真机结论。
+
+### 19.1 W0-01-R：普通 PLUCK / 短采样 / 全触发路径的 RT 闭环
+
+**当前代码事实**：
+- enqueueCommand() 对 STRUM_CHORD 和 EXACT_PITCH PLUCK_NOTE 已做非 RT prepare；普通 PLUCK_NOTE 仍没有统一 prepare。
+- triggerNote() 仍允许无 prepared state 的路径进入 WaveguideStringVoice::noteOn()。
+- noteOn() 在无 prepared state 时可能调用 setupModeParameters(..., initRing=true) 和 buildTransient()。
+- 长 sample fast-path 不能代表短 sample、边界长度、FRET_NOISE、PALM_MUTE、HARMONIC、CHUCK、HAMMER_PULL 等所有 articulation 都已覆盖。
+- Scheduler look-ahead 有明确容量边界；容量耗尽时必须 miss，不得回退到昂贵 RT 初始化。
+
+**实施方案**：
+1. 将外部 PLUCK 统一转换为 PreparedNoteRequest，在 producer/non-RT 侧构建完整 PreparedVoiceState。
+2. Scheduler look-ahead 与外部命令共用同一套 prepare builder 和状态协议，禁止两套逻辑产生不同 DSP 初始化结果。
+3. 明确 sample-backed 的短样本策略：若 sample attack 足够完整且不需要 waveguide handoff，则采用纯 sample playback；若必须 handoff，则在非 RT 侧准备 handoff 状态；否则显式降级/拒绝，不在 callback 临时初始化。
+4. 对每种 articulation 建立 fast-path / prepared-path / explicit-miss 三种可观察路由；任何 RT noteOn() fallback 必须在测试中被计数并要求为零。
+5. Voice stealing、queue full、command cancellation、sample-rate change、timbre change、plan replacement、seek/loop epoch 变化时，所有 prepared slot 必须恰好释放一次。
+6. 增加最大复音 + 六弦扫弦 + scheduler 密集事件混合测试，并测 callback P99/P99.9/max，而不仅是 allocation count。
+
+**DoD**：
+- 所有 PLUCK、STRUM、Scheduler 触发源覆盖；
+- articulation × sample duration 边界 × sample-rate 变化矩阵通过；
+- callback 内 ring initialization / transient build 计数恒为 0；
+- pool/queue 不足时只有可诊断 miss，无昂贵 fallback；
+- ASan/TSan 可用配置通过；
+- Release 真机压力测试单独出具，不以 host 结果代替。
+
+### 19.2 W0-03-R：SampleBank lease 协议与安全回收
+
+**当前代码事实**：
+- SampleBank::findZone() 返回 const SampleZoneData*，该指针指向 SampleBankStorage::zones 内部。
+- WaveguideStringVoice::zone_ 跨 callback 持有该裸指针。
+- retiredAtSample、retiredAtEpoch 和 10 秒 horizon 不是对 Voice 引用生命周期的证明。
+- activeVoices == 0 || elapsedEnough 的逻辑在 elapsedEnough 成立时，即使仍有 active voice，也可能回收旧 storage；因此不能以当前实现宣称无 UAF。
+
+**推荐协议（实现前先做 ADR）**：
+- SampleBankStorage 使用不可变快照；每个 Voice 在 RT 侧取得稳定 lease/token，并在 Voice 结束、steal、choke 完成或 reset 时释放。
+- lease acquisition 必须使用可证明的 hazard/epoch pin 顺序：不能简单“先读 active pointer 再递增 refcount”，也不能只用一个未定义竞态的全局计数。
+- 可选实现为固定槽 hazard pointers / QSBR：RT reader 在读取 storage 前发布 hazard，再复核 active pointer；若指针已变化则清 hazard 并重试/显式 miss。回收线程只在所有 reader hazard/quiescent 条件成立后析构。
+- 所有 hazard 槽固定容量，RT 侧无锁等待、无分配；若槽耗尽则拒绝 sample-backed voice 或走已准备的无 sample path。
+- 旧 Voice 跨 bank swap 可继续播放，但其 lease 必须保持旧 storage；不允许在 RT 线程释放 storage 或执行析构。
+- 管理线程负责扫描和回收；析构只在非 RT 线程发生。Engine shutdown 必须先停止并 join callback/worker，再清理 active/retired storage。
+
+**DoD**：
+- active Voice 跨多轮 bank swap 可持续读旧 PCM；
+- lease/hazard release 后旧 storage 最终回收；
+- 单次 swap 后不再更新也可最终回收；
+- callback 与 builder / clear / shutdown 并发测试通过；
+- 记录 storage ID、lease/hazard 数、retired 数和回收原因；
+- ASan/TSan 通过；任何“固定等待若干秒”都不能作为唯一证明。
+
+### 19.3 W0-02-R / W1-02-R：真实 gbank ExactPitch 与真机 RT
+
+**离线 gbank 验证**：
+- 使用仓库资产 guitar_v1.gbank，在加载成功后执行 ExactPitch 全支持音域和重复触发。
+- 记录每个事件的渲染分支（PureWaveguide / SampleBacked / Miss），ExactPitch 必须是 PureWaveguide。
+- 覆盖 44.1/48/96 kHz、不同 buffer/block 配置、重复触发与并发 bank swap。
+- 对足够长的稳态窗口估计 f0 和 cents error；误差预算需包含采样率离散、FFT/估计器偏差，不能未经实测承诺 ±0.1 cent。
+- 普通演奏音符则应证明在同一 gbank 加载状态下正常命中 SampleZone，避免测试通过是因为根本没有加载音源。
+
+**真机 RT 压测**：
+- 设备、Android 版本、Oboe backend、输出路由、sample rate、framesPerBurst、buffer size、Release build、温度/电源状态均写入报告。
+- 至少测试目标设备 30 分钟连续运行；场景包括最大复音、六弦扫弦、密集 scheduler、快速 seek/loop/plan 替换、bank 热切换。
+- 报告 callback P50/P95/P99/P99.9/max、周期占比、XRun、miss、温度和实际路由。
+- 无实体设备数据时标记 HOST_OR_SIMULATED，不得写真机通过。
+
+### 19.4 W2-02-R：多音区、多力度与和弦算法分析
+
+本轮在 GAB 分支的 studio-backend/audio_quality/guitar_quality.py 增加：
+- analyze_chord_audio()：已知 MIDI/谱面参考音高条件下的谐波证据、逐音 cents error、覆盖率与谐波显著度。
+- analyze_condition_matrix()：批量读取 WAV，并按 register / intensity / articulation / mono-or-chord 分层汇总。
+- 新增合成和弦、多条件矩阵及非法参考音列表测试。
+
+**限制**：
+- 和弦分析属于 reference-conditioned diagnostic，不是盲多音高转录；expected frequencies 必须来自可信 MIDI/谱面/人工标注。
+- 谐波重叠、失真、琴体共鸣和房间模态可能造成误判；salience 不是置信概率。
+- 当前批处理仍不验证 GAB manifest 的 license/hash/split；下一切片需补 manifest reader 和文件 SHA-256 校验。
+- 新增测试只证明算法在合成输入上可运行，不证明真实钢弦吉他声学质量。
+
+### 19.5 W2-03-R：钢弦参考录音冻结与盲听
+
+这两项不能由代码自动“完成”，必须由有权录音的演奏者和真实监听链路提供输入。
+
+**DRGS 第一批采集**：
+- 两把不同钢弦木吉他、两名演奏者起步；覆盖低/中/高音区、软/中/强力度、指弹/拨片/闷音/泛音/滑音/颤音、开放和弦/封闭和弦/分解/扫弦。
+- 统一录音 protocol，保留原始 24-bit WAV；同步记录近讲麦克风、房间麦克风及可用 pickup/DI，所有链路独立命名。
+- 每条录音记录琴弦规格/使用时长、调弦、演奏者匿名 ID、琴体 ID、麦克风/前级/接口、距离/角度、房间、sample rate、gain staging、take 和 SHA-256。
+- 先做授权文件与数据许可审查；未授权的表演/录音不进入商业清洁池。
+- 通过人工质检和 hash 后按 performer/session/take 分组，冻结 FROZEN-TEST；冻结后不再用于调参。
+
+**盲听协议**：
+- 以同一乐谱/演奏动作对比真实参考、当前 main、候选版本；确保相同播放链路、响度匹配、随机顺序、隐藏身份。
+- 分开收集“真实感”“拨弦/起音自然度”“衰减自然度”“偏好”评分；ABX 只用于可辨别性，不替代真实性评分。
+- 保存匿名受试者编号、播放设备、训练样本、随机种子、排除规则和统计脚本。
+- 盲听协议和阈值预注册；测试样本不得在结果出来后挑选。
+
+**DoD**：
+- 参考录音授权、元数据、hash、split 和设备链路完整；
+- 冻结 manifest 版本可复现；
+- 盲听随机化和统计脚本通过自测；
+- 报告提供样本数、效应量/置信区间、分域评分和失败案例；
+- 未采集真实录音前保持 NOT_RUN，不能以合成样本代替。
+
+### 19.6 本轮代码变更边界
+
+本轮可在远端代码分支完成并由 CI 验证的部分：多音区/力度条件矩阵和参考条件和弦分析器。
+
+本轮不能凭远端 GitHub 操作宣称完成的部分：W0-01 所有 RT 路径关闭、W0-03 生命周期证明、真实 gbank 的目标设备播放路径、Android 真机 callback 压测、钢弦吉他录音采集和正式盲听。它们需要继续的 C++ 源码实现、宿主/Android 构建、实体设备或授权录音，并须逐项保留证据。
+
+**当前裁决**：W0-01、W0-03 继续 P0 OPEN；W0-02 代码路径正确方向已存在，真实 gbank 完整验证 OPEN；W2-02 扩展分析器第一切片已实现待 CI；DRGS 与盲听 NOT_RUN。
+
+
+---
+
+## 20. 算法推进 PR 与最新 CI 证据（2026-12-10）
+
+### 20.1 W2-02 / GAB 分析器扩展 — PR #5
+
+- PR： https://github.com/rogerlzp/guitatuna/pull/5
+- 分支：feat/audio-v16-acoustic-quality-gate
+- 和弦分析：参考条件逐音 f0/cents、谐波显著度和覆盖率。
+- 条件矩阵：按 register / intensity / articulation / mono-or-chord 分组批量报告。
+- 最新修复 commit：e08840c186a4f274353f3e9c7507f9d4f0e4802f。
+- CI run：48503691948；Python Gate 已通过。Android NDK/Kotlin Gate 在记录时仍运行。
+- 早期 run 48503183241 曾暴露 FFT 初始化代码的 NameError；已修复并由新 run 的 Python Gate 复核通过。早期失败不能被隐藏或算作通过。
+
+### 20.2 W0-03 保守回收修复 — PR #8
+
+- PR：https://github.com/rogerlzp/guitatuna/pull/8
+- 分支：fix/audio-w0-03-conservative-reclaim-guard
+- 回收条件现在要求 epoch grace、elapsed horizon、active voice count == 0 同时满足。
+- 增加 retired storage 诊断计数和 SampleBankLifetimeSuite。
+- CI run：48503357921；Python Gate 与 C++17 Host Gate 已通过，Android NDK/Kotlin Gate 在记录时仍运行。
+
+**限制**：这只是已知错误回收条件的保守加固。SampleZone 裸指针仍存在，没有 per-voice lease/hazard pointer，也没有完整的并发发布/获取证明。W0-03 继续 P0 OPEN。
+
+### 20.3 W0-01 普通 PLUCK 与短采样准备 — PR #9
+
+- PR：https://github.com/rogerlzp/guitatuna/pull/9
+- 分支：fix/audio-w0-01-all-pluck-preparation
+- 所有外部 PLUCK_NOTE（包括非 ExactPitch）现在在 enqueue 前构建 PreparedVoiceState。
+- 使用 producer-side atomic RR seed，避免在非 RT 线程读取 RT 所有的可变 RR 状态。
+- Scheduler worker 区分长采样 fast-path 与短采样 handoff；短采样准备 waveguide ring/transient。
+- 短采样到达 callback 时若缺失 prepared slot，则记录 miss/underrun 并拒绝事件，不再退回昂贵初始化。
+- PreparedVoiceCommandLifecycle 增加普通 PLUCK 和全部声明 articulation 的覆盖。
+- CI run：48503633505；C++17 Host Gate 与 Python Gate 已通过，Android NDK/Kotlin Gate 在记录时仍运行。
+
+**限制**：CHUCK 特殊语义、全部采样时长边界 × articulation × sample-rate 矩阵、高密度 pool/queue 压力、rapid seek/loop/plan replacement、TSan 和真机 callback P99.9/XRun 仍未完成。W0-01 继续 P0 OPEN。
+
+### 20.4 证据状态表
+
+| 工作 | 代码状态 | 最新自动化证据 | 最终验收 |
+|---|---|---|---|
+| 普通外部 PLUCK prepare | PR #9 已实现 | C++ Host / Python 通过；Android 仍运行 | 待完整触发矩阵、TSan、真机 |
+| Scheduler 短采样 handoff | PR #9 已实现 | C++ Host / Python 通过；Android 仍运行 | 待短采样专项回归与密集事件压力 |
+| SampleBank 回收条件 | PR #8 保守修复 | C++ Host / Python 通过；Android 仍运行 | lease/hazard 协议未完成 |
+| 多音区/力度矩阵 | PR #5 已实现 | Python 通过 | 待真实录音集验证 |
+| 参考条件和弦分析 | PR #5 已实现 | 修复后 Python 通过 | 待真实和弦/扫弦录音验证 |
+| 真实 gbank ExactPitch | 既有代码路径已修正 | Host gbank render gate 正在执行/已有基线 | 待完整 ExactPitch 分支与 cents 报告 |
+| Android 真机 RT | 未执行 | 无真机证据 | BLOCKED / 需要目标设备 |
+| DRGS 钢弦参考录音 | 未执行 | 无授权录音 | NOT_RUN |
+| 正式盲听 | 未执行 | 无受控听音数据 | NOT_RUN |
+
+**裁决**：上述三个 PR 均保持 Draft。任何 PR 的 C++ Host / Python Gate 通过，都不等于 Android 真机性能、SampleBank 最终生命周期安全或真实吉他声学真实性通过。
