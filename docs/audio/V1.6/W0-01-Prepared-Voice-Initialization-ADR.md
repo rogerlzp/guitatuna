@@ -112,3 +112,17 @@ W0-01 与 W0-03 有依赖关系：
 - Android callback 的实际 block/burst 配置和计时采样开销。
 
 这些事项必须通过源码、测试和 CI 证据关闭后，才能将 W0-01 标为完成。
+
+
+## 8. 第二轮源码核验补充（2026-12-10）
+
+已进一步读取 `PlanSlot`、`TriggeredEventItem`、`SampleBank` 和完整调度分发路径，确认以下实现约束：
+
+1. `PlanSlot` 当前每个槽预分配 `kMaxPlanEvents=16384` 个 `EventRecord`；共 `kPlanSlotCount=4` 个槽。若为每个事件直接内嵌两个 2048-float ring 与 1024-float transient，单个计划的准备态就会达到数百 MB 量级，不可接受。
+2. `TriggeredEventItem` 目前只保存 `sampleOffsetInBlock` 和事件副本，没有原始事件索引。因此若采用 PlanSlot 共享模板，必须增加稳定的 event index/template index 传递，不能按事件值反查（重复音符会有歧义）。
+3. `EventScheduler::advanceBlock()` 支持 loop seek 和循环回绕；准备态映射必须与原始事件索引绑定，循环播放可复用同一不可变模板。
+4. `SampleBank::findZone()` 返回 active storage 内部的裸 `SampleZoneData*`；`WaveguideStringVoice` 在播放期直接持有该指针。当前 `SampleBankStorage` 只有 active/retired 快照，没有 zone 独立引用 token。故 W0-01 的准备状态不得跨线程携带这个裸指针，也不得在本任务中自行引入未经验证的共享所有权析构。
+5. `enqueueCommand()` 当前用 `nonRtMutex_` 串行化 producer 后写 SPSC command queue；新准备队列必须保持同样的 producer 约束，且命令与准备槽的绑定需要单一队列记录或等价的原子关联。
+6. `triggerStrum()` 在 RT 侧将一个 chord 命令展开为多次 `triggerNote()`；因此不能只准备单个 PLUCK_NOTE，还需在非 RT 侧把 STRUM_CHORD 展开成有序的 note requests，保留每个音的 offset/jitter/velocity/pan 语义，或设计有界的批量准备接口。
+
+**由此收敛的实现选择**：计划播放采用“每个计划槽有限容量的去重模板表 + 每事件轻量 template index”；外部 PLUCK/STRUM 命令采用“命令与准备槽索引一体化的固定容量队列”。模板容量、命令队列容量、准备失败策略必须在代码中显式定义并压力验证。此方案避免每事件复制完整 DSP 状态，同时覆盖两条 RT 入口。
