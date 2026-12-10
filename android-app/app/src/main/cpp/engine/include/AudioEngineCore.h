@@ -91,7 +91,9 @@ private:
         int32_t startOffsetInBlock,
         uint8_t preparedSlotIndex = kNoPreparedVoiceSlot
     ) noexcept;
-    void triggerStrum(const uint8_t* midis, int32_t count, float gain, bool upstroke, bool preferNylon, int32_t startOffsetInBlock) noexcept;
+    void triggerStrum(const uint8_t* midis, int32_t count, float gain, bool upstroke, bool preferNylon,
+                      int32_t startOffsetInBlock, uint32_t packedPreparedSlots = 0,
+                      bool hasPreparedBatch = false) noexcept;
     void triggerDrum(DrumPieceId piece, float gain, float pan, int32_t startOffsetInBlock) noexcept;
     WaveguideStringVoice* allocateStringVoice(int32_t stringChannel, ArticulationId articulation, bool* outReuseLegato) noexcept;
     void releasePreparedVoice(WaveguideStringVoice& voice) noexcept;
