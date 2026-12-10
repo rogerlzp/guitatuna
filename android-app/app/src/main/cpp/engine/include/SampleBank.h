@@ -9,6 +9,9 @@
 
 namespace guitatuna::engine {
 
+static_assert(std::atomic<uint32_t>::is_always_lock_free,
+              "SampleBank lease counters must be lock-free on the audio target");
+
 struct SampleZoneData {
     uint8_t instrumentId{0};
     uint8_t midiNote{0};
