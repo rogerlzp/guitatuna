@@ -44,6 +44,31 @@ void testLeaseSurvivesRepeatedHotSwap() {
     CHECK(bank.retiredStorageCountForTest() == 0);
 }
 
+void testEngineVoicePinsZoneAcrossClear() {
+    AudioEngineCore engine;
+    std::vector<float> pcm(24000, 0.2f);
+    CHECK(engine.registerWavZone(60, pcm.data(), static_cast<int32_t>(pcm.size()), 48000));
+    EngineCommand note = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
+    note.f0 = 261.6256f;
+    note.f1 = 0.25f;
+    note.f2 = 0.38f;
+    note.channel = 3;
+    CHECK(engine.enqueueCommand(note));
+
+    std::array<float, 128 * 2> block{};
+    engine.renderInterleavedStereo(block.data(), 128);
+    CHECK(engine.sampleBankLeaseCountForTest() >= 1);
+
+    engine.clearSampleBank();
+    CHECK(engine.loadedZoneCount() == 0);
+    // The old snapshot remains leased while the active voice still reads PCM.
+    CHECK(engine.sampleBankLeaseCountForTest() >= 1);
+
+    std::vector<float> tail(16000 * 2);
+    engine.renderInterleavedStereo(tail.data(), 16000);
+    CHECK(engine.sampleBankLeaseCountForTest() == 0);
+}
+
 void testConcurrentLookupAndPublication() {
     SampleBank bank;
     std::vector<float> pcmA(256, 0.125f);
@@ -87,6 +112,7 @@ void testConcurrentLookupAndPublication() {
 
 int main() {
     testLeaseSurvivesRepeatedHotSwap();
+    testEngineVoicePinsZoneAcrossClear();
     testConcurrentLookupAndPublication();
     return 0;
 }
