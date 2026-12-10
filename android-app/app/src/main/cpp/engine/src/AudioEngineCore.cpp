@@ -1151,11 +1151,17 @@ void AudioEngineCore::renderOfflineInterleavedStereo(float* outInterleavedLR, in
     while (offset < numFrames) {
         const int32_t chunk = std::min<int32_t>(kSubBlockFrames, numFrames - offset);
         if (scheduler_.isRunning()) {
-            publishSchedulerLookAheadSnapshot(chunk);
-            const uint64_t target = schedulerPublishedSequence_.load(std::memory_order_acquire);
+            uint64_t target = schedulerPublishedSequence_.load(std::memory_order_acquire);
+            bool published = false;
+            for (int32_t retry = 0; retry < 5000 && !published; ++retry) {
+                const uint64_t before = schedulerPublishedSequence_.load(std::memory_order_acquire);
+                published = publishSchedulerLookAheadSnapshot(chunk);
+                target = schedulerPublishedSequence_.load(std::memory_order_acquire);
+                if (!published || target == before) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
             const uint32_t generation = activePlanGeneration_.load(std::memory_order_acquire);
             for (int32_t waitMs = 0; waitMs < 5000; ++waitMs) {
-                if (schedulerCompletedSequence_.load(std::memory_order_acquire) >= target &&
+                if (published && schedulerCompletedSequence_.load(std::memory_order_acquire) >= target &&
                     schedulerReadyGeneration_.load(std::memory_order_acquire) == generation) break;
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
@@ -1204,10 +1210,10 @@ void AudioEngineCore::renderGuitarBusImpulseResponse(float* outInterleavedLR, in
 }
 
 
-void AudioEngineCore::publishSchedulerLookAheadSnapshot(int32_t blockFrames) noexcept {
-    if (!scheduler_.isRunning()) return;
+bool AudioEngineCore::publishSchedulerLookAheadSnapshot(int32_t blockFrames) noexcept {
+    if (!scheduler_.isRunning()) return false;
     const int32_t slotIndex = activePlanSlot_.load(std::memory_order_acquire);
-    if (slotIndex < 0 || slotIndex >= kPlanSlotCount) return;
+    if (slotIndex < 0 || slotIndex >= kPlanSlotCount) return false;
 
     PlanSlot& slot = planSlots_[slotIndex];
     slot.workerReaders.fetch_add(1, std::memory_order_acq_rel);
@@ -1222,9 +1228,10 @@ void AudioEngineCore::publishSchedulerLookAheadSnapshot(int32_t blockFrames) noe
     if (!lookAheadSnapshots_.push(snapshot)) {
         slot.workerReaders.fetch_sub(1, std::memory_order_release);
         schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
-    } else {
-        schedulerPublishedSequence_.store(snapshot.sequence, std::memory_order_release);
+        return false;
     }
+    schedulerPublishedSequence_.store(snapshot.sequence, std::memory_order_release);
+    return true;
 }
 
 void AudioEngineCore::discardPreparedSchedulerEvent(const PreparedSchedulerEvent& event) noexcept {
