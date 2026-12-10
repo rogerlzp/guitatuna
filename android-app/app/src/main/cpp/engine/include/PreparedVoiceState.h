@@ -119,6 +119,16 @@ public:
             std::memory_order_relaxed);
     }
 
+    // RT consumer only. Discard a ready item whose event became stale before
+    // its scheduled sample offset. This never touches an RT-owned payload.
+    bool discardReadyFromRealtime(std::size_t index) noexcept {
+        if (index >= Capacity) return false;
+        State expected = State::Ready;
+        return slots_[index].state.compare_exchange_strong(
+            expected, State::Free, std::memory_order_acq_rel,
+            std::memory_order_relaxed);
+    }
+
     // RT consumer only. Bounded scan; returned payload is exclusively RT-owned
     // (including mutable delay rings) until releaseFromRealtime().
     PreparedVoiceState* acquireReady(std::size_t* outIndex = nullptr) noexcept {
