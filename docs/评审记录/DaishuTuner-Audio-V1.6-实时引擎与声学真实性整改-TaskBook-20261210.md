@@ -647,3 +647,54 @@ Audio Engine V1.1 Stabilization & Asset CI run `48450475272` 在 `c904d451` 基�
 5. 再实现和弦/扫弦指标与盲听报告，不以单音分析器替代 W2-03。
 
 **状态**：第一版代码已提交到独立分支，等待 CI 与代码审查；尚无真实录音验收结论。
+
+
+---
+
+## 17. main 当前源码复核：W0 关闭状态校准（2026-12-10）
+
+本节基于当前 `main@2f43f27c2c7256fdf2c8672808099f64a5b3dda5` 复核，不以旧分支记录代替当前源码。
+
+### 17.1 W0-01：仍未关闭
+
+已确认 main 包含 PreparedVoiceState、PreparedVoicePool、外部 STRUM_CHORD 批量准备和 Scheduler look-ahead worker 的第一版实现；对应 host tests 已注册。
+
+但当前 main 仍有以下 RT 初始化路径：
+
+1. `AudioEngineCore::enqueueCommand()` 只对 STRUM_CHORD 和带 EXACT_PITCH 的 PLUCK_NOTE 执行外部非 RT prepare；普通非 ExactPitch 外部 PLUCK_NOTE 没有同等准备路径。
+2. `AudioEngineCore::triggerNote()` 在没有 prepared slot、且没有满足 sample fast-path 条件时，仍调用 `WaveguideStringVoice::noteOn()`。
+3. `WaveguideStringVoice::noteOn()` 在 `preparedState == nullptr` 且 sample 不满足长采样 fast-path 条件时，仍会执行两条 delay ring 初始化和 `buildTransient()`。
+4. sample-backed fast-path 有最小时长条件；短采样/边界样本仍可能落入完整 ring/transient 初始化分支。
+5. Scheduler look-ahead 的固定容量与 miss/underrun 是明确的有界降级，不等于所有密集计划均不会 miss；仍需高密度事件和 revision/seek/loop/plan 替换压力证据。
+
+**结论**：W0-01 仍为 P0 未完成。后续实现必须覆盖普通外部 PLUCK、Scheduler sample/no-sample 两条路径、短采样边界、所有 articulation 和 sample-rate 变更；任何 fallback 不得在 RT callback 内执行无界初始化。
+
+### 17.2 W0-02：代码路由已有关键修正，验证仍需补齐
+
+当前 main 的 `AudioEngineCore::triggerNote()` 仅在 `!exactPitch` 时查询 SampleBank；ExactPitch 不再因 gbank 是否加载而进入 SampleZone 路径。这是正确的代码方向。
+
+但仍须用真实 `guitar_v1.gbank` 已加载的状态执行全支持音高、重复触发、不同采样率与 buffer 配置的测试，并输出可审计的实际渲染分支与 cents error。未完成该验证前，不宣称 W0-02 完整关闭。
+
+### 17.3 W0-03：仍是 P0 阻断项
+
+当前 main 的 SampleBank 仍以 atomic active storage 指针和 retired storage 列表管理快照；Voice 的 sample lookup 返回指向 storage 内部 SampleZone 的裸指针。当前 Voice 接口没有可证明的 storage lease/ref token。
+
+当前 reclaim 条件包含“至少两个 RT epoch”与“达到时间 horizon”；但时间经过并不能证明某个旧 Voice 已不再读取旧 SampleZone。只要 Voice 仍持有旧 zone 指针，单纯经过固定时间后释放 retired storage 就不能构成安全证明。
+
+此外，main 当前 host CMake 中没有独立的 SampleBankLifetimeSuite。已有普通 sample playback / allocation 测试不能替代 hot-swap + active voice lifetime 测试。
+
+**结论**：在实现并验证稳定 storage lease、epoch/quiescent-state 或等价可证明协议前，W0-03 不得关闭；不能以“等待 10 秒”“两个 epoch”或压力测试暂未崩溃替代生命周期证明。
+
+### 17.4 W0-04 / W1 实施状态
+
+PR #4 的 Guitar-only Exciter、Oboe 活动流路由确认和 callback histogram/诊断 UI 已进入 main。其 host 测试和 Android 构建记录见 PR #4。
+
+但 W1 的真实设备矩阵仍须由实体 Android 设备验证；host histogram、Android build 和模拟路由均不能冒充真机 P99.9/XRun/route evidence。
+
+### 17.5 PR / CI 状态口径
+
+- main 上已有合并提交 `eeb20438766f498d178f2942a6099f0f6e181d05`，其提交说明包含 PR #3 与 PR #4 的合并。
+- GitHub PR 列表仍将 PR #3 显示为 Open / Draft。代码进入 main 与 PR 元数据状态是两个不同事实；后续应清理 PR 元数据或明确保留原因，不得在报告中把它们写成同一状态。
+- 本节只确认源码中已存在的第一切片，不把先前某个 commit 的 CI success 外推为当前所有分支/最新 head 均通过。
+
+**当前 Wave 0 裁决**：W0-01 未关闭；W0-02 代码路径已修正、真实 gbank 验证待补；W0-03 未关闭且为 P0；W0-04 已实现但真机行为仍待验证。
