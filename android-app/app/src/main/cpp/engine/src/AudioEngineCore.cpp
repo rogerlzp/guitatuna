@@ -65,6 +65,8 @@ void AudioEngineCore::prepare(int32_t sampleRate) {
     leadDuckRel_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.140 * sampleRate_)));
     snapSampleRate_.store(sampleRate_, std::memory_order_relaxed);
     prepared_ = true;
+    schedulerReadyGeneration_.store(0, std::memory_order_release);
+    schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
 }
 
 void AudioEngineCore::syncSampleRateIfNeeded(int32_t sampleRate) {
@@ -80,6 +82,8 @@ void AudioEngineCore::syncSampleRateIfNeeded(int32_t sampleRate) {
     initSympatheticStrings(sampleRate_);
     snapSampleRate_.store(sampleRate_, std::memory_order_relaxed);
     prepared_ = true;
+    schedulerReadyGeneration_.store(0, std::memory_order_release);
+    schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
 }
 
 bool AudioEngineCore::enqueueCommand(const EngineCommand& input) noexcept {
@@ -1141,18 +1145,24 @@ void AudioEngineCore::renderInterleavedStereo(float* outInterleavedLR, int32_t n
 void AudioEngineCore::renderOfflineInterleavedStereo(float* outInterleavedLR, int32_t numFrames) noexcept {
     // This entry point is for deterministic offline renderers only. It is
     // deliberately separate from the real-time callback and may wait here.
+    if (!outInterleavedLR || numFrames <= 0) return;
     processPendingCommands();
-    if (activePlanGeneration_.load(std::memory_order_acquire) != 0) {
-        publishSchedulerLookAheadSnapshot(std::min<int32_t>(numFrames, kSubBlockFrames));
-        const uint64_t target = schedulerPublishedSequence_.load(std::memory_order_acquire);
-        const uint32_t generation = activePlanGeneration_.load(std::memory_order_acquire);
-        for (int32_t waitMs = 0; waitMs < 2000; ++waitMs) {
-            if (schedulerCompletedSequence_.load(std::memory_order_acquire) >= target &&
-                schedulerReadyGeneration_.load(std::memory_order_acquire) == generation) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    int32_t offset = 0;
+    while (offset < numFrames) {
+        const int32_t chunk = std::min<int32_t>(kSubBlockFrames, numFrames - offset);
+        if (scheduler_.isRunning()) {
+            publishSchedulerLookAheadSnapshot(chunk);
+            const uint64_t target = schedulerPublishedSequence_.load(std::memory_order_acquire);
+            const uint32_t generation = activePlanGeneration_.load(std::memory_order_acquire);
+            for (int32_t waitMs = 0; waitMs < 5000; ++waitMs) {
+                if (schedulerCompletedSequence_.load(std::memory_order_acquire) >= target &&
+                    schedulerReadyGeneration_.load(std::memory_order_acquire) == generation) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
         }
+        renderInterleavedStereo(outInterleavedLR + static_cast<size_t>(offset) * 2, chunk);
+        offset += chunk;
     }
-    renderInterleavedStereo(outInterleavedLR, numFrames);
 }
 
 void AudioEngineCore::renderGuitarBusImpulseResponse(float* outInterleavedLR, int32_t numFrames, float amplitude) noexcept {
