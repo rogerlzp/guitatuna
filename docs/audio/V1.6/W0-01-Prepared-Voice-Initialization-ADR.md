@@ -1,6 +1,6 @@
 # W0-01 ADR：预计算 Voice 初始化与 RT 所有权协议
 
-- 状态：Proposed（实现前架构决策，尚未批准为完成）
+- 状态：Implementation in progress（W0-01-A 基础设施已提交；W0-01-B 至 E 尚未完成）
 - 日期：2026-12-10
 - 基线：`fix/audio-v16-wave0-exactpitch@568e5d88162ac4ab74a56a0fcd4c22e3b45a9c73`
 - 关联任务：DaishuTuner Audio V1.6 Task Book / W0-01
@@ -126,3 +126,22 @@ W0-01 与 W0-03 有依赖关系：
 6. `triggerStrum()` 在 RT 侧将一个 chord 命令展开为多次 `triggerNote()`；因此不能只准备单个 PLUCK_NOTE，还需在非 RT 侧把 STRUM_CHORD 展开成有序的 note requests，保留每个音的 offset/jitter/velocity/pan 语义，或设计有界的批量准备接口。
 
 **由此收敛的实现选择**：计划播放采用“每个计划槽有限容量的去重模板表 + 每事件轻量 template index”；外部 PLUCK/STRUM 命令采用“命令与准备槽索引一体化的固定容量队列”。模板容量、命令队列容量、准备失败策略必须在代码中显式定义并压力验证。此方案避免每事件复制完整 DSP 状态，同时覆盖两条 RT 入口。
+
+
+## 9. 实施进度更新（2026-12-10）
+
+### W0-01-A：第一批基础设施已提交
+
+新增：
+- `engine/include/PreparedVoiceState.h`：固定布局的 `PreparedVoiceState`，包含两个模式的固定 delay ring、transient buffer 和初始化标量；明确不携带 `SampleZoneData*`。
+- `PreparedVoicePool<Capacity>`：固定容量槽池，使用 `FREE → BUILDING → READY → RT_OWNED → FREE` 状态转移；publish/acquire 使用 release/acquire 语义；RT 获取和归还均为固定上界扫描，无锁、无分配、无等待、无 payload copy。
+- `host_tests/PreparedVoicePoolTest.cpp`：覆盖发布可见性、所有权交接、槽位回收和容量耗尽。
+- Host CMake 注册 `PreparedVoiceOwnership` 测试。
+
+**范围声明**：这只是 W0-01-A 的基础设施切片。当前 `WaveguideStringVoice::noteOn()` 仍在 RT 路径中执行 ring 初始化与 transient 构造；尚未完成 prepare/install 接线，也未解决计划事件、STRUM 批处理和 SampleBank 生命周期。因此 W0-01 仍未通过，不能用于发布验收。
+
+### W0-01-A 后续必须补齐
+
+- 将 pool 状态机测试扩展到非法状态转换、重复 publish/release、并发可见性与压力循环。
+- 明确生产者线程约束，并在调用点证明非 RT 侧串行化。
+- 对槽池容量按最大同时待消费命令、Voice 持有时长和计划模板独立预算；当前模板仅是基础数据结构，不是最终容量承诺。
