@@ -41,3 +41,8 @@ add_test(
     NAME GuitarEngineOfflineSuite
     COMMAND guitar_engine_bench --out-wav ${CMAKE_CURRENT_BINARY_DIR}/wave1_preview.wav --gbank ${ENGINE_ROOT}/../../assets/samples/guitar_v1.gbank
 )
+
+add_executable(prepared_voice_pool_test PreparedVoicePoolTest.cpp)
+target_include_directories(prepared_voice_pool_test PRIVATE ${ENGINE_ROOT}/include)
+target_compile_options(prepared_voice_pool_test PRIVATE -O3 -Wall -Wextra)
+add_test(NAME PreparedVoicePoolOwnership COMMAND prepared_voice_pool_test)
