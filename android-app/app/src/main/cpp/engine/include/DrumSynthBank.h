@@ -44,6 +44,11 @@ public:
     void beginChoke(int32_t sampleRate = kDefaultSampleRate) noexcept;
     bool isActive() const noexcept { return active_; }
     bool isChoking() const noexcept { return choking_; }
+    SampleBankStorage* detachSampleStorageLease() noexcept {
+        auto* lease = sampleStorageLease_;
+        sampleStorageLease_ = nullptr;
+        return lease;
+    }
     DrumPieceId piece() const noexcept { return piece_; }
     uint64_t age() const noexcept { return triggerOrder_; }
     void setTriggerOrder(uint64_t order) noexcept { triggerOrder_ = order; }
