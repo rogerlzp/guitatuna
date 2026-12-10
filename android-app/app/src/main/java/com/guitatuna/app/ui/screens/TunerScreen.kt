@@ -388,26 +388,8 @@ fun TunerScreen(
         }
     }
 
-    val recentSongIds = remember(learnerState.sessions) {
-        learnerState.sessions.takeLast(5).flatMap { s -> s.attempts.map { it.songId } }.toSet()
-    }
-    val recommendations = remember(songs, learnerState.profile, learnerState.skills, recentSongIds) {
-        LearnerEngine.recommendTop3(songs, learnerState.profile, learnerState.skills, recentSongIds)
-    }
-    val dueReviews = remember(learnerState.skills) {
-        learnerState.dueReviewSkills(System.currentTimeMillis())
-    }
     val requiredCompleteCount = (currentTuning?.strings?.size ?: 6).let { if (it >= 6) 4 else it }
     val isTuningCompleted = tunedMap.size >= requiredCompleteCount
-
-    LaunchedEffect(recommendations.map { it.song.id }) {
-        if (recommendations.isNotEmpty()) {
-            OpsTelemetryClient.track(
-                "recommend_impression",
-                mapOf("song_ids" to recommendations.joinToString(",") { it.song.id })
-            )
-        }
-    }
 
     if (showNominateDialog) {
         AlertDialog(
@@ -882,190 +864,31 @@ fun TunerScreen(
                 }
             }
 
-            // S6 次日续练与今日待复习卡片
-            val rp = learnerState.resumePointer
-            if (rp != null || dueReviews.isNotEmpty()) {
-                val resumeSong = rp?.let { p -> songs.find { it.id == p.songId } }
-                Column(
+            // 调音完成后的极简一行直达胶囊（无多余推荐/打卡卡片）
+            if (isTuningCompleted) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF10212D))
-                        .border(1.dp, Color(0x7338BDF8), RoundedCornerShape(14.dp))
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("🔁 接着练 · 续练闭环", color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                        val streak = learnerState.streakDays(LearnerEngine.formatDateUtc8(System.currentTimeMillis()))
-                        if (streak > 0) {
-                            Text("🔥 连续 $streak 天", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    if (rp != null && resumeSong != null) {
-                        val lastPct = (rp.lastBpmRatio * 100).roundToInt()
-                        val nextPct = (rp.nextSuggestedBpmRatio * 100).roundToInt()
-                        Text(
-                            text = "继续上次：《${rp.songTitle}》${rp.sectionLabel} · 上次 ${lastPct}% → 今天试 ${nextPct}%",
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    if (dueReviews.isNotEmpty()) {
-                        Text(
-                            text = "⏰ 今日到期复习：${dueReviews.take(3).joinToString("、") { LearnerEngine.displaySkillName(it.skillId) }}",
-                            color = Color(0xFF93C5FD),
-                            fontSize = 11.sp
-                        )
-                    }
-                    if (rp != null && resumeSong != null) {
-                        Text(
-                            text = "▶ 一键续练 (${(rp.nextSuggestedBpmRatio * 100).roundToInt()}% 速度)",
-                            color = Color(0xFF042F2E),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(Color(0xFF38BDF8))
-                                .clickable {
-                                    OpsTelemetryClient.track("resume_click", mapOf("song_id" to rp.songId, "section_id" to rp.sectionId))
-                                    onOpenSongWithConfig(
-                                        resumeSong,
-                                        PracticeLaunchConfig(
-                                            entry = "continue",
-                                            initialSectionId = rp.sectionId,
-                                            initialSpeed = rp.nextSuggestedBpmRatio,
-                                            initialTranspose = rp.transposeSemitones,
-                                            initialSimplify = rp.simplifyBarre,
-                                            initialMode = rp.lastMode
-                                        )
-                                    )
-                                }
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
-                        )
-                    }
-                }
-            }
-
-            // S1 调音完成引导 + 1 个可跳过水平冷启动问题
-            if (isTuningCompleted || (learnerState.profile.selfLevel == SelfLevel.UNSET && !learnerState.profile.onboardingAnswered)) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF112224))
-                        .border(1.dp, Color(0x8810B981), RoundedCornerShape(14.dp))
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x1810B981))
+                        .border(1.dp, Color(0x5510B981), RoundedCornerShape(12.dp))
+                        .clickable { onOpenVirtualGuitar(selectedInstrument, selectedTuningId, capo) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (isTuningCompleted) "🎉 琴已调好！想弹点什么？" else "🎸 告诉我你目前的吉他水平（可跳过）",
+                        text = "✓ 各弦已调准",
                         color = Color(0xFF34D399),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
-                    if (learnerState.profile.selfLevel == SelfLevel.UNSET && !learnerState.profile.onboardingAnswered) {
-                        Text("选一项即可为你精准推荐今天就能弹的 3 首歌：", color = Color(0xFFCBD5E1), fontSize = 11.sp)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(
-                                SelfLevel.BEGINNER,
-                                SelfLevel.FEW_CHORDS,
-                                SelfLevel.STRUM_SING,
-                                SelfLevel.ADVANCED
-                            ).forEach { lvl ->
-                                Text(
-                                    text = lvl.labelZh,
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0xFF1C2536))
-                                        .border(1.dp, Color(0xFF10B981), RoundedCornerShape(8.dp))
-                                        .clickable { onUpdateProfile(lvl, true) }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
-                            Text(
-                                text = "跳过",
-                                color = Color(0xFF94A3B8),
-                                fontSize = 11.sp,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF0D131F))
-                                    .clickable { onUpdateProfile(SelfLevel.BEGINNER, true) }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // S2 固定 3 张推荐卡：现在就能弹 / 再学 1 个和弦就能弹 / 偏好或热门
-            if (recommendations.isNotEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF131A26))
-                        .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("🎯 为你推荐的 3 首练习曲", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-                    recommendations.forEach { card ->
-                        val accentColor = when (card.slotType) {
-                            RecommendationSlot.PLAY_NOW -> Color(0xFF10B981)
-                            RecommendationSlot.LEARN_ONE -> Color(0xFFF59E0B)
-                            RecommendationSlot.PREFERENCE_HOT -> Color(0xFF38BDF8)
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(Color(0xFF0B0F17))
-                                .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(11.dp))
-                                .clickable {
-                                    OpsTelemetryClient.track(
-                                        "recommend_click",
-                                        mapOf("slot" to card.slotType.name, "song_id" to card.song.id)
-                                    )
-                                    onOpenSongWithConfig(
-                                        card.song,
-                                        PracticeLaunchConfig(
-                                            entry = "recommend",
-                                            initialSpeed = 0.75,
-                                            initialTranspose = card.arrangement.transposeSemitones,
-                                            initialSimplify = card.arrangement.simplifyBarre,
-                                            initialMode = PracticeMode.SLOW
-                                        )
-                                    )
-                                }
-                                .padding(10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(card.badge, color = accentColor, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
-                                Text("《${card.song.title}》", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text(card.reason, color = Color(0xFFCBD5E1), fontSize = 11.sp)
-                                Text(
-                                    text = "${card.arrangement.key}调${if (card.arrangement.capo > 0) " · Capo ${card.arrangement.capo}品" else ""} · 和弦: ${card.arrangement.chords.take(4).joinToString("/")}",
-                                    color = Color(0xFF94A3B8),
-                                    fontSize = 10.sp
-                                )
-                            }
-                            Text("去弹 ▸", color = accentColor, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-                        }
-                    }
+                    Text(
+                        text = "去弹琴 ›",
+                        color = Color(0xFFA7F3D0),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

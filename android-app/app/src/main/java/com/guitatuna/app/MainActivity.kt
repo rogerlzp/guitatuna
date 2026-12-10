@@ -227,15 +227,8 @@ class MainActivity : ComponentActivity() {
                 val entitlement by billingManager.entitlement.collectAsState()
                 val billingUiState by billingManager.uiState.collectAsState()
                 var paywallSource by remember { mutableStateOf<String?>(null) }
-                var showSplash by remember {
-                    mutableStateOf(
-                        SplashGuitarMotif.shouldShowOnColdStart(
-                            launchedFromReminder = launchedFromReminder,
-                            hasCompletedWelcome = initialLearnerState.profile.hasCompletedWelcome
-                        )
-                    )
-                }
-                var splashForceFirstRun by remember { mutableStateOf(!initialLearnerState.profile.hasCompletedWelcome) }
+                var showSplash by remember { mutableStateOf(false) }
+                var splashForceFirstRun by remember { mutableStateOf(false) }
                 var debugCrashText by remember {
                     mutableStateOf(
                         if (BuildConfig.DEBUG) {
@@ -301,7 +294,8 @@ class MainActivity : ComponentActivity() {
                             selectTab("play")
                         }
                         CompanionActionTarget.OPEN_COURSE -> {
-                            activeSubPage = "course"
+                            activeSubPage = null
+                            selectTab("library")
                         }
                         CompanionActionTarget.OPEN_LIBRARY -> {
                             activeSubPage = null
@@ -383,11 +377,7 @@ class MainActivity : ComponentActivity() {
                     val isFullScreenStage = activeSong != null || currentTab == "play" || activeSubPage != null
                     Box(modifier = Modifier.fillMaxSize()) {
                         if (activeSubPage != null) {
-                            val subTitle = if (activeSubPage == "course") {
-                                getString(R.string.tab_course)
-                            } else {
-                                getString(R.string.tab_toolkit)
-                            }
+                            val subTitle = getString(R.string.tab_toolkit)
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -422,35 +412,12 @@ class MainActivity : ComponentActivity() {
                                     Spacer(modifier = Modifier.weight(1f))
                                 }
                                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                    when (activeSubPage) {
-                                        "course" -> CourseScreen(
-                                            spec = spec,
-                                            songs = catalog.songs,
-                                            chords = catalog.chords,
-                                            audioEngine = audioEngine,
-                                            learnerState = learnerState,
-                                            learnerRepo = learnerRepo,
-                                            onLearnerStateChanged = {
-                                                learnerState = it
-                                                ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
-                                            },
-                                            onJumpToTuner = {
-                                                activeSubPage = null
-                                                selectTab("tuner")
-                                            },
-                                            onOpenSongWithConfig = { song, cfg ->
-                                                activeSubPage = null
-                                                activeSong = song
-                                                activeLaunchConfig = cfg
-                                            }
-                                        )
-                                        "toolkit" -> ToolkitScreen(
-                                            spec = spec,
-                                            chords = catalog.chords,
-                                            audioEngine = audioEngine,
-                                            isLeftHanded = learnerState.profile.handedness == "left"
-                                        )
-                                    }
+                                    ToolkitScreen(
+                                        spec = spec,
+                                        chords = catalog.chords,
+                                        audioEngine = audioEngine,
+                                        isLeftHanded = learnerState.profile.handedness == "left"
+                                    )
                                 }
                             }
                         } else if (spec.useSideRail) {

@@ -96,6 +96,7 @@ fun LibraryScreen(
     var catFilter by remember { mutableStateOf("全部") }
     var instFilter by remember { mutableStateOf("all") }
     var noBarreOnly by remember { mutableStateOf(false) }
+    var showChordFilter by remember { mutableStateOf(false) }
     val selectedChords = remember { mutableStateListOf<String>() }
 
     var showSyncDialog by remember { mutableStateOf(false) }
@@ -184,11 +185,6 @@ fun LibraryScreen(
                         Toast.makeText(context, context.getString(R.string.library_paste_empty_toast), Toast.LENGTH_SHORT).show()
                         return@TextButton
                     }
-                    if (!entitlement.canImportPrivateScore()) {
-                        showPasteDialog = false
-                        onOpenPaywall("private_import_limit")
-                        return@TextButton
-                    }
                     val newSong = CatalogRepository.importPastedWebTab(
                         context = context,
                         rawText = pasteBody,
@@ -269,107 +265,7 @@ fun LibraryScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = spec.horizontalPadding, vertical = 12.dp)
     ) {
-        // Phase B2: 首屏高亮私有导谱入口（不打曲库军备竞赛，只教你弹你想弹的歌）
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF0E1D2B))
-                .border(1.dp, Color(0x6634D399), RoundedCornerShape(14.dp))
-                .clickable {
-                    OpsTelemetryClient.track("private_import_hero_click", mapOf("source" to "library_first_screen"))
-                    showPasteDialog = true
-                }
-                .padding(horizontal = 14.dp, vertical = 11.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.library_hero_title),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFECFDF5)
-                )
-                Text(
-                    text = stringResource(R.string.library_hero_cta),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF042F2E),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF34D399))
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.library_hero_desc),
-                fontSize = 11.sp,
-                color = Color(0xFFA7F3D0)
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            val remainingImports = entitlement.remainingFreeImports()
-            Text(
-                text = if (entitlement.isPro) {
-                    stringResource(R.string.library_quota_pro)
-                } else {
-                    stringResource(R.string.library_quota_free, remainingImports, FREE_MONTHLY_PRIVATE_IMPORT_LIMIT)
-                },
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (entitlement.isPro || remainingImports > 0) Color(0xFF6EE7B7) else Color(0xFFFBBF24)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        val completedCourseDays = remember(learnerState) {
-            val coursePrefs = context.getSharedPreferences("gt_course_v3", Context.MODE_PRIVATE)
-            (1..7).count { d -> coursePrefs.getBoolean("day_done_$d", false) }
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF131926))
-                .border(1.dp, Color(0x55F59E0B), RoundedCornerShape(12.dp))
-                .clickable { onOpenCourseHub() }
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "🏆 新手 7 天速通 · 已完成 $completedCourseDays/7 天",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFFEF3C7)
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "每日 5 分钟系统突破指法与节奏",
-                    fontSize = 11.sp,
-                    color = Color(0xFF94A3B8)
-                )
-            }
-            Text(
-                text = "进入 >",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF0B0F17),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFFFBBF24))
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // 搜索 + 粘贴导谱 + 同步栏
+        // 搜索 + 导入按钮（直入主题，无课程/收费配额横幅）
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -394,20 +290,6 @@ fun LibraryScreen(
                     .clickable { showPasteDialog = true }
                     .padding(horizontal = 10.dp, vertical = 14.dp)
             )
-            if (BuildConfig.ENABLE_DEV_TOOLS) {
-                Text(
-                    text = "🔄",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF93C5FD),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x2E3B82F6))
-                        .border(1.dp, Color(0x733B82F6), RoundedCornerShape(10.dp))
-                        .clickable { showSyncDialog = true }
-                        .padding(horizontal = 10.dp, vertical = 14.dp)
-                )
-            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -477,86 +359,88 @@ fun LibraryScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
+        // 默认收起的按和弦筛选折叠行，把主屏空间留给曲谱列表
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(Color(0xFF131A26))
-                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
-                .padding(12.dp)
+                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showChordFilter = !showChordFilter },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("🎸 按「我已学会的和弦」反向筛歌", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (knownChords.isNotEmpty()) {
-                        Text(
-                            text = "✨ 一键代入已会(${knownChords.size})",
-                            color = Color(0xFF34D399),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable {
-                                selectedChords.clear()
-                                knownChords.filter { it in commonChords }.forEach { selectedChords.add(it) }
-                            }
-                        )
-                    }
+                Text(
+                    text = if (selectedChords.isNotEmpty()) {
+                        "🎸 按和弦筛选（已选 ${selectedChords.size}）"
+                    } else {
+                        "🎸 按和弦筛选 · 共 ${filtered.size} 首曲目"
+                    },
+                    color = Color(0xFFE2E8F0),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (selectedChords.isNotEmpty()) {
                         Text(
-                            text = "清空(${selectedChords.size})",
+                            text = "清空",
                             color = Color(0xFF38BDF8),
                             fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.clickable { selectedChords.clear() }
                         )
                     }
+                    Text(
+                        text = if (showChordFilter) "收起 ▴" else "展开 ▾",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 11.sp
+                    )
                 }
             }
-            Spacer(modifier = Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                commonChords.forEach { ch ->
-                    val selected = ch in selectedChords
-                    Text(
-                        text = ch,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (selected) Color(0xFF34D399) else Color(0xFFCBD5E1),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(if (selected) Color(0x3610B981) else Color(0xFF0D131F))
-                            .border(
-                                1.dp,
-                                if (selected) Color(0xFF10B981) else Color(0xFF2A364D),
-                                RoundedCornerShape(7.dp)
-                            )
-                            .clickable {
-                                if (selected) {
-                                    selectedChords.remove(ch)
-                                } else {
-                                    selectedChords.add(ch)
-                                    chords.find { it.symbol == ch }?.let { audioEngine.strumMidiNotes(it.midiNotes, 0.25) }
+            if (showChordFilter) {
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    commonChords.forEach { ch ->
+                        val selected = ch in selectedChords
+                        Text(
+                            text = ch,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) Color(0xFF34D399) else Color(0xFFCBD5E1),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (selected) Color(0x3610B981) else Color(0xFF0D131F))
+                                .border(
+                                    1.dp,
+                                    if (selected) Color(0xFF10B981) else Color(0xFF2A364D),
+                                    RoundedCornerShape(7.dp)
+                                )
+                                .clickable {
+                                    if (selected) {
+                                        selectedChords.remove(ch)
+                                    } else {
+                                        selectedChords.add(ch)
+                                        chords.find { it.symbol == ch }?.let { audioEngine.strumMidiNotes(it.midiNotes, 0.25) }
+                                    }
                                 }
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "当前歌单共 ${filtered.size} 首曲目（找不到想弹的歌？点上方「一键粘贴导谱」30 秒入库）",
-            color = Color(0xFF94A3B8),
-            fontSize = 11.sp
-        )
-        Spacer(modifier = Modifier.height(8.dp))
 
         if (filtered.isEmpty()) {
             Column(
