@@ -1,11 +1,17 @@
 #include "WaveguideStringVoice.h"
 
 #include <array>
-#include <cassert>
+#include <cstdlib>
 #include <cmath>
 #include <cstdint>
 
 using namespace guitatuna::engine;
+
+#define CHECK(condition) do { if (!(condition)) { \
+    std::fprintf(stderr, "[FAIL] %s:%d: %s\\n", __FILE__, __LINE__, #condition); \
+    std::abort(); \
+} } while (false)
+
 
 namespace {
 void comparePreparedAndInline(
@@ -41,11 +47,11 @@ void comparePreparedAndInline(
     std::array<float, kFrames> preparedR{};
     const bool inlineActive = inlineVoice.renderBlock(inlineL.data(), inlineR.data(), kFrames);
     const bool preparedActive = preparedVoice.renderBlock(preparedL.data(), preparedR.data(), kFrames);
-    assert(inlineActive == preparedActive);
+    CHECK(inlineActive == preparedActive);
 
     for (int32_t i = 0; i < kFrames; ++i) {
-        assert(std::abs(inlineL[i] - preparedL[i]) <= 1.0e-7f);
-        assert(std::abs(inlineR[i] - preparedR[i]) <= 1.0e-7f);
+        CHECK(std::abs(inlineL[i] - preparedL[i]) <= 1.0e-7f);
+        CHECK(std::abs(inlineR[i] - preparedR[i]) <= 1.0e-7f);
     }
 }
 } // namespace
