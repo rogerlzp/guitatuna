@@ -332,12 +332,7 @@ void AudioEngineCore::pushSampleStatusCommandLocked() noexcept {
     if (hasRealGuitar) cmd.flags |= CMD_FLAG_ENABLED;
     cmdQueue_.push(cmd);
 
-    sampleBank_.reclaimRetired(
-        static_cast<uint64_t>(std::max<int64_t>(0, snapSampleCounter_.load(std::memory_order_relaxed))),
-        static_cast<int32_t>(snapActiveVoices_.load(std::memory_order_relaxed)),
-        sampleRate_,
-        rtEpoch_.load(std::memory_order_acquire)
-    );
+    sampleBank_.reclaimRetired();
 }
 
 bool AudioEngineCore::loadGbankV1(const uint8_t* data, size_t len) {
