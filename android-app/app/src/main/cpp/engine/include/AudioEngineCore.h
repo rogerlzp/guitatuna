@@ -117,6 +117,8 @@ private:
     void triggerDrum(DrumPieceId piece, float gain, float pan, int32_t startOffsetInBlock) noexcept;
     WaveguideStringVoice* allocateStringVoice(int32_t stringChannel, ArticulationId articulation, bool* outReuseLegato) noexcept;
     void releasePreparedVoice(WaveguideStringVoice& voice) noexcept;
+    void releaseSampleVoice(WaveguideStringVoice& voice) noexcept;
+    void releaseSampleDrumVoice(DrumPlaybackVoice& voice) noexcept;
     struct PreparedSchedulerEvent {
         uint32_t generation{0};
         uint32_t scheduleRevision{0};
