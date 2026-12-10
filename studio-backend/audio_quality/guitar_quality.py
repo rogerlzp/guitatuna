@@ -242,7 +242,10 @@ def _stable_spectrum(audio: np.ndarray, sample_rate: int, onset: int) -> tuple[n
     segment = np.asarray(audio[start:start + length], dtype=np.float64)
     segment = segment - np.mean(segment)
     window = np.hanning(length)
-    # Zero-pad enough to make low-register chord cents estimates useful; this\n    # improves bin interpolation but does not add physical information.\n    nfft = max(131072, 1 << (length - 1).bit_length())\n    magnitude = np.abs(np.fft.rfft(segment * window, n=nfft))
+    # Zero-pad enough to make low-register chord cents estimates useful;
+    # this improves bin interpolation but does not add physical information.
+    nfft = max(131072, 1 << (length - 1).bit_length())
+    magnitude = np.abs(np.fft.rfft(segment * window, n=nfft))
     frequencies = np.fft.rfftfreq(nfft, 1.0 / sample_rate)
     return frequencies, magnitude
 
