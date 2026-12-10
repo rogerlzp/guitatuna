@@ -29,6 +29,7 @@ struct SampleBankStorage {
     uint64_t retiredAtSample{0};
     uint64_t retiredAtEpoch{0};
     std::atomic<uint32_t> leaseCount{0};
+    SampleBankStorage* retiredNext{nullptr};
     std::vector<SampleZoneData> zones;
 };
 
@@ -125,7 +126,8 @@ private:
     mutable std::atomic<uint32_t> acquiringReaders_{0};
     std::vector<SampleZoneData> builderZones_;
     mutable std::mutex retiredMutex_;
-    std::vector<SampleBankStorage*> retiredStorages_;
+    SampleBankStorage* retiredHead_{nullptr};
+    int32_t retiredCount_{0};
     std::atomic<bool> stopReclaimer_{false};
     std::thread reclaimerThread_;
 };
