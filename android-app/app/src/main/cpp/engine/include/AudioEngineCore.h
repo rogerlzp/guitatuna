@@ -68,11 +68,13 @@ public:
     uint64_t schedulerPreparedMissCount() const noexcept { return schedulerPreparedMissCount_.load(std::memory_order_relaxed); }
     uint64_t schedulerLookAheadUnderrunCount() const noexcept { return schedulerLookAheadUnderrunCount_.load(std::memory_order_relaxed); }
     bool schedulerWorkerReady() const noexcept {
+        const uint32_t revisionBefore = schedulerScheduleRevision_.load(std::memory_order_acquire);
         const uint32_t gen = activePlanGeneration_.load(std::memory_order_acquire);
-        const uint32_t revision = schedulerScheduleRevision_.load(std::memory_order_acquire);
-        return gen != 0 &&
-            schedulerReadyGeneration_.load(std::memory_order_acquire) == gen &&
-            schedulerReadyRevision_.load(std::memory_order_acquire) == revision;
+        const uint32_t readyRevision = schedulerReadyRevision_.load(std::memory_order_acquire);
+        const uint32_t readyGeneration = schedulerReadyGeneration_.load(std::memory_order_acquire);
+        const uint32_t revisionAfter = schedulerScheduleRevision_.load(std::memory_order_acquire);
+        return gen != 0 && revisionBefore == revisionAfter &&
+            readyGeneration == gen && readyRevision == revisionAfter;
     }
     void setSchedulerWorkerPausedForTest(bool paused) noexcept {
         schedulerWorkerPausedForTest_.store(paused, std::memory_order_release);
