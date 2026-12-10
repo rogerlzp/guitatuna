@@ -88,6 +88,24 @@ int main() {
         if (!waitForRetiredCount(voiceBank, 0, 1000)) return 11;
     }
 
+    // A rejected voice-install path must not leak the lease it was handed.
+    {
+        SampleBank rejectBank;
+        std::vector<float> rejectPcm(128, 0.1f);
+        if (!rejectBank.registerPcmZone(60, rejectPcm.data(), static_cast<int32_t>(rejectPcm.size()),
+                                        48000, INSTR_NYLON_GUITAR, 0, 0, 0, 0, 1)) return 12;
+        SampleZoneLease rejectLease = rejectBank.acquireZone(
+            60.0, INSTR_NYLON_GUITAR, 96, 0, 0, 2.5);
+        if (!rejectLease) return 13;
+        WaveguideStringVoice rejectedVoice;
+        rejectedVoice.noteOn(261.6256, 0.1, 0.4f, 0.22f, 0.0f, 3, StemId::GUITAR,
+                             ArticulationId::FRET_NOISE, false, false, 48000, 0, 0,
+                             std::move(rejectLease), 96);
+        if (rejectedVoice.isActive()) return 14;
+        rejectBank.clear();
+        if (!waitForRetiredCount(rejectBank, 0, 1000)) return 15;
+    }
+
     // Percussion samples have a separate voice owner. Verify that its lease is
     // retained while DrumPlaybackVoice reads the vector and released at EOF.
     {
