@@ -116,7 +116,7 @@ void SampleBank::unpinStorage(SampleBankStorage* storage) const noexcept {
     if (storage) storage->leaseCount.fetch_sub(1, std::memory_order_seq_cst);
 }
 
-void SampleBank::reclaimRetired(uint64_t, int32_t, int32_t, uint64_t) noexcept {
+void SampleBank::reclaimRetired() noexcept {
     if (acquiringReaders_.load(std::memory_order_seq_cst) != 0) return;
     std::lock_guard<std::mutex> lock(retiredMutex_);
     if (acquiringReaders_.load(std::memory_order_seq_cst) != 0) return;
