@@ -1,6 +1,6 @@
 # W0-01 ADR：预计算 Voice 初始化与 RT 所有权协议
 
-- 状态：Implementation in progress（A 已提交；B 已建立 prepare/install API 与离线 parity gate，尚待 CI 验证；C–E 未完成）
+- 状态：Implementation in progress（A/B 已提交；C 的 ExactPitch 外部 PLUCK 接线与槽位回收已实现；D 的长采样区事件快路径已实现；C/D 仍有未覆盖路径，待 CI 与补齐验收；E 未完成）
 - 日期：2026-12-10
 - 基线：`fix/audio-v16-wave0-exactpitch@568e5d88162ac4ab74a56a0fcd4c22e3b45a9c73`
 - 关联任务：DaishuTuner Audio V1.6 Task Book / W0-01
@@ -99,14 +99,49 @@ W0-01 与 W0-03 有依赖关系：
 3. `PreparedVoiceState` 不保存 `SampleZoneData*`。sample zone 仍由既有调用方传给 RT install；在 W0-03 生命周期协议完成前，不得宣称 bank swap 与 prepared voice 生命周期安全。
 4. 当前 host parity 是波导/瞬态合成分支的输出一致性证据，不代表手动命令、计划事件、STRUM、队列耗尽降级或 callback 最坏时延已完成验收。
 
+
+### W0-01-C：外部命令精准绑定与槽位全路径回收（实现切片）
+
+本轮已将 `PreparedVoicePool` 接入 `AudioEngineCore` 的外部 `PLUCK_NOTE + EXACT_PITCH` 命令：
+
+- `EngineCommand.reserved` 携带固定池 slot index；`enqueueCommand()` 在 `nonRtMutex_` 串行化保护下完成非 RT prepare、publish，再将 slot token 与同一条 command 一起入队。
+- `acquireReadyAt(index)` 按命令指定索引认领，不再扫描任意 Ready 槽；增加 `cancelBuild()` / `cancelReady()`，覆盖准备失败和 command queue 满。
+- RT 安装只绑定 slot 内 ring/transient 指针；slot index 保存在 Voice 中。
+- Voice 被 stealing 覆盖前释放旧 slot；正常 render 完成后释放；`ALL_NOTES_OFF` / `STOP_PLAYBACK` 通过 choke 结束后走同一 render 完成回收路径；`prepare()` reset 前先回收。
+- 若命令引用的 slot 未 Ready 或准备态 sample rate 与当前引擎不一致，确定性丢弃该命令，不退回昂贵 RT 初始化。
+- 新增 `PreparedVoiceCommandLifecycle` host test：填满 32 个待消费 prepared command，验证第 33 个被拒绝；render 完成后再次填满，验证槽位已全部回收。
+
+**C 尚未关闭的范围**：
+
+1. 当前只把外部 `PLUCK_NOTE + EXACT_PITCH` 接入 prepared slot；普通 PLUCK 的无采样 fallback 和 `STRUM_CHORD` 的六音展开仍需接入批量准备/事件化队列。
+2. 当前回收通过固定 Voice slot index 完成；需继续覆盖 queue teardown、引擎销毁/重建并发和更全面的 Voice-stealing/rapid retrigger 压力。
+3. 当前没有单独的 prepared-drop telemetry counter；测试能验证拒绝行为，但生产诊断计数仍待补。
+
+### W0-01-D：EventScheduler 采样事件快路径（实现切片）
+
+对 `sampleZone != nullptr` 且采样长度足以覆盖 230ms period-capture 窗口的 Voice：
+
+- `noteOn()` 仍计算标量模式参数，但跳过谐波 ring 激励填充和 transient 构造。
+- 将两个 ring cursor/filter history 初始化为 period-capture 所需的起点；真实采样先写入 ring，后续交接阶段再读取 waveguide。
+- 短于 period-capture 窗口的 sample zone 保留原完整初始化路径，避免未完整捕获时从未初始化 ring 进入 handoff。
+- 该优化由统一 `triggerNote()` 承接，因此适用于 EventScheduler 触发的采样命中和 STRUM 中的采样命中，不需要为 16K 计划事件保存完整 DSP 状态。
+
+**D 尚未关闭的范围**：
+
+1. EventScheduler 无采样命中时仍走 inline ring/transient 构造；尚无有界 look-ahead worker / 计划模板机制。
+2. ExactPitch 计划事件目前没有独立的 event-to-slot 映射；本轮精准 slot 只用于外部 PLUCK command。
+3. 采样 fast path 依赖当前 SampleZone 在播放期的存储生命周期；W0-03 未完成前，不得宣称 SampleBank 热切换与 Voice 引用安全。
+4. 需要新增 sample-backed fast-path 对照测试，覆盖长/短 sample、FRET_NOISE、PALM_MUTE、HARMONIC、sample tail handoff 和 bank swap。
+
+因此本轮是 C/D 的可验证实现切片，不是 C/D 全项完成，也不满足第 6 节“所有 RT noteOn 都不再执行昂贵构造”的最终验收。
 ## 5. 实施分解
 
 | 子项 | 交付 | 验证 |
 |---|---|---|
 | W0-01-A | 准备态数据结构、固定槽池、所有权状态机 | 状态转换单测、队列满/取消/回收测试 |
 | W0-01-B | WaveguideStringVoice 拆分 prepare/install，移出 ring/transient 构造 | 新旧输出 null/diff 对照、固定音高/力度/音区测试 |
-| W0-01-C | 外部命令入口关联 prepared state | 连续命令、六弦和多生产者压力、TSan |
-| W0-01-D | PlanSlot/EventScheduler 预处理和计划替换/循环/seek 语义 | 事件时间精度、循环边界、transpose/seek 回归 |
+| W0-01-C | 外部 PLUCK ExactPitch 命令精准绑定 prepared slot；STRUM/普通 fallback 待补 | 精准索引、queue-full cancel、voice stealing/结束回收、连续命令和 TSan |
+| W0-01-D | Sample-backed EventScheduler fast path 已切片；无采样 fallback 与计划模板/look-ahead 待补 | 长短 sample、handoff、循环/seek/transpose、fallback 最坏时延 |
 | W0-01-E | callback 计时与最坏负载门禁 | P50/P95/P99/P99.9/max、deadline、XRun；设备门禁另在 Wave 1 完成 |
 
 ## 6. 验收门槛
