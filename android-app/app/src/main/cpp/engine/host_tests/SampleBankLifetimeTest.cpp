@@ -77,6 +77,30 @@ void testEngineVoicePinsZoneAcrossClear() {
     CHECK(engine.sampleBankLeaseCountForTest() == 0);
 }
 
+void testDrumVoicePinsZoneAcrossClear() {
+    SampleBank bank;
+    std::vector<float> pcm(2048, 0.15f);
+    CHECK(bank.registerPcmZone(static_cast<uint8_t>(DrumPieceId::SNARE), pcm.data(),
+                               static_cast<int32_t>(pcm.size()), 48000, INSTR_PERCUSSION));
+    SampleZoneHandle handle = bank.acquireZone(
+        static_cast<double>(DrumPieceId::SNARE), INSTR_PERCUSSION, 100, 0, 0, 0.4);
+    CHECK(handle);
+    DrumPlaybackVoice voice;
+    voice.trigger(handle.zone->pcmMono, DrumPieceId::SNARE, 0.8f, 0.0f, 0, handle.storage);
+    handle = {};
+    bank.clear();
+    CHECK(bank.activeLeaseCount() == 1);
+    std::array<float, 256> left{};
+    std::array<float, 256> right{};
+    while (voice.isActive()) voice.renderBlock(left.data(), right.data(), 256);
+    SampleBankStorage* lease = voice.detachSampleStorageLease();
+    CHECK(lease != nullptr);
+    bank.releaseReadLeaseFromRealtime(lease);
+    CHECK(bank.activeLeaseCount() == 0);
+    bank.reclaimRetired();
+    CHECK(bank.retiredStorageCountForTest() == 0);
+}
+
 void testConcurrentLookupAndPublication() {
     SampleBank bank;
     std::vector<float> pcmA(256, 0.125f);
@@ -121,6 +145,7 @@ void testConcurrentLookupAndPublication() {
 int main() {
     testLeaseSurvivesRepeatedHotSwap();
     testEngineVoicePinsZoneAcrossClear();
+    testDrumVoicePinsZoneAcrossClear();
     testConcurrentLookupAndPublication();
     return 0;
 }
