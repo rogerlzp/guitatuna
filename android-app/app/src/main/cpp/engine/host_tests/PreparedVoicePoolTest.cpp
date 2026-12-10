@@ -1,10 +1,14 @@
 #include "PreparedVoiceState.h"
+#include <atomic>
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
+#include <thread>
 
 using guitatuna::engine::PreparedVoicePool;
 
-int main() {
+namespace {
+void testSingleThreadOwnershipAndExhaustion() {
     PreparedVoicePool<4> pool;
     std::size_t producerIndex = 99;
     auto* state = pool.acquireForBuild(&producerIndex);
@@ -24,7 +28,6 @@ int main() {
     assert(consumed->vertical.ring[17] == 0.25f);
     assert(pool.releaseFromRealtime(consumerIndex));
 
-    // A released slot can be rebuilt and republished.
     auto* rebuilt = pool.acquireForBuild(&producerIndex);
     assert(rebuilt != nullptr);
     rebuilt->sampleRate = 48000;
@@ -34,7 +37,6 @@ int main() {
     assert(consumed->sampleRate == 48000);
     assert(pool.releaseFromRealtime(consumerIndex));
 
-    // Exhaustion is explicit and non-blocking.
     std::size_t held[4]{};
     for (int i = 0; i < 4; ++i) {
         auto* p = pool.acquireForBuild(&held[i]);
@@ -47,6 +49,80 @@ int main() {
         assert(pool.acquireReady(&idx) != nullptr);
         assert(pool.releaseFromRealtime(idx));
     }
-    assert(pool.acquireForBuild() != nullptr);
+    std::size_t reusableIndex = 99;
+    assert(pool.acquireForBuild(&reusableIndex) != nullptr);
+    // Return the final test slot through the normal ownership protocol.
+    assert(pool.publishReady(reusableIndex));
+    std::size_t finalIndex = 99;
+    assert(pool.acquireReady(&finalIndex) != nullptr);
+    assert(pool.releaseFromRealtime(finalIndex));
+}
+
+// Exercise release/acquire publication across real producer/consumer threads.
+// The payload sequence and checksum detect stale, torn, or prematurely reused
+// slots; the pool contract intentionally remains SPSC.
+void testConcurrentPublication() {
+    constexpr uint64_t kIterations = 100000;
+    PreparedVoicePool<8> pool;
+    std::atomic<bool> producerDone{false};
+    std::atomic<uint64_t> consumedCount{0};
+    std::atomic<uint64_t> checksum{0};
+
+    std::thread producer([&] {
+        for (uint64_t seq = 1; seq <= kIterations;) {
+            std::size_t index = 0;
+            auto* payload = pool.acquireForBuild(&index);
+            if (!payload) {
+                std::this_thread::yield();
+                continue;
+            }
+            payload->rrSeed = static_cast<uint32_t>(seq);
+            payload->sampleRate = static_cast<int32_t>(seq % 48000u) + 8000;
+            payload->baseFreqHz = static_cast<double>(seq) * 0.25;
+            payload->vertical.ring[0] = static_cast<float>(seq);
+            payload->horizontal.ring[17] = static_cast<float>(seq ^ 0x5a5aU);
+            assert(pool.publishReady(index));
+            ++seq;
+        }
+        producerDone.store(true, std::memory_order_release);
+    });
+
+    std::thread consumer([&] {
+        uint64_t expected = 1;
+        while (expected <= kIterations) {
+            std::size_t index = 0;
+            const auto* payload = pool.acquireReady(&index);
+            if (!payload) {
+                if (producerDone.load(std::memory_order_acquire) &&
+                    consumedCount.load(std::memory_order_relaxed) == kIterations) {
+                    break;
+                }
+                std::this_thread::yield();
+                continue;
+            }
+            const uint64_t seq = payload->rrSeed;
+            assert(seq == expected);
+            assert(payload->sampleRate == static_cast<int32_t>(seq % 48000u) + 8000);
+            assert(payload->baseFreqHz == static_cast<double>(seq) * 0.25);
+            assert(payload->vertical.ring[0] == static_cast<float>(seq));
+            assert(payload->horizontal.ring[17] == static_cast<float>(seq ^ 0x5a5aU));
+            checksum.fetch_add(seq, std::memory_order_relaxed);
+            assert(pool.releaseFromRealtime(index));
+            consumedCount.fetch_add(1, std::memory_order_relaxed);
+            ++expected;
+        }
+    });
+
+    producer.join();
+    consumer.join();
+    assert(consumedCount.load(std::memory_order_relaxed) == kIterations);
+    assert(checksum.load(std::memory_order_relaxed) ==
+           (kIterations * (kIterations + 1)) / 2);
+}
+} // namespace
+
+int main() {
+    testSingleThreadOwnershipAndExhaustion();
+    testConcurrentPublication();
     return 0;
 }
