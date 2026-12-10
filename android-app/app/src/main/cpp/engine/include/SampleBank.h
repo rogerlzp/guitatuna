@@ -77,6 +77,11 @@ public:
     bool hasInstrument(uint8_t instrumentId) const noexcept;
     int32_t zoneCount() const noexcept;
 
+    // Non-RT diagnostic; callers must serialize with bank mutations.
+    int32_t retiredStorageCountForDiagnostics() const noexcept {
+        return static_cast<int32_t>(retiredStorages_.size());
+    }
+
 private:
     void publishBuilder(uint64_t currentSampleCounter, uint64_t currentRtEpoch = 0);
 
