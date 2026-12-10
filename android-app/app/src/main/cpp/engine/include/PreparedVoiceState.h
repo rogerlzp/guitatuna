@@ -88,6 +88,37 @@ public:
             std::memory_order_relaxed);
     }
 
+    // RT consumer only. Claim the exact slot associated with the command.
+    PreparedVoiceState* acquireReadyAt(std::size_t index) noexcept {
+        if (index >= Capacity) return nullptr;
+        State expected = State::Ready;
+        if (!slots_[index].state.compare_exchange_strong(
+                expected, State::RtOwned, std::memory_order_acquire,
+                std::memory_order_relaxed)) {
+            return nullptr;
+        }
+        return &slots_[index].payload;
+    }
+
+    // Non-RT producer only. Cancel a build when command enqueue fails.
+    bool cancelBuild(std::size_t index) noexcept {
+        if (index >= Capacity) return false;
+        State expected = State::Building;
+        return slots_[index].state.compare_exchange_strong(
+            expected, State::Free, std::memory_order_release,
+            std::memory_order_relaxed);
+    }
+
+    // Non-RT producer only. Cancel a published item if its command cannot
+    // be queued. This is safe only before the RT consumer claims the slot.
+    bool cancelReady(std::size_t index) noexcept {
+        if (index >= Capacity) return false;
+        State expected = State::Ready;
+        return slots_[index].state.compare_exchange_strong(
+            expected, State::Free, std::memory_order_acq_rel,
+            std::memory_order_relaxed);
+    }
+
     // RT consumer only. Bounded scan; returned payload is exclusively RT-owned
     // (including mutable delay rings) until releaseFromRealtime().
     PreparedVoiceState* acquireReady(std::size_t* outIndex = nullptr) noexcept {
