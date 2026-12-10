@@ -553,7 +553,7 @@ void AudioEngineCore::triggerNote(
         ? (exactPitch ? 0u : rrSeedCounter_++)
         : (preparedState ? preparedState->rrSeed : (exactPitch ? 0u : rrSeedCounter_++));
     const double approxMidi = 69.0 + 12.0 * std::log2(std::max(25.0, freqHz) / 440.0);
-    const uint8_t instr = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
+    const uint8_t instr = isBass ? static_cast<uint8_t>(INSTR_FINGER_BASS) : resolveGuitarInstrumentLockedOrRt(preferNylon);
     const uint8_t effRr = exactPitch ? 0u : static_cast<uint8_t>(sampleLookupSeed);
     SampleZoneHandle zoneHandle{};
     if (!exactPitch) {
@@ -1467,7 +1467,7 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                 {
                     std::lock_guard<std::mutex> nonRtLock(nonRtMutex_);
                     const bool preferNylon = (ev.flags & EVENT_FLAG_PREFER_NYLON) != 0;
-                    const uint8_t instrument = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
+                    const uint8_t instrument = isBass ? static_cast<uint8_t>(INSTR_FINGER_BASS) : resolveGuitarInstrumentLockedOrRt(preferNylon);
                     for (uint8_t sampleRr = 0; sampleRr < 4 && !hasMatchingSample; ++sampleRr) {
                         SampleZoneHandle lookup = sampleBank_.acquireZone(
                             static_cast<double>(midi), instrument, ev.velocity, sampleRr,
