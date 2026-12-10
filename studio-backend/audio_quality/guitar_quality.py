@@ -242,8 +242,7 @@ def _stable_spectrum(audio: np.ndarray, sample_rate: int, onset: int) -> tuple[n
     segment = np.asarray(audio[start:start + length], dtype=np.float64)
     segment = segment - np.mean(segment)
     window = np.hanning(length)
-    nfft = max(16384, 1 << (length - 1).bit_length())
-    magnitude = np.abs(np.fft.rfft(segment * window, n=nfft))
+    # Zero-pad enough to make low-register chord cents estimates useful; this\n    # improves bin interpolation but does not add physical information.\n    nfft = max(131072, 1 << (length - 1).bit_length())\n    magnitude = np.abs(np.fft.rfft(segment * window, n=nfft))
     frequencies = np.fft.rfftfreq(nfft, 1.0 / sample_rate)
     return frequencies, magnitude
 
@@ -283,7 +282,15 @@ def analyze_chord_audio(
             raise ValueError(f"FFT resolution cannot resolve expected note {target:.3f} Hz")
         local_indices = np.flatnonzero(fundamental_mask)
         peak_index = int(local_indices[np.argmax(magnitude[fundamental_mask])])
-        estimated = float(frequencies[peak_index])
+        # Parabolic interpolation on log magnitude reduces FFT-bin quantization.
+        delta = 0.0
+        if 0 < peak_index < magnitude.size - 1:
+            y0, y1, y2 = np.log(np.maximum(magnitude[peak_index - 1:peak_index + 2], 1e-15))
+            denom = y0 - 2.0 * y1 + y2
+            if abs(denom) > 1e-12:
+                delta = float(np.clip(0.5 * (y0 - y2) / denom, -0.5, 0.5))
+        bin_hz = float(frequencies[1] - frequencies[0])
+        estimated = float((peak_index + delta) * bin_hz)
         cents_error = float(1200.0 * np.log2(estimated / target)) if estimated > 0 else 0.0
 
         harmonic_scores: list[float] = []
