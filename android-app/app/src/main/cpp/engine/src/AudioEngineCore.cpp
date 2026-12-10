@@ -1351,6 +1351,7 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
     uint32_t lastScheduleRevision = 0;
     uint64_t lastProducedOccurrence = 0;
     bool hasLastProducedOccurrence = false;
+    uint32_t idleReclaimPolls = 0;
     std::array<TriggeredEventItem, EventScheduler::kMaxTriggeredPerBlock> scratch{};
 
     while (!stopSchedulerWorker_.load(std::memory_order_acquire)) {
@@ -1361,9 +1362,18 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
 
         LookAheadSnapshot snapshot{};
         if (!lookAheadSnapshots_.pop(snapshot)) {
+            // Retired PCM must be reclaimed off the callback even when no new
+            // plans arrive. Lease release is RT-only; this worker performs the
+            // corresponding non-RT destruction after readers have drained.
+            if (++idleReclaimPolls >= 32) {
+                std::lock_guard<std::mutex> reclaimLock(nonRtMutex_);
+                sampleBank_.reclaimRetired();
+                idleReclaimPolls = 0;
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(kWorkerPollMs));
             continue;
         }
+        idleReclaimPolls = 0;
 
         // Prefer the freshest cursor snapshot. Older snapshots are no longer
         // useful for look-ahead and are released without touching their plans.
@@ -1537,6 +1547,10 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
             snapshot.scheduleRevision == schedulerScheduleRevision_.load(std::memory_order_acquire)) {
             schedulerReadyRevision_.store(snapshot.scheduleRevision, std::memory_order_release);
             schedulerReadyGeneration_.store(snapshot.generation, std::memory_order_release);
+        }
+        {
+            std::lock_guard<std::mutex> reclaimLock(nonRtMutex_);
+            sampleBank_.reclaimRetired();
         }
         plan.workerReaders.fetch_sub(1, std::memory_order_release);
         schedulerCompletedSequence_.store(snapshot.sequence, std::memory_order_release);
