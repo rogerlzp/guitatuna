@@ -359,87 +359,6 @@ fun LibraryScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // 默认收起的按和弦筛选折叠行，把主屏空间留给曲谱列表
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF131A26))
-                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp, vertical = 9.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showChordFilter = !showChordFilter },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (selectedChords.isNotEmpty()) {
-                        "🎸 按和弦筛选（已选 ${selectedChords.size}）"
-                    } else {
-                        "🎸 按和弦筛选 · 共 ${filtered.size} 首曲目"
-                    },
-                    color = Color(0xFFE2E8F0),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (selectedChords.isNotEmpty()) {
-                        Text(
-                            text = "清空",
-                            color = Color(0xFF38BDF8),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clickable { selectedChords.clear() }
-                        )
-                    }
-                    Text(
-                        text = if (showChordFilter) "收起 ▴" else "展开 ▾",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 11.sp
-                    )
-                }
-            }
-            if (showChordFilter) {
-                Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    commonChords.forEach { ch ->
-                        val selected = ch in selectedChords
-                        Text(
-                            text = ch,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (selected) Color(0xFF34D399) else Color(0xFFCBD5E1),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(if (selected) Color(0x3610B981) else Color(0xFF0D131F))
-                                .border(
-                                    1.dp,
-                                    if (selected) Color(0xFF10B981) else Color(0xFF2A364D),
-                                    RoundedCornerShape(7.dp)
-                                )
-                                .clickable {
-                                    if (selected) {
-                                        selectedChords.remove(ch)
-                                    } else {
-                                        selectedChords.add(ch)
-                                        chords.find { it.symbol == ch }?.let { audioEngine.strumMidiNotes(it.midiNotes, 0.25) }
-                                    }
-                                }
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-            }
-        }
-
         Spacer(modifier = Modifier.height(10.dp))
 
         if (filtered.isEmpty()) {
@@ -507,10 +426,7 @@ fun LibraryScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                rowItems.forEach { (song, missing, _) ->
-                    val adapted = remember(song.id, knownChords) {
-                        LearnerEngine.findBestArrangement(song, knownChords, allowCapoSearch = true)
-                    }
+                rowItems.forEach { (song, _, _) ->
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -520,13 +436,7 @@ fun LibraryScreen(
                             .clickable {
                                 onOpenSongWithConfig(
                                     song,
-                                    PracticeLaunchConfig(
-                                        entry = "library",
-                                        initialSpeed = 0.75,
-                                        initialTranspose = adapted.transposeSemitones,
-                                        initialSimplify = adapted.simplifyBarre,
-                                        initialMode = PracticeMode.SLOW
-                                    )
+                                    PracticeLaunchConfig(entry = "library")
                                 )
                             }
                             .padding(14.dp)
@@ -574,18 +484,6 @@ fun LibraryScreen(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(99.dp))
                                             .background(Color(0xFF1E293B))
-                                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
-                                if (song.qualityTier == "L3") {
-                                    Text(
-                                        text = "★ L3 逐音精修",
-                                        color = Color(0xFFFBBF24),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(99.dp))
-                                            .background(Color(0x2BF59E0B))
                                             .padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
@@ -638,33 +536,13 @@ fun LibraryScreen(
                             Text("${song.bpm} BPM · ${song.timeSignature}", color = Color(0xFF94A3B8), fontSize = 11.sp)
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text("和弦:", color = Color(0xFF94A3B8), fontSize = 11.sp)
-                            song.chords.forEach { ch ->
-                                Text(
-                                    text = ch,
-                                    color = Color(0xFF34D399),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(Color(0xFF1C2536))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "🎙️ 真琴跟弹",
+                                text = "🎼 看谱弹唱",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF34D399),
@@ -674,7 +552,7 @@ fun LibraryScreen(
                                     .padding(horizontal = 9.dp, vertical = 5.dp)
                             )
                             Text(
-                                text = "🎸 全屏虚拟连弹 →",
+                                text = "🎸 手机直接弹",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFFFDE68A),
@@ -684,29 +562,6 @@ fun LibraryScreen(
                                     .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(8.dp))
                                     .clickable { onOpenSongInVirtualGuitar(song) }
                                     .padding(horizontal = 9.dp, vertical = 5.dp)
-                            )
-                        }
-
-                        if (adapted.adaptationReason != null) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "✨ ${adapted.adaptationReason}",
-                                color = Color(0xFF38BDF8),
-                                fontSize = 10.sp
-                            )
-                        }
-                        if (selectedChords.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            val ready = missing.isEmpty()
-                            Text(
-                                text = if (ready) "✅ 用已会和弦可直接弹唱！" else "💡 仅差 [${missing.joinToString(", ")}]",
-                                color = if (ready) Color(0xFF34D399) else Color(0xFFFBBF24),
-                                fontSize = 11.sp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(if (ready) Color(0x1F10B981) else Color(0x1FF59E0B))
-                                    .padding(horizontal = 8.dp, vertical = 5.dp)
                             )
                         }
                     }

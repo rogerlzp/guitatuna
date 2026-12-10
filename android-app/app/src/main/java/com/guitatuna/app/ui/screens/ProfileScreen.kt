@@ -362,34 +362,6 @@ fun ProfileScreen(
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
-                Text(
-                    text = "v${BuildConfig.VERSION_NAME}",
-                    color = if (devDiagUnlocked) Color(0xFF34D399) else Color(0xFF94A3B8),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFF131A26))
-                        .border(
-                            1.dp,
-                            if (devDiagUnlocked) Color(0xFF10B981) else Color(0xFF223047),
-                            RoundedCornerShape(999.dp)
-                        )
-                        .clickable {
-                            versionTapCount += 1
-                            if (versionTapCount >= 5) {
-                                versionTapCount = 0
-                                devDiagUnlocked = !devDiagUnlocked
-                                diagExpanded = devDiagUnlocked
-                                Toast.makeText(
-                                    context,
-                                    if (devDiagUnlocked) "已解锁开发者音频引擎诊断" else "已隐藏开发者音频引擎诊断",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                )
             }
 
             // 1. 精简个人琴房名片
@@ -761,48 +733,82 @@ fun ProfileScreen(
                 }
             }
 
-            // 底部隐私与本地清理
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF131A26))
-                    .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            // 5. ⚙️ 设置与关于（横排文字不挤竖、版本号收纳在此）
+            ProfileCard {
+                Text("⚙️ 设置与关于", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                 Text(
-                    text = "🔒 录音与曲谱仅保存本机",
+                    text = "🔒 录音与私有曲谱均仅保存在本机，绝不上传",
                     color = Color(0xFF94A3B8),
                     fontSize = 11.sp,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SmallPillButton(
-                        text = stringResource(R.string.profile_privacy_policy_btn),
-                        bg = Color(0xFF1E293B),
-                        fg = Color(0xFF34D399)
-                    ) {
-                        runCatching {
-                            val intent = Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://rogerlzp.github.io/guitatuna/privacy-policy.html")
-                            )
-                            context.startActivity(intent)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF0B0F17))
+                        .clickable {
+                            runCatching {
+                                val intent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://rogerlzp.github.io/guitatuna/privacy-policy.html")
+                                )
+                                context.startActivity(intent)
+                            }
                         }
-                    }
-                    SmallPillButton(
-                        text = "🧹 清空本地记录",
-                        bg = Color(0x28EF4444),
-                        fg = Color(0xFFFCA5A5)
-                    ) {
-                        showResetConfirm = true
-                    }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(stringResource(R.string.profile_privacy_policy_btn), color = Color(0xFFE2E8F0), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("查看 ›", color = Color(0xFF34D399), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF0B0F17))
+                        .clickable { showResetConfirm = true }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("清空本地练习记录", color = Color(0xFFE2E8F0), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("清空", color = Color(0xFFFCA5A5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF0B0F17))
+                        .clickable {
+                            versionTapCount += 1
+                            if (versionTapCount >= 5) {
+                                versionTapCount = 0
+                                devDiagUnlocked = !devDiagUnlocked
+                                diagExpanded = devDiagUnlocked
+                                Toast.makeText(
+                                    context,
+                                    if (devDiagUnlocked) "已解锁开发者音频引擎诊断" else "已隐藏开发者音频引擎诊断",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("当前版本", color = Color(0xFFE2E8F0), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME}",
+                        color = if (devDiagUnlocked) Color(0xFF34D399) else Color(0xFF94A3B8),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 
-            // 隐藏开发者音频引擎诊断（连续点击右上角版本号 5 次开启/关闭）
+            // 隐藏开发者音频引擎诊断（连续点击底部「当前版本」5 次开启/关闭）
             if (devDiagUnlocked) {
                 ProfileCard {
                     var diagRefreshTick by remember { mutableIntStateOf(0) }

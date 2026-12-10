@@ -147,7 +147,6 @@ fun SongDetailScreen(
     val gameScrollState = rememberScrollState()
     var activeCapoShift by remember(song.id) { mutableIntStateOf(0) }
     var showAdvancedDrawer by remember(song.id) { mutableStateOf(false) }
-    var scrollToTopSeq by remember { mutableIntStateOf(0) }
     val chromaLookup = remember(chords) { CatalogRepository.buildChromaLookup(chords) }
     val homework = launchConfig?.homework
 
@@ -213,7 +212,6 @@ fun SongDetailScreen(
     val bottleneckTracker = remember(song.id) { TransitionBottleneckTracker() }
     var recommendedBottleneck by remember(song.id) { mutableStateOf<BottleneckRecommendation?>(null) }
     var toDegree by remember { mutableStateOf(false) }
-    var autoScroll by remember { mutableStateOf(false) }
 
     var selectedPopupChord by remember { mutableStateOf<ChordVoicing?>(null) }
 
@@ -451,13 +449,17 @@ fun SongDetailScreen(
         )
     }
 
-    LaunchedEffect(song.id, scrollToTopSeq) {
+    LaunchedEffect(song.id) {
         lyricsScrollState.scrollTo(0)
     }
 
-    // 仅在歌词视口容器内按 BPM 与倍速平滑滚屏，绝不带动顶部控制栏与底部播放栏移动
-    LaunchedEffect(autoScroll, isPlaying, viewMode, speed) {
-        while (autoScroll && viewMode == "lyrics") {
+    // 播放伴奏时自动随歌曲进度平滑滚动歌词，暂停即停；重播开头时自动回顶
+    LaunchedEffect(isPlaying, viewMode, speed) {
+        if (!isPlaying || viewMode != "lyrics") return@LaunchedEffect
+        if (currentBar <= loopStartBar && currentBeat <= 1 && lyricsScrollState.value > 0) {
+            lyricsScrollState.scrollTo(0)
+        }
+        while (isPlaying && viewMode == "lyrics") {
             delay(120L)
             if (lyricsScrollState.maxValue > 0) {
                 val estTotalMs = (song.totalMs / speed.coerceAtLeast(0.4)).coerceAtLeast(8000.0)
@@ -1397,45 +1399,85 @@ fun SongDetailScreen(
                                 .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
+                            val beatDots = remember(currentBeat, song.beatsPerBar) {
+                                (1..song.beatsPerBar.coerceIn(2, 6)).joinToString(" ") { b ->
+                                    if (b == currentBeat) "●" else "○"
+                                }
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 6.dp),
+                                    .padding(bottom = 8.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF0B0F17))
+                                    .border(1.dp, if (isPlaying) Color(0x6610B981) else Color(0xFF1F2B3E), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "🎼 词谱 · ${currentSection.label}",
-                                    color = Color(0xFF94A3B8),
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (isPlaying) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .widthIn(min = 38.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color(0xFF10B981))
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(
+                                                text = gameTargetChord,
+                                                color = Color(0xFF042F2E),
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Black,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                        Text(
+                                            text = beatDots,
+                                            color = Color(0xFFFBBF24),
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                        Text(
+                                            text = "第 $currentBar/$totalBars 小节",
+                                            color = Color(0xFF94A3B8),
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                } else {
                                     Text(
-                                        text = "↺ 回顶",
-                                        color = Color(0xFF93C5FD),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(Color(0xFF182235))
-                                            .clickable { scrollToTopSeq += 1 }
-                                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                                    )
-                                    Text(
-                                        text = if (autoScroll) "⏸ 滚屏中" else "⇣ 自动滚屏",
-                                        color = if (autoScroll) Color(0xFF042F2E) else Color(0xFFCBD5E1),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (autoScroll) Color(0xFF34D399) else Color(0xFF182235))
-                                            .clickable { autoScroll = !autoScroll }
-                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        text = "点下方「▶ 播放」自动滚屏跟弹 · 点和弦看指法",
+                                        color = Color(0xFF94A3B8),
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                                     )
                                 }
+                                Text(
+                                    text = "🎸 手机弹",
+                                    color = Color(0xFFFDE68A),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(Color(0x28F59E0B))
+                                        .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(7.dp))
+                                        .clickable(onClick = onOpenInVirtualGuitar)
+                                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
                             }
 
                             selectedPopupChord?.let { c ->
@@ -1475,13 +1517,37 @@ fun SongDetailScreen(
                                 val lyricFont = if (spec.widthDp >= 600) 17.sp else 15.sp
                                 parsedScore.blocks.forEach { block ->
                                     if (block.isSection) {
-                                        Text(
-                                            text = "▎${block.sectionTitle}",
-                                            color = Color(0xFFFBBF24),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
-                                        )
+                                        val sectionHint = when {
+                                            block.sectionTitle.contains("前奏") || block.sectionTitle.equals("Intro", true) -> "先听伴奏 · 准备起拍"
+                                            block.sectionTitle.contains("主歌") || block.sectionTitle.equals("Verse", true) -> "进入弹唱"
+                                            block.sectionTitle.contains("副歌") || block.sectionTitle.equals("Chorus", true) -> "高潮 · 扫弦加强"
+                                            block.sectionTitle.contains("间奏") || block.sectionTitle.equals("Bridge", true) -> "纯琴过渡"
+                                            block.sectionTitle.contains("尾奏") || block.sectionTitle.equals("Outro", true) -> "渐弱收尾"
+                                            else -> ""
+                                        }
+                                        Row(
+                                            modifier = Modifier.padding(top = 10.dp, bottom = 5.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = block.sectionTitle,
+                                                color = Color(0xFFFBBF24),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(Color(0x22F59E0B))
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                            if (sectionHint.isNotEmpty()) {
+                                                Text(
+                                                    text = sectionHint,
+                                                    color = Color(0xFF94A3B8),
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                        }
                                     } else {
                                         FlowRow(modifier = Modifier.padding(bottom = 8.dp)) {
                                             block.tokens.forEach { tk ->
