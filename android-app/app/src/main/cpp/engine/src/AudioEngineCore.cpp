@@ -742,13 +742,17 @@ void AudioEngineCore::triggerDrum(DrumPieceId piece, float gain, float pan, int3
     }
 
     const uint8_t vel = velocityFromGain(gain);
-    const SampleZoneData* drumZone = sampleBank_.findZone(
+    SampleZoneHandle drumHandle = sampleBank_.acquireZone(
         static_cast<double>(piece), INSTR_PERCUSSION, vel, static_cast<uint8_t>(rrSeedCounter_++), 0, 0.4
     );
+    const SampleZoneData* drumZone = drumHandle.zone;
     const std::vector<float>& pcm = (drumZone && !drumZone->pcmMono.empty())
                                         ? drumZone->pcmMono
                                         : drumBank_.getBuffer(piece);
-    if (pcm.empty()) return;
+    if (pcm.empty()) {
+        if (drumHandle.storage) sampleBank_.releaseReadLeaseFromRealtime(drumHandle.storage);
+        return;
+    }
 
     DrumPlaybackVoice* target = nullptr;
     DrumPlaybackVoice* oldest = &drumVoices_[0];
@@ -762,8 +766,10 @@ void AudioEngineCore::triggerDrum(DrumPieceId piece, float gain, float pan, int3
         }
     }
     if (!target) target = oldest;
+    if (target->isActive()) releaseSampleDrumVoice(*target);
     target->setTriggerOrder(voiceTriggerSeq_++);
-    target->trigger(pcm, piece, gain, pan, startOffsetInBlock);
+    target->trigger(pcm, piece, gain, pan, startOffsetInBlock, drumZone ? drumHandle.storage : nullptr);
+    if (!drumZone && drumHandle.storage) sampleBank_.releaseReadLeaseFromRealtime(drumHandle.storage);
 }
 
 void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
@@ -1051,7 +1057,10 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
             v.renderBlock(gtrBusL_.data(), gtrBusR_.data(), numFrames);
             hasAcousticGuitarSignal = true;
         }
-        if (!v.isActive()) releasePreparedVoice(v);
+        if (!v.isActive()) {
+            releasePreparedVoice(v);
+            releaseSampleVoice(v);
+        }
     }
 
     if (hasLeadSignal) {
@@ -1141,6 +1150,7 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
             dv.renderBlock(drumRevL_.data(), drumRevR_.data(), numFrames);
             hasDrumRevSignal = true;
         }
+        if (!dv.isActive()) releaseSampleDrumVoice(dv);
     }
     if (hasDrumRevSignal) {
         for (int32_t i = 0; i < numFrames; ++i) {
@@ -1449,14 +1459,16 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                     const bool preferNylon = (ev.flags & EVENT_FLAG_PREFER_NYLON) != 0;
                     const uint8_t instrument = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
                     for (uint8_t sampleRr = 0; sampleRr < 4 && !hasMatchingSample; ++sampleRr) {
-                        hasMatchingSample = sampleBank_.findZone(
+                        SampleZoneHandle lookup = sampleBank_.acquireZone(
                             static_cast<double>(midi), instrument, ev.velocity, sampleRr,
-                            static_cast<uint8_t>(articulation), 2.5) != nullptr;
-                        if (!hasMatchingSample) {
-                            hasMatchingSample = sampleBank_.findZone(
+                            static_cast<uint8_t>(articulation), 2.5);
+                        if (!lookup) {
+                            lookup = sampleBank_.acquireZone(
                                 static_cast<double>(midi), instrument, ev.velocity, sampleRr,
-                                static_cast<uint8_t>(articulation), 4.5) != nullptr;
+                                static_cast<uint8_t>(articulation), 4.5);
                         }
+                        hasMatchingSample = static_cast<bool>(lookup);
+                        if (lookup.storage) sampleBank_.releaseReadLeaseFromRealtime(lookup.storage);
                     }
                 }
                 if (hasMatchingSample) {
