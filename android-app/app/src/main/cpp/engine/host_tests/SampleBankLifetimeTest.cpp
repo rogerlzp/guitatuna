@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <iostream>
 #include <thread>
+#include <utility>
 
 using namespace guitatuna::engine;
 
@@ -100,7 +101,8 @@ int main() {
             static_cast<double>(piece), INSTR_PERCUSSION, 100, 0, 0, 0.4);
         if (!drumLease) return 13;
         DrumPlaybackVoice voice;
-        voice.trigger(drumLease->pcmMono, piece, 0.8f, 0.0f, 0, std::move(drumLease));
+        const std::vector<float>& leasedDrumPcm = drumLease->pcmMono;
+        voice.trigger(leasedDrumPcm, piece, 0.8f, 0.0f, 0, std::move(drumLease));
         drumBank.clear();
         std::this_thread::sleep_for(std::chrono::milliseconds(60));
         if (drumBank.retiredStorageCountForDiagnostics() != 1) return 14;
