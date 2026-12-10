@@ -120,6 +120,7 @@ Storage 的实际 `delete` 和 PCM vector 析构由 SampleBank 的非 RT reclaim
 - lease 不得比 SampleBank 本身活得更久。
 - AudioEngineCore 销毁前，音频流必须先停止并 join callback；引擎成员销毁顺序保证 Voices 先于 SampleBank 析构。
 - SampleBank 析构不支持与 callback 或外部 bank mutation 并发执行；这是 Engine owner 的 shutdown 前置条件。
+- 已核对 Android owner 链：JNI `nativeDestroy()` 先调用 `OboeAudioDriver::stopAndClose()` 再 delete driver；driver 的 `stopAndClose()` 先停止并 join control worker，再对 stream 执行 `requestStop()` 与 `close()`；`AudioEngineCore core_` 是 driver 首个成员，因此在 stream close 和其余成员销毁之后最后析构。该源码顺序满足“先关闭音频流，再析构 Voice/SampleBank”的设计前置条件；仍需通过 Android Gate 和设备运行验证关闭过程没有 callback 并发残留。
 - `retiredAtSample/retiredAtEpoch` 不再参与安全判定；安全性来自 acquisition gate + per-storage lease count。
 
 ## 6. 测试
