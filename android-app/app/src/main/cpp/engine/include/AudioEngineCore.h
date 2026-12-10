@@ -174,7 +174,7 @@ private:
     void initSympatheticStrings(int32_t sampleRate) noexcept;
     uint64_t voiceTriggerSeq_{1};
     uint32_t rrSeedCounter_{0};
-    GuitarTimbreMode timbreMode_{TIMBRE_AUTO};
+    std::atomic<GuitarTimbreMode> timbreMode_{TIMBRE_AUTO};
 
     // Pre-allocated scratch buffers for sub-block rendering (size = kSubBlockFrames)
     std::array<TriggeredEventItem, EventScheduler::kMaxTriggeredPerBlock> triggeredScratch_{};
