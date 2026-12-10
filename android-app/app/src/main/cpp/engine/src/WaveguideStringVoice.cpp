@@ -385,6 +385,12 @@ void WaveguideStringVoice::noteOn(
         const double horizFreq = exactPitch ? effFreq : effFreq * std::pow(2.0, 0.75 / 1200.0);
         setupModeParameters(horiz_, horizFreq, std::clamp(effLoopAlpha * 0.85, 0.04, 0.30),
                             verticalTau * 1.32, false, beta, rr, isBass, 0.65);
+        // The first sample-capture pass writes sequentially from ring index 0.
+        // Reset cursors/filter history without clearing or synthesizing ring data.
+        vert_.pos = horiz_.pos = 0;
+        vert_.lpPrev = horiz_.lpPrev = 0.0f;
+        vert_.apX1 = horiz_.apX1 = 0.0f;
+        vert_.apY1 = horiz_.apY1 = 0.0f;
         transientLen_ = 0;
     } else {
         setupModeParameters(vert_, effFreq, effLoopAlpha, verticalTau, true, beta, rr, isBass, 0.0);
