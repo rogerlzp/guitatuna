@@ -521,6 +521,11 @@ void AudioEngineCore::triggerNote(
     }
 
     uint32_t rrSeed = sampleLookupSeed;
+    if (articulation == ArticulationId::FRET_NOISE && zone == nullptr) {
+        if (preparedState && preparedSlotIndex != kNoPreparedVoiceSlot)
+            preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
+        return;
+    }
     if (requirePreparedForNoSample) {
         if (zone == nullptr) {
             if (!preparedState) {
@@ -1222,6 +1227,7 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
     constexpr int32_t kWorkerPollMs = 1;
     uint32_t lastGeneration = 0;
     uint64_t lastProducedOccurrence = 0;
+    bool hasLastProducedOccurrence = false;
     std::array<TriggeredEventItem, EventScheduler::kMaxTriggeredPerBlock> scratch{};
 
     while (!stopSchedulerWorker_.load(std::memory_order_acquire)) {
@@ -1255,6 +1261,7 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
         if (snapshot.generation != lastGeneration) {
             lastGeneration = snapshot.generation;
             lastProducedOccurrence = 0;
+            hasLastProducedOccurrence = false;
         }
 
         EventScheduler future = snapshot.scheduler;
@@ -1266,8 +1273,9 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
             for (int32_t i = 0; i < count; ++i) {
                 const TriggeredEventItem& item = scratch[i];
                 if (item.generation != snapshot.generation ||
-                    item.occurrenceId <= lastProducedOccurrence) continue;
+                    (hasLastProducedOccurrence && item.occurrenceId <= lastProducedOccurrence)) continue;
                 lastProducedOccurrence = item.occurrenceId;
+                hasLastProducedOccurrence = true;
 
                 const EventRecord& ev = item.event;
                 const StemId stem = static_cast<StemId>(ev.stem);
@@ -1303,6 +1311,21 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                 const uint32_t seedMix = snapshot.generation * 0x9E3779B9u ^
                     item.loopEpoch * 0x85EBCA6Bu ^ item.eventIndex * 0xC2B2AE35u;
                 const uint32_t rrSeed = (seedMix ^ (seedMix >> 16)) & 3u;
+
+                std::lock_guard<std::mutex> nonRtLock(nonRtMutex_);
+                const uint8_t instrument = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(false);
+                bool hasMatchingSample = false;
+                for (uint8_t sampleRr = 0; sampleRr < 4 && !hasMatchingSample; ++sampleRr) {
+                    hasMatchingSample = sampleBank_.findZone(
+                        static_cast<double>(midi), instrument, ev.velocity, sampleRr,
+                        static_cast<uint8_t>(articulation), 2.5) != nullptr;
+                    if (!hasMatchingSample) {
+                        hasMatchingSample = sampleBank_.findZone(
+                            static_cast<double>(midi), instrument, ev.velocity, sampleRr,
+                            static_cast<uint8_t>(articulation), 4.5) != nullptr;
+                    }
+                }
+                if (hasMatchingSample) continue;
 
                 std::lock_guard<std::mutex> producerLock(preparedProducerMutex_);
                 if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire)) break;
