@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -1016,6 +1017,7 @@ fun VirtualGuitarScreen(
                     border = Color(0xFF3B82F6),
                     horizontalPadding = 9.dp,
                     verticalPadding = 6.dp,
+                    maxWidth = 110.dp,
                     onClick = { showSongPicker = true }
                 )
 
@@ -1097,7 +1099,10 @@ fun VirtualGuitarScreen(
                         color = Color(0xFFFDE68A),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.width(74.dp)
                     )
                 }
 
@@ -1139,6 +1144,7 @@ fun VirtualGuitarScreen(
                     border = Color(0xFF10B981),
                     horizontalPadding = 9.dp,
                     verticalPadding = 7.dp,
+                    maxWidth = 112.dp,
                     onClick = { showInstrumentDialog = true }
                 )
 
@@ -1179,53 +1185,53 @@ fun VirtualGuitarScreen(
                     }
                 }
 
-                // 把位 / 当前和弦 提升至顶栏，彻底省掉下方提示行
+                // 自由模式保留固定宽把位切换；和弦模式下方已有高亮面板，顶栏不再重复占宽
                 if (playMode == GuitarPlayMode.SOLO) {
                     HudChip(
                         text = "把位:${fretWindow.label} ↻",
                         bg = Color(0xFF131A26),
                         fg = Color(0xFFFDE68A),
                         border = Color(0xFFF59E0B),
-                        horizontalPadding = 9.dp,
+                        horizontalPadding = 6.dp,
                         verticalPadding = 7.dp,
+                        fixedWidth = 86.dp,
                         onClick = { fretWindowIdx = (fretWindowIdx + 1) % 3 }
-                    )
-                } else {
-                    HudChip(
-                        text = "和弦:$effectiveChordSymbol",
-                        bg = Color(0xFF131A26),
-                        fg = Color(0xFF93C5FD),
-                        border = Color(0xFF3B82F6),
-                        horizontalPadding = 9.dp,
-                        verticalPadding = 7.dp,
-                        onClick = {}
                     )
                 }
 
-                // 实时音名气泡（如 G3 (3弦空)）直接融入顶栏
+                // 固定宽度实时音名气泡（如 G3 (3弦空)），绝不挤压相邻按钮
                 val flash = lastTouchFlash
                 val flashActive = flash != null && (animNowMs - flash.atMs) < 2000L
-                Text(
-                    text = if (flashActive) flash!!.noteName else "♪ 待拨弦",
-                    color = if (flashActive) Color(0xFF042F2E) else Color(0xFF64748B),
-                    fontSize = 11.sp,
-                    fontWeight = if (flashActive) FontWeight.Black else FontWeight.SemiBold,
-                    maxLines = 1,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
+                        .width(96.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (flashActive) Color(0xFF34D399) else Color(0xFF131A26))
                         .border(1.dp, if (flashActive) Color(0xFF6EE7B7) else Color(0xFF1F2B3E), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 9.dp, vertical = 7.dp)
-                )
+                        .padding(horizontal = 6.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = if (flashActive) flash!!.noteName else "♪ 待拨弦",
+                        color = if (flashActive) Color(0xFF042F2E) else Color(0xFF64748B),
+                        fontSize = 11.sp,
+                        fontWeight = if (flashActive) FontWeight.Black else FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
 
-                // 高频工具前置放满顶栏：节拍器 / 录音 / 横竖屏 / 更多
+                // 固定宽度高频工具：节拍器 / 录音 / 更多（横竖屏切入「⋮ 更多」）
                 HudChip(
                     text = if (metroRunning) "🥁 $metroBpm·$metroBeat" else "🥁 节拍",
                     bg = if (metroRunning) Color(0x33F59E0B) else Color(0xFF172033),
                     fg = if (metroRunning) Color(0xFFFDE68A) else Color(0xFFCBD5E1),
                     border = if (metroRunning) Color(0xFFF59E0B) else null,
-                    horizontalPadding = 9.dp,
+                    horizontalPadding = 4.dp,
                     verticalPadding = 7.dp,
+                    fixedWidth = 68.dp,
                     onClick = { metroRunning = !metroRunning }
                 )
 
@@ -1234,18 +1240,10 @@ fun VirtualGuitarScreen(
                     bg = if (isRecordingVirtual) Color(0xFFDC2626) else Color(0x33EF4444),
                     fg = Color.White,
                     border = Color(0xFFEF4444),
-                    horizontalPadding = 9.dp,
+                    horizontalPadding = 4.dp,
                     verticalPadding = 7.dp,
+                    fixedWidth = 62.dp,
                     onClick = { startOrStopVirtualRecording() }
-                )
-
-                HudChip(
-                    text = if (isLandscapePreferred) "🔄 竖" else "🔄 横",
-                    bg = Color(0xFF172033),
-                    fg = Color(0xFF94A3B8),
-                    horizontalPadding = 9.dp,
-                    verticalPadding = 7.dp,
-                    onClick = onToggleOrientation
                 )
 
                 Row(
@@ -1535,21 +1533,23 @@ fun VirtualGuitarScreen(
                             }
                         )
                     }
-                    ToolDialogActionRow(
-                        title = if (metroRunning) "🥁 关闭节拍器 ($metroBpm BPM · 拍 $metroBeat)" else "🥁 开启节拍器 ($metroBpm BPM)",
-                        subtitle = "独立节拍器提示音，与 Looper 同步",
-                        accent = if (metroRunning) Color(0xFFF59E0B) else Color(0xFF334155),
-                        onClick = { metroRunning = !metroRunning }
-                    )
-                    ToolDialogActionRow(
-                        title = if (isRecordingVirtual) "■ 停止虚拟吉他录音 (${recElapsedSec}s)" else "● 开始虚拟吉他内录",
-                        subtitle = if (isRecordingVirtual) "点击停止并自动保存至录音库" else "无环境底噪高保真内录，支持 WAV 导出",
-                        accent = if (isRecordingVirtual) Color(0xFFEF4444) else Color(0xFF334155),
-                        onClick = {
-                            startOrStopVirtualRecording()
-                            showToolsDialog = false
-                        }
-                    )
+                    if (playMode == GuitarPlayMode.PLAY_ALONG) {
+                        ToolDialogActionRow(
+                            title = if (metroRunning) "🥁 关闭节拍器 ($metroBpm BPM · 拍 $metroBeat)" else "🥁 开启节拍器 ($metroBpm BPM)",
+                            subtitle = "独立节拍器提示音，与 Looper 同步",
+                            accent = if (metroRunning) Color(0xFFF59E0B) else Color(0xFF334155),
+                            onClick = { metroRunning = !metroRunning }
+                        )
+                        ToolDialogActionRow(
+                            title = if (isRecordingVirtual) "■ 停止虚拟吉他录音 (${recElapsedSec}s)" else "● 开始虚拟吉他内录",
+                            subtitle = if (isRecordingVirtual) "点击停止并自动保存至录音库" else "无环境底噪高保真内录，支持 WAV 导出",
+                            accent = if (isRecordingVirtual) Color(0xFFEF4444) else Color(0xFF334155),
+                            onClick = {
+                                startOrStopVirtualRecording()
+                                showToolsDialog = false
+                            }
+                        )
+                    }
                     if (selectedTake != null) {
                         ToolDialogActionRow(
                             title = if (isPlayingTake) "■ 停止回放最近录音" else "▶ 回放最近录音",
@@ -2075,21 +2075,37 @@ private fun HudChip(
     border: Color? = null,
     horizontalPadding: androidx.compose.ui.unit.Dp = 9.dp,
     verticalPadding: androidx.compose.ui.unit.Dp = 5.dp,
+    fixedWidth: androidx.compose.ui.unit.Dp? = null,
+    maxWidth: androidx.compose.ui.unit.Dp? = null,
     onClick: () -> Unit
 ) {
-    Text(
-        text = text,
-        color = fg,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
+            .then(
+                when {
+                    fixedWidth != null -> Modifier.width(fixedWidth)
+                    maxWidth != null -> Modifier.widthIn(max = maxWidth)
+                    else -> Modifier
+                }
+            )
             .clip(RoundedCornerShape(8.dp))
             .background(bg)
             .then(if (border != null) Modifier.border(1.dp, border, RoundedCornerShape(8.dp)) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = horizontalPadding, vertical = verticalPadding)
-    )
+    ) {
+        Text(
+            text = text,
+            color = fg,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
 }
 
 @Composable
@@ -2167,7 +2183,10 @@ private fun ChordSelectionDockLandscape(
                                     text = ch,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Black,
-                                    color = if (isActive) Color(0xFF042F2E) else Color.White
+                                    color = if (isActive) Color(0xFF042F2E) else Color.White,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -2275,17 +2294,24 @@ private fun ChordSelectionDockPortrait(
                 Text("调式:", fontSize = 11.sp, color = Color(0xFF94A3B8))
                 listOf("C", "G", "D", "A", "E").forEach { k ->
                     val sel = selectedKey == k
-                    Text(
-                        text = k,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (sel) Color(0xFF042F2E) else Color.White,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
+                            .width(36.dp)
+                            .height(26.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(if (sel) Color(0xFF10B981) else Color(0xFF172236))
                             .clickable { onSelectKey(k) }
-                            .padding(horizontal = 9.dp, vertical = 4.dp)
-                    )
+                    ) {
+                        Text(
+                            text = k,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (sel) Color(0xFF042F2E) else Color.White,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
             Row(
@@ -2296,18 +2322,28 @@ private fun ChordSelectionDockPortrait(
             ) {
                 keyChords.forEach { ch ->
                     val isActive = ch == activeChordSymbol
-                    Text(
-                        text = ch,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Black,
-                        color = if (isActive) Color(0xFF042F2E) else Color.White,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
+                            .width(58.dp)
+                            .height(38.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (isActive) Color(0xFF10B981) else Color(0xFF172236))
                             .border(1.dp, if (isActive) Color(0xFF6EE7B7) else Color(0xFF283752), RoundedCornerShape(10.dp))
                             .clickable { onSelectChord(ch) }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                    )
+                            .padding(horizontal = 4.dp)
+                    ) {
+                        Text(
+                            text = ch,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Black,
+                            color = if (isActive) Color(0xFF042F2E) else Color.White,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         } else {
@@ -2350,34 +2386,35 @@ private fun VirtualGuitarBottomActionDock(
             .fillMaxWidth()
             .background(Color(0xFF090F1A))
             .border(0.5.dp, Color(0xFF1E293B))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = "快捷演奏:",
-            fontSize = 10.sp,
-            color = Color(0xFF64748B),
-            modifier = Modifier.weight(1f)
-        )
         listOf(
             "↓ 下扫" to onQuickStrumDown,
             "↑ 上挑" to onQuickStrumUp,
             "🤜 拍弦" to onSlapChuck,
             "✋ 切音" to onMuteAll
         ).forEach { (lbl, act) ->
-            Text(
-                text = lbl,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
+                    .weight(1f)
                     .clip(RoundedCornerShape(7.dp))
                     .background(Color(0xFF131E30))
                     .border(1.dp, Color(0xFF334155), RoundedCornerShape(7.dp))
                     .clickable(onClick = act)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            )
+                    .padding(vertical = 10.dp)
+            ) {
+                Text(
+                    text = lbl,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 }

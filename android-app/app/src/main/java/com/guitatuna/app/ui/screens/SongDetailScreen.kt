@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.rememberScrollState
@@ -145,7 +146,6 @@ fun SongDetailScreen(
     val stemsScrollState = rememberScrollState()
     val gameScrollState = rememberScrollState()
     var activeCapoShift by remember(song.id) { mutableIntStateOf(0) }
-    var showDiffDetail by remember(song.id) { mutableStateOf(false) }
     var showAdvancedDrawer by remember(song.id) { mutableStateOf(false) }
     var scrollToTopSeq by remember { mutableIntStateOf(0) }
     val chromaLookup = remember(chords) { CatalogRepository.buildChromaLookup(chords) }
@@ -173,7 +173,7 @@ fun SongDetailScreen(
     val currentSection = sections.find { it.sectionId == selectedSectionId } ?: sections.firstOrNull() ?: fallbackSection
 
     var practiceMode by remember {
-        mutableStateOf(launchConfig?.initialMode ?: PracticeMode.SLOW)
+        mutableStateOf(launchConfig?.initialMode ?: PracticeMode.FULL)
     }
 
     LaunchedEffect(song.id) {
@@ -193,16 +193,22 @@ fun SongDetailScreen(
             if (launchConfig?.initialMode == PracticeMode.WAIT) "game" else "lyrics"
         )
     }
+    val profileDefaultLevel = remember(learnerState.profile.preferredPlayLevel) {
+        SongPlayLevel.entries.firstOrNull {
+            it.levelIndex == learnerState.profile.preferredPlayLevel
+        } ?: SongPlayLevel.L4_ORIGINAL_GROOVE
+    }
+    val initialPlayLevel = if (homework?.simplify == true || launchConfig?.initialSimplify == true) {
+        SongPlayLevel.L2_SIMPLE_OPEN_CHORD
+    } else {
+        profileDefaultLevel
+    }
     var transpose by remember { mutableIntStateOf(launchConfig?.initialTranspose ?: 0) }
-    var simplify by remember { mutableStateOf(homework?.simplify ?: launchConfig?.initialSimplify ?: false) }
-    var playLevel by remember {
-        mutableStateOf(
-            if (homework?.simplify ?: launchConfig?.initialSimplify ?: false) {
-                SongPlayLevel.L2_SIMPLE_OPEN_CHORD
-            } else {
-                SongPlayLevel.L4_ORIGINAL_GROOVE
-            }
-        )
+    var simplify by remember {
+        mutableStateOf(homework?.simplify ?: launchConfig?.initialSimplify ?: (initialPlayLevel.levelIndex <= 2))
+    }
+    var playLevel by remember(song.id, profileDefaultLevel) {
+        mutableStateOf(initialPlayLevel)
     }
     val bottleneckTracker = remember(song.id) { TransitionBottleneckTracker() }
     var recommendedBottleneck by remember(song.id) { mutableStateOf<BottleneckRecommendation?>(null) }
@@ -221,11 +227,7 @@ fun SongDetailScreen(
     }
     var speed by remember {
         mutableDoubleStateOf(
-            homework?.speed ?: launchConfig?.initialSpeed ?: when (launchConfig?.initialMode) {
-                PracticeMode.SLOW -> 0.60
-                PracticeMode.FULL -> 1.0
-                else -> 0.75
-            }
+            homework?.speed ?: launchConfig?.initialSpeed ?: 1.0
         )
     }
     var currentBar by remember { mutableIntStateOf(initialSec.barStart) }
@@ -1069,7 +1071,7 @@ fun SongDetailScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (showAdvancedDrawer) "⚙️ 收起" else "⚙️ 编配/混音",
+                        text = if (showAdvancedDrawer) "⚙️ 收起" else "⚙️ 调性",
                         color = if (showAdvancedDrawer) Color(0xFF042F2E) else Color(0xFFCBD5E1),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -1155,287 +1157,42 @@ fun SongDetailScreen(
                     }
                 }
 
-                // 极简第 1 排：练习模式 + 视图切换
+                // 极简单行：4-Tab 等宽视图切换（词谱 / 六线 / 伴奏 / 跟弹）
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    listOf(
-                        PracticeMode.LISTEN to "①试听",
-                        PracticeMode.SLOW to "②慢速",
-                        PracticeMode.WAIT to "③等你",
-                        PracticeMode.FULL to "④原速"
-                    ).forEach { (pm, lbl) ->
-                        val active = practiceMode == pm
-                        Text(
-                            text = lbl,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (active) Color(0xFF042F2E) else Color(0xFFE2E8F0),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(if (active) Color(0xFF10B981) else Color(0xFF1C2536))
-                                .clickable {
-                                    practiceMode = pm
-                                    when (pm) {
-                                        PracticeMode.LISTEN -> {
-                                            speed = 0.75
-                                            if (canPlayBacking) {
-                                                isPlaying = true
-                                            } else {
-                                                isPlaying = false
-                                                val msg = playbackBlockReason ?: "当前曲谱已禁止伴奏播放"
-                                                gameFeedback = msg
-                                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
-                                        PracticeMode.SLOW -> {
-                                            speed = 0.60
-                                        }
-                                        PracticeMode.WAIT -> {
-                                            viewMode = "game"
-                                            isPlaying = false
-                                            scoreFollower.reset()
-                                            syncWaitStepDisplay()
-                                        }
-                                        PracticeMode.FULL -> {
-                                            speed = 1.0
-                                        }
-                                    }
-                                }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-
-                    Text("|", color = Color(0xFF334155), fontSize = 12.sp)
-
                     listOf(
                         "lyrics" to "词谱",
                         "tab" to "六线",
-                        "stems" to "四轨",
-                        "game" to "听音"
+                        "stems" to "伴奏",
+                        "game" to "跟弹"
                     ).forEach { (m, label) ->
                         val active = viewMode == m
-                        Text(
-                            text = label,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (active) Color(0xFF042F2E) else Color(0xFF94A3B8),
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(if (active) Color(0xFF38BDF8) else Color(0xFF0B0F17))
+                                .border(1.dp, if (active) Color(0xFF38BDF8) else Color(0xFF1F2B3E), RoundedCornerShape(8.dp))
                                 .clickable { viewMode = m }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-
-                // 极简第 2 排：Lv.1–Lv.4 自适应编配阶梯 + 延迟校准徽章
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SongPlayLevel.entries.forEach { lv ->
-                        val active = playLevel == lv
-                        Text(
-                            text = lv.shortLabel,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (active) Color(0xFF042F2E) else Color(0xFFCBD5E1),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(if (active) Color(0xFF34D399) else Color(0xFF182235))
-                                .border(1.dp, if (active) Color(0xFF34D399) else Color(0xFF283548), RoundedCornerShape(7.dp))
-                                .clickable {
-                                    playLevel = lv
-                                    simplify = lv.levelIndex <= 2
-                                    if (lv == SongPlayLevel.L4_ORIGINAL_GROOVE) {
-                                        activeCapoShift = 0
-                                    }
-                                    OpsTelemetryClient.track(
-                                        "play_level_switch",
-                                        mapOf("song_id" to song.id, "level" to lv.name)
-                                    )
-                                }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                    val cal = learnerState.calibration
-                    Text(
-                        text = if (cal.isCalibrated) "⏱ ${cal.roundTripLatencyMs}ms" else "⏱ 校准",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (cal.isCalibrated) Color(0xFF34D399) else Color(0xFFFBBF24),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(Color(0xFF0B0F17))
-                            .border(1.dp, if (cal.isCalibrated) Color(0x6610B981) else Color(0x88F59E0B), RoundedCornerShape(7.dp))
-                            .clickable { showCalibDialog = true }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-
-                // Capo 约束求解编配建议 + 差异透明条
-                if (compiledPlan.capoShift > 0 || compiledPlan.diffEntries.isNotEmpty() || activeCapoShift > 0) {
-                    val capoApplied = activeCapoShift == compiledPlan.capoShift && (compiledPlan.capoShift > 0 || compiledPlan.diffEntries.isNotEmpty())
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(Color(0x1A10B981))
-                            .border(1.dp, Color(0x5510B981), RoundedCornerShape(9.dp))
-                            .padding(horizontal = 9.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(vertical = 6.dp)
                         ) {
                             Text(
-                                text = "✨ ${compiledPlan.summaryHeadlineZh}",
-                                color = Color(0xFF34D399),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) Color(0xFF042F2E) else Color(0xFF94A3B8),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                                softWrap = false
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (compiledPlan.capoShift > 0 && activeCapoShift != compiledPlan.capoShift) {
-                                    Text(
-                                        text = "一键应用",
-                                        color = Color(0xFF042F2E),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(Color(0xFF34D399))
-                                            .clickable {
-                                                activeCapoShift = compiledPlan.capoShift
-                                                simplify = playLevel.levelIndex <= 2
-                                                OpsTelemetryClient.track(
-                                                    "capo_plan_applied",
-                                                    mapOf("song_id" to song.id, "capo" to compiledPlan.recommendedCapo)
-                                                )
-                                            }
-                                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                                    )
-                                } else if (capoApplied && activeCapoShift > 0) {
-                                    Text(
-                                        text = "已夹Capo",
-                                        color = Color(0xFF34D399),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                if (compiledPlan.diffEntries.isNotEmpty()) {
-                                    Text(
-                                        text = if (showDiffDetail) "收起差异 ▲" else "差异(${compiledPlan.diffEntries.size}) ▾",
-                                        color = Color(0xFF93C5FD),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(Color(0xFF0B0F17))
-                                            .clickable { showDiffDetail = !showDiffDetail }
-                                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        if (showDiffDetail && compiledPlan.diffEntries.isNotEmpty()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 135.dp)
-                                    .verticalScroll(rememberScrollState())
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(Color(0xFF0B0F17))
-                                    .padding(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                compiledPlan.diffEntries.forEach { d ->
-                                    Text(
-                                        text = "• ${d.originalChord} → ${d.compiledChord}：${d.reasonZh}",
-                                        color = Color(0xFFE2E8F0),
-                                        fontSize = 11.sp
-                                    )
-                                }
-                                Text(
-                                    text = compiledPlan.transparencyNoteZh,
-                                    color = Color(0xFF94A3B8),
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.padding(top = 3.dp)
-                                )
-                                if (activeCapoShift != 0 || playLevel != SongPlayLevel.L4_ORIGINAL_GROOVE) {
-                                    Text(
-                                        text = "↺ 恢复原版原调 (Capo ${song.capo})",
-                                        color = Color(0xFFFBBF24),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .padding(top = 4.dp)
-                                            .clickable {
-                                                activeCapoShift = 0
-                                                playLevel = SongPlayLevel.L4_ORIGINAL_GROOVE
-                                                simplify = false
-                                                showDiffDetail = false
-                                            }
-                                    )
-                                }
-                            }
                         }
                     }
                 }
 
-                // 瓶颈卡点 2 小节等你微循环入口
-                recommendedBottleneck?.let { bn ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0x2E38BDF8))
-                            .border(1.dp, Color(0x8838BDF8), RoundedCornerShape(8.dp))
-                            .clickable {
-                                loopStartBar = bn.loopStartBar
-                                loopEndBar = bn.loopEndBar
-                                speed = bn.recommendedSpeed
-                                practiceMode = PracticeMode.WAIT
-                                viewMode = "game"
-                                isPlaying = false
-                                scoreFollower.reset()
-                                syncWaitStepDisplay()
-                                OpsTelemetryClient.track(
-                                    "bottleneck_microloop_started",
-                                    mapOf(
-                                        "song_id" to song.id,
-                                        "transition" to bn.transitionKey,
-                                        "loop_bars" to "${bn.loopStartBar}-${bn.loopEndBar}"
-                                    )
-                                )
-                            }
-                            .padding(horizontal = 9.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "🎯 卡点 ${bn.transitionKey}（${bn.missCount}次）：点此练第 ${bn.loopStartBar}~${bn.loopEndBar} 小节「等你微循环」",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFBAE6FD)
-                        )
-                    }
-                }
-
-                // 折叠高级设置抽屉：段落、Capo/升降调、级数谱、虚拟吉他、本曲和弦试听
+                // 折叠高级设置抽屉：段落、Capo/升降调、级数谱、本曲难度微调、虚拟吉他
                 if (showAdvancedDrawer) {
                     Column(
                         modifier = Modifier
@@ -1551,6 +1308,27 @@ fun SongDetailScreen(
                                     .padding(horizontal = 9.dp, vertical = 4.dp)
                             )
 
+                            if (compiledPlan.capoShift > 0 && activeCapoShift != compiledPlan.capoShift) {
+                                Text(
+                                    text = "✨ 推荐 Capo ${compiledPlan.recommendedCapo}",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF042F2E),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(Color(0xFF34D399))
+                                        .clickable {
+                                            activeCapoShift = compiledPlan.capoShift
+                                            simplify = playLevel.levelIndex <= 2
+                                            OpsTelemetryClient.track(
+                                                "capo_plan_applied",
+                                                mapOf("song_id" to song.id, "capo" to compiledPlan.recommendedCapo)
+                                            )
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+
                             Text(
                                 text = "🎸 虚拟吉他试弹",
                                 fontSize = 10.sp,
@@ -1564,30 +1342,36 @@ fun SongDetailScreen(
                             )
                         }
 
-                        FlowRow(
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("点按试听：", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
-                            parsedScore.usedChords.forEach { sym ->
-                                val lookup = sym.removeSuffix(" (根音)").trim()
+                            Text("本曲难度:", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                            SongPlayLevel.entries.forEach { lv ->
+                                val active = playLevel == lv
                                 Text(
-                                    text = "🔊 $sym",
-                                    fontSize = 11.sp,
+                                    text = lv.shortLabel,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF34D399),
+                                    color = if (active) Color(0xFF042F2E) else Color(0xFFCBD5E1),
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF1C2536))
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(if (active) Color(0xFF34D399) else Color(0xFF182235))
                                         .clickable {
-                                            val cObj = chords.find { it.instrument == song.instrument && it.symbol == lookup }
-                                                ?: chords.find { it.symbol == lookup }
-                                            if (cObj != null) {
-                                                audioEngine.strumMidiNotes(cObj.midiNotes.map { it + activeCapoShift }, 0.30)
-                                                selectedPopupChord = cObj
+                                            playLevel = lv
+                                            simplify = lv.levelIndex <= 2
+                                            if (lv == SongPlayLevel.L4_ORIGINAL_GROOVE) {
+                                                activeCapoShift = 0
                                             }
+                                            OpsTelemetryClient.track(
+                                                "play_level_switch",
+                                                mapOf("song_id" to song.id, "level" to lv.name)
+                                            )
                                         }
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
                         }
@@ -1621,8 +1405,7 @@ fun SongDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "🎼 弹唱词谱 · ${currentSection.label}" +
-                                        (currentSection.hardestChange?.let { " · 重点 $it" } ?: ""),
+                                    text = "🎼 词谱 · ${currentSection.label}",
                                     color = Color(0xFF94A3B8),
                                     fontSize = 11.sp,
                                     maxLines = 1,
@@ -1991,6 +1774,55 @@ fun SongDetailScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                         Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                listOf(
+                                    PracticeMode.WAIT to "等你模式",
+                                    PracticeMode.FULL to "节拍跟弹"
+                                ).forEach { (pm, lbl) ->
+                                    val active = practiceMode == pm
+                                    Text(
+                                        text = lbl,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (active) Color(0xFF042F2E) else Color(0xFFE2E8F0),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(if (active) Color(0xFF10B981) else Color(0xFF1C2536))
+                                            .clickable {
+                                                practiceMode = pm
+                                                if (pm == PracticeMode.WAIT) {
+                                                    isPlaying = false
+                                                    scoreFollower.reset()
+                                                    syncWaitStepDisplay()
+                                                }
+                                            }
+                                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+
+                            val cal = learnerState.calibration
+                            Text(
+                                text = if (cal.isCalibrated) "⏱ ${cal.roundTripLatencyMs}ms" else "⏱ 校准",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (cal.isCalibrated) Color(0xFF34D399) else Color(0xFFFBBF24),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(Color(0xFF0B0F17))
+                                    .border(1.dp, if (cal.isCalibrated) Color(0x6610B981) else Color(0x88F59E0B), RoundedCornerShape(7.dp))
+                                    .clickable { showCalibDialog = true }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
@@ -2073,35 +1905,54 @@ fun SongDetailScreen(
                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
-                        Text(gameTargetChord, color = Color(0xFFFBBF24), fontSize = 46.sp, fontWeight = FontWeight.Black)
-                        if (practiceMode == PracticeMode.WAIT && gameNextChord != null) {
-                            Text("下一个预告：[$gameNextChord]", color = Color(0xFF93C5FD), fontSize = 11.sp)
-                        }
-                        Text(gameFeedback, color = Color(0xFF34D399), fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        Text(
-                            text = gameDiagTip,
-                            color = Color(0xFF93C5FD),
-                            fontSize = 11.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .padding(top = 6.dp)
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF0B0F17))
-                                .padding(8.dp)
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        Box(
+                            modifier = Modifier.height(58.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (gameMicOn) "🎙️ 真琴监听中" else "🎙️ 开启麦克风校验",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (gameMicOn) Color(0xFF042F2E) else Color.White,
+                                text = gameTargetChord,
+                                color = Color(0xFFFBBF24),
+                                fontSize = 44.sp,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier.height(18.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (practiceMode == PracticeMode.WAIT && gameNextChord != null) {
+                                Text(
+                                    text = "下一个：[$gameNextChord]",
+                                    color = Color(0xFF93C5FD),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        Text(
+                            text = gameFeedback,
+                            color = Color(0xFF34D399),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .heightIn(min = 34.dp)
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
+                                    .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (gameMicOn) Color(0xFF10B981) else Color(0xFF1C2536))
                                     .clickable {
@@ -2125,15 +1976,22 @@ fun SongDetailScreen(
                                             else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                         }
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp)
-                            )
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = if (gameMicOn) "🎙️ 真琴监听中" else "🎙️ 开启麦克风校验",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (gameMicOn) Color(0xFF042F2E) else Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
 
-                            Text(
-                                text = "🎸 演示扫弦(不入账)",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF042F2E),
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
+                                    .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Color(0xFF10B981))
                                     .clickable {
@@ -2147,212 +2005,33 @@ fun SongDetailScreen(
                                             syncWaitStepDisplay()
                                             gameHits += 1; gameTotal += 1; gameCombo += 1
                                             gameScore += 120 + gameCombo * 15
-                                            gameFeedback = "✨ 演示步进 (${adv.recordedEvent?.changeLatencyMs ?: 520}ms，不计入真实掌握度)"
+                                            gameFeedback = "✨ 已试听参考音 (${adv.recordedEvent?.changeLatencyMs ?: 520}ms)"
                                             if (adv.completed) finalizeSectionAttempt()
                                         } else {
                                             recordJudge(
                                                 true,
                                                 gameTargetChord,
                                                 "PERFECT",
-                                                "演示扫弦（已标记为 SIMULATED，不污染真实掌握度）",
+                                                "参考音试听",
                                                 evidenceSource = EvidenceSource.SIMULATED
                                             )
                                         }
                                     }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp)
-                            )
-
-                            Text(
-                                text = "✅ 结束本段并诊断",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF042F2E),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF38BDF8))
-                                    .clickable { finalizeSectionAttempt() }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp)
-                            )
-
-                            Text(
-                                text = "🏅 生成战报海报",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFBBF24),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0x29F59E0B))
-                                    .border(1.dp, Color(0x73F59E0B), RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        PosterAndHomeworkHelper.generateAndSharePracticePoster(
-                                            context = context,
-                                            songTitle = song.title,
-                                            score = gameScore,
-                                            accuracy = acc,
-                                            combo = gameCombo,
-                                            diagnosisTip = lastAttemptResult?.primaryIssue?.detail ?: gameDiagTip,
-                                            completedDays = learnerState.streakDays(LearnerEngine.formatDateUtc8(System.currentTimeMillis())).coerceAtLeast(1)
-                                        )
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp)
-                            )
-                        }
-
-                        // S4 & S5 L2 老师话术改写诊断 + 1 分钟专项小练习 + 明日练琴提醒
-                        val attempt = lastAttemptResult
-                        val primaryIssue = attempt?.primaryIssue
-                        if (attempt != null && primaryIssue != null) {
-                            val firstEvt = scoredEvents.firstOrNull { it.targetChord.isNotBlank() }
-                            val coachFacts = remember(attempt.attemptId, primaryIssue.issueCode) {
-                                DiagnosisFacts(
-                                    issueCode = primaryIssue.issueCode,
-                                    targetChord = firstEvt?.targetChord ?: gameTargetChord,
-                                    detectedChord = firstEvt?.detectedChord,
-                                    timingDeltaMs = firstEvt?.rawOffsetMs ?: 0,
-                                    bottleneckBar = firstEvt?.bar ?: currentBar,
-                                    transitionKey = if (firstEvt?.prevChord != null && firstEvt.targetChord != null) {
-                                        "${firstEvt.prevChord}->${firstEvt.targetChord}"
-                                    } else {
-                                        recommendedBottleneck?.transitionKey
-                                    },
-                                    prescriptionMinutes = 1
-                                )
-                            }
-                            val teacherAdvice = remember(coachFacts) {
-                                CoachPhrasingEngine.renderLocalTemplate(coachFacts)
-                            }
-                            var adviceHelpfulSent by remember(attempt.attemptId) { mutableStateOf<Boolean?>(null) }
-
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF0B0F17))
-                                    .border(1.dp, Color(0xFF38BDF8), RoundedCornerShape(12.dp))
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text("🎓 AI 私教诊断与处方", color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = if (adviceHelpfulSent == true) "👍 已赞" else "👍 有用",
-                                            color = if (adviceHelpfulSent == true) Color(0xFF34D399) else Color(0xFF94A3B8),
-                                            fontSize = 11.sp,
-                                            modifier = Modifier.clickable(enabled = adviceHelpfulSent == null) {
-                                                adviceHelpfulSent = true
-                                                CoachPhrasingEngine.recordAdviceFeedback(teacherAdvice, helpful = true)
-                                            }
-                                        )
-                                        Text(
-                                            text = if (attempt.userDisputed || adviceHelpfulSent == false) "已反馈误报 ✓" else "👎 这条不对",
-                                            color = if (attempt.userDisputed || adviceHelpfulSent == false) Color(0xFFFBBF24) else Color(0xFF94A3B8),
-                                            fontSize = 11.sp,
-                                            modifier = Modifier.clickable(enabled = !attempt.userDisputed && adviceHelpfulSent != false) {
-                                                adviceHelpfulSent = false
-                                                CoachPhrasingEngine.recordAdviceFeedback(teacherAdvice, helpful = false)
-                                                val updated = learnerRepo.disputeAttempt(attempt.attemptId)
-                                                onLearnerStateChanged(updated)
-                                                lastAttemptResult = attempt.copy(userDisputed = true)
-                                                OpsTelemetryClient.submitFeedback(
-                                                    category = "diagnosis_dispute",
-                                                    message = "用户反馈单点诊断不准确: ${primaryIssue.issueCode}",
-                                                    contextMap = mapOf("song_id" to song.id, "issue_code" to primaryIssue.issueCode)
-                                                )
-                                            }
-                                        )
-                                    }
-                                }
-                                Text(teacherAdvice.headline, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text(teacherAdvice.body, color = Color(0xFFCBD5E1), fontSize = 12.sp)
-                                Text(teacherAdvice.oneMinuteAction, color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-
                                 Text(
-                                    text = if (drillRunning) "⏹ 停止小练习 (剩 ${drillSecondsLeft}s · 第 ${drillBeat} 拍)" else "▶ ${primaryIssue.drillTitle}",
-                                    color = Color(0xFF042F2E),
+                                    text = "🔊 试听当前和弦",
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(if (drillRunning) Color(0xFFF59E0B) else Color(0xFF10B981))
-                                        .clickable {
-                                            if (drillRunning) {
-                                                drillRunning = false
-                                                audioEngine.stopMetronome()
-                                            } else {
-                                                activeDrillIssue = primaryIssue
-                                                drillSecondsLeft = primaryIssue.drillDurationSec
-                                                drillRunning = true
-                                                OpsTelemetryClient.track("drill_start", mapOf("issue_code" to primaryIssue.issueCode, "bpm" to primaryIssue.drillBpm))
-                                            }
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                                    textAlign = TextAlign.Center
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF042F2E),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
-
-                                // S5 练后小结 + 明日提醒开关
-                                val todayLog = learnerState.dailyLogs[LearnerEngine.formatDateUtc8(System.currentTimeMillis())]
-                                val streak = learnerState.streakDays(LearnerEngine.formatDateUtc8(System.currentTimeMillis()))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "今日已练 ${todayLog?.minutes ?: 1} 分钟 · 连续 ${streak} 天",
-                                        color = Color(0xFF94A3B8),
-                                        fontSize = 11.sp
-                                    )
-                                    val remOn = learnerState.profile.reminderEnabled
-                                    val notifLauncher = rememberLauncherForActivityResult(
-                                        contract = ActivityResultContracts.RequestPermission()
-                                    ) { granted ->
-                                        val updated = learnerRepo.updateProfile(reminderEnabled = true)
-                                        onLearnerStateChanged(updated)
-                                        ReviewReminderScheduler.syncSchedule(context, updated)
-                                        Toast.makeText(
-                                            context,
-                                            if (granted) "已开启系统级间隔复习提醒（晚${updated.profile.reminderHour}:00）" else "已记录提醒偏好（未授通知权限，仅App内展示）",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                    Text(
-                                        text = if (remOn) "🔔 明日提醒已开" else "🔕 开启明日练琴提醒",
-                                        color = if (remOn) Color(0xFF34D399) else Color(0xFF38BDF8),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.clickable {
-                                            val next = !remOn
-                                            if (next && Build.VERSION.SDK_INT >= 33 &&
-                                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                                            ) {
-                                                OpsTelemetryClient.track("reminder_opt_in", mapOf("enabled" to true))
-                                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                            } else {
-                                                val updated = learnerRepo.updateProfile(reminderEnabled = next)
-                                                onLearnerStateChanged(updated)
-                                                ReviewReminderScheduler.syncSchedule(context, updated)
-                                                OpsTelemetryClient.track("reminder_opt_in", mapOf("enabled" to next))
-                                                Toast.makeText(
-                                                    context,
-                                                    if (next) "已开启系统级间隔复习提醒（晚${updated.profile.reminderHour}:00）" else "已关闭系统复习提醒",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                            }
-                                        }
-                                    )
-                                }
                             }
+                        }
                         }
                     }
                 }
-            }
             }
 
             // ===== Band 3: 固定底部播放控制条（永不随歌词滚动，也不遮挡歌词末行） =====
@@ -2365,7 +2044,7 @@ fun SongDetailScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val playLockedInWait = practiceMode == PracticeMode.WAIT
+                val playLockedInWait = viewMode == "game" && practiceMode == PracticeMode.WAIT
                 val playBlockedByTrust = !canPlayBacking
                 Text(
                     text = when {
@@ -2395,7 +2074,7 @@ fun SongDetailScreen(
                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                             } else if (playLockedInWait) {
                                 isPlaying = false
-                                gameFeedback = "等你模式下请先开启麦克风按拍弹响目标和弦，或切回「慢速 60%」自由播放"
+                                gameFeedback = "等你模式下请先开启麦克风按拍弹响目标和弦，或切回「节拍跟弹」播放"
                             } else {
                                 isPlaying = !isPlaying
                             }
@@ -2404,19 +2083,26 @@ fun SongDetailScreen(
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf(0.5, 0.75, 1.0, 1.25).forEach { sp ->
-                        val active = speed == sp
-                        Text(
-                            text = "${sp}x",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (active) Color.White else Color(0xFFCBD5E1),
+                    listOf(0.5, 0.75, 1.0).forEach { sp ->
+                        val active = kotlin.math.abs(speed - sp) < 0.01
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
+                                .width(50.dp)
                                 .clip(RoundedCornerShape(7.dp))
                                 .background(if (active) Color(0xFF3B82F6) else Color(0xFF1C2536))
                                 .clickable { speed = sp }
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                        )
+                                .padding(vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "${sp}x",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) Color.White else Color(0xFFCBD5E1),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }

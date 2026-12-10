@@ -32,7 +32,8 @@ class ExperienceAndRetentionUnitTest {
                 hasCompletedWelcome = true,
                 lastActiveTab = "library",
                 sessionCount = 7,
-                preferredTimbreMode = 1
+                preferredTimbreMode = 1,
+                preferredPlayLevel = 2
             )
         )
         val json = LearnerSerializer.toJson(state)
@@ -45,6 +46,7 @@ class ExperienceAndRetentionUnitTest {
         assertEquals("library", parsed.profile.lastActiveTab)
         assertEquals(7, parsed.profile.sessionCount)
         assertEquals(1, parsed.profile.preferredTimbreMode)
+        assertEquals(2, parsed.profile.preferredPlayLevel)
 
         // Legacy JSON missing all 8 new profile fields
         val legacyJson = """
@@ -87,6 +89,7 @@ class ExperienceAndRetentionUnitTest {
         assertEquals("tuner", legacyParsed.profile.lastActiveTab)
         assertEquals(0, legacyParsed.profile.sessionCount)
         assertEquals(0, legacyParsed.profile.preferredTimbreMode)
+        assertEquals(4, legacyParsed.profile.preferredPlayLevel)
     }
 
     @Test

@@ -67,7 +67,8 @@ data class LearnerProfile(
     val hasCompletedWelcome: Boolean = false,
     val lastActiveTab: String = "tuner",
     val sessionCount: Int = 0,
-    val preferredTimbreMode: Int = 0
+    val preferredTimbreMode: Int = 0,
+    val preferredPlayLevel: Int = 4
 )
 
 data class SkillNode(

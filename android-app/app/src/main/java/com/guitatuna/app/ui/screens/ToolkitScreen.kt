@@ -1,12 +1,5 @@
 package com.guitatuna.app.ui.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Handler
-import android.os.Looper
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,14 +19,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,18 +34,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
-import com.guitatuna.app.BuildConfig
 import com.guitatuna.app.core.GuitarAudioEngine
-import com.guitatuna.app.core.NativeGuitarFxBridge
 import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.data.ChordVoicing
 import com.guitatuna.app.ui.ResponsiveSpec
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -72,61 +58,11 @@ fun ToolkitScreen(
     var currentBeat by remember { mutableIntStateOf(1) }
     val tapTimes = remember { mutableStateListOf<Long>() }
 
-    var blitzRunning by remember { mutableStateOf(false) }
-    var blitzSeconds by remember { mutableIntStateOf(30) }
-    var blitzCount by remember { mutableIntStateOf(0) }
-    var bestBlitz by remember { mutableIntStateOf(0) }
-    var blitzTarget by remember { mutableStateOf("C") }
-
     var dictInst by remember { mutableStateOf("guitar") }
-
-    // C++17 NDK 电箱琴效果器与内录状态
-    val context = LocalContext.current
-    var fxPreset by remember { mutableStateOf("clean") }
-    var fxDrive by remember { mutableFloatStateOf(0.0f) }
-    var fxChorus by remember { mutableFloatStateOf(0.25f) }
-    var fxDelay by remember { mutableFloatStateOf(0.15f) }
-    var fxReverb by remember { mutableFloatStateOf(0.32f) }
-    var fxBodyWarmth by remember { mutableFloatStateOf(1.0f) }
-    var isRecordingTake by remember { mutableStateOf(false) }
-    var inputLevel by remember { mutableFloatStateOf(0f) }
-    var hasTake by remember { mutableStateOf(audioEngine.hasRecordedTake()) }
-
-    // 音频引擎实时诊断与音色/OTA 状态 (AE-106)
-    var diagExpanded by remember { mutableStateOf(false) }
-    var diagSnapshot by remember { mutableStateOf(audioEngine.readDiagnostics()) }
-    var timbreMode by remember { mutableIntStateOf(audioEngine.getGuitarTimbreMode()) }
-    var otaUrl by remember { mutableStateOf("http://10.0.2.2:8788") }
-    var otaSyncBusy by remember { mutableStateOf(false) }
-
-    LaunchedEffect(diagExpanded) {
-        diagSnapshot = audioEngine.readDiagnostics()
-        while (diagExpanded) {
-            delay(500L)
-            diagSnapshot = audioEngine.readDiagnostics()
-        }
-    }
-
-    fun syncCppFx() {
-        NativeGuitarFxBridge.setFxParameters(fxDrive, fxChorus, fxDelay, fxReverb, fxBodyWarmth)
-    }
-
-    LaunchedEffect(Unit) { syncCppFx() }
 
     DisposableEffect(Unit) {
         onDispose {
             audioEngine.stopMetronome()
-            if (isRecordingTake) audioEngine.stopMicrophoneStream()
-        }
-    }
-
-    val recPermLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            isRecordingTake = audioEngine.startFxPracticeRecorder { lvl ->
-                inputLevel = lvl
-            }
         }
     }
 
@@ -149,18 +85,6 @@ fun ToolkitScreen(
         }
     }
 
-    LaunchedEffect(blitzRunning) {
-        if (!blitzRunning) return@LaunchedEffect
-        while (blitzRunning && blitzSeconds > 0) {
-            delay(1000L)
-            blitzSeconds -= 1
-            if (blitzSeconds <= 0) {
-                blitzRunning = false
-                if (blitzCount > bestBlitz) bestBlitz = blitzCount
-            }
-        }
-    }
-
     val filteredChords = chords.filter { it.instrument == dictInst }
 
     Column(
@@ -170,360 +94,7 @@ fun ToolkitScreen(
             .padding(horizontal = spec.horizontalPadding, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 吉他音色切换卡片（Release 隐藏工程诊断参数）
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF131A26))
-                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = BuildConfig.ENABLE_DEV_TOOLS) { diagExpanded = !diagExpanded },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (BuildConfig.ENABLE_DEV_TOOLS) "🩺 Audio Engine Diagnostics · 引擎诊断与音色" else "🎸 吉他与箱体音色切换",
-                        color = Color.White,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 14.sp
-                    )
-                    if (BuildConfig.ENABLE_DEV_TOOLS) {
-                        Text(
-                            text = "${diagSnapshot.activeEngine} · ${diagSnapshot.sampleRateHz}Hz · ${diagSnapshot.loadedZones} 音区 · ${diagSnapshot.outputRoute}",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 11.sp
-                        )
-                    } else {
-                        Text(
-                            text = "按当前曲风或练琴喜好随时切换原声钢弦、古典尼龙与电箱体音色",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-                if (BuildConfig.ENABLE_DEV_TOOLS) {
-                    Text(
-                        text = if (diagExpanded) "收起 ▲" else "展开详情 ▼",
-                        color = Color(0xFF38BDF8),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(
-                    0 to "🎸 自动音色",
-                    2 to "✨ 民谣钢弦",
-                    1 to "🌿 古典尼龙",
-                    3 to "⚡ 电琴清音",
-                    4 to "🔥 电琴过载"
-                ).forEach { (m, label) ->
-                    val sel = timbreMode == m
-                    Text(
-                        text = label,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (sel) Color(0xFF042F2E) else Color(0xFFE2E8F0),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (sel) Color(0xFF10B981) else Color(0xFF1C2536))
-                            .clickable {
-                                timbreMode = m
-                                audioEngine.setGuitarTimbreMode(m)
-                                diagSnapshot = audioEngine.readDiagnostics()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
-            }
-
-            if (BuildConfig.ENABLE_DEV_TOOLS && diagExpanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF0B0F17))
-                        .border(1.dp, Color(0xFF243044), RoundedCornerShape(10.dp))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    listOf(
-                        "Active Engine" to "${diagSnapshot.activeEngine} (${if (diagSnapshot.isNativeActive) "Native" else "Fallback"})",
-                        "Audio API & Sharing" to "${diagSnapshot.audioApi} / ${diagSnapshot.sharingMode}",
-                        "Stream State" to diagSnapshot.streamState,
-                        "Actual Sample Rate" to "${diagSnapshot.sampleRateHz} Hz",
-                        "Burst / Buffer / Cap" to "${diagSnapshot.framesPerBurst} / ${diagSnapshot.bufferSizeFrames} / ${diagSnapshot.bufferCapacityFrames} frames",
-                        "XRun Count (Tunes)" to "${diagSnapshot.xrunCount} (${diagSnapshot.bufferTuneCount} auto-tunes)",
-                        "RT Callback (Avg/Max)" to "${diagSnapshot.callbackAvgUs} / ${diagSnapshot.callbackMaxUs} µs",
-                        "Sample Bank" to "${diagSnapshot.loadedZones} Zones · ${diagSnapshot.samplePackSource}",
-                        "Output Route" to diagSnapshot.outputRoute
-                    ).forEach { (k, v) ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(k, color = Color(0xFF94A3B8), fontSize = 11.sp)
-                            Text(
-                                v,
-                                color = if (k == "XRun Count (Tunes)" && diagSnapshot.xrunCount > 0) Color(0xFFFBBF24) else Color(0xFF34D399),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "📤 上报内测音频诊断快照",
-                        color = Color(0xFF042F2E),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier
-                            .padding(top = 6.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF34D399))
-                            .clickable {
-                                OpsTelemetryClient.track(
-                                    "audio_diagnostics_snapshot",
-                                    mapOf(
-                                        "sample_rate" to diagSnapshot.sampleRateHz,
-                                        "frames_per_burst" to diagSnapshot.framesPerBurst,
-                                        "avg_callback_us" to diagSnapshot.callbackAvgUs,
-                                        "max_callback_us" to diagSnapshot.callbackMaxUs,
-                                        "xrun_count" to diagSnapshot.xrunCount,
-                                        "output_route" to diagSnapshot.outputRoute,
-                                        "loaded_zones" to diagSnapshot.loadedZones
-                                    )
-                                )
-                                Toast.makeText(context, "已上报音频性能快照（零音频数据）", Toast.LENGTH_SHORT).show()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                }
-
-                if (BuildConfig.ENABLE_DEV_TOOLS) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val isNative = diagSnapshot.isNativeActive
-                        Text(
-                            text = if (isNative) "🔁 A/B 切换至 Legacy Kotlin 引擎" else "🚀 A/B 切回 Native Oboe C++17",
-                            color = Color(0xFF042F2E),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF38BDF8))
-                                .clickable {
-                                    audioEngine.switchEngineBackend(context, !isNative)
-                                    diagSnapshot = audioEngine.readDiagnostics()
-                                    Toast.makeText(context, "已切换至 ${diagSnapshot.activeEngine}", Toast.LENGTH_SHORT).show()
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                        Text(
-                            text = "🥁 试听原声鼓 (Crash/Ride)",
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF1E293B))
-                                .clickable {
-                                    audioEngine.playDrumHit("kick")
-                                    audioEngine.playDrumHit("crash")
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = otaUrl,
-                            onValueChange = { otaUrl = it },
-                            singleLine = true,
-                            label = { Text("Studio OTA 服务地址", fontSize = 10.sp) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = if (otaSyncBusy) "拉取中..." else "⬇️ OTA 热更新音色包",
-                            color = Color(0xFF042F2E),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (otaSyncBusy) Color(0xFF64748B) else Color(0xFFF59E0B))
-                                .clickable(enabled = !otaSyncBusy) {
-                                    otaSyncBusy = true
-                                    Thread {
-                                        val res = audioEngine.syncOtaSamplePack(context, otaUrl)
-                                        Handler(Looper.getMainLooper()).post {
-                                            otaSyncBusy = false
-                                            diagSnapshot = audioEngine.readDiagnostics()
-                                            val msg = res.getOrElse { "OTA 更新失败: ${it.message}" }
-                                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                                        }
-                                    }.start()
-                                }
-                                .padding(horizontal = 10.dp, vertical = 10.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        if (BuildConfig.ENABLE_DEV_TOOLS) {
-            // 0. C++17 NDK 电箱琴效果器与内录台 (仅 Debug 开发版可见)
-            Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF131A26))
-                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("🎛️ C++17 原生电箱琴效果器与内录台", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-                Text(
-                    text = if (NativeGuitarFxBridge.isNativeLoaded) "NDK C++ 已激活" else "DSP 就绪",
-                    color = Color(0xFF34D399),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(Color(0x2810B981))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                )
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(
-                    Triple("clean", "🌿 木吉他美音", floatArrayOf(0.0f, 0.25f, 0.12f, 0.32f, 1.0f)),
-                    Triple("blues", "🎷 蓝调暖过载", floatArrayOf(0.38f, 0.12f, 0.22f, 0.28f, 0.5f)),
-                    Triple("rock", "🔥 摇滚失真墙", floatArrayOf(0.82f, 0.08f, 0.28f, 0.25f, 0.2f)),
-                    Triple("ambient", "🌌 梦幻合唱厅", floatArrayOf(0.05f, 0.72f, 0.55f, 0.78f, 0.9f))
-                ).forEach { (id, name, p) ->
-                    val active = fxPreset == id
-                    Text(
-                        text = name,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (active) Color(0xFF042F2E) else Color(0xFFE2E8F0),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) Color(0xFF10B981) else Color(0xFF1C2536))
-                            .clickable {
-                                fxPreset = id
-                                fxDrive = p[0]; fxChorus = p[1]; fxDelay = p[2]; fxReverb = p[3]; fxBodyWarmth = p[4]
-                                syncCppFx()
-                                audioEngine.auditionCppFxRiff()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("过载失真 ${(fxDrive * 100).toInt()}%", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.weight(0.32f))
-                Slider(
-                    value = fxDrive,
-                    onValueChange = { fxDrive = it; syncCppFx() },
-                    modifier = Modifier.weight(0.68f)
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("合唱与混响 ${((fxChorus + fxReverb) * 50).toInt()}%", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.weight(0.32f))
-                Slider(
-                    value = fxReverb,
-                    onValueChange = { fxReverb = it; fxChorus = (it * 0.8f).coerceAtMost(1f); syncCppFx() },
-                    modifier = Modifier.weight(0.68f)
-                )
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "🎸 试听当前效果链 Riff",
-                    color = Color(0xFF042F2E),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(Color(0xFF10B981))
-                        .clickable { audioEngine.auditionCppFxRiff() }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                )
-
-                Text(
-                    text = if (isRecordingTake) "⏹ 停止内录 (电平 ${(inputLevel * 100).toInt()}%)" else "🔴 录制真琴效果片段",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(if (isRecordingTake) Color(0xFFF43F5E) else Color(0xFF1C2536))
-                        .clickable {
-                            if (isRecordingTake) {
-                                audioEngine.stopMicrophoneStream()
-                                isRecordingTake = false
-                                hasTake = audioEngine.hasRecordedTake()
-                            } else {
-                                val hasPerm = ContextCompat.checkSelfPermission(
-                                    context, Manifest.permission.RECORD_AUDIO
-                                ) == PackageManager.PERMISSION_GRANTED
-                                if (hasPerm) {
-                                    isRecordingTake = audioEngine.startFxPracticeRecorder { lvl -> inputLevel = lvl }
-                                } else {
-                                    recPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                }
-                            }
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                )
-
-                if (hasTake) {
-                    Text(
-                        text = "▶️ 回放内录 (${audioEngine.getRecordedDurationSec()}s)",
-                        color = Color(0xFF93C5FD),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(Color(0x2E3B82F6))
-                            .clickable { audioEngine.playLastRecordedTake() }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
-                }
-            }
-        }
-        }
-
-        // 1. 专业节拍器
+        // 1. 节拍器
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -537,7 +108,7 @@ fun ToolkitScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("⏱️ 专业节拍器 (流式混音零漂移)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("⏱️ 节拍器", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Text(timeSigs[sigIdx].first, color = Color(0xFF34D399), fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
 
@@ -663,75 +234,7 @@ fun ToolkitScreen(
             }
         }
 
-        // 2. 30秒和弦闪电切换游戏
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF131A26))
-                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
-                .padding(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("⚡ 30秒和弦闪电切换挑战", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text("最高纪录: $bestBlitz 次", color = Color(0xFFFBBF24), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            if (!blitzRunning) {
-                Text("随机刷出常用开放和弦，训练左手肌肉记忆！", color = Color(0xFF94A3B8), fontSize = 12.sp)
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "🚀 开始 30 秒极速挑战",
-                    color = Color(0xFF042F2E),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF10B981))
-                        .clickable {
-                            blitzSeconds = 30
-                            blitzCount = 0
-                            blitzTarget = "C"
-                            blitzRunning = true
-                        }
-                        .padding(horizontal = 18.dp, vertical = 9.dp)
-                )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("⏳ 剩余 ${blitzSeconds}s", color = Color(0xFFCBD5E1), fontSize = 12.sp)
-                    Text("已完成: $blitzCount 次", color = Color(0xFF34D399), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-                Text(blitzTarget, color = Color(0xFFFBBF24), fontSize = 44.sp, fontWeight = FontWeight.Black)
-                Text(
-                    text = "🎸 按好并扫响 [$blitzTarget] ▸ 下一和弦",
-                    color = Color(0xFF042F2E),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF10B981))
-                        .clickable {
-                            chords.find { it.symbol == blitzTarget }?.let {
-                                audioEngine.strumMidiNotes(it.midiNotes, 0.28)
-                            }
-                            val pool = listOf("C", "G", "Am", "Em", "Fmaj7", "D", "Dm").filter { it != blitzTarget }
-                            blitzTarget = pool.random()
-                            blitzCount += 1
-                        }
-                        .padding(horizontal = 16.dp, vertical = 9.dp)
-                )
-            }
-        }
-
-        // 3. 自适应 1~4 列和弦指法字典网格
+        // 2. 自适应 1~4 列和弦指法字典网格
         Column(
             modifier = Modifier
                 .fillMaxWidth()

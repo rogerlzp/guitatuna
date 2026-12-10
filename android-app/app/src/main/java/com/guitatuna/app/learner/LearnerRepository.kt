@@ -61,6 +61,7 @@ class LearnerRepository(context: Context) {
         hasCompletedWelcome: Boolean? = null,
         lastActiveTab: String? = null,
         preferredTimbreMode: Int? = null,
+        preferredPlayLevel: Int? = null,
         weeklyTargetMinutes: Int? = null,
         handedness: String? = null
     ): LearnerState {
@@ -83,6 +84,7 @@ class LearnerRepository(context: Context) {
                 hasCompletedWelcome = hasCompletedWelcome ?: cur.profile.hasCompletedWelcome,
                 lastActiveTab = lastActiveTab?.takeIf { it.isNotBlank() } ?: cur.profile.lastActiveTab,
                 preferredTimbreMode = (preferredTimbreMode ?: cur.profile.preferredTimbreMode).coerceIn(0, 4),
+                preferredPlayLevel = (preferredPlayLevel ?: cur.profile.preferredPlayLevel).coerceIn(1, 4),
                 weeklyTargetMinutes = (weeklyTargetMinutes ?: cur.profile.weeklyTargetMinutes).coerceIn(15, 360),
                 handedness = handedness?.takeIf { it == "left" || it == "right" } ?: cur.profile.handedness
             )

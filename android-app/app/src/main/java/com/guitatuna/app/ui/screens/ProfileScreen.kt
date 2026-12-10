@@ -66,6 +66,7 @@ import com.guitatuna.app.billing.FREE_MONTHLY_PRIVATE_IMPORT_LIMIT
 import com.guitatuna.app.billing.ProFeature
 import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.core.OpsTelemetryClient
+import com.guitatuna.app.core.SongPlayLevel
 import com.guitatuna.app.core.VirtualGuitarTake
 import com.guitatuna.app.core.VirtualGuitarTakeStore
 import com.guitatuna.app.data.CatalogBundle
@@ -522,8 +523,8 @@ fun ProfileScreen(
                         }
                     )
                     QuickToolTile(
-                        title = "🎼 和弦图 & 效果器",
-                        subtitle = "指法词典 · 音色 FX",
+                        title = "📖 和弦指法字典",
+                        subtitle = "吉他 / 尤克指法试听",
                         accent = Color(0xFF38BDF8),
                         modifier = Modifier.weight(1f),
                         onClick = {
@@ -655,14 +656,14 @@ fun ProfileScreen(
                 }
             }
 
-            // 4. 🎛️ 音色与手感
+            // 4. 🎛️ 练琴偏好
             ProfileCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("🎛️ 音色与手感", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("🎛️ 练琴偏好", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                     Text(
                         text = "${if (diagSnapshot.isNativeActive) "Oboe" else diagSnapshot.activeEngine} · ${diagSnapshot.outputRoute}",
                         color = Color(0xFF93C5FD),
@@ -695,6 +696,36 @@ fun ProfileScreen(
                         }
                     }
                 }
+
+                // 默认曲谱难度
+                val currentPlayLevel = remember(profile.preferredPlayLevel) {
+                    SongPlayLevel.entries.firstOrNull { it.levelIndex == profile.preferredPlayLevel }
+                        ?: SongPlayLevel.L4_ORIGINAL_GROOVE
+                }
+                Text("默认曲谱难度", color = Color(0xFFCBD5E1), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    SongPlayLevel.entries.forEach { lv ->
+                        ChoiceChipPill(
+                            label = lv.shortLabel,
+                            selected = currentPlayLevel == lv
+                        ) {
+                            val updated = learnerRepo.updateProfile(preferredPlayLevel = lv.levelIndex)
+                            onLearnerStateChanged(updated)
+                            OpsTelemetryClient.track(
+                                "profile_action",
+                                mapOf("action" to "preferred_play_level", "value" to lv.levelIndex)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = currentPlayLevel.descZh,
+                    color = Color(0xFF94A3B8),
+                    fontSize = 11.sp
+                )
 
                 // 默认音色
                 Text("默认吉他音色", color = Color(0xFFCBD5E1), fontSize = 12.sp, fontWeight = FontWeight.Bold)

@@ -90,7 +90,8 @@ object LearnerSerializer {
         appendKv(sb, "hasCompletedWelcome", p.hasCompletedWelcome); sb.append(',')
         appendKv(sb, "lastActiveTab", p.lastActiveTab); sb.append(',')
         appendKv(sb, "sessionCount", p.sessionCount); sb.append(',')
-        appendKv(sb, "preferredTimbreMode", p.preferredTimbreMode)
+        appendKv(sb, "preferredTimbreMode", p.preferredTimbreMode); sb.append(',')
+        appendKv(sb, "preferredPlayLevel", p.preferredPlayLevel)
         sb.append('}')
     }
 
@@ -290,7 +291,8 @@ object LearnerSerializer {
             hasCompletedWelcome = m["hasCompletedWelcome"] as? Boolean ?: false,
             lastActiveTab = (m["lastActiveTab"] as? String)?.takeIf { it.isNotBlank() } ?: "tuner",
             sessionCount = asInt(m["sessionCount"], 0).coerceAtLeast(0),
-            preferredTimbreMode = asInt(m["preferredTimbreMode"], 0).coerceIn(0, 4)
+            preferredTimbreMode = asInt(m["preferredTimbreMode"], 0).coerceIn(0, 4),
+            preferredPlayLevel = asInt(m["preferredPlayLevel"], 4).coerceIn(1, 4)
         )
     }
 
