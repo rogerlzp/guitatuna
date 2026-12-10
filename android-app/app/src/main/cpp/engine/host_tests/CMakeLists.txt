@@ -19,6 +19,7 @@ add_library(guitar_engine_core STATIC
 )
 
 target_include_directories(guitar_engine_core PUBLIC ${ENGINE_ROOT}/include)
+target_link_libraries(guitar_engine_core PUBLIC Threads::Threads)
 target_compile_definitions(guitar_engine_core PUBLIC GUITAR_ENGINE_TEST_ALLOC_GUARD=1)
 target_compile_options(guitar_engine_core PRIVATE -O3 -Wall -Wextra)
 
@@ -62,3 +63,16 @@ target_link_libraries(prepared_voice_command_test PRIVATE guitar_engine_core)
 target_compile_options(prepared_voice_command_test PRIVATE -O3 -Wall -Wextra)
 add_test(NAME PreparedVoiceCommandLifecycle COMMAND prepared_voice_command_test)
 set_tests_properties(PreparedVoiceCommandLifecycle PROPERTIES TIMEOUT 10)
+
+add_executable(scheduler_lookahead_identity_test SchedulerLookAheadIdentityTest.cpp)
+target_link_libraries(scheduler_lookahead_identity_test PRIVATE guitar_engine_core)
+target_compile_options(scheduler_lookahead_identity_test PRIVATE -O3 -Wall -Wextra)
+add_test(NAME SchedulerLookAheadEventIdentity COMMAND scheduler_lookahead_identity_test)
+set_tests_properties(SchedulerLookAheadEventIdentity PROPERTIES TIMEOUT 10)
+
+add_executable(scheduler_lookahead_realtime_test RealtimeAllocHook.cpp SchedulerLookAheadRealtimeTest.cpp)
+target_link_libraries(scheduler_lookahead_realtime_test PRIVATE guitar_engine_core)
+target_compile_definitions(scheduler_lookahead_realtime_test PRIVATE GUITAR_ENGINE_TEST_ALLOC_GUARD=1)
+target_compile_options(scheduler_lookahead_realtime_test PRIVATE -O3 -Wall -Wextra)
+add_test(NAME SchedulerLookAheadRealtimeAndUnderrun COMMAND scheduler_lookahead_realtime_test)
+set_tests_properties(SchedulerLookAheadRealtimeAndUnderrun PROPERTIES TIMEOUT 20)
