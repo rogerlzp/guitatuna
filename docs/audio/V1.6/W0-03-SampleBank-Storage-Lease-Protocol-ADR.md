@@ -1,6 +1,6 @@
 # W0-03 ADR：SampleBank Storage Lease 与非 RT 回收协议
 
-- 状态：Implementation in progress（PR #10；等待最新 CI、独立审查与 Sanitizer）
+- 状态：Implementation and automated validation complete（PR #10 已合并；独立复审记录待补；W1 真机性能门禁独立跟踪）
 - 日期：2026-12-10
 - 基线：`main@2f43f27c2c7256fdf2c8672808099f64a5b3dda5`，实现分支从 W0-03 保守修补提交继续演进
 - 关联：Audio V1.6 Task Book / W0-03；PR #8（保守修补）；PR #10（lease 协议）
@@ -137,12 +137,14 @@ PR #10 的 `SampleBankLifetimeSuite` 覆盖：
 8. FRET_NOISE 拒绝安装路径立即释放不匹配的 lease；
 9. 所有 lease 释放后 retired list 最终归零。
 
-CI 证据（run 48508801518，source head 04b097904eef504c1239ac89c170cbb5a29775e0）：
+CI 证据（run 48508801518，source head `04b097904eef504c1239ac89c170cbb5a29775e0`）：
 - C++17 Host build、CTest 与 bundled gbank offline render：通过；
 - Python Clean-Room Gate：通过；
 - SampleBank ASan/UBSan：通过；
 - SampleBank TSan：通过；
-- Android NDK/Kotlin：仍在构建 Daishu Debug APK 与运行 Kotlin tests。
+- Android NDK/Kotlin：通过；Daishu 与 Makam Debug APK 构建、Kotlin unit tests 和 artifact upload 均完成。
+
+合并记录：PR #10 已合并至 `main`，merge commit `ca90e42c0c8f32840f7d64d6e8b5a7103d1c7fa1`。CI 结果对应合并前测试源码 head；合并后应确认 `main` 未出现额外源代码差异。
 
 源码审计：
 - AudioEngineCore 的 SampleBank lookup 只通过 acquireZone；EngineOfflineBenchTest / PreparedVoiceInstallTest 已迁移，审计文件中无旧 findZone 调用。
@@ -150,10 +152,9 @@ CI 证据（run 48508801518，source head 04b097904eef504c1239ac89c170cbb5a29775
 - JNI nativeDestroy → OboeAudioDriver::stopAndClose → requestStop/close stream → AudioEngineCore 最后析构的 owner 顺序已核对。
 - PR #8 已关闭并标记由 PR #10 supersede。
 
-剩余执行项：
-- 等待 run 48508801518 Android NDK/Kotlin 最终结论；
-- PR #10 外部 review；
-- 真实 Android callback P99.9 / max / XRun 测量（独立 W1 设备门禁，不由 Host/Sanitizer CI 替代）。
+剩余执行项与边界：
+- PR #10 已合并；当前没有记录到独立外部 Review submission。建议将本 ADR 交由非实现者做一次只读复核，重点核对内存序证明、lease 覆盖面、析构顺序与 callback 约束；不得把 PR 合并等同于独立审查通过。
+- 真实 Android callback P99.9 / max / XRun 与 lease atomic cache-coherence 测量仍属于独立 W1 真机门禁，不阻塞本协议的代码实现与自动化验证状态。
 
 ## 7. 风险与限制
 
@@ -176,4 +177,4 @@ W0-03 Storage 保护协议只有在以下条件全部满足后才能关闭：
 
 **独立 W1 设备门禁（不阻塞 Storage 内存安全协议关闭）**：真实 Android callback P99.9 / max / XRun 和 lease atomic cache-coherence 成本仍需真机测量；不得由 Host/Sanitizer CI 替代。
 
-在以上 W0-03 协议门槛完成之前，状态保持 Implementation in progress，不得把 PR #8 的保守回收修补或 PR #10 的代码提交等同于 W0-03 已通过。
+当前结论：协议实现、Voice 所有权接线、自动化测试、Android 构建及 Sanitizer 门禁均已完成，PR #10 已合并。W0-03 可标记为“实现与自动化验证完成”；独立只读复审仍需补档，W1 真机性能测量另行跟踪。不得把本结论扩大为真实设备 RT 性能通过或 V1.6 商业音频验收通过。
