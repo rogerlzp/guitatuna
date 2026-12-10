@@ -67,6 +67,9 @@ public:
     void beginChoke() noexcept;
 
     bool isActive() const noexcept { return active_; }
+    // Non-owning handle used by the engine to return the prepared slot only
+    // after this voice has stopped rendering. The slot must outlive the voice.
+    PreparedVoiceState* preparedState() noexcept { return preparedState_; }
     bool isChoking() const noexcept { return choking_; }
     bool isExactPitch() const noexcept { return exactPitch_; }
     int32_t stringChannel() const noexcept { return stringChannel_; }
