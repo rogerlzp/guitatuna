@@ -38,7 +38,8 @@ public:
         int32_t startOffsetInBlock,
         const SampleZoneData* sampleZone,
         uint8_t velocity = 96,
-        PreparedVoiceState* preparedState = nullptr
+        PreparedVoiceState* preparedState = nullptr,
+        uint8_t preparedSlotIndex = kNoPreparedVoiceSlot
     ) noexcept;
 
     // Non-RT only: build the expensive waveguide rings and transient into caller-owned
@@ -70,6 +71,7 @@ public:
     // Non-owning handle used by the engine to return the prepared slot only
     // after this voice has stopped rendering. The slot must outlive the voice.
     PreparedVoiceState* preparedState() noexcept { return preparedState_; }
+    uint8_t preparedSlotIndex() const noexcept { return preparedSlotIndex_; }
     bool isChoking() const noexcept { return choking_; }
     bool isExactPitch() const noexcept { return exactPitch_; }
     int32_t stringChannel() const noexcept { return stringChannel_; }
@@ -139,6 +141,7 @@ private:
     float* transientData_{ownedTransient_.data()};
     int32_t transientLen_{0};
     PreparedVoiceState* preparedState_{nullptr};
+    uint8_t preparedSlotIndex_{kNoPreparedVoiceSlot};
 
     // Optional real sample playback state (attack/hybrid or full zone)
     const SampleZoneData* zone_{nullptr};
