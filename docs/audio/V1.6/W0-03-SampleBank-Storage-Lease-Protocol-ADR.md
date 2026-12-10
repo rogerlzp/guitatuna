@@ -135,12 +135,18 @@ PR #10 的 `SampleBankLifetimeSuite` 覆盖：
 6. 并发 lookup 与重复 publication / clear 压力；
 7. 所有 lease 释放后 retired list 最终归零。
 
-仍需执行：
+CI 证据（run 48508130870，source head 928f478239c8ac91a203f36489805d22d54ea0b5）：
+- C++ Host build 与 CTest 已通过；
+- Python Clean-Room Gate 已通过；
+- SampleBank ASan/UBSan 已通过；
+- SampleBank TSan 已通过；
+- bundled gbank render 与 Android NDK/Kotlin 在该 run 完成前仍为 in progress。
 
-- 最新 PR head C++ Host / Android NDK / Python CI；
-- ASan / TSan（CI 当前 workflow 尚未提供 Sanitizer job，需单独增加或本地执行并保存报告）；
-- 引擎 shutdown 顺序与 Oboe stream stop/join 的集成审查；
-- 真实 Android callback P99.9 / max / XRun 测量（属于设备门禁，不由 Host CI 替代）。
+剩余执行项：
+- 等待该 run 的 bundled gbank render 与 Android NDK/Kotlin 最终结论；
+- 独立审查全部 SampleBank PCM 消费路径和内存序证明；
+- 将 shutdown 顺序审查结论固定到 Task Book；
+- 真实 Android callback P99.9 / max / XRun 测量（属于独立 W1 设备门禁，不由 Host/Sanitizer CI 替代）。
 
 ## 7. 风险与限制
 
@@ -159,7 +165,8 @@ W0-03 Storage 保护协议只有在以下条件全部满足后才能关闭：
 - [ ] ASan / TSan 或等价 Sanitizer 报告无 use-after-free / data race；
 - [ ] 单次 swap、重复 swap、活跃 guitar/drum voice、并发查找与 shutdown 测试通过；
 - [ ] RT callback 无锁、无分配、无析构的源码审计通过；
-- [ ] Android 真机 callback P99.9 / max / XRun 测试通过；
 - [ ] SampleBank shutdown 前置条件写入 Engine / Oboe owner 文档并验证。
 
-在以上门槛完成之前，状态保持 Implementation in progress，不得把 PR #8 的保守修补或 PR #10 的代码提交等同于 W0-03 已通过。
+**独立 W1 设备门禁（不阻塞 Storage 内存安全协议关闭）**：真实 Android callback P99.9 / max / XRun 和 lease atomic cache-coherence 成本仍需真机测量；不得由 Host/Sanitizer CI 替代。
+
+在以上 W0-03 协议门槛完成之前，状态保持 Implementation in progress，不得把 PR #8 的保守回收修补或 PR #10 的代码提交等同于 W0-03 已通过。
