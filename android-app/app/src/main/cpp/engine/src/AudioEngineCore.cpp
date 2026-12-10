@@ -335,6 +335,13 @@ uint8_t AudioEngineCore::resolveGuitarInstrumentLockedOrRt(bool preferNylon) con
     return sampleBank_.hasInstrument(INSTR_STEEL_GUITAR) ? INSTR_STEEL_GUITAR : INSTR_NYLON_GUITAR;
 }
 
+void AudioEngineCore::releasePreparedVoice(WaveguideStringVoice& voice) noexcept {
+    const uint8_t index = voice.preparedSlotIndex();
+    if (index != kNoPreparedVoiceSlot) {
+        preparedVoicePool_.releaseFromRealtime(index);
+        voice.detachPreparedState();
+    }
+}
 WaveguideStringVoice* AudioEngineCore::allocateStringVoice(
     int32_t stringChannel,
     ArticulationId articulation,
@@ -391,17 +398,28 @@ void AudioEngineCore::triggerNote(
     bool exactPitch,
     uint8_t velocity,
     bool preferNylon,
-    int32_t startOffsetInBlock
+    int32_t startOffsetInBlock,
+    uint8_t preparedSlotIndex
 ) noexcept {
+    PreparedVoiceState* preparedState = nullptr;
+    if (preparedSlotIndex != kNoPreparedVoiceSlot) {
+        preparedState = preparedVoicePool_.acquireReadyAt(preparedSlotIndex);
+        if (!preparedState) return;
+    }
     bool reuseLegato = false;
     WaveguideStringVoice* voice = allocateStringVoice(stringChannel, articulation, &reuseLegato);
-    if (!voice) return;
+    if (!voice) {
+        if (preparedSlotIndex != kNoPreparedVoiceSlot) preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
+        return;
+    }
 
     if (reuseLegato) {
+        if (preparedSlotIndex != kNoPreparedVoiceSlot) preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
         voice->legatoTo(freqHz, gain, articulation, startOffsetInBlock);
         return;
     }
 
+    if (voice->isActive()) releasePreparedVoice(*voice);
     const uint32_t rrSeed = exactPitch ? 0u : rrSeedCounter_++;
     if (isBass) {
         rhythmHoldSamples_ = sampleRate_ * 2;
@@ -444,7 +462,9 @@ void AudioEngineCore::triggerNote(
         rrSeed,
         startOffsetInBlock,
         zone,
-        velocity
+        velocity,
+        preparedState,
+        preparedSlotIndex
     );
 }
 
@@ -579,7 +599,7 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
                 hz, dur, gain, warmth, pan, ch,
                 (ch >= 8) ? StemId::LEAD : (isBass ? StemId::BASS : StemId::GUITAR),
                 static_cast<ArticulationId>(cmd.articulation),
-                isBass, exactPitch, velocityFromGain(gain), preferNylon, 0
+                isBass, exactPitch, velocityFromGain(gain), preferNylon, 0, cmd.reserved
             );
             break;
         }
@@ -824,6 +844,7 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
             v.renderBlock(gtrBusL_.data(), gtrBusR_.data(), numFrames);
             hasAcousticGuitarSignal = true;
         }
+        if (!v.isActive()) releasePreparedVoice(v);
     }
 
     if (hasLeadSignal) {
