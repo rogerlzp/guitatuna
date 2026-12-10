@@ -81,8 +81,7 @@ bool AudioEngineCore::enqueueCommand(const EngineCommand& input) noexcept {
     std::size_t preparedIndex = 0;
     bool hasPrepared = false;
     if (static_cast<CmdType>(cmd.cmdType) == CmdType::PLUCK_NOTE &&
-        (cmd.flags & CMD_FLAG_EXACT_PITCH) != 0 &&
-        static_cast<ArticulationId>(cmd.articulation) != ArticulationId::HAMMER_PULL) {
+        (cmd.flags & CMD_FLAG_EXACT_PITCH) != 0) {
         PreparedVoiceState* state = preparedVoicePool_.acquireForBuild(&preparedIndex);
         if (!state || preparedIndex >= kNoPreparedVoiceSlot) return false;
         const bool isBass = (cmd.flags & CMD_FLAG_IS_BASS) != 0;
