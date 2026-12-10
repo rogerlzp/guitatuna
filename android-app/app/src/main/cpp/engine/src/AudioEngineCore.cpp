@@ -47,8 +47,14 @@ AudioEngineCore::AudioEngineCore() {
 }
 
 AudioEngineCore::~AudioEngineCore() {
+    // The host must stop/quiesce the audio callback before destroying the engine.
     stopSchedulerWorker_.store(true, std::memory_order_release);
     if (schedulerWorkerThread_.joinable()) schedulerWorkerThread_.join();
+    for (auto& voice : stringVoices_) {
+        releasePreparedVoice(voice);
+        releaseSampleVoice(voice);
+    }
+    for (auto& voice : drumVoices_) releaseSampleDrumVoice(voice);
 }
 
 void AudioEngineCore::prepare(int32_t sampleRate) {
@@ -57,8 +63,15 @@ void AudioEngineCore::prepare(int32_t sampleRate) {
     clock_.setSampleRate(sampleRate_);
     drumBank_.prepare(sampleRate_);
     mixingBus_.prepare(sampleRate_);
-    for (auto& v : stringVoices_) { releasePreparedVoice(v); v.reset(); }
-    for (auto& d : drumVoices_) d.reset();
+    for (auto& v : stringVoices_) {
+        releasePreparedVoice(v);
+        releaseSampleVoice(v);
+        v.reset();
+    }
+    for (auto& d : drumVoices_) {
+        releaseSampleDrumVoice(d);
+        d.reset();
+    }
     initSympatheticStrings(sampleRate_);
     leadDuckEnv_ = 0.0f;
     leadDuckAtk_ = static_cast<float>(1.0 - std::exp(-1.0 / (0.012 * sampleRate_)));
@@ -450,6 +463,17 @@ void AudioEngineCore::releasePreparedVoice(WaveguideStringVoice& voice) noexcept
         voice.detachPreparedState();
     }
 }
+
+void AudioEngineCore::releaseSampleVoice(WaveguideStringVoice& voice) noexcept {
+    SampleBankStorage* storage = voice.detachSampleStorageLease();
+    if (storage) sampleBank_.releaseReadLeaseFromRealtime(storage);
+}
+
+void AudioEngineCore::releaseSampleDrumVoice(DrumPlaybackVoice& voice) noexcept {
+    // DrumPlaybackVoice reset clears its handle, so detach before resetting.
+    SampleBankStorage* storage = voice.detachSampleStorageLease();
+    if (storage) sampleBank_.releaseReadLeaseFromRealtime(storage);
+}
 WaveguideStringVoice* AudioEngineCore::allocateStringVoice(
     int32_t stringChannel,
     ArticulationId articulation,
@@ -531,24 +555,26 @@ void AudioEngineCore::triggerNote(
     const double approxMidi = 69.0 + 12.0 * std::log2(std::max(25.0, freqHz) / 440.0);
     const uint8_t instr = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
     const uint8_t effRr = exactPitch ? 0u : static_cast<uint8_t>(sampleLookupSeed);
-    const SampleZoneData* zone = nullptr;
+    SampleZoneHandle zoneHandle{};
     if (!exactPitch) {
-        zone = sampleBank_.findZone(
+        zoneHandle = sampleBank_.acquireZone(
             approxMidi, instr, velocity, effRr,
             static_cast<uint8_t>(articulation), 2.5
         );
-        if (zone == nullptr) {
-            zone = sampleBank_.findZone(
+        if (!zoneHandle) {
+            zoneHandle = sampleBank_.acquireZone(
                 approxMidi, instr, velocity, effRr,
                 static_cast<uint8_t>(articulation), 4.5
             );
         }
     }
+    const SampleZoneData* zone = zoneHandle.zone;
 
     uint32_t rrSeed = sampleLookupSeed;
     if (articulation == ArticulationId::FRET_NOISE && zone == nullptr) {
         if (preparedState && preparedSlotIndex != kNoPreparedVoiceSlot)
             preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
+        if (zoneHandle.storage) sampleBank_.releaseReadLeaseFromRealtime(zoneHandle.storage);
         return;
     }
     if (requirePreparedForNoSample) {
@@ -556,6 +582,7 @@ void AudioEngineCore::triggerNote(
             if (!preparedState) {
                 schedulerPreparedMissCount_.fetch_add(1, std::memory_order_relaxed);
                 schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
+                if (zoneHandle.storage) sampleBank_.releaseReadLeaseFromRealtime(zoneHandle.storage);
                 return;
             }
             rrSeed = preparedState->rrSeed;
@@ -573,6 +600,7 @@ void AudioEngineCore::triggerNote(
         if (preparedSlotIndex != kNoPreparedVoiceSlot && preparedState) {
             preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
         }
+        if (zoneHandle.storage) sampleBank_.releaseReadLeaseFromRealtime(zoneHandle.storage);
         return;
     }
 
@@ -580,11 +608,15 @@ void AudioEngineCore::triggerNote(
         if (preparedSlotIndex != kNoPreparedVoiceSlot && preparedState) {
             preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
         }
+        if (zoneHandle.storage) sampleBank_.releaseReadLeaseFromRealtime(zoneHandle.storage);
         voice->legatoTo(freqHz, gain, articulation, startOffsetInBlock);
         return;
     }
 
-    if (voice->isActive()) releasePreparedVoice(*voice);
+    if (voice->isActive()) {
+        releasePreparedVoice(*voice);
+        releaseSampleVoice(*voice);
+    }
     if (isBass) rhythmHoldSamples_ = sampleRate_ * 2;
 
     voice->setTriggerOrder(voiceTriggerSeq_++);
@@ -605,9 +637,15 @@ void AudioEngineCore::triggerNote(
         zone,
         velocity,
         preparedState,
-        preparedState ? preparedSlotIndex : kNoPreparedVoiceSlot
+        preparedState ? preparedSlotIndex : kNoPreparedVoiceSlot,
+        zoneHandle.storage
     );
-    if (!voice->isActive()) releasePreparedVoice(*voice);
+    // Ownership of the zone lease has moved into the voice.
+    zoneHandle.storage = nullptr;
+    if (!voice->isActive()) {
+        releasePreparedVoice(*voice);
+        releaseSampleVoice(*voice);
+    }
 }
 
 void AudioEngineCore::triggerStrum(
