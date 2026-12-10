@@ -12,10 +12,10 @@ using namespace guitatuna::engine;
 } } while (false)
 
 namespace {
-bool enqueuePreparedBatch(AudioEngineCore& engine) {
+bool enqueuePreparedBatch(AudioEngineCore& engine, bool exactPitch) {
     for (int i = 0; i < static_cast<int>(kPreparedVoicePoolCapacity); ++i) {
         EngineCommand cmd = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
-        cmd.flags = CMD_FLAG_EXACT_PITCH;
+        cmd.flags = exactPitch ? CMD_FLAG_EXACT_PITCH : 0;
         cmd.f0 = 180.0f + static_cast<float>(i) * 7.0f;
         cmd.f1 = 0.06f;
         cmd.f2 = 0.38f;
@@ -23,7 +23,7 @@ bool enqueuePreparedBatch(AudioEngineCore& engine) {
         CHECK(engine.enqueueCommand(cmd));
     }
     EngineCommand overflow = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
-    overflow.flags = CMD_FLAG_EXACT_PITCH;
+    overflow.flags = exactPitch ? CMD_FLAG_EXACT_PITCH : 0;
     overflow.f0 = 440.0f;
     overflow.f1 = 0.06f;
     overflow.f2 = 0.38f;
@@ -36,10 +36,32 @@ int main() {
     std::array<float, 4096 * 2> output{};
 
     AudioEngineCore engine;
-    CHECK(enqueuePreparedBatch(engine));
+    CHECK(enqueuePreparedBatch(engine, true));
     engine.renderInterleavedStereo(output.data(), 4096);
-    CHECK(enqueuePreparedBatch(engine));
+    CHECK(enqueuePreparedBatch(engine, true));
     engine.renderInterleavedStereo(output.data(), 4096);
+
+    // Ordinary non-ExactPitch PLUCK_NOTE must use the same off-RT prepared pool.
+    AudioEngineCore ordinaryPluckEngine;
+    CHECK(enqueuePreparedBatch(ordinaryPluckEngine, false));
+    ordinaryPluckEngine.renderInterleavedStereo(output.data(), 4096);
+    CHECK(enqueuePreparedBatch(ordinaryPluckEngine, false));
+    ordinaryPluckEngine.renderInterleavedStereo(output.data(), 4096);
+
+    // Every declared articulation must recycle its prepared slot, including
+    // the no-sample FRET_NOISE miss path.
+    AudioEngineCore articulationEngine;
+    for (uint8_t articulation = 0; articulation <=
+         static_cast<uint8_t>(ArticulationId::FRET_NOISE); ++articulation) {
+        EngineCommand cmd = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
+        cmd.f0 = 196.0f + static_cast<float>(articulation) * 3.0f;
+        cmd.f1 = 0.12f;
+        cmd.f2 = 0.32f;
+        cmd.channel = static_cast<uint8_t>(articulation % 6 + 1);
+        cmd.articulation = articulation;
+        CHECK(articulationEngine.enqueueCommand(cmd));
+        articulationEngine.renderInterleavedStereo(output.data(), 1024);
+    }
 
     // Five six-note chords consume 30 slots. The sixth must fail atomically
     // rather than publish a partial chord; after rendering, all slots recycle.

@@ -155,8 +155,7 @@ bool AudioEngineCore::enqueueCommand(const EngineCommand& input) noexcept {
         cmd.i0 = static_cast<int32_t>(packedSlots);
         cmd.transpose = static_cast<int8_t>(0x40u | static_cast<uint8_t>(playCount));
         hasPrepared = true;
-    } else if (static_cast<CmdType>(cmd.cmdType) == CmdType::PLUCK_NOTE &&
-        (cmd.flags & CMD_FLAG_EXACT_PITCH) != 0) {
+    } else if (static_cast<CmdType>(cmd.cmdType) == CmdType::PLUCK_NOTE) {
         PreparedVoiceState* state = preparedVoicePool_.acquireForBuild(&preparedIndex);
         if (!state || preparedIndex >= kNoPreparedVoiceSlot) return false;
         const bool isBass = (cmd.flags & CMD_FLAG_IS_BASS) != 0;
@@ -167,9 +166,13 @@ bool AudioEngineCore::enqueueCommand(const EngineCommand& input) noexcept {
         const int32_t midi = hzToApproxMidi(hz);
         const int32_t channel = cmd.channel > 0 ? static_cast<int32_t>(cmd.channel) : (isBass ? 7 : inferGuitarStringChannel(midi));
         const float pan = isBass ? 0.0f : std::clamp(-0.18f + (6 - channel) * 0.06f, -0.25f, 0.25f);
+        const bool exactPitch = (cmd.flags & CMD_FLAG_EXACT_PITCH) != 0;
+        const uint32_t prepareSeed = exactPitch
+            ? 0u : externalPreparedSeed_.fetch_add(1, std::memory_order_relaxed);
         WaveguideStringVoice::prepareNoteOn(*state, hz, dur, gain, warmth, pan, channel,
             (channel >= 8) ? StemId::LEAD : (isBass ? StemId::BASS : StemId::GUITAR),
-            static_cast<ArticulationId>(cmd.articulation), isBass, true, sampleRate_, 0u, velocityFromGain(gain));
+            static_cast<ArticulationId>(cmd.articulation), isBass, exactPitch,
+            sampleRate_, prepareSeed, velocityFromGain(gain));
         if (!preparedVoicePool_.publishReady(preparedIndex)) {
             preparedVoicePool_.cancelBuild(preparedIndex);
             return false;
@@ -556,11 +559,27 @@ void AudioEngineCore::triggerNote(
                 return;
             }
             rrSeed = preparedState->rrSeed;
-        } else if (preparedState) {
-            // A real sample path does not need the prepared waveguide payload.
-            preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
-            preparedState = nullptr;
-            preparedSlotIndex = kNoPreparedVoiceSlot;
+        } else {
+            const double sampleDuration = zone->sampleRate > 0
+                ? static_cast<double>(zone->pcmMono.size()) / zone->sampleRate : 0.0;
+            const double fastPathThreshold = 0.230 +
+                static_cast<double>(WaveguideStringVoice::kMaxDelayLine - 4) /
+                std::max(1, sampleRate_);
+            if (sampleDuration <= fastPathThreshold && !preparedState) {
+                // A short sample cannot safely initialize the waveguide handoff
+                // on the callback. Treat a missing look-ahead slot as a miss.
+                schedulerPreparedMissCount_.fetch_add(1, std::memory_order_relaxed);
+                schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            if (sampleDuration > fastPathThreshold && preparedState) {
+                // Long sample attacks can initialize the ring through capture.
+                preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
+                preparedState = nullptr;
+                preparedSlotIndex = kNoPreparedVoiceSlot;
+            }
+            // Short sample attacks retain the prepared payload so noteOn() never
+            // constructs rings or transients on the callback.
         }
     }
 
@@ -1376,9 +1395,7 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                 const StemId stem = static_cast<StemId>(ev.stem);
                 const ArticulationId articulation = static_cast<ArticulationId>(ev.articulation);
                 if (stem == StemId::DRUMS ||
-                    (stem == StemId::GUITAR &&
-                     (articulation == ArticulationId::CHUCK ||
-                      articulation == ArticulationId::FRET_NOISE))) {
+                    (stem == StemId::GUITAR && articulation == ArticulationId::CHUCK)) {
                     lastProducedOccurrence = item.occurrenceId;
                     hasLastProducedOccurrence = true;
                     continue;
@@ -1417,6 +1434,7 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                 else if (articulation == ArticulationId::UPSTROKE) prepareWarmth = 0.19f;
 
                 bool hasMatchingSample = false;
+                bool sampleNeedsPreparedHandoff = false;
                 {
                     std::lock_guard<std::mutex> nonRtLock(nonRtMutex_);
                     const bool preferNylon = (ev.flags & EVENT_FLAG_PREFER_NYLON) != 0;
@@ -1425,16 +1443,25 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                         auto zoneLease = sampleBank_.acquireZone(
                             static_cast<double>(midi), instrument, ev.velocity, sampleRr,
                             static_cast<uint8_t>(articulation), 2.5);
-                        hasMatchingSample = static_cast<bool>(zoneLease);
-                        if (!hasMatchingSample) {
+                        if (!zoneLease) {
                             zoneLease = sampleBank_.acquireZone(
                                 static_cast<double>(midi), instrument, ev.velocity, sampleRr,
                                 static_cast<uint8_t>(articulation), 4.5);
-                            hasMatchingSample = static_cast<bool>(zoneLease);
+                        }
+                        if (zoneLease) {
+                            hasMatchingSample = true;
+                            const double sampleDuration = zoneLease->sampleRate > 0
+                                ? static_cast<double>(zoneLease->pcmMono.size()) / zoneLease->sampleRate : 0.0;
+                            const double fastPathThreshold = 0.230 +
+                                static_cast<double>(WaveguideStringVoice::kMaxDelayLine - 4) /
+                                std::max(1, snapshot.sampleRate);
+                            sampleNeedsPreparedHandoff = sampleDuration <= fastPathThreshold;
                         }
                     }
                 }
-                if (hasMatchingSample) {
+                // Long sample attacks can fill the waveguide ring before handoff.
+                // Short samples must carry a prepared ring/transient into the RT callback.
+                if (hasMatchingSample && !sampleNeedsPreparedHandoff) {
                     lastProducedOccurrence = item.occurrenceId;
                     hasLastProducedOccurrence = true;
                     continue;

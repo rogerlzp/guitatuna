@@ -107,3 +107,12 @@ target_link_libraries(sample_bank_lifetime_test PRIVATE guitar_engine_core)
 target_compile_options(sample_bank_lifetime_test PRIVATE -O3 -Wall -Wextra)
 add_test(NAME SampleBankLifetimeSuite COMMAND sample_bank_lifetime_test)
 set_tests_properties(SampleBankLifetimeSuite PROPERTIES TIMEOUT 10)
+
+add_executable(exact_pitch_gbank_test ExactPitchGbankTest.cpp)
+target_link_libraries(exact_pitch_gbank_test PRIVATE guitar_engine_core)
+target_compile_options(exact_pitch_gbank_test PRIVATE -O3 -Wall -Wextra)
+add_test(
+    NAME ExactPitchWithLoadedGbankSuite
+    COMMAND exact_pitch_gbank_test ${ENGINE_ROOT}/../../assets/samples/guitar_v1.gbank
+)
+set_tests_properties(ExactPitchWithLoadedGbankSuite PROPERTIES TIMEOUT 30)
