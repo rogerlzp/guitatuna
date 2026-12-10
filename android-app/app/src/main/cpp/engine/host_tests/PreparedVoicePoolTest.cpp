@@ -1,9 +1,4 @@
-##define CHECK(condition) do { if (!(condition)) { \
-    std::fprintf(stderr, "[FAIL] %s:%d: %s\\n", __FILE__, __LINE__, #condition); \
-    std::abort(); \
-} } while (false)
-
-include "PreparedVoiceState.h"
+#include "PreparedVoiceState.h"
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -11,6 +6,11 @@ include "PreparedVoiceState.h"
 #include <cstddef>
 #include <cstdint>
 #include <thread>
+
+#define CHECK(condition) do { if (!(condition)) { \
+    std::fprintf(stderr, "[FAIL] %s:%d: %s\n", __FILE__, __LINE__, #condition); \
+    std::abort(); \
+} } while (false)
 
 using guitatuna::engine::PreparedVoicePool;
 
