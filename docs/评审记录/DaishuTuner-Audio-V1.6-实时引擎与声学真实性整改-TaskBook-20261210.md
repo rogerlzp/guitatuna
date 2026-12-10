@@ -569,3 +569,51 @@ Audio Engine V1.1 Stabilization & Asset CI run `48450475272` 在 `c904d451` 基�
 **当前验证**：CI run `48491452598` 已三 Gate 全部通过：C++ Host CTest 6/6、Python Gate、Android NDK/Kotlin Gate。Android 日志确认 Daishu 与 Makam Debug build 均 `BUILD SUCCESSFUL`。前一版 CTest 中新增测试曾因把“首个非零声学输出帧”错误限制在 offset 后 10 帧内而失败；该断言已改为 tick 0/tick 10 波形平移对照，最新 CTest 通过。
 
 **仍然不关闭**：W0-03 SampleBank storage/zone lifetime、TSan/高密度事件/rapid seek-loop-plan replacement 压力、真机 callback P99.9/XRun。Look-ahead 的容量是有界预算，超限显式 miss，不保证任意密度计划无丢音。PR #3 保持 Draft。
+
+
+---
+
+## 15. W0-03 Storage Lease 协议实现记录（2026-12-10）
+
+**实现分支**：`feat/audio-w0-03-storage-leases`  
+**PR**：[ #10 — SampleBank Storage Lease 与非 RT 回收协议 ](https://github.com/rogerlzp/guitatuna/pull/10)（Draft）  
+**ADR**：`docs/audio/V1.6/W0-03-SampleBank-Storage-Lease-Protocol-ADR.md`
+
+### 实现内容
+
+- `SampleBank::findZone()` 替换为返回 move-only `SampleZoneLease` 的 `acquireZone()`。
+- acquisition gate + 每个 immutable `SampleBankStorage` 独立 lease count，关闭“active pointer load 与 lease increment”之间的回收竞争窗口。
+- `WaveguideStringVoice` 持有 guitar/bass zone lease，正常 EOF、choke 完成、reset 和 stealing 覆盖路径释放。
+- `DrumPlaybackVoice` 对来自 SampleBank percussion zone 的 PCM 持有 lease；`DrumSynthBank` fallback 保持独立生命周期。
+- `hasInstrument()`、`zoneCount()` 和 scheduler look-ahead 查询都在读取期间 pin Storage。
+- SampleBank 自有非 RT reclaimer 每 20ms 扫描；仅在 acquisition gate 与对应 retired Storage lease count 均为零时执行析构。
+- RT 路径只进行 lock-free 32-bit atomic 计数/转移，不在 callback 释放 Storage。
+
+### 新增测试
+
+`SampleBankLifetimeSuite` 覆盖：
+1. 单次 swap 后无后续 bank mutation，lease 仍持有旧 PCM；
+2. 最后一个 lease 释放后后台 reclaimer 自动回收；
+3. Guitar Voice 跨 bank swap 持续播放，直到 EOF 才回收；
+4. DrumPlaybackVoice 跨 bank swap 持续播放 SampleBank PCM，直到 EOF 才回收；
+5. 并发 lookup 与重复 publication/clear 压力。
+
+同时迁移 `PreparedVoiceInstallTest` 和 `EngineOfflineBenchTest`，消除旧 `findZone()` API 调用。
+
+### 首轮 CI 发现与修复
+
+- 首轮 PR #10 C++ build 暴露两个遗留调用面：`PreparedVoiceInstallTest` 仍传入 `nullptr` 作为旧 zone 参数；`EngineOfflineBenchTest` 仍直接使用 `findZone()`。
+- 已将测试迁移到 `SampleZoneLease{}` / `acquireZone()`，没有删除原有 zone routing assertions。
+- 最新 head：`32259e974537e7e5729b7ecbb17c930fe06d4808`（ADR 文档提交；其前一提交 `3df7061f` 加入 lock-free atomic static_assert，`7b83d541` 增加 Guitar/Drum voice 生命周期测试）。
+- 最新 CI run：`48507561054`，C++ / Android / Python 三 Gate 正在执行；最终结论以该 run 的完成状态为准。
+
+### W0-03 当前裁决
+
+**协议与代码第一版已实现，但 W0-03 仍未关闭。** 尚需：
+- 最新 head 的 C++ Host、Android NDK/Kotlin、Python Gate 全通过；
+- 独立源码审查全部 SampleBank 查找和 PCM 消费路径；
+- ASan/TSan 或等价 Sanitizer 报告；
+- Oboe owner stop/join callback 后再销毁 AudioEngineCore 的 shutdown 顺序审查；
+- 真实 Android 设备 callback P99.9/max/XRun 测试。
+
+不得把 Host 并发测试描述为真机 callback 压力测试，也不得把 PR #8 的保守回收修补单独视为生命周期安全证明。
