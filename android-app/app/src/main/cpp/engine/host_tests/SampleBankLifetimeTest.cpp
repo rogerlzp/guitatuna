@@ -1,4 +1,5 @@
 #include "AudioEngineCore.h"
+#include "RealtimeGuard.h"
 
 #include <array>
 #include <atomic>
@@ -56,16 +57,23 @@ void testEngineVoicePinsZoneAcrossClear() {
     CHECK(engine.enqueueCommand(note));
 
     std::array<float, 128 * 2> block{};
+    resetRealtimeAllocCount();
     engine.renderInterleavedStereo(block.data(), 128);
+    CHECK(getRealtimeAllocCount() == 0);
     CHECK(engine.sampleBankLeaseCountForTest() >= 1);
 
     engine.clearSampleBank();
     CHECK(engine.loadedZoneCount() == 0);
+    resetRealtimeAllocCount();
+    engine.renderInterleavedStereo(block.data(), 128);
+    CHECK(getRealtimeAllocCount() == 0);
     // The old snapshot remains leased while the active voice still reads PCM.
     CHECK(engine.sampleBankLeaseCountForTest() >= 1);
 
     std::vector<float> tail(16000 * 2);
+    resetRealtimeAllocCount();
     engine.renderInterleavedStereo(tail.data(), 16000);
+    CHECK(getRealtimeAllocCount() == 0);
     CHECK(engine.sampleBankLeaseCountForTest() == 0);
 }
 
