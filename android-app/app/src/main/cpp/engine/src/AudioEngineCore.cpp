@@ -562,13 +562,20 @@ void AudioEngineCore::triggerNote(
                 return;
             }
             rrSeed = preparedState->rrSeed;
-        } else if (preparedState) {
-            const double sampleDuration = (zone && zone->sampleRate > 0)
+        } else {
+            const double sampleDuration = zone->sampleRate > 0
                 ? static_cast<double>(zone->pcmMono.size()) / zone->sampleRate : 0.0;
             const double fastPathThreshold = 0.230 +
                 static_cast<double>(WaveguideStringVoice::kMaxDelayLine - 4) /
                 std::max(1, sampleRate_);
-            if (sampleDuration > fastPathThreshold) {
+            if (sampleDuration <= fastPathThreshold && !preparedState) {
+                // A short sample cannot safely initialize the waveguide handoff
+                // on the callback. Treat a missing look-ahead slot as a miss.
+                schedulerPreparedMissCount_.fetch_add(1, std::memory_order_relaxed);
+                schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            if (sampleDuration > fastPathThreshold && preparedState) {
                 // Long sample attacks can initialize the ring through capture.
                 preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
                 preparedState = nullptr;
