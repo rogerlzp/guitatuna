@@ -25,7 +25,7 @@
 - 一个短暂的全局 acquisition gate；
 - 每个 Storage 独立的原子 lease 计数；
 - move-only `SampleZoneLease`；
-- SampleBank 自有非 RT reclaimer thread。
+- SampleBank 自有非 RT reclaimer thread；retired Storage 采用 intrusive linked list，publication 时不为 retired-list 节点额外分配内存。
 
 不使用在 RT 最后一次释放时触发析构的 `shared_ptr`，也不依赖固定 10 秒 grace period。
 
@@ -133,20 +133,27 @@ PR #10 的 `SampleBankLifetimeSuite` 覆盖：
 4. Guitar Voice 在 SampleBank swap 后持续播放旧 PCM，直到 EOF 才允许回收；
 5. DrumPlaybackVoice 播放 SampleBank percussion PCM，直到 EOF 才允许回收；
 6. 并发 lookup 与重复 publication / clear 压力；
-7. 所有 lease 释放后 retired list 最终归零。
+7. 活跃 Guitar/Drum Voice 跨多次 Storage publication 仍固定 pin 住第一代 Storage；
+8. FRET_NOISE 拒绝安装路径立即释放不匹配的 lease；
+9. 所有 lease 释放后 retired list 最终归零。
 
-CI 证据（run 48508130870，source head 928f478239c8ac91a203f36489805d22d54ea0b5）：
-- C++ Host build 与 CTest 已通过；
-- Python Clean-Room Gate 已通过；
-- SampleBank ASan/UBSan 已通过；
-- SampleBank TSan 已通过；
-- bundled gbank render 与 Android NDK/Kotlin 在该 run 完成前仍为 in progress。
+CI 证据（run 48508801518，source head 04b097904eef504c1239ac89c170cbb5a29775e0）：
+- C++17 Host build、CTest 与 bundled gbank offline render：通过；
+- Python Clean-Room Gate：通过；
+- SampleBank ASan/UBSan：通过；
+- SampleBank TSan：通过；
+- Android NDK/Kotlin：仍在构建 Daishu Debug APK 与运行 Kotlin tests。
+
+源码审计：
+- AudioEngineCore 的 SampleBank lookup 只通过 acquireZone；EngineOfflineBenchTest / PreparedVoiceInstallTest 已迁移，审计文件中无旧 findZone 调用。
+- Guitar/Bass、SampleBank percussion、scheduler look-ahead、hasInstrument/zoneCount 均纳入 lease 生命周期。
+- JNI nativeDestroy → OboeAudioDriver::stopAndClose → requestStop/close stream → AudioEngineCore 最后析构的 owner 顺序已核对。
+- PR #8 已关闭并标记由 PR #10 supersede。
 
 剩余执行项：
-- 等待该 run 的 bundled gbank render 与 Android NDK/Kotlin 最终结论；
-- 独立审查全部 SampleBank PCM 消费路径和内存序证明；
-- 将 shutdown 顺序审查结论固定到 Task Book；
-- 真实 Android callback P99.9 / max / XRun 测量（属于独立 W1 设备门禁，不由 Host/Sanitizer CI 替代）。
+- 等待 run 48508801518 Android NDK/Kotlin 最终结论；
+- PR #10 外部 review；
+- 真实 Android callback P99.9 / max / XRun 测量（独立 W1 设备门禁，不由 Host/Sanitizer CI 替代）。
 
 ## 7. 风险与限制
 
