@@ -404,6 +404,15 @@ void testRoundRobinAndExactPitchAndGbank() {
     }
     CHECK(gbankPeak > 0.03f && gbankPeak <= 0.99f);
 
+    // Regression: ExactPitch must remain deterministic after a real sample bank
+    // has been published. It must not enter sample-attack / waveguide-handoff.
+    const auto exactWithGbank = renderSinglePluck(true, 329.63);
+    for (int i = 0; i < 48000; ++i) mono[i] = exactWithGbank[i * 2];
+    const double exactWithBankHz = estimateFreqZeroCross(mono.data(), 4800, 14400, 48000);
+    const double exactWithBankCentsErr =
+        std::abs(1200.0 * std::log2(exactWithBankHz / 329.63));
+    CHECK(exactWithBankHz > 300.0 && exactWithBankCentsErr < 2.0);
+
     std::printf("[PASS] Anti-machine-gun diff=%.4f, Exact-pitch E4 err=%.2f cents, GBNK v1 pitch-shift peak=%.4f\n",
                 maxDiff, centsErr, gbankPeak);
 }
