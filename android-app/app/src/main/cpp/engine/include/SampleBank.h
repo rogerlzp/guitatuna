@@ -112,9 +112,7 @@ public:
 
     // Non-RT only. Reclaims retired snapshots only after acquisition readers and
     // all persistent voice leases have drained. The worker calls this periodically.
-    void reclaimRetired(uint64_t currentSampleCounter = 0, int32_t activeVoices = 0,
-                        int32_t sampleRate = kDefaultSampleRate,
-                        uint64_t currentRtEpoch = 0) noexcept;
+    void reclaimRetired() noexcept;
     int32_t retiredStorageCountForDiagnostics() const noexcept;
 
 private:
