@@ -210,3 +210,31 @@ W0-01 与 W0-03 有依赖关系：
 - 将 pool 状态机测试扩展到非法状态转换、重复 publish/release、并发可见性与压力循环。
 - 明确生产者线程约束，并在调用点证明非 RT 侧串行化。
 - 对槽池容量按最大同时待消费命令、Voice 持有时长和计划模板独立预算；当前模板仅是基础数据结构，不是最终容量承诺。
+
+## 10. STRUM 批量准备进度（2026-12-10）
+
+在 W0-01-C 外部 ExactPitch PLUCK 精准绑定基础上，新增 STRUM_CHORD 的非 RT 批量准备切片：
+
+- enqueueCommand(STRUM_CHORD) 在 producer 侧按与 RT 相同的上/下扫弦音符排序和弦展开，逐音构建 PreparedVoiceState。
+- 最多 6 个 slot index 使用 EngineCommand.i0 的 30 bit 紧凑编码传递；transpose 的保留位标识该命令携带 prepared batch，不改变 EngineCommand 固定 32-byte 布局。
+- 批次采用 all-or-nothing：pool 不足、任一 slot 构建失败、publish 失败或 command queue 满时，回收已取得的 Building/Ready slots，不允许半批命令进入 RT。
+- RT 展开时按 note index 精准认领 slot；Voice 正常结束、被 stealing 覆盖或准备态校验失败时沿用既有释放路径。
+- PreparedVoiceState 保存的 RR seed 用于恢复准备时 ring 激励参数，避免安装时使用另一组 RR 参数。
+
+新增 host 生命周期覆盖：5 个六音和弦占用 30 slots 后，第 6 个和弦必须整批拒绝；render 消费后再次入队必须成功。
+
+尚未关闭：当前测试验证 pool 耗尽/回收与批次拒绝，但还需补充 command queue 满、publish 失败注入、rapid strum/voice stealing、音频波形 parity 与 TSan 压力。该切片不能单独证明所有 STRUM 实时路径已零分配。
+
+## 11. EventScheduler 无采样 fallback：实现边界重申
+
+当前仍未实现。不能在 loadPlaybackPlanGpl1() 中仅预建固定数量事件并宣称覆盖完整计划：计划最多 16,384 个事件，完整 PreparedVoiceState 体积不适合逐事件内嵌；固定 32-slot pool 也会在播放一段时间后耗尽。
+
+正确实现必须包括：
+1. 有界 look-ahead 事件生产者，至少覆盖经测量的 worker 准备延迟和 callback deadline；
+2. 非 RT worker 构建 waveguide ring/transient；
+3. event identity（plan generation + 稳定 event index，必要时 loop epoch）与 prepared slot 的无歧义映射；
+4. RT 侧固定上界、无锁、无分配的匹配/消费；
+5. queue underrun、pool exhaustion、seek/loop/plan replacement 的明确回收与 missed/deferred 诊断；
+6. 不改变事件 sample offset；准备未及时完成必须显式记为 miss，不得隐藏地整体延迟或退回昂贵 RT 构造。
+
+在以上链路与压力证据完成前，Scheduler 无采样 fallback 仍是 W0-01-D 的 P0 未完成项。
