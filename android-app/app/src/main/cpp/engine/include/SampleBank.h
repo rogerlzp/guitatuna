@@ -20,9 +20,16 @@ struct SampleZoneData {
 };
 
 struct SampleBankStorage {
-    uint64_t retiredAtSample{0};
-    uint64_t retiredAtEpoch{0};
+    // Reader leases are acquired before a zone pointer escapes the bank and
+    // released only after the consuming voice has stopped reading its PCM.
+    std::atomic<uint32_t> readers{0};
     std::vector<SampleZoneData> zones;
+};
+
+struct SampleZoneHandle {
+    const SampleZoneData* zone{nullptr};
+    SampleBankStorage* storage{nullptr};
+    explicit operator bool() const noexcept { return zone != nullptr && storage != nullptr; }
 };
 
 class SampleBank {
@@ -61,26 +68,37 @@ public:
     );
     bool loadGbankV1(const uint8_t* data, size_t len, uint64_t currentSampleCounter = 0, uint64_t currentRtEpoch = 0);
 
-    // Safe non-RT reclamation of retired snapshots after >=10s horizon and >=2 RT epochs pass.
-    void reclaimRetired(uint64_t currentSampleCounter, int32_t activeVoices, int32_t sampleRate, uint64_t currentRtEpoch = 0) noexcept;
+    // Non-RT reclamation. Retired storage is deleted only after every lookup
+    // acquisition window and every long-lived voice lease has drained.
+    void reclaimRetired(uint64_t currentSampleCounter = 0, int32_t activeVoices = 0,
+                        int32_t sampleRate = kDefaultSampleRate, uint64_t currentRtEpoch = 0) noexcept;
 
-    // RT-safe read-only lookup (lock-free atomic pointer acquire).
-    const SampleZoneData* findZone(
-        double targetMidi,
-        uint8_t instrumentId,
-        uint8_t velocity,
-        uint8_t rrSeed,
-        uint8_t articulation = 0,
-        double maxDistSemitones = 2.5
+    // RT-safe lookup. The returned handle owns a lease; the caller must release
+    // it on the RT thread after its final PCM read, or immediately if unused.
+    SampleZoneHandle acquireZone(
+        double targetMidi, uint8_t instrumentId, uint8_t velocity, uint8_t rrSeed,
+        uint8_t articulation = 0, double maxDistSemitones = 2.5
     ) const noexcept;
+    void releaseReadLeaseFromRealtime(SampleBankStorage* storage) const noexcept;
 
     bool hasInstrument(uint8_t instrumentId) const noexcept;
     int32_t zoneCount() const noexcept;
+    uint32_t activeLeaseCount() const noexcept { return activeLeaseCount_.load(std::memory_order_relaxed); }
+    size_t retiredStorageCountForTest() const noexcept { return retiredStorages_.size(); }
 
 private:
+    SampleBankStorage* acquireActiveStorage() const noexcept;
+    static const SampleZoneData* findZoneInStorage(
+        const SampleBankStorage* storage, double targetMidi, uint8_t instrumentId,
+        uint8_t velocity, uint8_t rrSeed, uint8_t articulation, double maxDistSemitones
+    ) noexcept;
     void publishBuilder(uint64_t currentSampleCounter, uint64_t currentRtEpoch = 0);
 
     std::atomic<const SampleBankStorage*> activeStorage_{nullptr};
+    // Protects the tiny load-active/increment-storage-ref acquisition window.
+    // SC ordering makes publication/reclamation safe even if a swap races lookup.
+    mutable std::atomic<uint32_t> acquiringReaders_{0};
+    mutable std::atomic<uint32_t> activeLeaseCount_{0};
     std::vector<SampleZoneData> builderZones_;
     std::vector<SampleBankStorage*> retiredStorages_;
 };

@@ -1,0 +1,61 @@
+#include "AudioEngineCore.h"
+
+#include <array>
+#include <cstdlib>
+#include <cstdio>
+
+using namespace guitatuna::engine;
+
+#define CHECK(condition) do { if (!(condition)) { \
+    std::fprintf(stderr, "[FAIL] %s:%d: %s\n", __FILE__, __LINE__, #condition); \
+    std::abort(); \
+} } while (false)
+
+namespace {
+bool enqueuePreparedBatch(AudioEngineCore& engine) {
+    for (int i = 0; i < static_cast<int>(kPreparedVoicePoolCapacity); ++i) {
+        EngineCommand cmd = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
+        cmd.flags = CMD_FLAG_EXACT_PITCH;
+        cmd.f0 = 180.0f + static_cast<float>(i) * 7.0f;
+        cmd.f1 = 0.06f;
+        cmd.f2 = 0.38f;
+        cmd.channel = static_cast<uint8_t>(i % 6 + 1);
+        CHECK(engine.enqueueCommand(cmd));
+    }
+    EngineCommand overflow = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
+    overflow.flags = CMD_FLAG_EXACT_PITCH;
+    overflow.f0 = 440.0f;
+    overflow.f1 = 0.06f;
+    overflow.f2 = 0.38f;
+    CHECK(!engine.enqueueCommand(overflow));
+    return true;
+}
+} // namespace
+
+int main() {
+    std::array<float, 4096 * 2> output{};
+
+    AudioEngineCore engine;
+    CHECK(enqueuePreparedBatch(engine));
+    engine.renderInterleavedStereo(output.data(), 4096);
+    CHECK(enqueuePreparedBatch(engine));
+    engine.renderInterleavedStereo(output.data(), 4096);
+
+    // Five six-note chords consume 30 slots. The sixth must fail atomically
+    // rather than publish a partial chord; after rendering, all slots recycle.
+    AudioEngineCore strumEngine;
+    auto makeStrum = [] {
+        EngineCommand cmd = EngineCommand::makeEmpty(CmdType::STRUM_CHORD);
+        cmd.noteCount = 6;
+        cmd.notes[0] = 40; cmd.notes[1] = 45; cmd.notes[2] = 50;
+        cmd.notes[3] = 55; cmd.notes[4] = 59; cmd.notes[5] = 64;
+        cmd.f2 = 0.28f;
+        return cmd;
+    };
+    for (int i = 0; i < 5; ++i) CHECK(strumEngine.enqueueCommand(makeStrum()));
+    CHECK(!strumEngine.enqueueCommand(makeStrum()));
+    strumEngine.renderInterleavedStereo(output.data(), 4096);
+    CHECK(strumEngine.enqueueCommand(makeStrum()));
+    strumEngine.renderInterleavedStereo(output.data(), 4096);
+    return 0;
+}

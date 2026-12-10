@@ -155,7 +155,7 @@ int main(int argc, char** argv) {
     } else {
         for (int32_t off = 0; off < totalFrames; off += kBlock) {
             const int32_t chunk = std::min(kBlock, totalFrames - off);
-            engine.renderInterleavedStereo(out.data() + static_cast<size_t>(off) * 2, chunk);
+            engine.renderOfflineInterleavedStereo(out.data() + static_cast<size_t>(off) * 2, chunk);
         }
     }
     const auto t1 = std::chrono::steady_clock::now();

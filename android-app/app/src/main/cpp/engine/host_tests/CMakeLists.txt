@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 project(guitar_engine_host_tests LANGUAGES CXX)
 
+find_package(Threads REQUIRED)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -17,6 +19,7 @@ add_library(guitar_engine_core STATIC
 )
 
 target_include_directories(guitar_engine_core PUBLIC ${ENGINE_ROOT}/include)
+target_link_libraries(guitar_engine_core PUBLIC Threads::Threads)
 target_compile_definitions(guitar_engine_core PUBLIC GUITAR_ENGINE_TEST_ALLOC_GUARD=1)
 target_compile_options(guitar_engine_core PRIVATE -O3 -Wall -Wextra)
 
@@ -41,3 +44,35 @@ add_test(
     NAME GuitarEngineOfflineSuite
     COMMAND guitar_engine_bench --out-wav ${CMAKE_CURRENT_BINARY_DIR}/wave1_preview.wav --gbank ${ENGINE_ROOT}/../../assets/samples/guitar_v1.gbank
 )
+
+add_executable(prepared_voice_pool_test PreparedVoicePoolTest.cpp)
+target_include_directories(prepared_voice_pool_test PRIVATE ${ENGINE_ROOT}/include)
+target_link_libraries(prepared_voice_pool_test PRIVATE Threads::Threads)
+target_compile_options(prepared_voice_pool_test PRIVATE -O3 -Wall -Wextra)
+add_test(NAME PreparedVoicePoolOwnership COMMAND prepared_voice_pool_test)
+set_tests_properties(PreparedVoicePoolOwnership PROPERTIES TIMEOUT 20)
+
+add_executable(prepared_voice_install_test PreparedVoiceInstallTest.cpp)
+target_link_libraries(prepared_voice_install_test PRIVATE guitar_engine_core)
+target_compile_options(prepared_voice_install_test PRIVATE -O3 -Wall -Wextra)
+add_test(NAME PreparedVoiceInstallParity COMMAND prepared_voice_install_test)
+set_tests_properties(PreparedVoiceInstallParity PROPERTIES TIMEOUT 10)
+
+add_executable(prepared_voice_command_test PreparedVoiceCommandTest.cpp)
+target_link_libraries(prepared_voice_command_test PRIVATE guitar_engine_core)
+target_compile_options(prepared_voice_command_test PRIVATE -O3 -Wall -Wextra)
+add_test(NAME PreparedVoiceCommandLifecycle COMMAND prepared_voice_command_test)
+set_tests_properties(PreparedVoiceCommandLifecycle PROPERTIES TIMEOUT 10)
+
+add_executable(scheduler_lookahead_identity_test SchedulerLookAheadIdentityTest.cpp)
+target_link_libraries(scheduler_lookahead_identity_test PRIVATE guitar_engine_core)
+target_compile_options(scheduler_lookahead_identity_test PRIVATE -O3 -Wall -Wextra)
+add_test(NAME SchedulerLookAheadEventIdentity COMMAND scheduler_lookahead_identity_test)
+set_tests_properties(SchedulerLookAheadEventIdentity PROPERTIES TIMEOUT 10)
+
+add_executable(scheduler_lookahead_realtime_test RealtimeAllocHook.cpp SchedulerLookAheadRealtimeTest.cpp)
+target_link_libraries(scheduler_lookahead_realtime_test PRIVATE guitar_engine_core)
+target_compile_definitions(scheduler_lookahead_realtime_test PRIVATE GUITAR_ENGINE_TEST_ALLOC_GUARD=1)
+target_compile_options(scheduler_lookahead_realtime_test PRIVATE -O3 -Wall -Wextra)
+add_test(NAME SchedulerLookAheadRealtimeAndUnderrun COMMAND scheduler_lookahead_realtime_test)
+set_tests_properties(SchedulerLookAheadRealtimeAndUnderrun PROPERTIES TIMEOUT 20)

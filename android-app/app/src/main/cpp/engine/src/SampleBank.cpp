@@ -88,25 +88,39 @@ SampleBank::SampleBank() {
 }
 
 SampleBank::~SampleBank() {
-    const SampleBankStorage* cur = activeStorage_.exchange(nullptr, std::memory_order_acq_rel);
+    // AudioEngineCore must stop/quiesce the callback and release all voice
+    // leases before destroying the bank.
+    const SampleBankStorage* cur = activeStorage_.exchange(nullptr, std::memory_order_seq_cst);
     delete cur;
-    for (SampleBankStorage* old : retiredStorages_) {
-        delete old;
-    }
+    for (SampleBankStorage* old : retiredStorages_) delete old;
     retiredStorages_.clear();
 }
 
-void SampleBank::reclaimRetired(uint64_t currentSampleCounter, int32_t activeVoices, int32_t sampleRate, uint64_t currentRtEpoch) noexcept {
-    if (retiredStorages_.empty()) return;
-    const uint64_t safeHorizon = static_cast<uint64_t>(std::max(8000, sampleRate)) * 10ULL;
+SampleBankStorage* SampleBank::acquireActiveStorage() const noexcept {
+    acquiringReaders_.fetch_add(1, std::memory_order_seq_cst);
+    auto* storage = const_cast<SampleBankStorage*>(
+        activeStorage_.load(std::memory_order_seq_cst));
+    if (storage) {
+        storage->readers.fetch_add(1, std::memory_order_seq_cst);
+        activeLeaseCount_.fetch_add(1, std::memory_order_relaxed);
+    }
+    acquiringReaders_.fetch_sub(1, std::memory_order_seq_cst);
+    return storage;
+}
+
+void SampleBank::releaseReadLeaseFromRealtime(SampleBankStorage* storage) const noexcept {
+    if (!storage) return;
+    storage->readers.fetch_sub(1, std::memory_order_release);
+    activeLeaseCount_.fetch_sub(1, std::memory_order_relaxed);
+}
+
+void SampleBank::reclaimRetired(uint64_t, int32_t, int32_t, uint64_t) noexcept {
+    if (acquiringReaders_.load(std::memory_order_seq_cst) != 0) return;
     auto it = retiredStorages_.begin();
     while (it != retiredStorages_.end()) {
         SampleBankStorage* old = *it;
-        const bool epochSafe = (currentRtEpoch == 0) || (currentRtEpoch >= old->retiredAtEpoch + 2ULL);
-        const bool elapsedEnough =
-            (currentSampleCounter >= old->retiredAtSample) &&
-            ((currentSampleCounter - old->retiredAtSample) >= safeHorizon);
-        if (epochSafe && (activeVoices == 0 || elapsedEnough)) {
+        if (old->readers.load(std::memory_order_acquire) == 0 &&
+            acquiringReaders_.load(std::memory_order_seq_cst) == 0) {
             delete old;
             it = retiredStorages_.erase(it);
         } else {
@@ -115,31 +129,20 @@ void SampleBank::reclaimRetired(uint64_t currentSampleCounter, int32_t activeVoi
     }
 }
 
-void SampleBank::publishBuilder(uint64_t currentSampleCounter, uint64_t currentRtEpoch) {
+void SampleBank::publishBuilder(uint64_t, uint64_t) {
     auto* next = new SampleBankStorage();
     next->zones = builderZones_;
-    const SampleBankStorage* prev = activeStorage_.exchange(next, std::memory_order_acq_rel);
-    if (prev) {
-        auto* mutPrev = const_cast<SampleBankStorage*>(prev);
-        mutPrev->retiredAtSample = currentSampleCounter;
-        mutPrev->retiredAtEpoch = currentRtEpoch;
-        retiredStorages_.push_back(mutPrev);
-    }
-    if (retiredStorages_.size() > 32) {
-        reclaimRetired(currentSampleCounter, 1, kDefaultSampleRate, currentRtEpoch);
-    }
+    const SampleBankStorage* prev = activeStorage_.exchange(next, std::memory_order_seq_cst);
+    if (prev) retiredStorages_.push_back(const_cast<SampleBankStorage*>(prev));
+    reclaimRetired();
 }
 
-void SampleBank::clear(uint64_t currentSampleCounter, uint64_t currentRtEpoch) noexcept {
+void SampleBank::clear(uint64_t, uint64_t) noexcept {
     builderZones_.clear();
     auto* empty = new SampleBankStorage();
-    const SampleBankStorage* prev = activeStorage_.exchange(empty, std::memory_order_acq_rel);
-    if (prev) {
-        auto* mutPrev = const_cast<SampleBankStorage*>(prev);
-        mutPrev->retiredAtSample = currentSampleCounter;
-        mutPrev->retiredAtEpoch = currentRtEpoch;
-        retiredStorages_.push_back(mutPrev);
-    }
+    const SampleBankStorage* prev = activeStorage_.exchange(empty, std::memory_order_seq_cst);
+    if (prev) retiredStorages_.push_back(const_cast<SampleBankStorage*>(prev));
+    reclaimRetired();
 }
 
 void SampleBank::beginBatch() {
@@ -291,17 +294,16 @@ bool SampleBank::loadGbankV1(const uint8_t* data, size_t len, uint64_t currentSa
     return true;
 }
 
-const SampleZoneData* SampleBank::findZone(
+const SampleZoneData* SampleBank::findZoneInStorage(
+    const SampleBankStorage* storage,
     double targetMidi,
     uint8_t instrumentId,
     uint8_t velocity,
     uint8_t rrSeed,
     uint8_t articulation,
     double maxDistSemitones
-) const noexcept {
-    const SampleBankStorage* storage = activeStorage_.load(std::memory_order_acquire);
+) noexcept {
     if (!storage || storage->zones.empty()) return nullptr;
-
     const SampleZoneData* best = nullptr;
     double bestScore = 1e9;
     const uint8_t desiredRr = static_cast<uint8_t>(rrSeed & 3u);
@@ -320,44 +322,51 @@ const SampleZoneData* SampleBank::findZone(
         const double dist = std::abs(static_cast<double>(z.midiNote) - targetMidi);
         const double effMaxDist = wantsFretNoise ? 12.0 : (wantsNativePalmMute ? std::max(maxDistSemitones, 7.0) : maxDistSemitones);
         if (dist > effMaxDist) continue;
-
         double velPenalty = 0.0;
-        if (velocity < z.velMin) {
-            velPenalty = static_cast<double>(z.velMin - velocity) * 0.06;
-        } else if (velocity > z.velMax) {
-            velPenalty = static_cast<double>(velocity - z.velMax) * 0.06;
-        }
-
+        if (velocity < z.velMin) velPenalty = static_cast<double>(z.velMin - velocity) * 0.06;
+        else if (velocity > z.velMax) velPenalty = static_cast<double>(velocity - z.velMax) * 0.06;
         double score = dist + velPenalty;
-        if (z.articulation != articulation) {
-            score += wantsNativePalmMute ? 4.50 : 0.25;
-        }
+        if (z.articulation != articulation) score += wantsNativePalmMute ? 4.50 : 0.25;
         const uint8_t rrMatch = (z.rrIndex >= 2) ? desiredRr : desiredRr2;
-        if ((z.rrIndex & 3u) != rrMatch && (z.rrIndex & 1u) != desiredRr2) {
-            score += 0.12;
-        } else if (z.rrIndex != rrMatch) {
-            score += 0.05;
-        }
-        if (score < bestScore) {
-            bestScore = score;
-            best = &z;
-        }
+        if ((z.rrIndex & 3u) != rrMatch && (z.rrIndex & 1u) != desiredRr2) score += 0.12;
+        else if (z.rrIndex != rrMatch) score += 0.05;
+        if (score < bestScore) { bestScore = score; best = &z; }
     }
     return best;
 }
 
-bool SampleBank::hasInstrument(uint8_t instrumentId) const noexcept {
-    const SampleBankStorage* storage = activeStorage_.load(std::memory_order_acquire);
-    if (!storage) return false;
-    for (const auto& z : storage->zones) {
-        if (z.instrumentId == instrumentId) return true;
+SampleZoneHandle SampleBank::acquireZone(
+    double targetMidi, uint8_t instrumentId, uint8_t velocity, uint8_t rrSeed,
+    uint8_t articulation, double maxDistSemitones
+) const noexcept {
+    SampleBankStorage* storage = acquireActiveStorage();
+    if (!storage) return {};
+    const SampleZoneData* zone = findZoneInStorage(
+        storage, targetMidi, instrumentId, velocity, rrSeed, articulation, maxDistSemitones);
+    if (!zone) {
+        releaseReadLeaseFromRealtime(storage);
+        return {};
     }
-    return false;
+    return {zone, storage};
+}
+
+bool SampleBank::hasInstrument(uint8_t instrumentId) const noexcept {
+    SampleBankStorage* storage = acquireActiveStorage();
+    if (!storage) return false;
+    bool found = false;
+    for (const auto& z : storage->zones) {
+        if (z.instrumentId == instrumentId) { found = true; break; }
+    }
+    releaseReadLeaseFromRealtime(storage);
+    return found;
 }
 
 int32_t SampleBank::zoneCount() const noexcept {
-    const SampleBankStorage* storage = activeStorage_.load(std::memory_order_acquire);
-    return storage ? static_cast<int32_t>(storage->zones.size()) : 0;
+    SampleBankStorage* storage = acquireActiveStorage();
+    if (!storage) return 0;
+    const int32_t count = static_cast<int32_t>(storage->zones.size());
+    releaseReadLeaseFromRealtime(storage);
+    return count;
 }
 
 } // namespace guitatuna::engine
