@@ -141,7 +141,7 @@ int main() {
                 pcm[j] = 0.20f + 0.001f * static_cast<float>((i + static_cast<int32_t>(j)) % 20);
             }
             if (!bank.registerPcmZone(60, pcm.data(), static_cast<int32_t>(pcm.size()),
-                                      48000, INSTR_NYLON_GUITAR, 0, 0, 0, 0,
+                                      48000, INSTR_NYLON_GUITAR, 0, 0, 0,
                                       static_cast<uint64_t>(i), static_cast<uint64_t>(i))) {
                 readErrors.fetch_add(1, std::memory_order_relaxed);
             }
