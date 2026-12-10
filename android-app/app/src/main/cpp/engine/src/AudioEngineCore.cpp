@@ -223,7 +223,7 @@ bool AudioEngineCore::loadPlaybackPlanGpl1(
 
     std::lock_guard<std::mutex> lock(nonRtMutex_);
     const int32_t activeIdx = activePlanSlot_.load(std::memory_order_acquire);
-    int32_t chosen = nextWritePlanSlot_;
+    int32_t chosen = -1;
     for (int32_t attempt = 0; attempt < kPlanSlotCount; ++attempt) {
         const int32_t candidate = (nextWritePlanSlot_ + attempt) % kPlanSlotCount;
         if (candidate != activeIdx && candidate != pendingPlanSlot_ &&
@@ -232,6 +232,7 @@ bool AudioEngineCore::loadPlaybackPlanGpl1(
             break;
         }
     }
+    if (chosen < 0) return false;
     nextWritePlanSlot_ = (chosen + 1) % kPlanSlotCount;
     pendingPlanSlot_ = chosen;
 
@@ -299,7 +300,11 @@ bool AudioEngineCore::loadPlaybackPlanGpl1(
 
     EngineCommand cmd = EngineCommand::makeEmpty(CmdType::ACTIVATE_PLAN);
     cmd.channel = static_cast<uint8_t>(chosen);
-    return cmdQueue_.push(cmd);
+    if (!cmdQueue_.push(cmd)) {
+        pendingPlanSlot_ = -1;
+        return false;
+    }
+    return true;
 }
 
 void AudioEngineCore::pushSampleStatusCommandLocked() noexcept {
