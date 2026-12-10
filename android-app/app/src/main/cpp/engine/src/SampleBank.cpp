@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <cassert>
 
 namespace guitatuna::engine {
 
@@ -90,6 +91,11 @@ SampleBank::SampleBank() {
 SampleBank::~SampleBank() {
     // AudioEngineCore must stop/quiesce the callback and release all voice
     // leases before destroying the bank.
+    assert(acquiringReaders_.load(std::memory_order_seq_cst) == 0);
+    assert(activeLeaseCount_.load(std::memory_order_relaxed) == 0);
+    for (const auto* old : retiredStorages_) {
+        assert(old->readers.load(std::memory_order_acquire) == 0);
+    }
     const SampleBankStorage* cur = activeStorage_.exchange(nullptr, std::memory_order_seq_cst);
     delete cur;
     for (SampleBankStorage* old : retiredStorages_) delete old;
