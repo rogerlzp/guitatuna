@@ -376,12 +376,21 @@ void WaveguideStringVoice::noteOn(
         installMode(horiz_, preparedState->horizontal);
         transientData_ = preparedState->transient.data();
         transientLen_ = preparedState->transientLen;
+    } else if (sampleZone != nullptr) {
+        // Sample-backed voices capture a complete real-sample period into both
+        // rings before the later waveguide handoff. Their initial harmonic
+        // excitation and noise transient are overwritten/unused, so only the
+        // scalar mode coefficients are needed on the callback.
+        setupModeParameters(vert_, effFreq, effLoopAlpha, verticalTau, false, beta, rr, isBass, 0.0);
+        const double horizFreq = exactPitch ? effFreq : effFreq * std::pow(2.0, 0.75 / 1200.0);
+        setupModeParameters(horiz_, horizFreq, std::clamp(effLoopAlpha * 0.85, 0.04, 0.30),
+                            verticalTau * 1.32, false, beta, rr, isBass, 0.65);
+        transientLen_ = 0;
     } else {
         setupModeParameters(vert_, effFreq, effLoopAlpha, verticalTau, true, beta, rr, isBass, 0.0);
         const double horizFreq = exactPitch ? effFreq : effFreq * std::pow(2.0, 0.75 / 1200.0);
         setupModeParameters(horiz_, horizFreq, std::clamp(effLoopAlpha * 0.85, 0.04, 0.30),
                             verticalTau * 1.32, true, beta, rr, isBass, 0.65);
-
         if (articulation == ArticulationId::HARMONIC || articulation == ArticulationId::FRET_NOISE) {
             transientLen_ = 0;
         } else {
