@@ -870,7 +870,7 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
     masterTrimAppliedOnce_ = true;
 
     // 1. Advance sample-accurate song scheduler
-    if (scheduler_.isRunning() && schedulerReadyGeneration_.load(std::memory_order_acquire) == scheduler_.generation()) {
+    if (scheduler_.isRunning() && schedulerWorkerReady()) {
         const int32_t triggeredCount = scheduler_.advanceBlock(
             numFrames, sampleRate_, triggeredScratch_.data(), EventScheduler::kMaxTriggeredPerBlock
         );
@@ -1171,7 +1171,7 @@ void AudioEngineCore::renderOfflineInterleavedStereo(float* outInterleavedLR, in
             const uint32_t generation = activePlanGeneration_.load(std::memory_order_acquire);
             for (int32_t waitMs = 0; waitMs < 5000; ++waitMs) {
                 if (published && schedulerCompletedSequence_.load(std::memory_order_acquire) >= target &&
-                    schedulerReadyGeneration_.load(std::memory_order_acquire) == generation) break;
+                    schedulerWorkerReady()) break;
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
         }
@@ -1487,6 +1487,7 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
         if (snapshot.generation == activePlanGeneration_.load(std::memory_order_acquire) &&
             snapshot.scheduleRevision == schedulerScheduleRevision_.load(std::memory_order_acquire)) {
             schedulerReadyGeneration_.store(snapshot.generation, std::memory_order_release);
+            schedulerReadyRevision_.store(snapshot.scheduleRevision, std::memory_order_release);
         }
         plan.workerReaders.fetch_sub(1, std::memory_order_release);
         schedulerCompletedSequence_.store(snapshot.sequence, std::memory_order_release);
