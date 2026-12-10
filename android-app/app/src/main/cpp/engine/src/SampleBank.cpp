@@ -100,11 +100,13 @@ SampleBank::~SampleBank() {
     assert(!current || current->leaseCount.load(std::memory_order_seq_cst) == 0);
     delete current;
     std::lock_guard<std::mutex> lock(retiredMutex_);
-    for (SampleBankStorage* old : retiredStorages_) {
+    while (retiredHead_) {
+        SampleBankStorage* old = retiredHead_;
+        retiredHead_ = old->retiredNext;
         assert(old->leaseCount.load(std::memory_order_seq_cst) == 0);
         delete old;
     }
-    retiredStorages_.clear();
+    retiredCount_ = 0;
 }
 
 SampleBankStorage* SampleBank::pinActiveStorage() const noexcept {
@@ -125,15 +127,16 @@ void SampleBank::reclaimRetired() noexcept {
     if (acquiringReaders_.load(std::memory_order_seq_cst) != 0) return;
     std::lock_guard<std::mutex> lock(retiredMutex_);
     if (acquiringReaders_.load(std::memory_order_seq_cst) != 0) return;
-    auto it = retiredStorages_.begin();
-    while (it != retiredStorages_.end()) {
-        SampleBankStorage* old = *it;
+    SampleBankStorage** link = &retiredHead_;
+    while (*link) {
+        SampleBankStorage* old = *link;
         if (old->leaseCount.load(std::memory_order_seq_cst) == 0 &&
             acquiringReaders_.load(std::memory_order_seq_cst) == 0) {
+            *link = old->retiredNext;
             delete old;
-            it = retiredStorages_.erase(it);
+            --retiredCount_;
         } else {
-            ++it;
+            link = &old->retiredNext;
         }
     }
 }
@@ -147,7 +150,7 @@ void SampleBank::reclaimerLoop() noexcept {
 
 int32_t SampleBank::retiredStorageCountForDiagnostics() const noexcept {
     std::lock_guard<std::mutex> lock(retiredMutex_);
-    return static_cast<int32_t>(retiredStorages_.size());
+    return retiredCount_;
 }
 
 void SampleBank::publishBuilder(uint64_t currentSampleCounter, uint64_t currentRtEpoch) {
@@ -158,7 +161,9 @@ void SampleBank::publishBuilder(uint64_t currentSampleCounter, uint64_t currentR
         prev->retiredAtSample = currentSampleCounter;
         prev->retiredAtEpoch = currentRtEpoch;
         std::lock_guard<std::mutex> lock(retiredMutex_);
-        retiredStorages_.push_back(prev);
+        prev->retiredNext = retiredHead_;
+        retiredHead_ = prev;
+        ++retiredCount_;
     }
 }
 
@@ -170,7 +175,9 @@ void SampleBank::clear(uint64_t currentSampleCounter, uint64_t currentRtEpoch) n
         prev->retiredAtSample = currentSampleCounter;
         prev->retiredAtEpoch = currentRtEpoch;
         std::lock_guard<std::mutex> lock(retiredMutex_);
-        retiredStorages_.push_back(prev);
+        prev->retiredNext = retiredHead_;
+        retiredHead_ = prev;
+        ++retiredCount_;
     }
 }
 
