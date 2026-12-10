@@ -403,17 +403,18 @@ TransportSnapshot AudioEngineCore::readTransportSnapshot() const noexcept {
 }
 
 uint8_t AudioEngineCore::resolveGuitarInstrumentLockedOrRt(bool preferNylon) const noexcept {
-    if (timbreMode_ == TIMBRE_NYLON) {
+    const GuitarTimbreMode mode = timbreMode_.load(std::memory_order_relaxed);
+    if (mode == TIMBRE_NYLON) {
         return sampleBank_.hasInstrument(INSTR_NYLON_GUITAR) ? INSTR_NYLON_GUITAR : INSTR_STEEL_GUITAR;
     }
-    if (timbreMode_ == TIMBRE_STEEL) {
+    if (mode == TIMBRE_STEEL) {
         return sampleBank_.hasInstrument(INSTR_STEEL_GUITAR) ? INSTR_STEEL_GUITAR : INSTR_NYLON_GUITAR;
     }
-    if (timbreMode_ == TIMBRE_ELECTRIC_CLEAN) {
+    if (mode == TIMBRE_ELECTRIC_CLEAN) {
         if (sampleBank_.hasInstrument(INSTR_ELECTRIC_CLEAN)) return INSTR_ELECTRIC_CLEAN;
         return sampleBank_.hasInstrument(INSTR_STEEL_GUITAR) ? INSTR_STEEL_GUITAR : INSTR_NYLON_GUITAR;
     }
-    if (timbreMode_ == TIMBRE_ELECTRIC_DRIVE) {
+    if (mode == TIMBRE_ELECTRIC_DRIVE) {
         if (sampleBank_.hasInstrument(INSTR_ELECTRIC_DRIVE)) return INSTR_ELECTRIC_DRIVE;
         if (sampleBank_.hasInstrument(INSTR_ELECTRIC_CLEAN)) return INSTR_ELECTRIC_CLEAN;
         return sampleBank_.hasInstrument(INSTR_STEEL_GUITAR) ? INSTR_STEEL_GUITAR : INSTR_NYLON_GUITAR;
@@ -789,6 +790,7 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
             const int32_t endBar = cmd.i0;
             scheduler_.updateParams(startBar, endBar, static_cast<double>(cmd.f0),
                                     static_cast<int32_t>(cmd.transpose), cmd.muteMask);
+            schedulerReadyGeneration_.store(0, std::memory_order_release);
             break;
         }
         case CmdType::STOP_PLAYBACK: {
@@ -811,7 +813,7 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
         }
         case CmdType::SET_GUITAR_TIMBRE: {
             const uint8_t m = std::min<uint8_t>(cmd.channel, static_cast<uint8_t>(TIMBRE_ELECTRIC_DRIVE));
-            timbreMode_ = static_cast<GuitarTimbreMode>(m);
+            timbreMode_.store(static_cast<GuitarTimbreMode>(m), std::memory_order_relaxed);
             if (timbreMode_ == TIMBRE_ELECTRIC_CLEAN) {
                 mixingBus_.setGuitarCabMode(static_cast<uint8_t>(GuitarCabMode::ELECTRIC_CLEAN_2X12));
             } else if (timbreMode_ == TIMBRE_ELECTRIC_DRIVE) {
