@@ -36,7 +36,7 @@ public:
         int32_t sampleRate,
         uint32_t rrSeed,
         int32_t startOffsetInBlock,
-        const SampleZoneData* sampleZone,
+        SampleZoneLease sampleLease = {},
         uint8_t velocity = 96,
         PreparedVoiceState* preparedState = nullptr,
         uint8_t preparedSlotIndex = kNoPreparedVoiceSlot
@@ -151,6 +151,7 @@ private:
     uint8_t preparedSlotIndex_{kNoPreparedVoiceSlot};
 
     // Optional real sample playback state (attack/hybrid or full zone)
+    SampleZoneLease zoneLease_{};
     const SampleZoneData* zone_{nullptr};
     double zonePos_{0.0};
     double zoneBaseRatio_{1.0};
