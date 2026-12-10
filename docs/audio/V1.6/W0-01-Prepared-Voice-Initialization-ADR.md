@@ -140,8 +140,8 @@ W0-01 与 W0-03 有依赖关系：
 |---|---|---|
 | W0-01-A | 准备态数据结构、固定槽池、所有权状态机 | 状态转换单测、队列满/取消/回收测试 |
 | W0-01-B | WaveguideStringVoice 拆分 prepare/install，移出 ring/transient 构造 | 新旧输出 null/diff 对照、固定音高/力度/音区测试 |
-| W0-01-C | 外部 PLUCK ExactPitch 命令精准绑定 prepared slot；STRUM/普通 fallback 待补 | 精准索引、queue-full cancel、voice stealing/结束回收、连续命令和 TSan |
-| W0-01-D | Sample-backed EventScheduler fast path 已切片；无采样 fallback 与计划模板/look-ahead 待补 | 长短 sample、handoff、循环/seek/transpose、fallback 最坏时延 |
+| W0-01-C | 外部 ExactPitch PLUCK 与 STRUM_CHORD 非 RT 批量准备已接线；普通非 ExactPitch 外部 PLUCK fallback 仍待补 | 精准 slot、整批拒绝/回收、voice stealing/结束回收、命令队列满和 TSan |
+| W0-01-D | Sample-backed fast path + 有界 look-ahead worker + generation/event/loop occurrence slot 映射已实现；欠载显式 miss，不在 RT 回退构建 | 事件 sample offset、loop identity、worker 欠载、RT alloc=0、计划替换/seek/参数变更 |
 | W0-01-E | callback 计时与最坏负载门禁 | P50/P95/P99/P99.9/max、deadline、XRun；设备门禁另在 Wave 1 完成 |
 
 ## 6. 验收门槛
@@ -225,16 +225,47 @@ W0-01 与 W0-03 有依赖关系：
 
 尚未关闭：当前测试验证 pool 耗尽/回收与批次拒绝，但还需补充 command queue 满、publish 失败注入、rapid strum/voice stealing、音频波形 parity 与 TSan 压力。该切片不能单独证明所有 STRUM 实时路径已零分配。
 
-## 11. EventScheduler 无采样 fallback：实现边界重申
+## 11. EventScheduler 无采样 fallback：实现与边界（2026-12-10）
 
-当前仍未实现。不能在 loadPlaybackPlanGpl1() 中仅预建固定数量事件并宣称覆盖完整计划：计划最多 16,384 个事件，完整 PreparedVoiceState 体积不适合逐事件内嵌；固定 32-slot pool 也会在播放一段时间后耗尽。
+**实现状态：代码已接入，Host 验证通过；Android Gate 以最新 CI 为准。**
 
-正确实现必须包括：
-1. 有界 look-ahead 事件生产者，至少覆盖经测量的 worker 准备延迟和 callback deadline；
-2. 非 RT worker 构建 waveguide ring/transient；
-3. event identity（plan generation + 稳定 event index，必要时 loop epoch）与 prepared slot 的无歧义映射；
-4. RT 侧固定上界、无锁、无分配的匹配/消费；
-5. queue underrun、pool exhaustion、seek/loop/plan replacement 的明确回收与 missed/deferred 诊断；
-6. 不改变事件 sample offset；准备未及时完成必须显式记为 miss，不得隐藏地整体延迟或退回昂贵 RT 构造。
+### 11.1 数据与所有权
 
-在以上链路与压力证据完成前，Scheduler 无采样 fallback 仍是 W0-01-D 的 P0 未完成项。
+- `TriggeredEventItem` 新增 `eventIndex`、`loopEpoch`、`generation` 和 `occurrenceId`。Occurrence ID 由 loop epoch 与原始事件索引组合，重复音符不再依赖事件值反查。
+- `PlanSlot` 增加 worker reader refcount。RT 发布 look-ahead snapshot 前取得引用，worker 完成或丢弃 snapshot 后归还；plan loader 只复用非 active、非 pending 且无 worker reader 的槽位。
+- Snapshot queue 为 RT→worker 的固定容量 SPSC；PreparedEvent queue 为 worker→RT 的固定容量 SPSC；RT 侧另有固定数组 cache。队列和 cache 均不在 callback 分配。
+- Prepared descriptor 绑定 `generation + scheduleRevision + loopEpoch + eventIndex + occurrenceId`，slot 只能由完全匹配的调度事件认领。
+
+### 11.2 Worker 与播放策略
+
+- Worker 使用独立 `std::thread`，每个 snapshot 向前模拟 16 个 callback sub-block，最大每块 `kSubBlockFrames=512`；在非 RT 线程构建无可用 sample zone 的 LEAD/GUITAR/BASS waveguide ring 与 transient。
+- Sample-backed 事件继续走原有 SampleZone 路径，不占 prepared slot；worker 在非 RT 锁保护下检查 sample availability，但不把 `SampleZoneData*` 放进 prepared state。
+- Ring excitation 由事件音高、articulation 和确定性 event-derived RR seed 构建；gain、pan、duration、polyphony 等 callback 动态标量仍由 `noteOn()` 按事件实际触发时参数计算，prepared install 只复用 ring/transient，并重算轻量 mode scalar。
+- 首次启动或 seek/参数/采样库/音色 revision 变化后，Scheduler 暂停推进，直到 worker 为当前 revision 完成首个 look-ahead snapshot。恢复后事件仍由原 Scheduler 计算 sample offset，不把整批事件整体平移。
+- Worker 欠载、pool exhaustion 或 descriptor queue 满时不在 RT 线程做昂贵构造。无 sample zone 且无匹配 slot 的事件记 `schedulerPreparedMissCount` / `schedulerLookAheadUnderrunCount` 并跳过；Sample-backed 事件仍可正常播放。
+- `renderOfflineInterleavedStereo()` 仅供离线 renderer 使用，在 callback 外等待 worker；真实 callback 仍不等待、不锁、不分配。
+
+### 11.3 失效与循环
+
+- Plan replacement 由 generation 隔离；seek/参数修改由 loop epoch 与 schedule revision 隔离。
+- SampleBank load/register/commit/clear、sample-rate reconfigure、guitar timbre change 会递增 schedule revision 并清空 ready generation；worker 重新评估 sample availability。
+- stale descriptor 由 RT 侧 `discardReadyFromRealtime()` 回收；PlanSlot 复用受 worker reader refcount 保护。
+- Loop 未来 epoch 的 descriptor 可以留在 cache；已过期 epoch 会被丢弃。Loop wrap 不改变事件 sample offset 计算。
+
+### 11.4 自动化验证
+
+新增 Host tests：
+1. `SchedulerLookAheadEventIdentity`：验证 48 kHz / 120 BPM / 960 PPQ 下 tick 10 对应 block offset 250，并验证 loop epoch 和 occurrence ID。
+2. `SchedulerLookAheadRealtimeAndUnderrun`：验证 tick-zero event 通过精确 slot 播放、没有 prepared miss、输出非静音；暂停 worker 后推进超过 look-ahead horizon，确认 miss/underrun 计数上升且 callback allocation count 为 0。
+3. 原有 `GuitarEngineOfflineSuite` 改走 offline driver，验证高速离线渲染不依赖后台 worker 的实时调度速度。
+
+当前已知 Host CTest 为 6/6 通过（CI run `48488017967`；最新代码还需以 `48488647633` 的 Android 完成状态为最终 CI 依据）。
+
+### 11.5 未关闭边界
+
+- 普通非 ExactPitch 外部 `PLUCK_NOTE` 尚未全部迁移到 prepared fallback；本 ADR 不宣称所有 noteOn 都已离开 RT 初始化。
+- W0-03 SampleBank storage lifetime protocol 仍未完成。revision invalidation 解决的是 look-ahead 准备态陈旧问题，不等于 SampleZone 裸指针在 Voice 播放期的生命周期已安全。
+- 需要补充高密度事件、rapid loop/seek/plan replacement、sample-bank swap race、TSan 和真机 callback P99.9/XRun 压测。
+- Worker horizon 固定为 16 个 sub-block、pool 固定 32 slots；密集事件超过可用 prepared 容量时会显式 miss，不能据此宣称任意密度都无丢音。
+
+**裁决**：Scheduler 无采样 fallback 已完成第一版有界 look-ahead 实现与 Host 自动化验证；W0-01 整体仍未完成，PR #3 继续保持 Draft，直到普通外部 PLUCK fallback、W0-03 生命周期和硬件实时门禁关闭。
