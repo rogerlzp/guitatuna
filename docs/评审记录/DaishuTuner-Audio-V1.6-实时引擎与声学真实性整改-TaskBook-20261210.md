@@ -507,24 +507,51 @@ Audio Engine V1.1 Stabilization & Asset CI run `48450475272` 在 `c904d451` 基�
 
 ## 13. W0-01-C/D 增量实施记录（2026-12-10）
 
-### STRUM_CHORD 批量准备：已实现第一切片
+### STRUM_CHORD 批量准备：第一切片已接线
 
-分支 feat/audio-v16-w0-01-prepared-voice 新增：
-
-- AudioEngineCore::enqueueCommand() 对 STRUM_CHORD 在非 RT 侧按扫弦方向展开音符并批量构建 PreparedVoiceState。
-- 使用 EngineCommand 现有字段编码最多 6 个 slot token，不扩大命令结构。
+- `AudioEngineCore::enqueueCommand()` 对 `STRUM_CHORD` 在非 RT 侧按扫弦方向展开音符并批量构建 `PreparedVoiceState`。
+- 使用 `EngineCommand` 现有字段编码最多 6 个 slot token，不扩大命令结构。
 - 批次 all-or-nothing；pool 不足、prepare/publish 失败或 command queue 满时取消并回收，不让部分 slot 泄漏。
 - RT 侧按音符索引精准认领 slot，RR seed 从准备态恢复。
-- PreparedVoiceCommandLifecycle 增加 30-slot 占用、整批拒绝和消费后回收再入队断言。
+- `PreparedVoiceCommandLifecycle` 覆盖 30-slot 占用、整批拒绝和消费后回收再入队。
 
-验证状态：最新 run 48481704803 的 C++ Host Gate 与 Python Gate 已通过；Android NDK/Kotlin Gate 仍在运行，尚不能声明本次最新提交三 Gate 全绿。
+### EventScheduler look-ahead worker：第一版已实现
 
-剩余测试：queue-full 集成注入、publish 失败注入、rapid strum/voice stealing 压力、strum 音频输出 parity、TSan。
+**数据路径**
 
-### EventScheduler 无采样 fallback：尚未实现，不得关闭 W0-01-D
+1. `TriggeredEventItem` 新增 `generation / eventIndex / loopEpoch / occurrenceId`，事件身份不依赖 MIDI/音符值反查。
+2. RT 侧将 `EventScheduler` cursor snapshot 推入固定容量 SPSC；PlanSlot reader refcount 防止 worker 读取期间 plan slot 被复用。
+3. 独立 worker 最多向前模拟 16 个 sub-block；仅对当前无可用 SampleZone 的 LEAD/GUITAR/BASS 事件执行 `prepareNoteOn()`，sample-backed 事件继续走现有 sample path。
+4. Worker 以固定容量 PreparedVoicePool 构建状态，再通过 descriptor SPSC 发布 `generation + scheduleRevision + loopEpoch + eventIndex + occurrenceId + slotIndex`。
+5. RT 侧只按完整身份匹配并 `acquireReadyAt()`；过期 descriptor 走 RT-safe ready discard。没有匹配 slot 且没有 sample zone 时，事件显式 miss，不回退到 RT ring/transient 构造。
 
-源码复核确认 EventScheduler::advanceBlock() 仅产生当前 block 触发项，TriggeredEventItem 没有稳定事件索引；在 RT 侧临时 prepare 仍会执行昂贵构造，不能接受。也不能给 16,384 个事件各自内嵌完整 ring/transient 状态，内存不可接受。
+**失效策略**
 
-下一实现切片应先补有界 look-ahead worker 与稳定 event identity，再接入现有 PreparedVoicePool/准备态队列；loop、seek、plan replacement、队列欠载和 missed-event 计数必须同时设计。不能用固定预热前 32 个事件冒充全计划 fallback。
+- Plan replacement 由 generation 隔离；seek/播放参数修改由 loop epoch 与 schedule revision 隔离。
+- SampleBank load/register/commit/clear、sample-rate reconfigure、guitar timbre change 会使当前 look-ahead revision 失效并要求 worker 重新准备。
+- 首次启动和 revision 变化后，Scheduler 暂停推进，直到 worker 完成当前 revision 的首个 look-ahead snapshot；事件原始 sample offset 不变。
+- `renderOfflineInterleavedStereo()` 供离线 renderer 在 callback 外等待 worker，避免高速离线渲染把后台 worker 饿死；实时 callback 本身仍不等待、不加锁、不分配。
 
-当前裁决：STRUM 批量准备第一切片已进入验证；EventScheduler 无采样 fallback 仍为 P0 阻塞项；W0-01 不完成，PR #3 继续保持 Draft。
+**容量与明确降级**
+
+- Snapshot SPSC：8；Prepared descriptor SPSC：64；RT cache：64；PreparedVoicePool：32；look-ahead：16 sub-blocks。
+- Pool exhaustion、snapshot/descriptor queue full、RT 到点未匹配 slot 都计入 underrun/miss 诊断；不在 callback 里执行高成本 fallback。
+- 32-slot pool 与 16-block horizon 是有界预算，不代表任意密集 MIDI 计划都不会 miss；容量耗尽必须从 telemetry 中可见。
+
+### 自动化验证
+
+新增：
+- `SchedulerLookAheadEventIdentity`：48 kHz / 120 BPM / 960 PPQ，tick 10 对应 250-frame sample offset；验证 loop epoch、event index 和 occurrence ID。
+- `SchedulerLookAheadRealtimeAndUnderrun`：tick-zero event 精准 slot 消费、非静音输出、无 prepared miss；暂停 worker 后超过 look-ahead horizon，验证 miss/underrun 增长且 RT allocation count 为 0。
+- 原 `GuitarEngineOfflineSuite` 与 `SongRendererCli` 改用 offline driver，保留高速离线渲染确定性。
+
+Host CTest 已观察到 6/6 通过（run `48488017967`，包括离线音频套件、PreparedVoice pool/install/command lifecycle 和两个 Scheduler 新测试）。最新代码 commit `aeadcc6899b0ed5767954feffb1bc8d5b79b2696` 的 run `48488647633`：C++ Host 与 Python 已通过，Android NDK/Kotlin 尚在运行。
+
+### 尚未关闭的事项
+
+- 普通非 ExactPitch 外部 `PLUCK_NOTE` fallback 尚未全部迁移；本次不能声明所有 `noteOn()` 重初始化都已移出 RT。
+- W0-03 SampleBank storage/zone 生命周期协议仍未完成；look-ahead revision invalidation 不是 SampleZone 裸指针生命周期证明。
+- 仍需高密度事件、rapid loop/seek/plan replacement、SampleBank swap race、TSan 和真机 P99.9/XRun 压测。
+- PR #3 继续 Draft；W0-01 整体不关闭，直到上述发布阻断项有证据。
+
+**本轮裁决**：STRUM 批量准备和 Scheduler 无采样 look-ahead worker 第一版代码已实现；Host 6/6 通过；最新 Android Gate 等待结束。不得将 Host 结果写成真机 callback 性能认证。
