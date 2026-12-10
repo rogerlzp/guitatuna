@@ -32,6 +32,9 @@ struct SampleBankStorage {
     std::vector<SampleZoneData> zones;
 };
 
+static_assert(std::atomic<SampleBankStorage*>::is_always_lock_free,
+              "SampleBank active snapshot pointer must be lock-free on the audio target");
+
 // Move-only pin. A voice keeps this object for as long as it reads the zone.
 // Releasing a lease is an atomic decrement and is safe on the audio thread.
 class SampleZoneLease {
