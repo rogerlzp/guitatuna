@@ -60,6 +60,8 @@ public:
     }
 
     TransportSnapshot readTransportSnapshot() const noexcept;
+    ExciterDiagnostics readExciterDiagnostics() const noexcept { return mixingBus_.readExciterDiagnostics(); }
+    void resetExciterDiagnostics() noexcept { mixingBus_.resetExciterDiagnostics(); }
     int32_t loadedZoneCount() const noexcept { return snapLoadedZones_.load(std::memory_order_relaxed); }
     bool isRealSamplesActiveSnapshot() const noexcept { return snapRealSamplesActive_.load(std::memory_order_relaxed) != 0; }
 
@@ -131,6 +133,8 @@ private:
     std::array<float, kSubBlockFrames> leadBusR_{};
     std::array<float, kSubBlockFrames> gtrBusL_{};
     std::array<float, kSubBlockFrames> gtrBusR_{};
+    std::array<float, kSubBlockFrames> gtrExcL_{};
+    std::array<float, kSubBlockFrames> gtrExcR_{};
     std::array<float, kSubBlockFrames> bassBusL_{};
     std::array<float, kSubBlockFrames> bassBusR_{};
     std::array<float, kSubBlockFrames> exactBusL_{};

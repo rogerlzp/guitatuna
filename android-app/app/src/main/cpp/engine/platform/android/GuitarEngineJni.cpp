@@ -347,6 +347,19 @@ Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeReadDiagnostics(
     env->SetLongArrayRegion(outDiag12, 0, 12, vals);
 }
 
+JNIEXPORT void JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeReadV16Diagnostics(
+    JNIEnv* env, jobject, jlong handle, jlongArray outV16
+) {
+    auto* driver = fromHandle(handle);
+    if (!driver || !outV16 || env->GetArrayLength(outV16) < 12) return;
+    int64_t valsNative[12]{};
+    driver->readV16Diagnostics(valsNative);
+    jlong vals[12]{};
+    for (int i = 0; i < 12; ++i) vals[i] = valsNative[i];
+    env->SetLongArrayRegion(outV16, 0, 12, vals);
+}
+
 JNIEXPORT jint JNICALL
 Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeReadReferenceMono(
     JNIEnv* env, jobject, jlong handle, jfloatArray outMono, jint maxFrames

@@ -25,7 +25,20 @@ data class AudioEngineDiagnostics(
     val guitarTimbreMode: Int,
     val outputRoute: String,
     val callbackAvgUs: Long = 0L,
-    val callbackMaxUs: Long = 0L
+    val callbackMaxUs: Long = 0L,
+    val activeDeviceId: Int = 0,
+    val routeSource: String = "Unconfirmed",
+    val performanceMode: String = "Unknown",
+    val routeConfirmedAtMs: Long = 0L,
+    val callbackCount: Long = 0L,
+    val callbackP999Us: Long = 0L,
+    val callbackPeriodUs: Long = 0L,
+    val callbackOver50PctCount: Long = 0L,
+    val callbackOver80PctCount: Long = 0L,
+    val callbackOver100PctCount: Long = 0L,
+    val estimatedLatencyMs: Double = 0.0,
+    val exciterInputPeak: Float = 0f,
+    val exciterOutputPeak: Float = 0f
 )
 
 /**
