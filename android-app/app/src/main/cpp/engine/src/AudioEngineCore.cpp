@@ -782,6 +782,7 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
             activePlanSlot_.store(slotIdx, std::memory_order_release);
             activePlanGeneration_.store(planSlots_[slotIdx].generation, std::memory_order_release);
             schedulerReadyGeneration_.store(0, std::memory_order_release);
+            schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
             scheduler_.activatePlan(&planSlots_[slotIdx], planSlots_[slotIdx].generation);
             break;
         }
@@ -791,6 +792,7 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
             scheduler_.updateParams(startBar, endBar, static_cast<double>(cmd.f0),
                                     static_cast<int32_t>(cmd.transpose), cmd.muteMask);
             schedulerReadyGeneration_.store(0, std::memory_order_release);
+            schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
             break;
         }
         case CmdType::STOP_PLAYBACK: {
@@ -798,6 +800,7 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
             activePlanSlot_.store(-1, std::memory_order_release);
             activePlanGeneration_.store(0, std::memory_order_release);
             schedulerReadyGeneration_.store(0, std::memory_order_release);
+            schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
             for (auto& v : stringVoices_) {
                 if (v.isActive()) v.beginChoke();
             }
@@ -1173,6 +1176,7 @@ void AudioEngineCore::publishSchedulerLookAheadSnapshot(int32_t blockFrames) noe
     LookAheadSnapshot snapshot{};
     snapshot.scheduler = scheduler_;
     snapshot.generation = scheduler_.generation();
+    snapshot.scheduleRevision = schedulerScheduleRevision_.load(std::memory_order_acquire);
     snapshot.sampleRate = sampleRate_;
     snapshot.blockFrames = std::max<int32_t>(1, blockFrames);
     snapshot.planSlotIndex = slotIndex;
@@ -1262,7 +1266,8 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
 
         if (snapshot.planSlotIndex < 0 || snapshot.planSlotIndex >= kPlanSlotCount) continue;
         PlanSlot& plan = planSlots_[snapshot.planSlotIndex];
-        if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire)) {
+        if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire) ||
+            snapshot.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire)) {
             plan.workerReaders.fetch_sub(1, std::memory_order_release);
             continue;
         }
@@ -1280,6 +1285,7 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
             );
             for (int32_t i = 0; i < count; ++i) {
                 const TriggeredEventItem& item = scratch[i];
+                if (snapshot.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire)) break;
                 if (item.generation != snapshot.generation ||
                     (hasLastProducedOccurrence && item.occurrenceId <= lastProducedOccurrence)) continue;
                 lastProducedOccurrence = item.occurrenceId;
@@ -1321,7 +1327,8 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                 const uint32_t rrSeed = (seedMix ^ (seedMix >> 16)) & 3u;
 
                 std::lock_guard<std::mutex> nonRtLock(nonRtMutex_);
-                const uint8_t instrument = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(false);
+                const bool preferNylon = (ev.flags & EVENT_FLAG_PREFER_NYLON) != 0;
+                const uint8_t instrument = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
                 bool hasMatchingSample = false;
                 for (uint8_t sampleRr = 0; sampleRr < 4 && !hasMatchingSample; ++sampleRr) {
                     hasMatchingSample = sampleBank_.findZone(
@@ -1336,7 +1343,8 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                 if (hasMatchingSample) continue;
 
                 std::lock_guard<std::mutex> producerLock(preparedProducerMutex_);
-                if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire)) break;
+                if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire) ||
+                    snapshot.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire)) break;
                 std::size_t slotIndex = 0;
                 PreparedVoiceState* state = preparedVoicePool_.acquireForBuild(&slotIndex);
                 if (!state || slotIndex >= kNoPreparedVoiceSlot) {
@@ -1354,7 +1362,8 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                     rrSeed, ev.velocity
                 );
 
-                if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire)) {
+                if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire) ||
+                    snapshot.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire)) {
                     preparedVoicePool_.cancelBuild(slotIndex);
                     break;
                 }
@@ -1379,7 +1388,8 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
             }
         }
 
-        if (snapshot.generation == activePlanGeneration_.load(std::memory_order_acquire)) {
+        if (snapshot.generation == activePlanGeneration_.load(std::memory_order_acquire) &&
+            snapshot.scheduleRevision == schedulerScheduleRevision_.load(std::memory_order_acquire)) {
             schedulerReadyGeneration_.store(snapshot.generation, std::memory_order_release);
         }
         plan.workerReaders.fetch_sub(1, std::memory_order_release);
