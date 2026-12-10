@@ -1,6 +1,7 @@
 #include "MixingBus.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace guitatuna::engine {
 
@@ -553,6 +554,7 @@ void MixingBus::resetState() noexcept {
     kRef1R_.reset();
     kRef2L_.reset();
     kRef2R_.reset();
+    resetExciterDiagnostics();
     kOut1L_.reset();
     kOut1R_.reset();
     kOut2L_.reset();
@@ -820,8 +822,30 @@ void MixingBus::processBassBus(float* bassL, float* bassR, int32_t frameCount) n
     }
 }
 
+void MixingBus::resetExciterDiagnostics() noexcept {
+    excInPeakBits_.store(0u, std::memory_order_relaxed);
+    excOutPeakBits_.store(0u, std::memory_order_relaxed);
+    excInLastRmsBits_.store(0u, std::memory_order_relaxed);
+    excOutLastRmsBits_.store(0u, std::memory_order_relaxed);
+    excActiveSamples_.store(0u, std::memory_order_relaxed);
+}
+
+ExciterDiagnostics MixingBus::readExciterDiagnostics() const noexcept {
+    ExciterDiagnostics d{};
+    const uint32_t inPBits = excInPeakBits_.load(std::memory_order_relaxed);
+    const uint32_t outPBits = excOutPeakBits_.load(std::memory_order_relaxed);
+    const uint32_t inRBits = excInLastRmsBits_.load(std::memory_order_relaxed);
+    const uint32_t outRBits = excOutLastRmsBits_.load(std::memory_order_relaxed);
+    std::memcpy(&d.inputPeak, &inPBits, sizeof(float));
+    std::memcpy(&d.outputPeak, &outPBits, sizeof(float));
+    std::memcpy(&d.lastBlockInputRms, &inRBits, sizeof(float));
+    std::memcpy(&d.lastBlockOutputRms, &outRBits, sizeof(float));
+    d.activeSamples = excActiveSamples_.load(std::memory_order_relaxed);
+    return d;
+}
+
 void MixingBus::processMasterBus(float* mixL, float* mixR, int32_t frameCount) noexcept {
-    processMasterBus(mixL, mixR, mixL, mixR, frameCount);
+    processMasterBus(mixL, mixR, mixL, mixR, frameCount, nullptr, nullptr);
 }
 
 void MixingBus::processMasterBus(
@@ -829,12 +853,14 @@ void MixingBus::processMasterBus(
     float* mixR,
     const float* revSendL,
     const float* revSendR,
-    int32_t frameCount
+    int32_t frameCount,
+    const float* gtrExcL,
+    const float* gtrExcR
 ) noexcept {
     if (speakerOptEnabled_) {
-        processMasterBusImpl<true>(mixL, mixR, revSendL, revSendR, frameCount);
+        processMasterBusImpl<true>(mixL, mixR, revSendL, revSendR, frameCount, gtrExcL, gtrExcR);
     } else {
-        processMasterBusImpl<false>(mixL, mixR, revSendL, revSendR, frameCount);
+        processMasterBusImpl<false>(mixL, mixR, revSendL, revSendR, frameCount, gtrExcL, gtrExcR);
     }
 }
 
@@ -844,7 +870,9 @@ void MixingBus::processMasterBusImpl(
     float* mixR,
     const float* revSendL,
     const float* revSendR,
-    int32_t frameCount
+    int32_t frameCount,
+    const float* gtrExcL,
+    const float* gtrExcR
 ) noexcept {
     if (frameCount <= 0 || !revSendL || !revSendR) return;
     constexpr float headroom = 1.54f;
@@ -853,6 +881,13 @@ void MixingBus::processMasterBusImpl(
     constexpr float wetGain = SpkMode ? 0.12f : 0.15f;
     constexpr float tpCeiling = SpkMode ? kSpkTruePeakCeiling : kTruePeakCeiling;
     const bool bypassDynamics = dynamicsBypassForTest_;
+    const bool hasGuitarExcFeed = (gtrExcL != nullptr && gtrExcR != nullptr);
+
+    float blkExcInPeak = 0.0f;
+    float blkExcOutPeak = 0.0f;
+    float blkExcInSq = 0.0f;
+    float blkExcOutSq = 0.0f;
+    uint64_t blkExcActive = 0;
 
     for (int32_t i = 0; i < frameCount; ++i) {
         float dryL = mixL[i] * headroom;
@@ -863,8 +898,9 @@ void MixingBus::processMasterBusImpl(
         const float sendR = revHpfR_.process(revSendR[i] * headroom);
 
         if constexpr (SpkMode) {
-            const float mono = 0.5f * (dryL + dryR);
-            lp1State_ += bassLpCoeff_ * (mono - lp1State_);
+            // W0-04: Exciter strictly fed by Guitar-only excitation bus; Bass/Kick/Drums/Lead bypass tanh
+            const float excMono = hasGuitarExcFeed ? (0.5f * (gtrExcL[i] + gtrExcR[i]) * headroom) : 0.0f;
+            lp1State_ += bassLpCoeff_ * (excMono - lp1State_);
             lp2State_ += bassLpCoeff_ * (lp1State_ - lp2State_);
 
             const float driven = std::tanh(lp2State_ * 1.35f);
@@ -877,6 +913,16 @@ void MixingBus::processMasterBusImpl(
             const float harmonicLift = excLpState_ * 0.14f;
             dryL = spkPresL_.process(spkL + harmonicLift);
             dryR = spkPresR_.process(spkR + harmonicLift);
+
+            const float absExcIn = std::abs(excMono);
+            const float absExcOut = std::abs(harmonicLift);
+            blkExcInPeak = std::max(blkExcInPeak, absExcIn);
+            blkExcOutPeak = std::max(blkExcOutPeak, absExcOut);
+            blkExcInSq += excMono * excMono;
+            blkExcOutSq += harmonicLift * harmonicLift;
+            if (absExcIn > 1e-7f || absExcOut > 1e-7f) {
+                ++blkExcActive;
+            }
         }
 
         const float d0 = fdnBuffers_[0][fdnPos_[0]];
@@ -1069,6 +1115,38 @@ void MixingBus::processMasterBusImpl(
                 spkMatchGain_ = std::clamp(spkMatchGain_ * (1.0f + spkServoStep_ * err), 0.80f, 1.45f);
             }
         }
+    }
+
+    if constexpr (SpkMode) {
+        auto updatePeakMax = [](std::atomic<uint32_t>& dst, float blkPeak) noexcept {
+            uint32_t curBits = dst.load(std::memory_order_relaxed);
+            while (true) {
+                float curVal = 0.0f;
+                std::memcpy(&curVal, &curBits, sizeof(float));
+                if (blkPeak <= curVal) break;
+                uint32_t nextBits = 0u;
+                std::memcpy(&nextBits, &blkPeak, sizeof(float));
+                if (dst.compare_exchange_weak(curBits, nextBits, std::memory_order_relaxed)) {
+                    break;
+                }
+            }
+        };
+        if (blkExcInPeak > 0.0f) updatePeakMax(excInPeakBits_, blkExcInPeak);
+        if (blkExcOutPeak > 0.0f) updatePeakMax(excOutPeakBits_, blkExcOutPeak);
+        if (blkExcActive > 0) {
+            excActiveSamples_.fetch_add(blkExcActive, std::memory_order_relaxed);
+        }
+        const float invN = 1.0f / static_cast<float>(frameCount);
+        const float inRms = std::sqrt(blkExcInSq * invN);
+        const float outRms = std::sqrt(blkExcOutSq * invN);
+        uint32_t inRmsBits = 0u, outRmsBits = 0u;
+        std::memcpy(&inRmsBits, &inRms, sizeof(float));
+        std::memcpy(&outRmsBits, &outRms, sizeof(float));
+        excInLastRmsBits_.store(inRmsBits, std::memory_order_relaxed);
+        excOutLastRmsBits_.store(outRmsBits, std::memory_order_relaxed);
+    } else {
+        excInLastRmsBits_.store(0u, std::memory_order_relaxed);
+        excOutLastRmsBits_.store(0u, std::memory_order_relaxed);
     }
 }
 

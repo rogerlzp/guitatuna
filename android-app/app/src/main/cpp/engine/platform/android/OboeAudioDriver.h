@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AudioEngineCore.h"
+#include "CallbackPerfHistogram.h"
 #include "SpeakerReferenceRing.h"
 #include <oboe/Oboe.h>
 #include <atomic>
@@ -27,6 +28,7 @@ public:
 
     void readDiagnostics(EngineDiagnosticsSnapshot& out) const noexcept;
     void readStreamStats(int64_t out4[4]) const noexcept;
+    void readV16Diagnostics(int64_t out12[12]) const noexcept;
     int32_t readReferenceMono(float* outBuf, int32_t maxFrames) const noexcept;
 
     oboe::DataCallbackResult onAudioReady(
@@ -65,10 +67,12 @@ private:
     std::atomic<int64_t> diagSharingMode_{-1}; // 0=Exclusive, 1=Shared, -1=Unknown
     std::atomic<int64_t> diagAudioApi_{0};     // 0=Unspecified, 1=OpenSLES, 2=AAudio
     std::atomic<int64_t> diagBufferTuneCount_{0};
+    std::atomic<int64_t> diagDeviceId_{0};
+    std::atomic<int64_t> diagPerformanceMode_{0}; // 0=None, 1=PowerSaving, 2=LowLatency
+    std::atomic<int64_t> diagSampleRate_{kDefaultSampleRate};
+    std::atomic<int64_t> diagCallbackPeriodUs_{0};
     std::atomic<bool> reconnecting_{false};
-    std::atomic<int64_t> cbCount_{0};
-    std::atomic<int64_t> cbTotalUs_{0};
-    std::atomic<int64_t> cbMaxUs_{0};
+    guitatuna::engine::CallbackPerfHistogram cbPerf_;
 
     // Wave 4 lock-free speaker reference ring buffer (~682ms ring, max 341ms read @ 48kHz)
     guitatuna::engine::SpeakerReferenceRing refRing_;

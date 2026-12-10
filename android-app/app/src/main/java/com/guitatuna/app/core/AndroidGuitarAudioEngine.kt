@@ -1254,7 +1254,9 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
             realSamplesActive = false,
             samplePackSource = "Kotlin Waveguide Synth",
             guitarTimbreMode = 0,
-            outputRoute = if (isSpeakerOptimizationEnabled()) "Built-in Speaker" else "Headset / External"
+            outputRoute = if (isSpeakerOptimizationEnabled()) "Built-in Speaker" else "Headset / External",
+            routeSource = "Kotlin AudioTrack Fallback",
+            estimatedLatencyMs = (2048 * 1000.0) / sampleRate.toDouble()
         )
     }
 

@@ -1460,22 +1460,56 @@ fun ProfileScreen(
                         }
                     }
 
-                    // 折叠的音频引擎诊断
+                    // 折叠的音频引擎诊断 (W1-01 / W1-02 / W0-04)
+                    var diagRefreshTick by remember { mutableIntStateOf(0) }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF0B0F17))
-                            .clickable { diagExpanded = !diagExpanded }
+                            .clickable {
+                                diagExpanded = !diagExpanded
+                                if (diagExpanded) diagRefreshTick++
+                            }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("🩺 音频引擎诊断", color = Color(0xFF94A3B8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Text(if (diagExpanded) "收起 ▲" else "展开 ▼", color = Color(0xFF38BDF8), fontSize = 11.sp)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (diagExpanded) {
+                                Text(
+                                    text = "刷新",
+                                    color = Color(0xFF34D399),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0x1810B981))
+                                        .clickable { diagRefreshTick++ }
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                            Text(if (diagExpanded) "收起 ▲" else "展开 ▼", color = Color(0xFF38BDF8), fontSize = 11.sp)
+                        }
                     }
                     if (diagExpanded) {
-                        val diag = remember(diagExpanded) { audioEngine.readDiagnostics() }
+                        val diag = remember(diagExpanded, diagRefreshTick) { audioEngine.readDiagnostics() }
+                        val spkOptText = if (audioEngine.isSpeakerOptimizationEnabled()) "外放补偿开启" else "直通(无外放染色)"
+                        val routeMeta = buildString {
+                            append(diag.outputRoute)
+                            append(" · ").append(diag.routeSource)
+                            if (diag.activeDeviceId > 0) append(" #").append(diag.activeDeviceId)
+                        }
+                        val cbDeadline = if (diag.callbackPeriodUs > 0L) " / ${diag.callbackPeriodUs}µs周期" else ""
+                        val latStr = if (diag.estimatedLatencyMs > 0.0) {
+                            String.format(Locale.US, "%.1fms", diag.estimatedLatencyMs)
+                        } else {
+                            "--"
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1486,12 +1520,15 @@ fun ProfileScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             listOf(
-                                "引擎" to "${diag.activeEngine} (${if (diag.isNativeActive) "C++/Oboe" else "Kotlin"})",
+                                "引擎与模式" to "${diag.activeEngine} · ${diag.performanceMode}",
                                 "音频流" to "${diag.audioApi} / ${diag.sharingMode} (${diag.streamState})",
-                                "采样与缓冲" to "${diag.sampleRateHz}Hz · ${diag.framesPerBurst}/${diag.bufferSizeFrames} frames",
+                                "输出路由" to routeMeta,
+                                "外放补偿" to spkOptText,
+                                "采样与缓冲" to "${diag.sampleRateHz}Hz · ${diag.framesPerBurst}/${diag.bufferSizeFrames} ($latStr)",
                                 "音色库" to "${diag.loadedZones} Zones · ${diag.samplePackSource}",
-                                "XRun / 回调" to "${diag.xrunCount} (${diag.bufferTuneCount} tunes) · ${diag.callbackAvgUs}/${diag.callbackMaxUs} µs",
-                                "输出路由" to diag.outputRoute
+                                "RT 回调" to "${diag.callbackCount}次 · Avg ${diag.callbackAvgUs} / P99.9 ${diag.callbackP999Us} / Max ${diag.callbackMaxUs}µs$cbDeadline",
+                                "Deadline / XRun" to ">50%:${diag.callbackOver50PctCount} >80%:${diag.callbackOver80PctCount} >100%:${diag.callbackOver100PctCount} · XRun ${diag.xrunCount} (${diag.bufferTuneCount}t)",
+                                "吉他激励器" to String.format(Locale.US, "In %.3f / Out %.3f (Guitar Only)", diag.exciterInputPeak, diag.exciterOutputPeak)
                             ).forEach { (k, v) ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),

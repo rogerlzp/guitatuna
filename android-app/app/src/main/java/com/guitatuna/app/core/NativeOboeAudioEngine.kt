@@ -64,6 +64,7 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     private val transportStats = LongArray(8)
     private val diagStats = LongArray(12)
     private val streamStats = LongArray(4)
+    private val v16DiagStats = LongArray(12)
 
     @Volatile
     private var streamStarted = false
@@ -87,7 +88,16 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     private var samplePackSource = "Pending"
 
     @Volatile
-    private var outputRouteLabel = "Built-in Speaker"
+    private var outputRouteLabel = "待确认输出路由（保守直通）"
+
+    @Volatile
+    private var routeSourceLabel = RouteConfirmationSource.UNCONFIRMED_CONSERVATIVE.displayLabel
+
+    @Volatile
+    private var confirmedDeviceId = 0
+
+    @Volatile
+    private var routeConfirmedAtMs = 0L
 
     @Volatile
     private var metronomeRunning = false
@@ -202,27 +212,28 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
 
     private fun syncRouteWithOutputDevice(am: AudioManager) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
-        val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val hasUsbDac = outs.any {
-            it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+        val candidates = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { dev ->
+            OutputDeviceCandidate(
+                id = dev.id,
+                type = dev.type,
+                productName = dev.productName?.toString().orEmpty()
+            )
         }
-        val hasBluetooth = outs.any {
-            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+        var streamDevId = 0
+        if (streamStarted) {
+            withReadHandle(Unit) { h ->
+                NativeGuitarEngineBridge.nativeReadV16Diagnostics(h, v16DiagStats)
+                streamDevId = v16DiagStats[0].toInt().coerceAtLeast(0)
+            }
         }
-        val hasWired = outs.any {
-            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
-        }
-        outputRouteLabel = when {
-            hasUsbDac -> "USB DAC / Audio Interface"
-            hasBluetooth -> "Bluetooth Audio"
-            hasWired -> "Wired Headset"
-            else -> "Built-in Speaker"
-        }
+        val resolved = AudioRouteResolver.resolve(candidates, streamDevId)
+        outputRouteLabel = resolved.label
+        routeSourceLabel = resolved.source.displayLabel
+        confirmedDeviceId = resolved.confirmedDeviceId
+        routeConfirmedAtMs = System.currentTimeMillis()
 
         if (manualSpeakerOverride) return
-        val autoSpeaker = !(hasBluetooth || hasWired || hasUsbDac)
+        val autoSpeaker = resolved.speakerOptRecommended
         speakerOptEnabled = autoSpeaker
         withReadHandle(Unit) { h ->
             NativeGuitarEngineBridge.nativeSetSpeakerOptimization(h, autoSpeaker)
@@ -231,7 +242,8 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
 
     @Synchronized
     fun ensureStarted(): Boolean {
-        return withReadHandle(false) { h ->
+        var didOpenOrResume = false
+        val ready = withReadHandle(false) { h ->
             if (!streamStarted) {
                 streamStarted = NativeGuitarEngineBridge.nativeStartStream(h)
                 streamPaused = false
@@ -239,13 +251,19 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
                     NativeGuitarEngineBridge.nativeSetSpeakerOptimization(h, speakerOptEnabled)
                     NativeGuitarEngineBridge.nativeSetGuitarTimbre(h, guitarTimbreMode)
                     NativeGuitarEngineBridge.nativeSetMasterTrimDb(h, masterTrimDb)
+                    didOpenOrResume = true
                 }
             } else if (streamPaused) {
                 NativeGuitarEngineBridge.nativeResumeStream(h)
                 streamPaused = false
+                didOpenOrResume = true
             }
             streamStarted
         }
+        if (didOpenOrResume) {
+            audioManager?.let { syncRouteWithOutputDevice(it) }
+        }
+        return ready
     }
 
     private fun wakeForAudio() {
@@ -292,6 +310,7 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
         withReadHandle(Unit) { h ->
             NativeGuitarEngineBridge.nativeReadDiagnostics(h, diagStats)
             NativeGuitarEngineBridge.nativeGetStreamStats(h, streamStats)
+            NativeGuitarEngineBridge.nativeReadV16Diagnostics(h, v16DiagStats)
             filled = true
         }
         if (!filled) {
@@ -312,8 +331,13 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
                 realSamplesActive = false,
                 samplePackSource = samplePackSource,
                 guitarTimbreMode = guitarTimbreMode,
-                outputRoute = outputRouteLabel
+                outputRoute = outputRouteLabel,
+                routeSource = routeSourceLabel
             )
+        }
+        val latestDevId = v16DiagStats[0].toInt().coerceAtLeast(0)
+        if (streamStarted && latestDevId > 0 && latestDevId != confirmedDeviceId) {
+            audioManager?.let { syncRouteWithOutputDevice(it) }
         }
         val sharingStr = when (diagStats[5].toInt()) {
             0 -> "Exclusive"
@@ -331,15 +355,23 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
             3 -> "Reconnecting"
             else -> "Standby (Closed)"
         }
+        val perfStr = when (v16DiagStats[1].toInt()) {
+            2 -> "LowLatency"
+            1 -> "PowerSaving"
+            else -> if (streamStarted) "None" else "Standby"
+        }
+        val srHz = diagStats[0].toInt().coerceAtLeast(8000)
+        val bufFrames = diagStats[2].toInt()
+        val latMs = if (bufFrames > 0) (bufFrames * 1000.0) / srHz.toDouble() else 0.0
         return AudioEngineDiagnostics(
             activeEngine = engineName,
             isNativeActive = true,
             audioApi = apiStr,
             sharingMode = sharingStr,
             streamState = stateStr,
-            sampleRateHz = diagStats[0].toInt().coerceAtLeast(8000),
+            sampleRateHz = srHz,
             framesPerBurst = diagStats[1].toInt(),
-            bufferSizeFrames = diagStats[2].toInt(),
+            bufferSizeFrames = bufFrames,
             bufferCapacityFrames = diagStats[3].toInt(),
             xrunCount = diagStats[4],
             bufferTuneCount = diagStats[11],
@@ -349,8 +381,21 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
             samplePackSource = samplePackSource,
             guitarTimbreMode = guitarTimbreMode,
             outputRoute = outputRouteLabel,
-            callbackAvgUs = streamStats[2],
-            callbackMaxUs = streamStats[3]
+            callbackAvgUs = v16DiagStats[3],
+            callbackMaxUs = v16DiagStats[4],
+            activeDeviceId = confirmedDeviceId,
+            routeSource = routeSourceLabel,
+            performanceMode = perfStr,
+            routeConfirmedAtMs = routeConfirmedAtMs,
+            callbackCount = v16DiagStats[2],
+            callbackP999Us = v16DiagStats[5],
+            callbackPeriodUs = v16DiagStats[9],
+            callbackOver50PctCount = v16DiagStats[6],
+            callbackOver80PctCount = v16DiagStats[7],
+            callbackOver100PctCount = v16DiagStats[8],
+            estimatedLatencyMs = latMs,
+            exciterInputPeak = v16DiagStats[10] / 1000f,
+            exciterOutputPeak = v16DiagStats[11] / 1000f
         )
     }
 

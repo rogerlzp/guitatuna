@@ -2,6 +2,7 @@
 
 #include "EngineTypes.h"
 #include <array>
+#include <atomic>
 #include <vector>
 
 namespace guitatuna::engine {
@@ -29,6 +30,14 @@ enum class GuitarCabMode : uint8_t {
     ACOUSTIC_BODY = 0,
     ELECTRIC_CLEAN_2X12 = 1,
     ELECTRIC_DRIVE_4X12 = 2
+};
+
+struct ExciterDiagnostics {
+    float inputPeak{0.0f};
+    float outputPeak{0.0f};
+    float lastBlockInputRms{0.0f};
+    float lastBlockOutputRms{0.0f};
+    uint64_t activeSamples{0};
 };
 
 /**
@@ -80,8 +89,13 @@ public:
         float* mixR,
         const float* revSendL,
         const float* revSendR,
-        int32_t frameCount
+        int32_t frameCount,
+        const float* gtrExcL = nullptr,
+        const float* gtrExcR = nullptr
     ) noexcept;
+
+    ExciterDiagnostics readExciterDiagnostics() const noexcept;
+    void resetExciterDiagnostics() noexcept;
 
     static float smoothMasterLimit(float x) noexcept;
 
@@ -92,7 +106,9 @@ private:
         float* mixR,
         const float* revSendL,
         const float* revSendR,
-        int32_t frameCount
+        int32_t frameCount,
+        const float* gtrExcL,
+        const float* gtrExcR
     ) noexcept;
     void prepareBodyIrFft(double sampleRate) noexcept;
     void prepareElectricCabIrsFft(double sampleRate) noexcept;
@@ -256,6 +272,13 @@ private:
     float spkMatchGain_{1.18f};
     float spkLoudAlpha_{0.0f};
     float spkServoStep_{0.0f};
+
+    // Lock-free Guitar-only Speaker Exciter diagnostics (W0-04)
+    std::atomic<uint32_t> excInPeakBits_{0};
+    std::atomic<uint32_t> excOutPeakBits_{0};
+    std::atomic<uint32_t> excInLastRmsBits_{0};
+    std::atomic<uint32_t> excOutLastRmsBits_{0};
+    std::atomic<uint64_t> excActiveSamples_{0};
 };
 
 } // namespace guitatuna::engine

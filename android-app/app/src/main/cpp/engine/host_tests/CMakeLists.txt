@@ -41,3 +41,27 @@ add_test(
     NAME GuitarEngineOfflineSuite
     COMMAND guitar_engine_bench --out-wav ${CMAKE_CURRENT_BINARY_DIR}/wave1_preview.wav --gbank ${ENGINE_ROOT}/../../assets/samples/guitar_v1.gbank
 )
+
+add_executable(guitar_exciter_isolation_test
+    RealtimeAllocHook.cpp
+    GuitarExciterIsolationTest.cpp
+)
+target_link_libraries(guitar_exciter_isolation_test PRIVATE guitar_engine_core)
+target_compile_definitions(guitar_exciter_isolation_test PRIVATE GUITAR_ENGINE_TEST_ALLOC_GUARD=1)
+target_compile_options(guitar_exciter_isolation_test PRIVATE -O3 -Wall -Wextra)
+add_test(
+    NAME GuitarExciterIsolationSuite
+    COMMAND guitar_exciter_isolation_test
+)
+set_tests_properties(GuitarExciterIsolationSuite PROPERTIES TIMEOUT 30)
+
+add_executable(callback_perf_histogram_test
+    CallbackPerfHistogramTest.cpp
+)
+target_include_directories(callback_perf_histogram_test PRIVATE ${ENGINE_ROOT}/include)
+target_compile_options(callback_perf_histogram_test PRIVATE -O3 -Wall -Wextra)
+add_test(
+    NAME CallbackPerfHistogramSuite
+    COMMAND callback_perf_histogram_test
+)
+set_tests_properties(CallbackPerfHistogramSuite PROPERTIES TIMEOUT 30)

@@ -1,6 +1,7 @@
 #include "OboeAudioDriver.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 namespace guitatuna::engine::android {
 
@@ -26,6 +27,22 @@ void OboeAudioDriver::updateStreamDiagnosticsLocked(const std::shared_ptr<oboe::
     if (api == oboe::AudioApi::OpenSLES) apiCode = 1;
     else if (api == oboe::AudioApi::AAudio) apiCode = 2;
     diagAudioApi_.store(apiCode, std::memory_order_relaxed);
+
+    const int32_t sr = s->getSampleRate() > 0 ? s->getSampleRate() : kDefaultSampleRate;
+    const int32_t burst = s->getFramesPerBurst();
+    diagSampleRate_.store(sr, std::memory_order_relaxed);
+    diagDeviceId_.store(static_cast<int64_t>(s->getDeviceId()), std::memory_order_relaxed);
+
+    int64_t perfCode = 0;
+    const auto pm = s->getPerformanceMode();
+    if (pm == oboe::PerformanceMode::LowLatency) perfCode = 2;
+    else if (pm == oboe::PerformanceMode::PowerSaving) perfCode = 1;
+    diagPerformanceMode_.store(perfCode, std::memory_order_relaxed);
+
+    const int64_t periodUs = (sr > 0 && burst > 0)
+        ? (static_cast<int64_t>(burst) * 1000000LL / static_cast<int64_t>(sr))
+        : 0;
+    diagCallbackPeriodUs_.store(periodUs, std::memory_order_relaxed);
 }
 
 bool OboeAudioDriver::openStreamLocked(bool isReconnect) {
@@ -249,12 +266,28 @@ void OboeAudioDriver::readDiagnostics(EngineDiagnosticsSnapshot& out) const noex
 
 void OboeAudioDriver::readStreamStats(int64_t out4[4]) const noexcept {
     const TransportSnapshot t = core_.readTransportSnapshot();
-    const int64_t cnt = cbCount_.load(std::memory_order_relaxed);
-    const int64_t tot = cbTotalUs_.load(std::memory_order_relaxed);
+    const auto perf = cbPerf_.snapshot();
     out4[0] = t.xrunCount;
     out4[1] = diagFramesPerBurst_.load(std::memory_order_relaxed);
-    out4[2] = (cnt > 0) ? (tot / cnt) : 0;
-    out4[3] = cbMaxUs_.load(std::memory_order_relaxed);
+    out4[2] = perf.avgUs;
+    out4[3] = perf.maxUs;
+}
+
+void OboeAudioDriver::readV16Diagnostics(int64_t out12[12]) const noexcept {
+    const auto perf = cbPerf_.snapshot();
+    const auto exc = core_.readExciterDiagnostics();
+    out12[0] = diagDeviceId_.load(std::memory_order_relaxed);
+    out12[1] = diagPerformanceMode_.load(std::memory_order_relaxed);
+    out12[2] = perf.count;
+    out12[3] = perf.avgUs;
+    out12[4] = perf.maxUs;
+    out12[5] = perf.p999Us;
+    out12[6] = perf.over50Pct;
+    out12[7] = perf.over80Pct;
+    out12[8] = perf.over100Pct;
+    out12[9] = diagCallbackPeriodUs_.load(std::memory_order_relaxed);
+    out12[10] = static_cast<int64_t>(std::llround(exc.inputPeak * 1000.0f));
+    out12[11] = static_cast<int64_t>(std::llround(exc.outputPeak * 1000.0f));
 }
 
 int32_t OboeAudioDriver::readReferenceMono(float* outBuf, int32_t maxFrames) const noexcept {
@@ -274,10 +307,11 @@ oboe::DataCallbackResult OboeAudioDriver::onAudioReady(
     }
     const auto t1 = std::chrono::steady_clock::now();
     const int64_t elapsedUs = std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
-    cbCount_.fetch_add(1, std::memory_order_relaxed);
-    cbTotalUs_.fetch_add(elapsedUs, std::memory_order_relaxed);
-    int64_t prevMax = cbMaxUs_.load(std::memory_order_relaxed);
-    while (elapsedUs > prevMax && !cbMaxUs_.compare_exchange_weak(prevMax, elapsedUs, std::memory_order_relaxed)) {}
+    const int64_t sr = diagSampleRate_.load(std::memory_order_relaxed);
+    const int64_t periodUs = (sr > 0 && numFrames > 0)
+        ? (static_cast<int64_t>(numFrames) * 1000000LL / sr)
+        : diagCallbackPeriodUs_.load(std::memory_order_relaxed);
+    cbPerf_.record(elapsedUs, periodUs);
 
     // Strictly lock-free inside RT callback: only record xrun delta & flag (no futex/notify_one syscalls)
     if (audioStream) {

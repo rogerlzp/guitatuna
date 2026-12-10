@@ -755,6 +755,8 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
     std::fill_n(leadBusR_.data(), numFrames, 0.0f);
     std::fill_n(gtrBusL_.data(), numFrames, 0.0f);
     std::fill_n(gtrBusR_.data(), numFrames, 0.0f);
+    std::fill_n(gtrExcL_.data(), numFrames, 0.0f);
+    std::fill_n(gtrExcR_.data(), numFrames, 0.0f);
     std::fill_n(bassBusL_.data(), numFrames, 0.0f);
     std::fill_n(bassBusR_.data(), numFrames, 0.0f);
     std::fill_n(exactBusL_.data(), numFrames, 0.0f);
@@ -839,6 +841,8 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
             }
             const float gL = gtrBusL_[i] * duckGain;
             const float gR = gtrBusR_[i] * duckGain;
+            gtrExcL_[i] = gL;
+            gtrExcR_[i] = gR;
             masterBusL_[i] += gL;
             masterBusR_[i] += gR;
             revSendL_[i] += gL * 0.22f;
@@ -887,9 +891,16 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
         }
     }
 
-    // 4. Master bus (Isolated reverb send + Speaker exciter + FDN reverb + glue compressor + C1 limiter)
-    mixingBus_.processMasterBus(masterBusL_.data(), masterBusR_.data(),
-                                revSendL_.data(), revSendR_.data(), numFrames);
+    // 4. Master bus (Isolated reverb send + Guitar-only Speaker exciter + FDN reverb + glue compressor + C1 limiter)
+    mixingBus_.processMasterBus(
+        masterBusL_.data(),
+        masterBusR_.data(),
+        revSendL_.data(),
+        revSendR_.data(),
+        numFrames,
+        hasAcousticGuitarSignal ? gtrExcL_.data() : nullptr,
+        hasAcousticGuitarSignal ? gtrExcR_.data() : nullptr
+    );
 
     for (int32_t i = 0; i < numFrames; ++i) {
         outInterleavedLR[i * 2] = masterBusL_[i];
@@ -953,7 +964,8 @@ void AudioEngineCore::renderGuitarBusImpulseResponse(float* outInterleavedLR, in
             revSendR_[i] = gtrBusR_[i] * 0.22f;
         }
         mixingBus_.processMasterBus(masterBusL_.data(), masterBusR_.data(),
-                                    revSendL_.data(), revSendR_.data(), chunk);
+                                    revSendL_.data(), revSendR_.data(), chunk,
+                                    gtrBusL_.data(), gtrBusR_.data());
         for (int32_t i = 0; i < chunk; ++i) {
             outInterleavedLR[(offset + i) * 2] = masterBusL_[i];
             outInterleavedLR[(offset + i) * 2 + 1] = masterBusR_[i];
