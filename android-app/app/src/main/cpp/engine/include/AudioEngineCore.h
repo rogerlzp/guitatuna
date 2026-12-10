@@ -63,6 +63,7 @@ public:
 
     TransportSnapshot readTransportSnapshot() const noexcept;
     int32_t loadedZoneCount() const noexcept { return snapLoadedZones_.load(std::memory_order_relaxed); }
+    uint32_t sampleBankLeaseCountForTest() const noexcept { return sampleBank_.activeLeaseCount(); }
     bool isRealSamplesActiveSnapshot() const noexcept { return snapRealSamplesActive_.load(std::memory_order_relaxed) != 0; }
     uint64_t schedulerPreparedCount() const noexcept { return schedulerPreparedCount_.load(std::memory_order_relaxed); }
     uint64_t schedulerPreparedMissCount() const noexcept { return schedulerPreparedMissCount_.load(std::memory_order_relaxed); }
