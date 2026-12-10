@@ -102,7 +102,7 @@ RunResult renderScenario(const std::vector<EventRecord>& events, bool speakerOpt
     res.audio.assign(frames * 2, 0.0f);
     resetRealtimeAllocCount();
     for (int32_t off = 0; off < frames; off += 128) {
-        eng.renderInterleavedStereo(res.audio.data() + off * 2, std::min(128, frames - off));
+        eng.renderOfflineInterleavedStereo(res.audio.data() + off * 2, std::min(128, frames - off));
     }
     if (getRealtimeAllocCount() != 0) {
         res.outPeak = -1.0f;
@@ -265,7 +265,7 @@ int main() {
     std::vector<float> richOut(48000 * 2, 0.0f);
     resetRealtimeAllocCount();
     for (int32_t off = 0; off < 48000; off += 256) {
-        fullEng.renderInterleavedStereo(richOut.data() + off * 2, std::min(256, 48000 - off));
+        fullEng.renderOfflineInterleavedStereo(richOut.data() + off * 2, std::min(256, 48000 - off));
     }
     CHECK(getRealtimeAllocCount() == 0);
     float richPeak = 0.0f;
