@@ -77,8 +77,13 @@ int main() {
                      ArticulationId::NONE, false, false, 48000, 0, 0,
                      std::move(voiceLease), 96);
         voiceBank.clear();
-        std::this_thread::sleep_for(std::chrono::milliseconds(60));
-        if (voiceBank.retiredStorageCountForDiagnostics() != 1) return 10;
+        // Repeated publications must not invalidate the first-generation lease.
+        for (uint8_t note = 61; note <= 63; ++note) {
+            if (!voiceBank.registerPcmZone(note, longPcm.data(), static_cast<int32_t>(longPcm.size()),
+                                           48000, INSTR_NYLON_GUITAR, 0, 0, 0, 0, note)) return 10;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(80));
+        if (voiceBank.retiredStorageCountForDiagnostics() != 1) return 11;
         std::array<float, 256> left{}, right{};
         while (voice.isActive()) {
             left.fill(0.0f);
@@ -122,8 +127,13 @@ int main() {
         const std::vector<float>& leasedDrumPcm = drumLease->pcmMono;
         voice.trigger(leasedDrumPcm, piece, 0.8f, 0.0f, 0, std::move(drumLease));
         drumBank.clear();
-        std::this_thread::sleep_for(std::chrono::milliseconds(60));
-        if (drumBank.retiredStorageCountForDiagnostics() != 1) return 18;
+        // Repeated bank generations must leave the playing percussion snapshot pinned.
+        for (uint8_t note = 40; note <= 42; ++note) {
+            if (!drumBank.registerPcmZone(note, drumPcm.data(), static_cast<int32_t>(drumPcm.size()),
+                                          48000, INSTR_PERCUSSION, 0, 0, 0, 0, note)) return 18;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(80));
+        if (drumBank.retiredStorageCountForDiagnostics() != 1) return 19;
         std::array<float, 64> left{}, right{};
         while (voice.isActive()) {
             left.fill(0.0f);
