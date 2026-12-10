@@ -374,6 +374,13 @@ void WaveguideStringVoice::noteOn(
         };
         installMode(vert_, preparedState->vertical);
         installMode(horiz_, preparedState->horizontal);
+        // Recompute inexpensive scalar coefficients from the actual callback
+        // parameters. Prepared rings/transient are independent of gain, pan,
+        // duration and warmth; this keeps dynamic comping/polyphony scalars exact.
+        setupModeParameters(vert_, effFreq, effLoopAlpha, verticalTau, false, beta, rr, isBass, 0.0);
+        const double preparedHorizFreq = exactPitch ? effFreq : effFreq * std::pow(2.0, 0.75 / 1200.0);
+        setupModeParameters(horiz_, preparedHorizFreq, std::clamp(effLoopAlpha * 0.85, 0.04, 0.30),
+                            verticalTau * 1.32, false, beta, rr, isBass, 0.65);
         transientData_ = preparedState->transient.data();
         transientLen_ = preparedState->transientLen;
     } else if (sampleZone != nullptr && sampleZone->sampleRate > 0 &&
