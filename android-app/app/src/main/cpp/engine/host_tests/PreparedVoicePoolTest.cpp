@@ -68,6 +68,25 @@ void testSingleThreadOwnershipAndExhaustion() {
 // Exercise release/acquire publication across real producer/consumer threads.
 // The payload sequence and checksum detect stale, torn, or prematurely reused
 // slots; the pool contract intentionally remains SPSC.
+void testIndexedClaimAndCancellation() {
+    PreparedVoicePool<4> pool;
+    std::size_t first = 99, second = 99;
+    CHECK(pool.acquireForBuild(&first) != nullptr);
+    CHECK(pool.acquireForBuild(&second) != nullptr);
+    CHECK(first != second);
+    CHECK(pool.cancelBuild(first));
+    CHECK(pool.publishReady(second));
+    CHECK(pool.acquireReadyAt(first) == nullptr);
+    auto* exact = pool.acquireReadyAt(second);
+    CHECK(exact != nullptr);
+    CHECK(pool.acquireReadyAt(second) == nullptr);
+    CHECK(pool.releaseFromRealtime(second));
+    std::size_t queued = 99;
+    CHECK(pool.acquireForBuild(&queued) != nullptr);
+    CHECK(pool.publishReady(queued));
+    CHECK(pool.cancelReady(queued));
+    CHECK(pool.acquireReadyAt(queued) == nullptr);
+}
 void testConcurrentPublication() {
     constexpr uint64_t kIterations = 100000;
     PreparedVoicePool<8> pool;
@@ -153,6 +172,7 @@ void testConcurrentPublication() {
 
 int main() {
     testSingleThreadOwnershipAndExhaustion();
+    testIndexedClaimAndCancellation();
     testConcurrentPublication();
     return 0;
 }
