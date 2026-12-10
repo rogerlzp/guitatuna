@@ -121,6 +121,26 @@ V1.6 的目标不是增加更多 DSP 名词或一次性替换音频栈，而是�
 - 不得在 callback 中调用文件解码、锁等待、日志格式化或动态内存分配。
 - 不得通过减少测试复音数来制造性能通过。
 
+
+#### W0-01 实施进度（PR #3 / 2026-12-10）
+
+当前实现分支：`feat/audio-v16-w0-01-prepared-voice`。本轮代码推进包含：
+
+- **A/B**：固定 PreparedVoiceState / pool、非 RT prepare 与 RT pointer install、Release-safe host checks、逐样本输出 parity。
+- **C（部分）**：外部 `PLUCK_NOTE + EXACT_PITCH` 在 `enqueueCommand()` 非 RT prepare；`EngineCommand.reserved` 与 prepared slot index 同一条命令传递；RT 通过 `acquireReadyAt()` 精准认领。
+- **C 回收**：command queue 满取消 Ready 槽；Voice stealing 覆盖旧 Voice 前回收；正常 render 完成、choke 完成和 `prepare()` reset 前回收；pool 耗尽或 sample-rate 不匹配时确定性拒绝，不执行昂贵 RT fallback。
+- **D（部分）**：长于 230ms period-capture 窗口的 sample-backed Voice 跳过初始谐波 ring 填充与 transient 构造；sample capture 从 index 0 开始写 ring。短 sample 保留原初始化，避免 handoff 读取未捕获 ring。
+- **新增验证**：`PreparedVoicePoolOwnership` 增加精准索引/取消测试；新增 `PreparedVoiceCommandLifecycle`，覆盖 32 槽填满、超额拒绝、render 后再次填满。
+
+**明确未完成项**：
+
+1. 外部 `STRUM_CHORD` 尚未展开为非 RT 批量 prepare 请求；普通 PLUCK 无采样 fallback 仍有 RT 初始化。
+2. EventScheduler 的无采样 fallback 仍有 RT 初始化；没有 per-event 完整状态模板，也没有 look-ahead worker。当前 D 仅优化 sample-backed 命中，不能标记 scheduler 路径完全实时安全。
+3. 需要补 sample fast-path 对照测试（长短采样、FRET_NOISE、PALM_MUTE、HARMONIC、tail handoff），以及 callback P99.9/max 测量。
+4. W0-03 SampleBank storage lifetime 协议未完成，不能宣称 prepared voice 与 sample bank 热切换已安全。
+5. 当前代码已推送并触发 PR #3 CI；只有最新 head 的 Python、C++ Host、Android NDK/Kotlin 三个 job 全部 success 后，才可确认本切片构建通过。
+
+因此 W0-01 仍为 P0 未完成，不得进入发布验收或将 PR #3 标记为 ready for review。
 ### W0-02：修复 ExactPitch 的真实 gbank 路径语义
 
 **风险等级：P0（调音参考音准确性）**
