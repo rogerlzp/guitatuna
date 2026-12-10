@@ -482,43 +482,30 @@ void AudioEngineCore::triggerNote(
     uint8_t velocity,
     bool preferNylon,
     int32_t startOffsetInBlock,
-    uint8_t preparedSlotIndex
+    uint8_t preparedSlotIndex,
+    bool requirePreparedForNoSample
 ) noexcept {
     PreparedVoiceState* preparedState = nullptr;
     if (preparedSlotIndex != kNoPreparedVoiceSlot) {
         preparedState = preparedVoicePool_.acquireReadyAt(preparedSlotIndex);
-        if (!preparedState) return;
-        if (preparedState->sampleRate != sampleRate_) {
+        if (!preparedState && !requirePreparedForNoSample) return;
+        if (preparedState && preparedState->sampleRate != sampleRate_) {
             preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
-            return;
+            preparedState = nullptr;
+            if (!requirePreparedForNoSample) return;
         }
     }
-    bool reuseLegato = false;
-    WaveguideStringVoice* voice = allocateStringVoice(stringChannel, articulation, &reuseLegato);
-    if (!voice) {
-        if (preparedSlotIndex != kNoPreparedVoiceSlot) preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
-        return;
-    }
 
-    if (reuseLegato) {
-        if (preparedSlotIndex != kNoPreparedVoiceSlot) preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
-        voice->legatoTo(freqHz, gain, articulation, startOffsetInBlock);
-        return;
-    }
-
-    if (voice->isActive()) releasePreparedVoice(*voice);
-    const uint32_t rrSeed = preparedState ? preparedState->rrSeed : (exactPitch ? 0u : rrSeedCounter_++);
-    if (isBass) {
-        rhythmHoldSamples_ = sampleRate_ * 2;
-    }
+    // Scheduler fallback preparation is used only when no playable sample zone
+    // exists. Preserve the established sample RR sequence for sample-backed
+    // events; the deterministic event-derived seed is used only by the
+    // waveguide-only path that consumes the prepared ring/transient.
+    const uint32_t sampleLookupSeed = requirePreparedForNoSample
+        ? (exactPitch ? 0u : rrSeedCounter_++)
+        : (preparedState ? preparedState->rrSeed : (exactPitch ? 0u : rrSeedCounter_++));
     const double approxMidi = 69.0 + 12.0 * std::log2(std::max(25.0, freqHz) / 440.0);
     const uint8_t instr = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
-    const uint8_t effRr = exactPitch ? 0u : static_cast<uint8_t>(rrSeed);
-
-    // Exact-pitch events (notably tuner references) must remain on the
-    // deterministic waveguide path even when a real sample bank is loaded.
-    // Disabling RR/cents variation alone is insufficient: a sample zone would
-    // still introduce sample attack/handoff behavior and bank-dependent output.
+    const uint8_t effRr = exactPitch ? 0u : static_cast<uint8_t>(sampleLookupSeed);
     const SampleZoneData* zone = nullptr;
     if (!exactPitch) {
         zone = sampleBank_.findZone(
@@ -532,6 +519,43 @@ void AudioEngineCore::triggerNote(
             );
         }
     }
+
+    uint32_t rrSeed = sampleLookupSeed;
+    if (requirePreparedForNoSample) {
+        if (zone == nullptr) {
+            if (!preparedState) {
+                schedulerPreparedMissCount_.fetch_add(1, std::memory_order_relaxed);
+                schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            rrSeed = preparedState->rrSeed;
+        } else if (preparedState) {
+            // A real sample path does not need the prepared waveguide payload.
+            preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
+            preparedState = nullptr;
+            preparedSlotIndex = kNoPreparedVoiceSlot;
+        }
+    }
+
+    bool reuseLegato = false;
+    WaveguideStringVoice* voice = allocateStringVoice(stringChannel, articulation, &reuseLegato);
+    if (!voice) {
+        if (preparedSlotIndex != kNoPreparedVoiceSlot && preparedState) {
+            preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
+        }
+        return;
+    }
+
+    if (reuseLegato) {
+        if (preparedSlotIndex != kNoPreparedVoiceSlot && preparedState) {
+            preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
+        }
+        voice->legatoTo(freqHz, gain, articulation, startOffsetInBlock);
+        return;
+    }
+
+    if (voice->isActive()) releasePreparedVoice(*voice);
+    if (isBass) rhythmHoldSamples_ = sampleRate_ * 2;
 
     voice->setTriggerOrder(voiceTriggerSeq_++);
     voice->noteOn(
@@ -551,7 +575,7 @@ void AudioEngineCore::triggerNote(
         zone,
         velocity,
         preparedState,
-        preparedSlotIndex
+        preparedState ? preparedSlotIndex : kNoPreparedVoiceSlot
     );
     if (!voice->isActive()) releasePreparedVoice(*voice);
 }
