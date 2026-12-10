@@ -710,10 +710,11 @@ void AudioEngineCore::triggerDrum(DrumPieceId piece, float gain, float pan, int3
         static_cast<double>(piece), INSTR_PERCUSSION, vel,
         static_cast<uint8_t>(rrSeedCounter_++), 0, 0.4
     );
-    const std::vector<float>* pcm = (drumLease && !drumLease->pcmMono.empty())
+    const bool usingSampleBankZone = drumLease && !drumLease->pcmMono.empty();
+    const std::vector<float>* pcm = usingSampleBankZone
         ? &drumLease->pcmMono : &drumBank_.getBuffer(piece);
     if (pcm->empty()) return;
-    if (pcm != &drumLease->pcmMono) drumLease.reset();
+    if (!usingSampleBankZone) drumLease.reset();
 
     DrumPlaybackVoice* target = nullptr;
     DrumPlaybackVoice* oldest = &drumVoices_[0];
