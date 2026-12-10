@@ -502,3 +502,29 @@ Audio Engine V1.1 Stabilization & Asset CI run `48450475272` 在 `c904d451` 基�
 10. 独立复审者应只读核对源码、测试和报告，重点挑战最坏执行时间、并发生命周期、真实路由和声学指标是否能支撑产品声明。
 
 **最终原则：先保证每个声音事件在正确线程、正确生命周期、正确输出设备上确定地发生，再证明它听起来更像真实吉他。**
+
+---
+
+## 13. W0-01-C/D 增量实施记录（2026-12-10）
+
+### STRUM_CHORD 批量准备：已实现第一切片
+
+分支 feat/audio-v16-w0-01-prepared-voice 新增：
+
+- AudioEngineCore::enqueueCommand() 对 STRUM_CHORD 在非 RT 侧按扫弦方向展开音符并批量构建 PreparedVoiceState。
+- 使用 EngineCommand 现有字段编码最多 6 个 slot token，不扩大命令结构。
+- 批次 all-or-nothing；pool 不足、prepare/publish 失败或 command queue 满时取消并回收，不让部分 slot 泄漏。
+- RT 侧按音符索引精准认领 slot，RR seed 从准备态恢复。
+- PreparedVoiceCommandLifecycle 增加 30-slot 占用、整批拒绝和消费后回收再入队断言。
+
+验证状态：最新 run 48481704803 的 C++ Host Gate 与 Python Gate 已通过；Android NDK/Kotlin Gate 仍在运行，尚不能声明本次最新提交三 Gate 全绿。
+
+剩余测试：queue-full 集成注入、publish 失败注入、rapid strum/voice stealing 压力、strum 音频输出 parity、TSan。
+
+### EventScheduler 无采样 fallback：尚未实现，不得关闭 W0-01-D
+
+源码复核确认 EventScheduler::advanceBlock() 仅产生当前 block 触发项，TriggeredEventItem 没有稳定事件索引；在 RT 侧临时 prepare 仍会执行昂贵构造，不能接受。也不能给 16,384 个事件各自内嵌完整 ring/transient 状态，内存不可接受。
+
+下一实现切片应先补有界 look-ahead worker 与稳定 event identity，再接入现有 PreparedVoicePool/准备态队列；loop、seek、plan replacement、队列欠载和 missed-event 计数必须同时设计。不能用固定预热前 32 个事件冒充全计划 fallback。
+
+当前裁决：STRUM 批量准备第一切片已进入验证；EventScheduler 无采样 fallback 仍为 P0 阻塞项；W0-01 不完成，PR #3 继续保持 Draft。
