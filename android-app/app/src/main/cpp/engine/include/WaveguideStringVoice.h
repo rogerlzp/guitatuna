@@ -72,6 +72,13 @@ public:
     // after this voice has stopped rendering. The slot must outlive the voice.
     PreparedVoiceState* preparedState() noexcept { return preparedState_; }
     uint8_t preparedSlotIndex() const noexcept { return preparedSlotIndex_; }
+    void detachPreparedState() noexcept {
+        preparedState_ = nullptr;
+        preparedSlotIndex_ = kNoPreparedVoiceSlot;
+        vert_.ring = vert_.ownedRing.data();
+        horiz_.ring = horiz_.ownedRing.data();
+        transientData_ = ownedTransient_.data();
+    }
     bool isChoking() const noexcept { return choking_; }
     bool isExactPitch() const noexcept { return exactPitch_; }
     int32_t stringChannel() const noexcept { return stringChannel_; }
