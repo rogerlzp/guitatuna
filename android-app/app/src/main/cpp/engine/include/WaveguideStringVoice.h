@@ -39,7 +39,8 @@ public:
         const SampleZoneData* sampleZone,
         uint8_t velocity = 96,
         PreparedVoiceState* preparedState = nullptr,
-        uint8_t preparedSlotIndex = kNoPreparedVoiceSlot
+        uint8_t preparedSlotIndex = kNoPreparedVoiceSlot,
+        SampleBankStorage* sampleStorageLease = nullptr
     ) noexcept;
 
     // Non-RT only: build the expensive waveguide rings and transient into caller-owned
@@ -72,6 +73,12 @@ public:
     // after this voice has stopped rendering. The slot must outlive the voice.
     PreparedVoiceState* preparedState() noexcept { return preparedState_; }
     uint8_t preparedSlotIndex() const noexcept { return preparedSlotIndex_; }
+    SampleBankStorage* sampleStorageLease() const noexcept { return sampleStorageLease_; }
+    SampleBankStorage* detachSampleStorageLease() noexcept {
+        auto* lease = sampleStorageLease_;
+        sampleStorageLease_ = nullptr;
+        return lease;
+    }
     void detachPreparedState() noexcept {
         preparedState_ = nullptr;
         preparedSlotIndex_ = kNoPreparedVoiceSlot;
@@ -149,6 +156,7 @@ private:
     int32_t transientLen_{0};
     PreparedVoiceState* preparedState_{nullptr};
     uint8_t preparedSlotIndex_{kNoPreparedVoiceSlot};
+    SampleBankStorage* sampleStorageLease_{nullptr};
 
     // Optional real sample playback state (attack/hybrid or full zone)
     const SampleZoneData* zone_{nullptr};
