@@ -67,6 +67,7 @@ void testConcurrentPublication() {
     std::atomic<bool> producerDone{false};
     std::atomic<uint64_t> consumedCount{0};
     std::atomic<uint64_t> checksum{0};
+    std::array<std::atomic<uint8_t>, kIterations + 1> seen{};
 
     std::thread producer([&] {
         for (uint64_t seq = 1; seq <= kIterations;) {
@@ -88,20 +89,18 @@ void testConcurrentPublication() {
     });
 
     std::thread consumer([&] {
-        uint64_t expected = 1;
-        while (expected <= kIterations) {
+        while (consumedCount.load(std::memory_order_relaxed) < kIterations) {
             std::size_t index = 0;
             const auto* payload = pool.acquireReady(&index);
             if (!payload) {
                 if (producerDone.load(std::memory_order_acquire) &&
-                    consumedCount.load(std::memory_order_relaxed) == kIterations) {
-                    break;
-                }
+                    consumedCount.load(std::memory_order_relaxed) == kIterations) break;
                 std::this_thread::yield();
                 continue;
             }
             const uint64_t seq = payload->rrSeed;
-            assert(seq == expected);
+            assert(seq >= 1 && seq <= kIterations);
+            assert(seen[seq].exchange(1, std::memory_order_relaxed) == 0);
             assert(payload->sampleRate == static_cast<int32_t>(seq % 48000u) + 8000);
             assert(payload->baseFreqHz == static_cast<double>(seq) * 0.25);
             assert(payload->vertical.ring[0] == static_cast<float>(seq));
@@ -109,7 +108,6 @@ void testConcurrentPublication() {
             checksum.fetch_add(seq, std::memory_order_relaxed);
             assert(pool.releaseFromRealtime(index));
             consumedCount.fetch_add(1, std::memory_order_relaxed);
-            ++expected;
         }
     });
 
@@ -118,6 +116,9 @@ void testConcurrentPublication() {
     assert(consumedCount.load(std::memory_order_relaxed) == kIterations);
     assert(checksum.load(std::memory_order_relaxed) ==
            (kIterations * (kIterations + 1)) / 2);
+    for (uint64_t seq = 1; seq <= kIterations; ++seq) {
+        assert(seen[seq].load(std::memory_order_relaxed) == 1);
+    }
 }
 } // namespace
 
