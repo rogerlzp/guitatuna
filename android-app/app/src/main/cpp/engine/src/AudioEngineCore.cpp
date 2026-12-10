@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <chrono>
+#include <thread>
 
 namespace guitatuna::engine {
 
@@ -41,6 +43,12 @@ AudioEngineCore::AudioEngineCore() {
         slot.reserveMax();
     }
     prepare(kDefaultSampleRate);
+    schedulerWorkerThread_ = std::thread([this] { schedulerLookAheadWorker(); });
+}
+
+AudioEngineCore::~AudioEngineCore() {
+    stopSchedulerWorker_.store(true, std::memory_order_release);
+    if (schedulerWorkerThread_.joinable()) schedulerWorkerThread_.join();
 }
 
 void AudioEngineCore::prepare(int32_t sampleRate) {
@@ -76,6 +84,7 @@ void AudioEngineCore::syncSampleRateIfNeeded(int32_t sampleRate) {
 
 bool AudioEngineCore::enqueueCommand(const EngineCommand& input) noexcept {
     std::lock_guard<std::mutex> lock(nonRtMutex_);
+    std::lock_guard<std::mutex> producerLock(preparedProducerMutex_);
     EngineCommand cmd = input;
     cmd.reserved = kNoPreparedVoiceSlot;
     std::size_t preparedIndex = 0;
@@ -217,7 +226,8 @@ bool AudioEngineCore::loadPlaybackPlanGpl1(
     int32_t chosen = nextWritePlanSlot_;
     for (int32_t attempt = 0; attempt < kPlanSlotCount; ++attempt) {
         const int32_t candidate = (nextWritePlanSlot_ + attempt) % kPlanSlotCount;
-        if (candidate != activeIdx && candidate != pendingPlanSlot_) {
+        if (candidate != activeIdx && candidate != pendingPlanSlot_ &&
+            planSlots_[candidate].workerReaders.load(std::memory_order_acquire) == 0) {
             chosen = candidate;
             break;
         }
@@ -227,6 +237,8 @@ bool AudioEngineCore::loadPlaybackPlanGpl1(
 
     PlanSlot& slot = planSlots_[chosen];
     slot.header = hdr;
+    slot.generation = nextPlanGeneration_++;
+    if (slot.generation == 0) slot.generation = nextPlanGeneration_++;
     slot.activeCount = hdr.eventCount;
     if (hdr.eventCount > 0) {
         std::memcpy(slot.events.data(), data + sizeof(Gpl1Header),
@@ -732,7 +744,9 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
         case CmdType::ACTIVATE_PLAN: {
             const int32_t slotIdx = static_cast<int32_t>(cmd.channel) % kPlanSlotCount;
             activePlanSlot_.store(slotIdx, std::memory_order_release);
-            scheduler_.activatePlan(&planSlots_[slotIdx]);
+            activePlanGeneration_.store(planSlots_[slotIdx].generation, std::memory_order_release);
+            schedulerReadyGeneration_.store(0, std::memory_order_release);
+            scheduler_.activatePlan(&planSlots_[slotIdx], planSlots_[slotIdx].generation);
             break;
         }
         case CmdType::UPDATE_PLAYBACK_PARAMS: {
@@ -745,6 +759,8 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
         case CmdType::STOP_PLAYBACK: {
             scheduler_.stop();
             activePlanSlot_.store(-1, std::memory_order_release);
+            activePlanGeneration_.store(0, std::memory_order_release);
+            schedulerReadyGeneration_.store(0, std::memory_order_release);
             for (auto& v : stringVoices_) {
                 if (v.isActive()) v.beginChoke();
             }
@@ -784,12 +800,14 @@ void AudioEngineCore::processPendingCommands() noexcept {
 
 void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames) noexcept {
     processPendingCommands();
+    publishSchedulerLookAheadSnapshot(numFrames);
+    drainPreparedSchedulerEvents();
     const float trimDb = masterTrimDb_.load(std::memory_order_relaxed);
     mixingBus_.setMasterTrimDb(trimDb, !masterTrimAppliedOnce_);
     masterTrimAppliedOnce_ = true;
 
     // 1. Advance sample-accurate song scheduler
-    if (scheduler_.isRunning()) {
+    if (scheduler_.isRunning() && schedulerReadyGeneration_.load(std::memory_order_acquire) == scheduler_.generation()) {
         const int32_t triggeredCount = scheduler_.advanceBlock(
             numFrames, sampleRate_, triggeredScratch_.data(), EventScheduler::kMaxTriggeredPerBlock
         );
@@ -814,7 +832,8 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
                     const int32_t ch = ev.stringChannel > 0 ? ev.stringChannel : 8;
                     const double dur = std::clamp(rawDur, 0.28, 6.0);
                     triggerNote(midiToHz(m), dur, 0.425f * velGain, 0.16f, pan, ch,
-                                StemId::LEAD, art, false, false, ev.velocity, preferNylon, off);
+                                StemId::LEAD, art, false, false, ev.velocity, preferNylon, off,
+                                takePreparedSchedulerEvent(triggeredScratch_[t]), true);
                     break;
                 }
                 case StemId::GUITAR: {
@@ -836,13 +855,15 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
                         const int32_t m = std::clamp(static_cast<int32_t>(ev.midiNote) + tr, 36, 84);
                         const double dur = std::clamp(rawDur, 0.065, 0.32);
                         triggerNote(midiToHz(m), dur, 0.135f * velGain, 0.20f, pan, 0,
-                                    StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off);
+                                    StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off,
+                                    takePreparedSchedulerEvent(triggeredScratch_[t]), true);
                     } else if (art == ArticulationId::PALM_MUTE) {
                         const int32_t m = std::clamp(static_cast<int32_t>(ev.midiNote) + tr, 28, 88);
                         const int32_t ch = ev.stringChannel > 0 ? ev.stringChannel : inferGuitarStringChannel(m);
                         const double dur = std::clamp(rawDur, 0.060, 0.45);
                         triggerNote(midiToHz(m), dur, 0.215f * velGain * polyScale, 0.40f + polyWarmthAdd, pan, ch,
-                                    StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off);
+                                    StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off,
+                                    takePreparedSchedulerEvent(triggeredScratch_[t]), true);
                     } else {
                         const int32_t m = std::clamp(static_cast<int32_t>(ev.midiNote) + tr, 28, 88);
                         const int32_t ch = ev.stringChannel > 0 ? ev.stringChannel : inferGuitarStringChannel(m);
@@ -850,7 +871,8 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
                         const double minDur = isPolyCompBlock ? 0.085 : 0.22;
                         const double dur = std::clamp(rawDur, minDur, 6.0);
                         triggerNote(midiToHz(m), dur, 0.220f * velGain * polyScale, baseWarmth + polyWarmthAdd, pan, ch,
-                                    StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off);
+                                    StemId::GUITAR, art, false, false, ev.velocity, preferNylon, off,
+                                    takePreparedSchedulerEvent(triggeredScratch_[t]), true);
                     }
                     break;
                 }
@@ -858,7 +880,8 @@ void AudioEngineCore::renderSubBlock(float* outInterleavedLR, int32_t numFrames)
                     const int32_t m = std::clamp(static_cast<int32_t>(ev.midiNote) + tr, 24, 68);
                     const double dur = std::clamp(rawDur, 0.22, 6.0);
                     triggerNote(midiToHz(m), dur, 0.38f * velGain, 0.34f, 0.0f, 7,
-                                StemId::BASS, art, true, false, ev.velocity, false, off);
+                                StemId::BASS, art, true, false, ev.velocity, false, off,
+                                takePreparedSchedulerEvent(triggeredScratch_[t]), true);
                     break;
                 }
                 case StemId::DRUMS: {
