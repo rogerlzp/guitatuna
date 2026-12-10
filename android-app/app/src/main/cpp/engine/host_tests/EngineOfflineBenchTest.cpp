@@ -134,7 +134,7 @@ void testSampleAccurateDrumTiming() {
     int32_t pIdx = 0;
     while (rendered < totalFrames) {
         const int32_t chunk = std::min(blockPattern[pIdx % 5], totalFrames - rendered);
-        engine.renderInterleavedStereo(out.data() + rendered * 2, chunk);
+        engine.renderOfflineInterleavedStereo(out.data() + rendered * 2, chunk);
         rendered += chunk;
         ++pIdx;
     }
@@ -294,7 +294,7 @@ void testThirtySecondZeroAllocPolyphonicAndExport(const std::string& outWavPath)
             upd.muteMask = 0;
             engine.enqueueCommand(upd);
         }
-        engine.renderInterleavedStereo(out.data() + off * 2, chunk);
+        engine.renderOfflineInterleavedStereo(out.data() + off * 2, chunk);
     }
 
     const auto t1 = std::chrono::steady_clock::now();
@@ -342,7 +342,7 @@ void testRoundRobinAndExactPitchAndGbank() {
         CHECK(engine.enqueueCommand(cmd));
         std::vector<float> buf(48000 * 2, 0.0f);
         for (int32_t off = 0; off < 48000; off += 256) {
-            engine.renderInterleavedStereo(buf.data() + off * 2, std::min(256, 48000 - off));
+            engine.renderOfflineInterleavedStereo(buf.data() + off * 2, std::min(256, 48000 - off));
         }
         return buf;
     };
@@ -474,7 +474,7 @@ void testRealBundledGbankAssetIfPresent(const std::string& gbankPath) {
     std::vector<float> buf(48000 * 2, 0.0f);
     resetRealtimeAllocCount();
     for (int32_t off = 0; off < 48000; off += 256) {
-        engine.renderInterleavedStereo(buf.data() + off * 2, std::min(256, 48000 - off));
+        engine.renderOfflineInterleavedStereo(buf.data() + off * 2, std::min(256, 48000 - off));
     }
     CHECK(getRealtimeAllocCount() == 0);
 
@@ -491,7 +491,7 @@ void testRealBundledGbankAssetIfPresent(const std::string& gbankPath) {
     for (int iter = 0; iter < 12; ++iter) {
         CHECK(engine.loadGbankV1(bytes.data(), bytes.size()));
         engine.syncSampleRateIfNeeded(48000);
-        engine.renderInterleavedStereo(buf.data(), 512);
+        engine.renderOfflineInterleavedStereo(buf.data(), 512);
     }
     std::vector<EventRecord> fastPlanEvents(2);
     fastPlanEvents[0].tick = 0;
@@ -507,7 +507,7 @@ void testRealBundledGbankAssetIfPresent(const std::string& gbankPath) {
     const auto fastGpl = buildGpl1Plan(120, 4, 1, fastPlanEvents);
     for (int p = 0; p < 10; ++p) {
         CHECK(engine.loadPlaybackPlanGpl1(fastGpl.data(), fastGpl.size(), 1, 1, 1.0, 0, 0));
-        engine.renderInterleavedStereo(buf.data(), 256);
+        engine.renderOfflineInterleavedStereo(buf.data(), 256);
     }
     std::printf("[PASS] Wave A hot-reload, same-SR sync, and rapid PlanSlot rotation stress test\n");
 }
@@ -532,7 +532,7 @@ void testTruePeakLimiterAndMasterTrim() {
         std::vector<float> out(48000 * 2, 0.0f);
         resetRealtimeAllocCount();
         for (int32_t off = 0; off < 48000; off += 256) {
-            eng.renderInterleavedStereo(out.data() + off * 2, std::min(256, 48000 - off));
+            eng.renderOfflineInterleavedStereo(out.data() + off * 2, std::min(256, 48000 - off));
         }
         CHECK(getRealtimeAllocCount() == 0);
         return out;
@@ -619,7 +619,7 @@ void testElectricDualCabIrConvolution() {
         std::vector<float> out(frames * 2, 0.0f);
         resetRealtimeAllocCount();
         for (int32_t off = 0; off < frames; off += 256) {
-            eng.renderInterleavedStereo(out.data() + off * 2, std::min(256, frames - off));
+            eng.renderOfflineInterleavedStereo(out.data() + off * 2, std::min(256, frames - off));
         }
         CHECK(getRealtimeAllocCount() == 0);
 
@@ -819,7 +819,7 @@ void testWave41ArticulationsAndDynamics(const std::string& gbankPath) {
     std::vector<float> out(48000 * 2 * 2, 0.0f);
     resetRealtimeAllocCount();
     for (int32_t off = 0; off < 48000 * 2; off += 256) {
-        eng.renderInterleavedStereo(out.data() + off * 2, std::min(256, 48000 * 2 - off));
+        eng.renderOfflineInterleavedStereo(out.data() + off * 2, std::min(256, 48000 * 2 - off));
     }
     CHECK(getRealtimeAllocCount() == 0);
     float peak = 0.0f;
@@ -870,7 +870,7 @@ void testAcousticRealismSpectralAndSustain(const std::string& gbankPath) {
         std::vector<float> buf(kFrames * 2, 0.0f);
         resetRealtimeAllocCount();
         for (int32_t off = 0; off < kFrames; off += 256) {
-            eng.renderInterleavedStereo(buf.data() + off * 2, std::min(256, kFrames - off));
+            eng.renderOfflineInterleavedStereo(buf.data() + off * 2, std::min(256, kFrames - off));
         }
         CHECK(getRealtimeAllocCount() == 0);
 
