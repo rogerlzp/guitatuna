@@ -7,8 +7,10 @@
 
 namespace guitatuna::engine {
 
-// Immutable after publishReady(). Deliberately contains no SampleZoneData pointer:
-// sample-bank ownership is handled by W0-03, not smuggled into prepared state.
+// Producer writes this payload before publishReady(). After acquireReady(), the
+// audio thread exclusively owns it and may mutate the delay rings while rendering.
+// It deliberately contains no SampleZoneData pointer: sample-bank ownership is
+// handled by W0-03, not smuggled into prepared state.
 struct PreparedVoiceModeState {
     static constexpr int32_t kMaxDelayLine = 2048;
     std::array<float, kMaxDelayLine> ring{};
@@ -86,9 +88,9 @@ public:
             std::memory_order_relaxed);
     }
 
-    // RT consumer only. Bounded scan; returned payload is immutable and
-    // exclusively RT-owned until releaseFromRealtime().
-    const PreparedVoiceState* acquireReady(std::size_t* outIndex = nullptr) noexcept {
+    // RT consumer only. Bounded scan; returned payload is exclusively RT-owned
+    // (including mutable delay rings) until releaseFromRealtime().
+    PreparedVoiceState* acquireReady(std::size_t* outIndex = nullptr) noexcept {
         for (std::size_t i = 0; i < Capacity; ++i) {
             State expected = State::Ready;
             if (slots_[i].state.compare_exchange_strong(
