@@ -1,6 +1,7 @@
 package com.guitatuna.app.ui.screens
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -70,6 +71,8 @@ import com.guitatuna.app.core.VirtualGuitarTakeStore
 import com.guitatuna.app.data.CatalogBundle
 import com.guitatuna.app.data.CatalogRepository
 import com.guitatuna.app.data.SongItem
+import com.guitatuna.app.learner.AiCompanionInsight
+import com.guitatuna.app.learner.AiGuitarCompanionEngine
 import com.guitatuna.app.learner.LearnerRepository
 import com.guitatuna.app.learner.LearnerState
 import com.guitatuna.app.learner.PracticeLaunchConfig
@@ -106,7 +109,12 @@ fun ProfileScreen(
     billingUiState: BillingUiState = BillingUiState(),
     onOpenPaywall: (String) -> Unit = {},
     onRestorePurchases: () -> Unit = {},
-    onDebugProOverride: (Boolean?) -> Unit = {}
+    onDebugProOverride: (Boolean?) -> Unit = {},
+    isRootTab: Boolean = false,
+    songs: List<SongItem> = emptyList(),
+    onOpenToolkit: () -> Unit = {},
+    onOpenCourse: () -> Unit = {},
+    onExecuteCompanionAction: (AiCompanionInsight) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -128,6 +136,7 @@ fun ProfileScreen(
     var feedbackCat by remember { mutableStateOf(FEEDBACK_CATEGORIES.first()) }
     var feedbackText by remember { mutableStateOf("") }
     var showResetConfirm by remember { mutableStateOf(false) }
+    var moreSettingsExpanded by remember { mutableStateOf(false) }
     var diagExpanded by remember { mutableStateOf(false) }
 
     var hdDownloading by remember { mutableStateOf(false) }
@@ -338,6 +347,31 @@ fun ProfileScreen(
         .toSet()
         .size
     val privateImports = remember(catalog.songs) { catalog.songs.filter { it.isPrivateImport } }
+    val effectiveSongs = remember(songs, catalog.songs) {
+        if (songs.isNotEmpty()) songs else catalog.songs
+    }
+    val diagSnapshot = remember(profile.preferredTimbreMode, hdPackActive) {
+        audioEngine.readDiagnostics()
+    }
+    val completedCourseDays = remember(learnerState) {
+        val coursePrefs = context.getSharedPreferences("gt_course_v3", Context.MODE_PRIVATE)
+        (1..7).count { day -> coursePrefs.getBoolean("day_done_$day", false) }
+    }
+    val companionInsight = remember(
+        learnerState,
+        effectiveSongs,
+        savedTakes.size,
+        diagSnapshot.outputRoute,
+        completedCourseDays
+    ) {
+        AiGuitarCompanionEngine.buildInsight(
+            learnerState = learnerState,
+            songs = effectiveSongs,
+            savedTakesCount = savedTakes.size,
+            outputRouteLabel = diagSnapshot.outputRoute,
+            completedCourseDays = completedCourseDays
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -363,34 +397,61 @@ fun ProfileScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (!isRootTab) {
+                        Text(
+                            text = stringResource(R.string.common_back),
+                            color = Color(0xFFCBD5E1),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF131A26))
+                                .border(1.dp, Color(0xFF223047), RoundedCornerShape(10.dp))
+                                .clickable(onClick = onBack)
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
                     Text(
-                        text = stringResource(R.string.common_back),
-                        color = Color(0xFFCBD5E1),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF131A26))
-                            .border(1.dp, Color(0xFF223047), RoundedCornerShape(10.dp))
-                            .clickable(onClick = onBack)
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.profile_title),
+                        text = if (isRootTab) "我的琴房" else stringResource(R.string.profile_title),
                         color = Color.White,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
+                    if (isRootTab) {
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFF131A26))
+                                .border(1.dp, Color(0xFF223047), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
-                Text(
-                    text = "v${BuildConfig.VERSION_NAME}",
-                    color = Color(0xFF64748B),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
+                if (isRootTab) {
+                    SmallPillButton(
+                        text = "编辑资料",
+                        bg = Color(0xFF1E293B),
+                        fg = Color(0xFFE2E8F0)
+                    ) {
+                        draftName = profile.displayName
+                        draftEmoji = profile.avatarEmoji
+                        showProfileEditDialog = true
+                    }
+                } else {
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME}",
+                        color = Color(0xFF64748B),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
 
-            // Card 1: 我的琴房名片
+            // Layer 1A: 我的琴房名片
             ProfileCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -447,21 +508,23 @@ fun ProfileScreen(
                         }
                     }
 
-                    Text(
-                        text = "编辑",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF1E293B))
-                            .clickable {
-                                draftName = profile.displayName
-                                draftEmoji = profile.avatarEmoji
-                                showProfileEditDialog = true
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                    if (!isRootTab) {
+                        Text(
+                            text = "编辑",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF1E293B))
+                                .clickable {
+                                    draftName = profile.displayName
+                                    draftEmoji = profile.avatarEmoji
+                                    showProfileEditDialog = true
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
 
                 // 温和正向统计（无断签愧疚）
@@ -485,7 +548,7 @@ fun ProfileScreen(
 
                 val rp = learnerState.resumePointer
                 if (rp != null) {
-                    val matchedSong = catalog.songs.firstOrNull { it.id == rp.songId }
+                    val matchedSong = effectiveSongs.firstOrNull { it.id == rp.songId }
                     if (matchedSong != null) {
                         Row(
                             modifier = Modifier
@@ -498,7 +561,7 @@ fun ProfileScreen(
                                         "resume_card_clicked",
                                         mapOf("song_id" to matchedSong.id, "source" to "profile")
                                     )
-                                    onBack()
+                                    if (!isRootTab) onBack()
                                     onOpenSongWithConfig(
                                         matchedSong,
                                         PracticeLaunchConfig(
@@ -534,108 +597,151 @@ fun ProfileScreen(
                 }
             }
 
-            // Card 1.5: 会员与权益（Free / Pro）
-            ProfileCard {
+            // Layer 1B: ✨ AI 琴伴卡片
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF102027))
+                    .border(1.dp, Color(0x5510B981), RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text(
-                            text = stringResource(
-                                if (entitlement.isPro) R.string.profile_card_pro_title else R.string.profile_card_free_title
-                            ),
-                            color = Color.White,
-                            fontSize = 14.sp,
+                            text = "✨ AI 琴伴",
+                            color = Color(0xFFA7F3D0),
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
-                        val remaining = entitlement.remainingFreeImports()
-                        val debugSuffix = if (entitlement.isDebugOverride) {
-                            stringResource(R.string.profile_card_debug_suffix)
-                        } else {
-                            ""
+                        if (companionInsight.badge.isNotBlank()) {
+                            Text(
+                                text = companionInsight.badge,
+                                color = Color(0xFF34D399),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0x2810B981))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
                         }
+                    }
+                    if (companionInsight.hardwareHint.isNotBlank()) {
                         Text(
-                            text = if (entitlement.isPro) {
-                                stringResource(R.string.profile_card_pro_desc, debugSuffix)
-                            } else {
-                                stringResource(
-                                    R.string.profile_card_free_desc,
-                                    remaining,
-                                    FREE_MONTHLY_PRIVATE_IMPORT_LIMIT
+                            text = companionInsight.hardwareHint,
+                            color = Color(0xFF93C5FD),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFF0B0F17))
+                                .border(1.dp, Color(0xFF223047), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                Text(
+                    text = companionInsight.title,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = companionInsight.detail,
+                    color = Color(0xFFCBD5E1),
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF10B981))
+                        .clickable {
+                            OpsTelemetryClient.track(
+                                "profile_action",
+                                mapOf(
+                                    "action" to "ai_companion_cta",
+                                    "target" to companionInsight.actionTarget.name
                                 )
-                            },
-                            color = Color(0xFF94A3B8),
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp
-                        )
-                    }
-                    Text(
-                        text = stringResource(if (entitlement.isPro) R.string.badge_pro else R.string.badge_free),
-                        color = if (entitlement.isPro) Color(0xFF042F2E) else Color(0xFFCBD5E1),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (entitlement.isPro) Color(0xFF34D399) else Color(0xFF1E293B))
-                            .padding(horizontal = 9.dp, vertical = 4.dp)
-                    )
-                }
-
-                if (!billingUiState.statusMessage.isNullOrBlank()) {
-                    Text(
-                        text = billingUiState.statusMessage,
-                        color = Color(0xFFFBBF24),
-                        fontSize = 11.sp
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SmallPillButton(
-                        text = stringResource(
-                            if (entitlement.isPro) R.string.profile_view_pro_btn else R.string.profile_upgrade_pro_btn
-                        ),
-                        bg = Color(0x2810B981),
-                        fg = Color(0xFF34D399)
-                    ) {
-                        onOpenPaywall("profile_card")
-                    }
-                    SmallPillButton(
-                        text = stringResource(
-                            if (billingUiState.isBusy) R.string.profile_restoring_btn else R.string.paywall_restore
-                        ),
-                        bg = Color(0xFF1E293B),
-                        fg = Color(0xFF38BDF8)
-                    ) {
-                        if (!billingUiState.isBusy) {
-                            onRestorePurchases()
+                            )
+                            onExecuteCompanionAction(companionInsight)
                         }
-                    }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = companionInsight.primaryCtaLabel,
+                        color = Color(0xFF042F2E),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
                 }
+            }
 
-                if (BuildConfig.ENABLE_DEV_TOOLS) {
+            // Layer 2: 🧰 常用工具宫格 (2x2 Grid)
+            ProfileCard {
+                Text("🧰 常用工具", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF0B0F17))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = stringResource(R.string.profile_debug_toggle),
-                            color = Color(0xFF94A3B8),
-                            fontSize = 11.sp
+                        QuickToolTile(
+                            title = "⏱️ 节拍器 & 测速",
+                            subtitle = "稳拍训练 · 测 BPM",
+                            accent = Color(0xFF34D399),
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                OpsTelemetryClient.track("profile_action", mapOf("action" to "quick_tool_metronome"))
+                                onOpenToolkit()
+                            }
                         )
-                        Switch(
-                            checked = entitlement.isPro,
-                            onCheckedChange = { checked -> onDebugProOverride(checked) }
+                        QuickToolTile(
+                            title = "🎼 和弦词典 & 挑战",
+                            subtitle = "指法图 · 换和弦",
+                            accent = Color(0xFF38BDF8),
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                OpsTelemetryClient.track("profile_action", mapOf("action" to "quick_tool_chords"))
+                                onOpenToolkit()
+                            }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        QuickToolTile(
+                            title = "🎛️ 效果器 & 音色",
+                            subtitle = "延迟 · 失真 · 混响",
+                            accent = Color(0xFFFBBF24),
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                OpsTelemetryClient.track("profile_action", mapOf("action" to "quick_tool_fx"))
+                                onOpenToolkit()
+                            }
+                        )
+                        QuickToolTile(
+                            title = "🏆 新手 7 天速通",
+                            subtitle = if (completedCourseDays > 0) "已完成 $completedCourseDays/7 天" else "从零跟练 · 周报",
+                            accent = Color(0xFFC084FC),
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                OpsTelemetryClient.track("profile_action", mapOf("action" to "quick_tool_course"))
+                                onOpenCourse()
+                            }
                         )
                     }
                 }
@@ -698,7 +804,19 @@ fun ProfileScreen(
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
-                Text("📄 我的私有导入谱", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("📄 我的私有导入谱", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        text = "${privateImports.size} 首",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 if (privateImports.isEmpty()) {
                     Text(
                         text = "还没有私有导入谱；在「曲库 → 一键贴谱」粘贴外部双行谱即可导入本机练习，与公共曲库严格隔离。",
@@ -722,7 +840,7 @@ fun ProfileScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clickable {
-                                        onBack()
+                                        if (!isRootTab) onBack()
                                         onOpenSongWithConfig(song, PracticeLaunchConfig(entry = "profile_private_song"))
                                     }
                             ) {
@@ -735,7 +853,7 @@ fun ProfileScreen(
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SmallPillButton(text = "弹这首", bg = Color(0x2810B981), fg = Color(0xFF34D399)) {
-                                    onBack()
+                                    if (!isRootTab) onBack()
                                     onOpenSongWithConfig(song, PracticeLaunchConfig(entry = "profile_private_song"))
                                 }
                                 SmallPillButton(text = "移除", bg = Color(0xFF1E293B), fg = Color(0xFFF87171)) {
@@ -750,9 +868,26 @@ fun ProfileScreen(
                 }
             }
 
-            // Card 3: 声音与手感偏好
+            // Layer 3B: 声音与手感偏好
             ProfileCard {
-                Text("🎛️ 声音与手感偏好", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("🎛️ 声音与手感偏好", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        text = "${if (diagSnapshot.isNativeActive) "Oboe" else diagSnapshot.activeEngine} · ${diagSnapshot.outputRoute}",
+                        color = Color(0xFF93C5FD),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFF0B0F17))
+                            .border(1.dp, Color(0xFF223047), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -992,249 +1127,380 @@ fun ProfileScreen(
                         onLearnerStateChanged(learnerRepo.updateProfile(handedness = "left"))
                     }
                 }
+            }
 
-                // 每周轻松目标
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("每周轻松小目标", color = Color(0xFFCBD5E1), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text("${targetSliderMinutes.roundToInt()} 分钟/周", color = Color(0xFF34D399), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-                Slider(
-                    value = targetSliderMinutes,
-                    onValueChange = { targetSliderMinutes = it },
-                    valueRange = 15f..180f,
-                    onValueChangeFinished = {
-                        val mins = targetSliderMinutes.roundToInt()
-                        onLearnerStateChanged(learnerRepo.updateProfile(weeklyTargetMinutes = mins))
-                    }
-                )
-
-                // 温和提醒开关与时段
+            // Layer 4A: 会员与权益（Free / Pro）
+            ProfileCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("温和练琴提醒", color = Color(0xFFE2E8F0), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            text = if (profile.reminderEnabled) {
-                                "每晚 ${profile.reminderHour}:00 轻声提醒 · 无红点打扰"
+                            text = stringResource(
+                                if (entitlement.isPro) R.string.profile_card_pro_title else R.string.profile_card_free_title
+                            ),
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        val remaining = entitlement.remainingFreeImports()
+                        val debugSuffix = if (entitlement.isDebugOverride) {
+                            stringResource(R.string.profile_card_debug_suffix)
+                        } else {
+                            ""
+                        }
+                        Text(
+                            text = if (entitlement.isPro) {
+                                stringResource(R.string.profile_card_pro_desc, debugSuffix)
                             } else {
-                                "默认关闭，想养成习惯时再打开就好"
+                                stringResource(
+                                    R.string.profile_card_free_desc,
+                                    remaining,
+                                    FREE_MONTHLY_PRIVATE_IMPORT_LIMIT
+                                )
                             },
+                            color = Color(0xFF94A3B8),
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                    Text(
+                        text = stringResource(if (entitlement.isPro) R.string.badge_pro else R.string.badge_free),
+                        color = if (entitlement.isPro) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (entitlement.isPro) Color(0xFF34D399) else Color(0xFF1E293B))
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
+
+                if (!billingUiState.statusMessage.isNullOrBlank()) {
+                    Text(
+                        text = billingUiState.statusMessage,
+                        color = Color(0xFFFBBF24),
+                        fontSize = 11.sp
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SmallPillButton(
+                        text = stringResource(
+                            if (entitlement.isPro) R.string.profile_view_pro_btn else R.string.profile_upgrade_pro_btn
+                        ),
+                        bg = Color(0x2810B981),
+                        fg = Color(0xFF34D399)
+                    ) {
+                        onOpenPaywall("profile_card")
+                    }
+                    SmallPillButton(
+                        text = stringResource(
+                            if (billingUiState.isBusy) R.string.profile_restoring_btn else R.string.paywall_restore
+                        ),
+                        bg = Color(0xFF1E293B),
+                        fg = Color(0xFF38BDF8)
+                    ) {
+                        if (!billingUiState.isBusy) {
+                            onRestorePurchases()
+                        }
+                    }
+                }
+
+                if (BuildConfig.ENABLE_DEV_TOOLS) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF0B0F17))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.profile_debug_toggle),
                             color = Color(0xFF94A3B8),
                             fontSize = 11.sp
                         )
-                    }
-                    Switch(
-                        checked = profile.reminderEnabled,
-                        onCheckedChange = { next ->
-                            if (next && Build.VERSION.SDK_INT >= 33 &&
-                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                            ) {
-                                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                val updated = learnerRepo.updateProfile(reminderEnabled = next)
-                                onLearnerStateChanged(updated)
-                                ReviewReminderScheduler.syncSchedule(context, updated)
-                                OpsTelemetryClient.track(
-                                    "profile_action",
-                                    mapOf("action" to "reminder_toggle", "enabled" to next)
-                                )
-                            }
-                        }
-                    )
-                }
-
-                if (profile.reminderEnabled) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        listOf(9, 12, 19, 20, 21).forEach { hr ->
-                            ChoiceChipPill(label = "${hr}:00", selected = profile.reminderHour == hr) {
-                                val updated = learnerRepo.updateProfile(reminderEnabled = true, reminderHour = hr)
-                                onLearnerStateChanged(updated)
-                                ReviewReminderScheduler.syncSchedule(context, updated)
-                            }
-                        }
+                        Switch(
+                            checked = entitlement.isPro,
+                            onCheckedChange = { checked -> onDebugProOverride(checked) }
+                        )
                     }
                 }
-
-                val cal = learnerState.calibration
-                Text(
-                    text = "音频设备参考：往返延迟 ${cal.roundTripLatencyMs}ms · 路由 ${cal.audioRoute} · ${if (cal.isCalibrated) "已校准" else "默认估值"}",
-                    color = Color(0xFF64748B),
-                    fontSize = 11.sp
-                )
             }
 
-            // Card 4: 隐私透明、轻反馈与数据掌控
+            // Layer 4B: 折叠高级设置（默认收起）
             ProfileCard {
-                Text("🌿 隐私与数据掌控", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x1610B981))
-                        .border(1.dp, Color(0x4010B981), RoundedCornerShape(10.dp))
-                        .padding(10.dp)
-                ) {
-                    Text(
-                        text = "🔒 你的所有练习记录、私有曲谱与录音均仅保存在手机本地，绝不上传任何音频。",
-                        color = Color(0xFFA7F3D0),
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("匿名体验改进统计", color = Color(0xFFE2E8F0), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text("仅帮助了解页面留存与卡顿点（不含个人身份与音频），可随时关闭", color = Color(0xFF94A3B8), fontSize = 11.sp)
-                    }
-                    Switch(
-                        checked = profile.analyticsOptIn,
-                        onCheckedChange = { enabled ->
-                            if (!enabled) {
-                                OpsTelemetryClient.track("profile_action", mapOf("action" to "analytics_opt_out"))
-                            }
-                            OpsTelemetryClient.setAnalyticsOptIn(enabled)
-                            val updated = learnerRepo.updateProfile(analyticsOptIn = enabled)
-                            onLearnerStateChanged(updated)
-                            if (enabled) {
-                                OpsTelemetryClient.track("profile_action", mapOf("action" to "analytics_opt_in"))
-                            }
-                        }
-                    )
-                }
-
-                // 给开发者留句话
-                Spacer(modifier = Modifier.height(2.dp))
-                Text("💬 给开发者留句话", color = Color(0xFFE2E8F0), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    FEEDBACK_CATEGORIES.forEach { cat ->
-                        ChoiceChipPill(label = cat, selected = feedbackCat == cat) {
-                            feedbackCat = cat
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = feedbackText,
-                    onValueChange = { if (it.length <= 400) feedbackText = it },
-                    minLines = 2,
-                    maxLines = 4,
-                    label = { Text("觉得哪里不够顺心，或者想弹什么歌？") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Text(
-                        text = "匿名发送反馈",
-                        color = Color(0xFF042F2E),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF10B981))
-                            .clickable {
-                                val msg = feedbackText.trim()
-                                if (msg.isEmpty()) {
-                                    Toast.makeText(context, "写几个字再发送吧", Toast.LENGTH_SHORT).show()
-                                    return@clickable
-                                }
-                                OpsTelemetryClient.submitFeedback(
-                                    category = feedbackCat,
-                                    message = msg,
-                                    contextMap = mapOf("instrument" to profile.instrument, "session_count" to profile.sessionCount)
-                                )
-                                OpsTelemetryClient.track("user_feedback_submitted", mapOf("category" to feedbackCat))
-                                feedbackText = ""
-                                Toast.makeText(context, "已收到你的声音，谢谢你让袋鼠调音更好用", Toast.LENGTH_SHORT).show()
-                            }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                    )
-                }
-
-                // 数据与欢迎页操作
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SmallPillButton(text = "🎸 重温开屏吉他声与欢迎页", bg = Color(0xFF1E293B), fg = Color(0xFFFBBF24)) {
-                        OpsTelemetryClient.track("profile_action", mapOf("action" to "replay_welcome"))
-                        onReplayWelcome()
-                    }
-                    SmallPillButton(text = "📦 导出本地记录 (JSON)", bg = Color(0xFF1E293B), fg = Color(0xFF93C5FD)) {
-                        exportLocalBackup()
-                    }
-                    SmallPillButton(text = stringResource(R.string.profile_privacy_policy_btn), bg = Color(0xFF1E293B), fg = Color(0xFF34D399)) {
-                        runCatching {
-                            val intent = Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://rogerlzp.github.io/guitatuna/privacy-policy.html")
-                            )
-                            context.startActivity(intent)
-                        }
-                    }
-                    SmallPillButton(text = "🧹 清空本地记录", bg = Color(0x28EF4444), fg = Color(0xFFFCA5A5)) {
-                        showResetConfirm = true
-                    }
-                }
-
-                // 折叠的音频引擎诊断
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF0B0F17))
-                        .clickable { diagExpanded = !diagExpanded }
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                        .clickable { moreSettingsExpanded = !moreSettingsExpanded }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("🩺 音频引擎诊断", color = Color(0xFF94A3B8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text(if (diagExpanded) "收起 ▲" else "展开 ▼", color = Color(0xFF38BDF8), fontSize = 11.sp)
+                    Text(
+                        text = "⚙️ 反馈、数据备份与高级设置",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = if (moreSettingsExpanded) "收起 ▲" else "展开 ▼",
+                        color = Color(0xFF38BDF8),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
-                if (diagExpanded) {
-                    val diag = remember(diagExpanded) { audioEngine.readDiagnostics() }
-                    Column(
+
+                if (moreSettingsExpanded) {
+                    // 每周轻松目标
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("每周轻松小目标", color = Color(0xFFCBD5E1), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("${targetSliderMinutes.roundToInt()} 分钟/周", color = Color(0xFF34D399), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Slider(
+                        value = targetSliderMinutes,
+                        onValueChange = { targetSliderMinutes = it },
+                        valueRange = 15f..180f,
+                        onValueChangeFinished = {
+                            val mins = targetSliderMinutes.roundToInt()
+                            onLearnerStateChanged(learnerRepo.updateProfile(weeklyTargetMinutes = mins))
+                        }
+                    )
+
+                    // 温和提醒开关与时段
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("温和练琴提醒", color = Color(0xFFE2E8F0), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = if (profile.reminderEnabled) {
+                                    "每晚 ${profile.reminderHour}:00 轻声提醒 · 无红点打扰"
+                                } else {
+                                    "默认关闭，想养成习惯时再打开就好"
+                                },
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp
+                            )
+                        }
+                        Switch(
+                            checked = profile.reminderEnabled,
+                            onCheckedChange = { next ->
+                                if (next && Build.VERSION.SDK_INT >= 33 &&
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    val updated = learnerRepo.updateProfile(reminderEnabled = next)
+                                    onLearnerStateChanged(updated)
+                                    ReviewReminderScheduler.syncSchedule(context, updated)
+                                    OpsTelemetryClient.track(
+                                        "profile_action",
+                                        mapOf("action" to "reminder_toggle", "enabled" to next)
+                                    )
+                                }
+                            }
+                        )
+                    }
+
+                    if (profile.reminderEnabled) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            listOf(9, 12, 19, 20, 21).forEach { hr ->
+                                ChoiceChipPill(label = "${hr}:00", selected = profile.reminderHour == hr) {
+                                    val updated = learnerRepo.updateProfile(reminderEnabled = true, reminderHour = hr)
+                                    onLearnerStateChanged(updated)
+                                    ReviewReminderScheduler.syncSchedule(context, updated)
+                                }
+                            }
+                        }
+                    }
+
+                    val cal = learnerState.calibration
+                    Text(
+                        text = "音频设备参考：往返延迟 ${cal.roundTripLatencyMs}ms · 路由 ${cal.audioRoute} · ${if (cal.isCalibrated) "已校准" else "默认估值"}",
+                        color = Color(0xFF64748B),
+                        fontSize = 11.sp
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x1610B981))
+                            .border(1.dp, Color(0x4010B981), RoundedCornerShape(10.dp))
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            text = "🔒 你的所有练习记录、私有曲谱与录音均仅保存在手机本地，绝不上传任何音频。",
+                            color = Color(0xFFA7F3D0),
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("匿名体验改进统计", color = Color(0xFFE2E8F0), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("仅帮助了解页面留存与卡顿点（不含个人身份与音频），可随时关闭", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                        }
+                        Switch(
+                            checked = profile.analyticsOptIn,
+                            onCheckedChange = { enabled ->
+                                if (!enabled) {
+                                    OpsTelemetryClient.track("profile_action", mapOf("action" to "analytics_opt_out"))
+                                }
+                                OpsTelemetryClient.setAnalyticsOptIn(enabled)
+                                val updated = learnerRepo.updateProfile(analyticsOptIn = enabled)
+                                onLearnerStateChanged(updated)
+                                if (enabled) {
+                                    OpsTelemetryClient.track("profile_action", mapOf("action" to "analytics_opt_in"))
+                                }
+                            }
+                        )
+                    }
+
+                    // 给开发者留句话
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text("💬 给开发者留句话", color = Color(0xFFE2E8F0), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        FEEDBACK_CATEGORIES.forEach { cat ->
+                            ChoiceChipPill(label = cat, selected = feedbackCat == cat) {
+                                feedbackCat = cat
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = feedbackText,
+                        onValueChange = { if (it.length <= 400) feedbackText = it },
+                        minLines = 2,
+                        maxLines = 4,
+                        label = { Text("觉得哪里不够顺心，或者想弹什么歌？") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Text(
+                            text = "匿名发送反馈",
+                            color = Color(0xFF042F2E),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF10B981))
+                                .clickable {
+                                    val msg = feedbackText.trim()
+                                    if (msg.isEmpty()) {
+                                        Toast.makeText(context, "写几个字再发送吧", Toast.LENGTH_SHORT).show()
+                                        return@clickable
+                                    }
+                                    OpsTelemetryClient.submitFeedback(
+                                        category = feedbackCat,
+                                        message = msg,
+                                        contextMap = mapOf("instrument" to profile.instrument, "session_count" to profile.sessionCount)
+                                    )
+                                    OpsTelemetryClient.track("user_feedback_submitted", mapOf("category" to feedbackCat))
+                                    feedbackText = ""
+                                    Toast.makeText(context, "已收到你的声音，谢谢你让袋鼠调音更好用", Toast.LENGTH_SHORT).show()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+
+                    // 数据与欢迎页操作
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SmallPillButton(text = "🎸 重温开屏吉他声与欢迎页", bg = Color(0xFF1E293B), fg = Color(0xFFFBBF24)) {
+                            OpsTelemetryClient.track("profile_action", mapOf("action" to "replay_welcome"))
+                            onReplayWelcome()
+                        }
+                        SmallPillButton(text = "📦 导出本地记录 (JSON)", bg = Color(0xFF1E293B), fg = Color(0xFF93C5FD)) {
+                            exportLocalBackup()
+                        }
+                        SmallPillButton(text = stringResource(R.string.profile_privacy_policy_btn), bg = Color(0xFF1E293B), fg = Color(0xFF34D399)) {
+                            runCatching {
+                                val intent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://rogerlzp.github.io/guitatuna/privacy-policy.html")
+                                )
+                                context.startActivity(intent)
+                            }
+                        }
+                        SmallPillButton(text = "🧹 清空本地记录", bg = Color(0x28EF4444), fg = Color(0xFFFCA5A5)) {
+                            showResetConfirm = true
+                        }
+                    }
+
+                    // 折叠的音频引擎诊断
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF0B0F17))
-                            .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(10.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .clickable { diagExpanded = !diagExpanded }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        listOf(
-                            "引擎" to "${diag.activeEngine} (${if (diag.isNativeActive) "C++/Oboe" else "Kotlin"})",
-                            "音频流" to "${diag.audioApi} / ${diag.sharingMode} (${diag.streamState})",
-                            "采样与缓冲" to "${diag.sampleRateHz}Hz · ${diag.framesPerBurst}/${diag.bufferSizeFrames} frames",
-                            "音色库" to "${diag.loadedZones} Zones · ${diag.samplePackSource}",
-                            "XRun / 回调" to "${diag.xrunCount} (${diag.bufferTuneCount} tunes) · ${diag.callbackAvgUs}/${diag.callbackMaxUs} µs",
-                            "输出路由" to diag.outputRoute
-                        ).forEach { (k, v) ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(k, color = Color(0xFF94A3B8), fontSize = 11.sp)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(v, color = Color(0xFFE2E8F0), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("🩺 音频引擎诊断", color = Color(0xFF94A3B8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(if (diagExpanded) "收起 ▲" else "展开 ▼", color = Color(0xFF38BDF8), fontSize = 11.sp)
+                    }
+                    if (diagExpanded) {
+                        val diag = remember(diagExpanded) { audioEngine.readDiagnostics() }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF0B0F17))
+                                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(
+                                "引擎" to "${diag.activeEngine} (${if (diag.isNativeActive) "C++/Oboe" else "Kotlin"})",
+                                "音频流" to "${diag.audioApi} / ${diag.sharingMode} (${diag.streamState})",
+                                "采样与缓冲" to "${diag.sampleRateHz}Hz · ${diag.framesPerBurst}/${diag.bufferSizeFrames} frames",
+                                "音色库" to "${diag.loadedZones} Zones · ${diag.samplePackSource}",
+                                "XRun / 回调" to "${diag.xrunCount} (${diag.bufferTuneCount} tunes) · ${diag.callbackAvgUs}/${diag.callbackMaxUs} µs",
+                                "输出路由" to diag.outputRoute
+                            ).forEach { (k, v) ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(k, color = Color(0xFF94A3B8), fontSize = 11.sp)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(v, color = Color(0xFFE2E8F0), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
@@ -1243,6 +1509,37 @@ fun ProfileScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+}
+
+@Composable
+private fun QuickToolTile(
+    title: String,
+    subtitle: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF0B0F17))
+            .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(11.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = title,
+            color = accent,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+        Text(
+            text = subtitle,
+            color = Color(0xFF94A3B8),
+            fontSize = 10.sp
+        )
     }
 }
 

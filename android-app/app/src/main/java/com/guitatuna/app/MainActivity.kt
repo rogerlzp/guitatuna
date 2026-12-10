@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.guitatuna.app.R
+import com.guitatuna.app.billing.BillingUiState
 import com.guitatuna.app.billing.EntitlementSnapshot
 import com.guitatuna.app.billing.PlayBillingManager
 import com.guitatuna.app.core.GuitarAudioEngine
@@ -70,6 +72,8 @@ import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.data.CatalogBundle
 import com.guitatuna.app.data.CatalogRepository
 import com.guitatuna.app.data.SongItem
+import com.guitatuna.app.learner.AiCompanionInsight
+import com.guitatuna.app.learner.CompanionActionTarget
 import com.guitatuna.app.learner.LearnerRepository
 import com.guitatuna.app.learner.LearnerState
 import com.guitatuna.app.learner.PracticeLaunchConfig
@@ -150,11 +154,16 @@ class MainActivity : ComponentActivity() {
         pendingDeepLinkIntent.value = intent
 
         val launchedFromReminder = intent?.getBooleanExtra(ReviewReminderScheduler.EXTRA_DEEP_LINK_FROM_REMINDER, false) == true
+        val migratedLastTab = when (initialLearnerState.profile.lastActiveTab) {
+            "course" -> "library"
+            "toolkit", "profile" -> "me"
+            else -> initialLearnerState.profile.lastActiveTab
+        }
         val initialTab = if (!launchedFromReminder &&
             initialLearnerState.profile.hasCompletedWelcome &&
-            initialLearnerState.profile.lastActiveTab in setOf("tuner", "library", "course", "toolkit")
+            migratedLastTab in setOf("tuner", "library", "me")
         ) {
-            initialLearnerState.profile.lastActiveTab
+            migratedLastTab
         } else {
             "tuner"
         }
@@ -185,8 +194,7 @@ class MainActivity : ComponentActivity() {
             Triple("tuner", "🎯", getString(R.string.tab_tuner)),
             Triple("play", "🎸", getString(R.string.tab_play)),
             Triple("library", "📚", getString(R.string.tab_library)),
-            Triple("course", "🏆", getString(R.string.tab_course)),
-            Triple("toolkit", "⏱️", getString(R.string.tab_toolkit))
+            Triple("me", "👤", getString(R.string.tab_me))
         )
 
         setContent {
@@ -215,7 +223,7 @@ class MainActivity : ComponentActivity() {
                 var guitarPreferLandscape by remember { mutableStateOf(true) }
                 var activeSong by remember { mutableStateOf<SongItem?>(null) }
                 var activeLaunchConfig by remember { mutableStateOf<PracticeLaunchConfig?>(null) }
-                var showProfile by remember { mutableStateOf(false) }
+                var activeSubPage by remember { mutableStateOf<String?>(null) }
                 val entitlement by billingManager.entitlement.collectAsState()
                 val billingUiState by billingManager.uiState.collectAsState()
                 var paywallSource by remember { mutableStateOf<String?>(null) }
@@ -261,8 +269,52 @@ class MainActivity : ComponentActivity() {
                     currentTab = next
                 }
 
-                LaunchedEffect(currentTab, activeSong, guitarPreferLandscape, showProfile) {
-                    requestedOrientation = if (!showProfile && currentTab == "play" && activeSong == null) {
+                val executeCompanionAction: (AiCompanionInsight) -> Unit = { insight ->
+                    when (insight.actionTarget) {
+                        CompanionActionTarget.RESUME_SONG -> {
+                            val matchedSong = catalog.songs.firstOrNull { it.id == insight.targetSongId }
+                            if (matchedSong != null) {
+                                val rp = learnerState.resumePointer?.takeIf { it.songId == matchedSong.id }
+                                activeSubPage = null
+                                activeSong = matchedSong
+                                activeLaunchConfig = PracticeLaunchConfig(
+                                    entry = "ai_companion",
+                                    initialSectionId = rp?.sectionId,
+                                    initialSpeed = rp?.nextSuggestedBpmRatio ?: 1.0,
+                                    initialTranspose = rp?.transposeSemitones ?: 0,
+                                    initialSimplify = rp?.simplifyBarre ?: false,
+                                    initialMode = rp?.lastMode ?: PracticeMode.WAIT
+                                )
+                            } else {
+                                selectTab("library")
+                            }
+                        }
+                        CompanionActionTarget.OPEN_TUNER -> {
+                            activeSubPage = null
+                            selectTab("tuner")
+                        }
+                        CompanionActionTarget.OPEN_PLAY -> {
+                            activeSubPage = null
+                            if (currentTab != "play") {
+                                previousTabBeforePlay = currentTab
+                            }
+                            selectTab("play")
+                        }
+                        CompanionActionTarget.OPEN_COURSE -> {
+                            activeSubPage = "course"
+                        }
+                        CompanionActionTarget.OPEN_LIBRARY -> {
+                            activeSubPage = null
+                            selectTab("library")
+                        }
+                        CompanionActionTarget.OPEN_TOOLKIT -> {
+                            activeSubPage = "toolkit"
+                        }
+                    }
+                }
+
+                LaunchedEffect(currentTab, activeSong, guitarPreferLandscape, activeSubPage) {
+                    requestedOrientation = if (activeSubPage == null && currentTab == "play" && activeSong == null) {
                         if (guitarPreferLandscape) {
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         } else {
@@ -290,7 +342,7 @@ class MainActivity : ComponentActivity() {
                                 learnerState.resumePointer?.nextSuggestedBpmRatio ?: 0.75
                             }
                             showSplash = false
-                            showProfile = false
+                            activeSubPage = null
                             activeSong = matchedSong
                             activeLaunchConfig = PracticeLaunchConfig(
                                 entry = "reminder_deeplink",
@@ -309,14 +361,14 @@ class MainActivity : ComponentActivity() {
                     pendingDeepLinkIntent.value = null
                 }
 
-                BackHandler(enabled = showProfile) {
-                    showProfile = false
+                BackHandler(enabled = activeSubPage != null) {
+                    activeSubPage = null
                 }
-                BackHandler(enabled = !showProfile && activeSong != null) {
+                BackHandler(enabled = activeSubPage == null && activeSong != null) {
                     activeSong = null
                     activeLaunchConfig = null
                 }
-                BackHandler(enabled = !showProfile && activeSong == null && currentTab == "play") {
+                BackHandler(enabled = activeSubPage == null && activeSong == null && currentTab == "play") {
                     currentTab = previousTabBeforePlay
                 }
 
@@ -328,41 +380,79 @@ class MainActivity : ComponentActivity() {
                         .navigationBarsPadding(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    val isFullScreenStage = activeSong != null || currentTab == "play" || showProfile
-                    val currentTabTitle = navTabs.firstOrNull { it.first == currentTab }?.third ?: getString(R.string.tab_tuner)
+                    val isFullScreenStage = activeSong != null || currentTab == "play" || activeSubPage != null
                     Box(modifier = Modifier.fillMaxSize()) {
-                        if (showProfile) {
-                            ProfileScreen(
-                                spec = spec,
-                                catalog = catalog,
-                                learnerState = learnerState,
-                                learnerRepo = learnerRepo,
-                                audioEngine = audioEngine,
-                                onLearnerStateChanged = {
-                                    learnerState = it
-                                    ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
-                                },
-                                onCatalogChanged = { catalog = it },
-                                onOpenSongWithConfig = { song, cfg ->
-                                    showProfile = false
-                                    activeSong = song
-                                    activeLaunchConfig = cfg
-                                },
-                                onReplayWelcome = {
-                                    showProfile = false
-                                    splashForceFirstRun = true
-                                    showSplash = true
-                                },
-                                onBack = { showProfile = false },
-                                entitlement = entitlement,
-                                billingUiState = billingUiState,
-                                onOpenPaywall = {
-                                    billingManager.clearStatusMessage()
-                                    paywallSource = it
-                                },
-                                onRestorePurchases = { billingManager.restorePurchases() },
-                                onDebugProOverride = { billingManager.setDebugProOverride(it) }
-                            )
+                        if (activeSubPage != null) {
+                            val subTitle = if (activeSubPage == "course") {
+                                getString(R.string.tab_course)
+                            } else {
+                                getString(R.string.tab_toolkit)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0xFF0B0F17))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color(0xFF0F1522))
+                                        .padding(horizontal = spec.horizontalPadding, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "← ${getString(R.string.common_back)}",
+                                        color = Color(0xFF94A3B8),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFF161E2E))
+                                            .border(1.dp, Color(0xFF243047), RoundedCornerShape(10.dp))
+                                            .clickable { activeSubPage = null }
+                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                    Text(
+                                        text = subTitle,
+                                        color = Color(0xFFF8FAFC),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                    when (activeSubPage) {
+                                        "course" -> CourseScreen(
+                                            spec = spec,
+                                            songs = catalog.songs,
+                                            chords = catalog.chords,
+                                            audioEngine = audioEngine,
+                                            learnerState = learnerState,
+                                            learnerRepo = learnerRepo,
+                                            onLearnerStateChanged = {
+                                                learnerState = it
+                                                ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
+                                            },
+                                            onJumpToTuner = {
+                                                activeSubPage = null
+                                                selectTab("tuner")
+                                            },
+                                            onOpenSongWithConfig = { song, cfg ->
+                                                activeSubPage = null
+                                                activeSong = song
+                                                activeLaunchConfig = cfg
+                                            }
+                                        )
+                                        "toolkit" -> ToolkitScreen(
+                                            spec = spec,
+                                            chords = catalog.chords,
+                                            audioEngine = audioEngine,
+                                            isLeftHanded = learnerState.profile.handedness == "left"
+                                        )
+                                    }
+                                }
+                            }
                         } else if (spec.useSideRail) {
                             Row(modifier = Modifier.fillMaxSize()) {
                                 if (!isFullScreenStage) {
@@ -393,16 +483,6 @@ class MainActivity : ComponentActivity() {
                                 }
 
                                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                    if (!isFullScreenStage) {
-                                        TopBrandAvatarBar(
-                                            spec = spec,
-                                            tabTitle = currentTabTitle,
-                                            avatarEmoji = learnerState.profile.avatarEmoji,
-                                            displayName = learnerState.profile.displayName,
-                                            isPro = entitlement.isPro,
-                                            onOpenProfile = { showProfile = true }
-                                        )
-                                    }
                                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                         MainContentStage(
                                             spec = spec,
@@ -457,11 +537,21 @@ class MainActivity : ComponentActivity() {
                                                 selectTab("tuner")
                                             },
                                             entitlement = entitlement,
+                                            billingUiState = billingUiState,
                                             onOpenPaywall = {
                                                 billingManager.clearStatusMessage()
                                                 paywallSource = it
                                             },
-                                            onPrivateImportConsumed = { billingManager.recordPrivateImport() }
+                                            onPrivateImportConsumed = { billingManager.recordPrivateImport() },
+                                            onOpenToolkit = { activeSubPage = "toolkit" },
+                                            onOpenCourse = { activeSubPage = "course" },
+                                            onExecuteCompanionAction = executeCompanionAction,
+                                            onReplayWelcome = {
+                                                splashForceFirstRun = true
+                                                showSplash = true
+                                            },
+                                            onRestorePurchases = { billingManager.restorePurchases() },
+                                            onDebugProOverride = { billingManager.setDebugProOverride(it) }
                                         )
                                     }
                                 }
@@ -504,16 +594,6 @@ class MainActivity : ComponentActivity() {
                                         .fillMaxSize()
                                         .padding(innerPadding)
                                 ) {
-                                    if (!isFullScreenStage) {
-                                        TopBrandAvatarBar(
-                                            spec = spec,
-                                            tabTitle = currentTabTitle,
-                                            avatarEmoji = learnerState.profile.avatarEmoji,
-                                            displayName = learnerState.profile.displayName,
-                                            isPro = entitlement.isPro,
-                                            onOpenProfile = { showProfile = true }
-                                        )
-                                    }
                                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                         MainContentStage(
                                             spec = spec,
@@ -568,11 +648,21 @@ class MainActivity : ComponentActivity() {
                                                 selectTab("tuner")
                                             },
                                             entitlement = entitlement,
+                                            billingUiState = billingUiState,
                                             onOpenPaywall = {
                                                 billingManager.clearStatusMessage()
                                                 paywallSource = it
                                             },
-                                            onPrivateImportConsumed = { billingManager.recordPrivateImport() }
+                                            onPrivateImportConsumed = { billingManager.recordPrivateImport() },
+                                            onOpenToolkit = { activeSubPage = "toolkit" },
+                                            onOpenCourse = { activeSubPage = "course" },
+                                            onExecuteCompanionAction = executeCompanionAction,
+                                            onReplayWelcome = {
+                                                splashForceFirstRun = true
+                                                showSplash = true
+                                            },
+                                            onRestorePurchases = { billingManager.restorePurchases() },
+                                            onDebugProOverride = { billingManager.setDebugProOverride(it) }
                                         )
                                     }
                                 }
@@ -731,8 +821,15 @@ private fun MainContentStage(
     onExitVirtualGuitar: () -> Unit,
     onJumpToTuning: (String) -> Unit,
     entitlement: EntitlementSnapshot = EntitlementSnapshot(),
+    billingUiState: BillingUiState = BillingUiState(),
     onOpenPaywall: (String) -> Unit = {},
-    onPrivateImportConsumed: () -> Unit = {}
+    onPrivateImportConsumed: () -> Unit = {},
+    onOpenToolkit: () -> Unit = {},
+    onOpenCourse: () -> Unit = {},
+    onExecuteCompanionAction: (AiCompanionInsight) -> Unit = {},
+    onReplayWelcome: () -> Unit = {},
+    onRestorePurchases: () -> Unit = {},
+    onDebugProOverride: (Boolean?) -> Unit = {}
 ) {
     if (activeSong != null) {
         SongDetailScreen(
@@ -847,26 +944,31 @@ private fun MainContentStage(
                 },
                 entitlement = entitlement,
                 onOpenPaywall = onOpenPaywall,
-                onPrivateImportConsumed = onPrivateImportConsumed
+                onPrivateImportConsumed = onPrivateImportConsumed,
+                onOpenCourseHub = onOpenCourse
             )
 
-            "course" -> CourseScreen(
+            "me" -> ProfileScreen(
                 spec = spec,
-                songs = catalog.songs,
-                chords = catalog.chords,
-                audioEngine = audioEngine,
+                catalog = catalog,
                 learnerState = learnerState,
                 learnerRepo = learnerRepo,
-                onLearnerStateChanged = onLearnerStateChanged,
-                onJumpToTuner = { onSwitchTab("tuner") },
-                onOpenSongWithConfig = { song, cfg -> onOpenSong(song, cfg) }
-            )
-
-            "toolkit" -> ToolkitScreen(
-                spec = spec,
-                chords = catalog.chords,
                 audioEngine = audioEngine,
-                isLeftHanded = learnerState.profile.handedness == "left"
+                onLearnerStateChanged = onLearnerStateChanged,
+                onCatalogChanged = onCatalogSynced,
+                onOpenSongWithConfig = { song, cfg -> onOpenSong(song, cfg) },
+                onReplayWelcome = onReplayWelcome,
+                onBack = { onSwitchTab("tuner") },
+                entitlement = entitlement,
+                billingUiState = billingUiState,
+                onOpenPaywall = onOpenPaywall,
+                onRestorePurchases = onRestorePurchases,
+                onDebugProOverride = onDebugProOverride,
+                isRootTab = true,
+                songs = catalog.songs,
+                onOpenToolkit = onOpenToolkit,
+                onOpenCourse = onOpenCourse,
+                onExecuteCompanionAction = onExecuteCompanionAction
             )
         }
     }
@@ -877,82 +979,5 @@ private fun tuningIdForInstrument(instrument: String): String {
         "ukulele" -> "ukulele_standard"
         "bass" -> "bass_standard_4"
         else -> "guitar_standard"
-    }
-}
-
-@Composable
-private fun TopBrandAvatarBar(
-    spec: ResponsiveSpec,
-    tabTitle: String,
-    avatarEmoji: String,
-    displayName: String,
-    isPro: Boolean = false,
-    onOpenProfile: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color(0xFF0B0F17))
-            .padding(horizontal = spec.horizontalPadding, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.brand_title),
-                color = Color(0xFFF8FAFC),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-            if (isPro) {
-                Text(
-                    text = stringResource(R.string.badge_pro),
-                    color = Color(0xFF042F2E),
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF34D399))
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                )
-            }
-            Text(
-                text = "· $tabTitle",
-                color = Color(0xFF64748B),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFF131A26))
-                .border(1.dp, Color(0xFF223047), RoundedCornerShape(20.dp))
-                .clickable(onClick = onOpenProfile)
-                .padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x2810B981)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(avatarEmoji, fontSize = 13.sp)
-            }
-            Text(
-                text = displayName.ifBlank { stringResource(R.string.common_me) },
-                color = Color(0xFFE2E8F0),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
-        }
     }
 }

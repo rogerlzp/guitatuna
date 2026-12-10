@@ -1,5 +1,6 @@
 package com.guitatuna.app.ui.screens
 
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,7 +88,8 @@ fun LibraryScreen(
     onOpenSongInVirtualGuitar: (SongItem) -> Unit = {},
     entitlement: EntitlementSnapshot = EntitlementSnapshot(),
     onOpenPaywall: (String) -> Unit = {},
-    onPrivateImportConsumed: () -> Unit = {}
+    onPrivateImportConsumed: () -> Unit = {},
+    onOpenCourseHub: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var keyword by remember { mutableStateOf("") }
@@ -319,6 +321,49 @@ fun LibraryScreen(
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (entitlement.isPro || remainingImports > 0) Color(0xFF6EE7B7) else Color(0xFFFBBF24)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        val completedCourseDays = remember(learnerState) {
+            val coursePrefs = context.getSharedPreferences("gt_course_v3", Context.MODE_PRIVATE)
+            (1..7).count { d -> coursePrefs.getBoolean("day_done_$d", false) }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF131926))
+                .border(1.dp, Color(0x55F59E0B), RoundedCornerShape(12.dp))
+                .clickable { onOpenCourseHub() }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "🏆 新手 7 天速通 · 已完成 $completedCourseDays/7 天",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFFEF3C7)
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "每日 5 分钟系统突破指法与节奏",
+                    fontSize = 11.sp,
+                    color = Color(0xFF94A3B8)
+                )
+            }
+            Text(
+                text = "进入 >",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF0B0F17),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFFFBBF24))
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
             )
         }
 
