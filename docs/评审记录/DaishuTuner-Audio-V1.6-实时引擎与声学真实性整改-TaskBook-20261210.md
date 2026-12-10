@@ -573,47 +573,71 @@ Audio Engine V1.1 Stabilization & Asset CI run `48450475272` 在 `c904d451` 基�
 
 ---
 
+
 ## 15. W0-03 Storage Lease 协议实现记录（2026-12-10）
 
 **实现分支**：`feat/audio-w0-03-storage-leases`  
-**PR**：[ #10 — SampleBank Storage Lease 与非 RT 回收协议 ](https://github.com/rogerlzp/guitatuna/pull/10)（Draft）  
-**ADR**：`docs/audio/V1.6/W0-03-SampleBank-Storage-Lease-Protocol-ADR.md`
+**PR**：[ #10 — SampleBank Storage Lease 与非 RT 回收协议 ](https://github.com/rogerlzp/guitatuna/pull/10)（Draft，等待 Android 最新 Gate 与外部 review）  
+**ADR**：`docs/audio/V1.6/W0-03-SampleBank-Storage-Lease-Protocol-ADR.md`  
+**当前实现 head**：`04b097904eef504c1239ac89c170cbb5a29775e0`
 
-### 实现内容
+### 协议实现
 
-- `SampleBank::findZone()` 替换为返回 move-only `SampleZoneLease` 的 `acquireZone()`。
-- acquisition gate + 每个 immutable `SampleBankStorage` 独立 lease count，关闭“active pointer load 与 lease increment”之间的回收竞争窗口。
-- `WaveguideStringVoice` 持有 guitar/bass zone lease，正常 EOF、choke 完成、reset 和 stealing 覆盖路径释放。
-- `DrumPlaybackVoice` 对来自 SampleBank percussion zone 的 PCM 持有 lease；`DrumSynthBank` fallback 保持独立生命周期。
-- `hasInstrument()`、`zoneCount()` 和 scheduler look-ahead 查询都在读取期间 pin Storage。
-- SampleBank 自有非 RT reclaimer 每 20ms 扫描；仅在 acquisition gate 与对应 retired Storage lease count 均为零时执行析构。
-- RT 路径只进行 lock-free 32-bit atomic 计数/转移，不在 callback 释放 Storage。
+- `SampleBank::findZone()` 已由 move-only `SampleZoneLease` / `acquireZone()` 替代。
+- 用 seq_cst acquisition gate 覆盖 active Storage pointer load + 对应 Storage lease increment，关闭 lookup 与 publication/reclaim 的竞争窗口。
+- 每个 immutable `SampleBankStorage` 有独立 lease count；Voice 持有 lease 直到不再读取 PCM。
+- `WaveguideStringVoice` 覆盖 Guitar/Bass；`DrumPlaybackVoice` 覆盖 SampleBank percussion；`DrumSynthBank` fallback 仍由自己的缓冲区所有者管理。
+- `hasInstrument()`、`zoneCount()`、scheduler look-ahead 也在读取期间 pin Storage。
+- 非 RT reclaimer 每 20ms 扫描 retired Storage；仅在 acquisition gate 为零且该 Storage lease count 为零时 delete。
+- retired list 改为 intrusive linked list，publication 不为 retired-list 节点额外分配内存。
+- callback 侧只执行静态断言保证 lock-free 的 32-bit 原子计数与 lease 转移；Storage/vector 析构只发生在 reclaimer 线程。
+- SampleBank 析构增加 outstanding lease assertions，避免 Engine shutdown 顺序错误被静默掩盖。
 
-### 新增测试
+### Voice 生命周期与压力测试
 
 `SampleBankLifetimeSuite` 覆盖：
-1. 单次 swap 后无后续 bank mutation，lease 仍持有旧 PCM；
-2. 最后一个 lease 释放后后台 reclaimer 自动回收；
-3. Guitar Voice 跨 bank swap 持续播放，直到 EOF 才回收；
-4. DrumPlaybackVoice 跨 bank swap 持续播放 SampleBank PCM，直到 EOF 才回收；
-5. 并发 lookup 与重复 publication/clear 压力。
+1. 单次 swap 后没有后续 bank mutation，lease 仍保护旧 PCM；
+2. 最后一个 lease 释放后，后台 reclaimer 自动回收；
+3. Guitar Voice 跨多次 bank publication 继续读取第一代 PCM，EOF 后才回收；
+4. DrumPlaybackVoice 跨多次 bank publication 继续读取第一代 percussion PCM，EOF 后才回收；
+5. FRET_NOISE 不匹配导致 voice install 被拒绝时，lease 立即释放；
+6. 并发 lookup 与重复 publication/clear；
+7. 所有 lease 释放后 retired linked list 最终归零。
 
-同时迁移 `PreparedVoiceInstallTest` 和 `EngineOfflineBenchTest`，消除旧 `findZone()` API 调用。
+同时迁移 `PreparedVoiceInstallTest`、`EngineOfflineBenchTest`，消除旧 `findZone()` API 调用。
 
-### 首轮 CI 发现与修复
+### Owner shutdown 源码审计
 
-- 首轮 PR #10 C++ build 暴露两个遗留调用面：`PreparedVoiceInstallTest` 仍传入 `nullptr` 作为旧 zone 参数；`EngineOfflineBenchTest` 仍直接使用 `findZone()`。
-- 已将测试迁移到 `SampleZoneLease{}` / `acquireZone()`，没有删除原有 zone routing assertions。
-- 最新 head：`32259e974537e7e5729b7ecbb17c930fe06d4808`（ADR 文档提交；其前一提交 `3df7061f` 加入 lock-free atomic static_assert，`7b83d541` 增加 Guitar/Drum voice 生命周期测试）。
-- 最新 CI run：`48507561054`，C++ / Android / Python 三 Gate 正在执行；最终结论以该 run 的完成状态为准。
+已核对 Android owner 链：
+- JNI `nativeDestroy()` 调用 `OboeAudioDriver::stopAndClose()` 后才 delete driver；
+- `stopAndClose()` 先停止并 join control worker，再对 Oboe stream 执行 `requestStop()` 与 `close()`；
+- `AudioEngineCore core_` 是 OboeAudioDriver 首个成员，因此在 stream close 与其他成员析构后最后析构；
+- AudioEngineCore 析构先停止并 join scheduler worker；成员销毁顺序保证 Voices 先于 SampleBank 析构。
 
-### W0-03 当前裁决
+这完成了源码层面的 shutdown 顺序核验；真实 Android 生命周期仍需在设备运行中确认无 callback 残留。
 
-**协议与代码第一版已实现，但 W0-03 仍未关闭。** 尚需：
-- 最新 head 的 C++ Host、Android NDK/Kotlin、Python Gate 全通过；
-- 独立源码审查全部 SampleBank 查找和 PCM 消费路径；
-- ASan/TSan 或等价 Sanitizer 报告；
-- Oboe owner stop/join callback 后再销毁 AudioEngineCore 的 shutdown 顺序审查；
-- 真实 Android 设备 callback P99.9/max/XRun 测试。
+### 最新 CI 证据
 
-不得把 Host 并发测试描述为真机 callback 压力测试，也不得把 PR #8 的保守回收修补单独视为生命周期安全证明。
+Workflow run `48508801518`，source head `04b097904eef504c1239ac89c170cbb5a29775e0`：
+
+| Gate | 结果 |
+|---|---|
+| C++17 Host build | 通过 |
+| CTest（含 SampleBankLifetimeSuite） | 通过 |
+| bundled gbank offline render | 通过 |
+| Python Clean-Room Gate | 通过 |
+| SampleBank ASan/UBSan | 通过 |
+| SampleBank TSan | 通过 |
+| Android NDK / Kotlin | 仍在执行 Daishu Debug APK 与 Kotlin tests |
+
+前序 run `48508562893` 也已通过 C++、Python、ASan/UBSan、TSan；但最终以当前实现 head 的完整 Gate 为准。
+
+### 当前裁决
+
+**Storage lease 协议、Voice 所有权接线、并发回收测试和 Sanitizer 门禁已实现。** PR #8 已关闭并由 PR #10 supersede。W0-03 仍暂不标记最终关闭，等待：
+
+- 当前 head Android NDK/Kotlin Gate 通过；
+- PR #10 外部 review；
+- 真实 Android callback P99.9/max/XRun 与 atomic cache-coherence 测量（独立 W1 设备门禁，不由 Host/Sanitizer 结果替代）。
+
+Issue #6 保持 Open，因为 W0-01 / PR #9 是另一条尚未关闭的 P0 工作流。
