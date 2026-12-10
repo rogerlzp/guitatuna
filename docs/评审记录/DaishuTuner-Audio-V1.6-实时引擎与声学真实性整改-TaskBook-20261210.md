@@ -597,3 +597,53 @@ Audio Engine V1.1 Stabilization & Asset CI run `48450475272` 在 `c904d451` 基�
 - 不预置“真实吉他通过”结论。自动化指标只能发现回归和比较候选版本，最终结论仍需受控听音和目标设备验证。
 
 **状态**：规范已建立；声学质量工具实现与真实录音数据集采集尚未完成。
+
+
+---
+
+## 16. W2-02 第一版自动化分析工具（2026-12-10）
+
+### 已实现内容
+
+新增：
+
+- `studio-backend/audio_quality/guitar_quality.py`
+- `studio-backend/audio_quality/__init__.py`
+- `studio-backend/tests/test_guitar_quality.py`
+
+第一版工具支持：
+
+1. 读取 PCM/float WAV，支持 mono/stereo 输入并转换为单声道分析信号。
+2. 检查空文件、静音、NaN/Inf 和采样率不一致。
+3. 计算 onset、单音基频、频谱质心、RMS/Peak、clipping ratio 和衰减斜率。
+4. 对齐起音后计算稳定段 mean log-spectral distance。
+5. 输出机器可读 JSON，保留 reference/candidate 的原始指标与差值。
+6. 对采样率不一致明确报错，不在工具内部偷偷重采样或时间拉伸。
+
+### 当前限制
+
+- 这是第一版单音 WAV 回归分析器，不是完整声学真实性模型。
+- 暂不支持多基频和弦分离、弦号识别、复杂 articulation 分类、ERB 感知加权或 MUSHRA/ABX 统计。
+- 没有真实录音 manifest 时，报告不能标记为真实参考对照通过；当前测试使用合成信号，仅验证工具自身的计算稳定性。
+- 目前指标阈值未冻结；工具只输出度量值，不自动判定“像真实吉他”。
+
+### 自动化测试
+
+新增四类测试：
+
+- 合成单音基础指标有效性；
+- 同一 WAV 自比较时各差值为零；
+- 采样率不一致时明确拒绝；
+- 静音输入时明确拒绝。
+
+仓库现有 Audio Engine CI 已执行 `python -m pytest -v studio-backend/tests`，因此该测试会进入现有 Python Gate，无需新增平行 CI workflow。
+
+### 下一步
+
+1. 在 CI 运行结果通过后，再把工具作为 W2-02 第一切片合入。
+2. 增加真实录音 manifest 校验：许可字段、文件存在性、SHA-256、sample rate/bit depth 和元数据必填项。
+3. 增加多力度/多音区测试矩阵和批量报告。
+4. 采集并冻结第一批钢弦木吉他 FROZEN-TEST 录音。
+5. 再实现和弦/扫弦指标与盲听报告，不以单音分析器替代 W2-03。
+
+**状态**：第一版代码已提交到独立分支，等待 CI 与代码审查；尚无真实录音验收结论。
