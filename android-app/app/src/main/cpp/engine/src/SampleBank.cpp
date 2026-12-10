@@ -106,7 +106,10 @@ void SampleBank::reclaimRetired(uint64_t currentSampleCounter, int32_t activeVoi
         const bool elapsedEnough =
             (currentSampleCounter >= old->retiredAtSample) &&
             ((currentSampleCounter - old->retiredAtSample) >= safeHorizon);
-        if (epochSafe && (activeVoices == 0 || elapsedEnough)) {
+        // A retired snapshot may still be referenced by a voice across many
+        // callbacks. Elapsed wall/sample time is never a substitute for voice
+        // quiescence; require both the epoch grace period and zero active voices.
+        if (epochSafe && elapsedEnough && activeVoices == 0) {
             delete old;
             it = retiredStorages_.erase(it);
         } else {
