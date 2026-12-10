@@ -9,7 +9,7 @@
 using namespace guitatuna::engine;
 
 #define CHECK(condition) do { if (!(condition)) { \
-    std::fprintf(stderr, "[FAIL] %s:%d: %s\\n", __FILE__, __LINE__, #condition); \
+    std::fprintf(stderr, "[FAIL] %s:%d: %s\n", __FILE__, __LINE__, #condition); \
     std::abort(); \
 } } while (false)
 
