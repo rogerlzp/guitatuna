@@ -227,11 +227,16 @@ bool AudioEngineCore::loadPlaybackPlanGpl1(
 
     std::lock_guard<std::mutex> lock(nonRtMutex_);
     const int32_t activeIdx = activePlanSlot_.load(std::memory_order_acquire);
-    if (pendingPlanSlot_ == activeIdx) pendingPlanSlot_ = -1;
+    int32_t pendingIdx = pendingPlanSlot_.load(std::memory_order_acquire);
+    if (pendingIdx >= 0 && pendingIdx != activeIdx) return false;
+    if (pendingIdx == activeIdx) {
+        pendingPlanSlot_.store(-1, std::memory_order_release);
+        pendingIdx = -1;
+    }
     int32_t chosen = -1;
     for (int32_t attempt = 0; attempt < kPlanSlotCount; ++attempt) {
         const int32_t candidate = (nextWritePlanSlot_ + attempt) % kPlanSlotCount;
-        if (candidate != activeIdx && candidate != pendingPlanSlot_ &&
+        if (candidate != activeIdx && candidate != pendingIdx &&
             planSlots_[candidate].workerReaders.load(std::memory_order_acquire) == 0) {
             chosen = candidate;
             break;
@@ -239,7 +244,7 @@ bool AudioEngineCore::loadPlaybackPlanGpl1(
     }
     if (chosen < 0) return false;
     nextWritePlanSlot_ = (chosen + 1) % kPlanSlotCount;
-    pendingPlanSlot_ = chosen;
+    pendingPlanSlot_.store(chosen, std::memory_order_release);
 
     PlanSlot& slot = planSlots_[chosen];
     slot.header = hdr;
@@ -306,7 +311,8 @@ bool AudioEngineCore::loadPlaybackPlanGpl1(
     EngineCommand cmd = EngineCommand::makeEmpty(CmdType::ACTIVATE_PLAN);
     cmd.channel = static_cast<uint8_t>(chosen);
     if (!cmdQueue_.push(cmd)) {
-        pendingPlanSlot_ = -1;
+        int32_t expectedPending = chosen;
+        pendingPlanSlot_.compare_exchange_strong(expectedPending, -1, std::memory_order_acq_rel);
         return false;
     }
     return true;
@@ -792,6 +798,8 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
         case CmdType::ACTIVATE_PLAN: {
             const int32_t slotIdx = static_cast<int32_t>(cmd.channel) % kPlanSlotCount;
             activePlanSlot_.store(slotIdx, std::memory_order_release);
+            int32_t expectedPending = slotIdx;
+            pendingPlanSlot_.compare_exchange_strong(expectedPending, -1, std::memory_order_acq_rel);
             activePlanGeneration_.store(planSlots_[slotIdx].generation, std::memory_order_release);
             schedulerReadyGeneration_.store(0, std::memory_order_release);
             schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
@@ -810,6 +818,7 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
         case CmdType::STOP_PLAYBACK: {
             scheduler_.stop();
             activePlanSlot_.store(-1, std::memory_order_release);
+            pendingPlanSlot_.store(-1, std::memory_order_release);
             activePlanGeneration_.store(0, std::memory_order_release);
             schedulerReadyGeneration_.store(0, std::memory_order_release);
             schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
