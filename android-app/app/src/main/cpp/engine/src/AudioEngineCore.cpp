@@ -1400,6 +1400,11 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                 const uint32_t seedMix = snapshot.generation * 0x9E3779B9u ^
                     item.loopEpoch * 0x85EBCA6Bu ^ item.eventIndex * 0xC2B2AE35u;
                 const uint32_t rrSeed = (seedMix ^ (seedMix >> 16)) & 3u;
+                float prepareWarmth = 0.24f;
+                if (stem == StemId::LEAD) prepareWarmth = 0.16f;
+                else if (isBass) prepareWarmth = 0.34f;
+                else if (articulation == ArticulationId::PALM_MUTE) prepareWarmth = 0.40f;
+                else if (articulation == ArticulationId::UPSTROKE) prepareWarmth = 0.19f;
 
                 bool hasMatchingSample = false;
                 {
@@ -1442,7 +1447,7 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                 // noteOn() at the exact event offset; no future voice-state guess
                 // is baked into the prepared payload.
                 WaveguideStringVoice::prepareNoteOn(
-                    *state, midiToHz(midi), 1.0, 0.30f, 0.24f, 0.0f, channel,
+                    *state, midiToHz(midi), 1.0, 0.30f, prepareWarmth, 0.0f, channel,
                     stem, articulation, isBass, false, snapshot.sampleRate,
                     rrSeed, ev.velocity
                 );
