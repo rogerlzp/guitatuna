@@ -335,6 +335,8 @@ bool AudioEngineCore::loadGbankV1(const uint8_t* data, size_t len) {
     const uint64_t curEpoch = rtEpoch_.load(std::memory_order_acquire);
     const bool ok = sampleBank_.loadGbankV1(data, len, curCounter, curEpoch);
     if (ok) {
+        schedulerReadyGeneration_.store(0, std::memory_order_release);
+        schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
         pushSampleStatusCommandLocked();
     }
     return ok;
@@ -346,6 +348,8 @@ bool AudioEngineCore::registerWavZone(uint8_t midiNote, const float* pcmMono, in
     const uint64_t curEpoch = rtEpoch_.load(std::memory_order_acquire);
     const bool ok = sampleBank_.registerPcmZone(midiNote, pcmMono, frames, sampleRate, INSTR_NYLON_GUITAR, 0, 0, 0, curCounter, curEpoch);
     if (ok) {
+        schedulerReadyGeneration_.store(0, std::memory_order_release);
+        schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
         pushSampleStatusCommandLocked();
     }
     return ok;
@@ -378,6 +382,8 @@ void AudioEngineCore::commitWavBatch() {
     const uint64_t curCounter = static_cast<uint64_t>(std::max<int64_t>(0, snapSampleCounter_.load(std::memory_order_relaxed)));
     const uint64_t curEpoch = rtEpoch_.load(std::memory_order_acquire);
     sampleBank_.commitBatch(curCounter, curEpoch);
+    schedulerReadyGeneration_.store(0, std::memory_order_release);
+    schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
     pushSampleStatusCommandLocked();
 }
 
@@ -386,6 +392,8 @@ void AudioEngineCore::clearSampleBank() {
     const uint64_t curCounter = static_cast<uint64_t>(std::max<int64_t>(0, snapSampleCounter_.load(std::memory_order_relaxed)));
     const uint64_t curEpoch = rtEpoch_.load(std::memory_order_acquire);
     sampleBank_.clear(curCounter, curEpoch);
+    schedulerReadyGeneration_.store(0, std::memory_order_release);
+    schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
     pushSampleStatusCommandLocked();
 }
 
@@ -817,6 +825,8 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
         case CmdType::SET_GUITAR_TIMBRE: {
             const uint8_t m = std::min<uint8_t>(cmd.channel, static_cast<uint8_t>(TIMBRE_ELECTRIC_DRIVE));
             timbreMode_.store(static_cast<GuitarTimbreMode>(m), std::memory_order_relaxed);
+            schedulerReadyGeneration_.store(0, std::memory_order_release);
+            schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
             if (timbreMode_ == TIMBRE_ELECTRIC_CLEAN) {
                 mixingBus_.setGuitarCabMode(static_cast<uint8_t>(GuitarCabMode::ELECTRIC_CLEAN_2X12));
             } else if (timbreMode_ == TIMBRE_ELECTRIC_DRIVE) {
@@ -1197,7 +1207,9 @@ void AudioEngineCore::drainPreparedSchedulerEvents() noexcept {
     const uint32_t activeGeneration = activePlanGeneration_.load(std::memory_order_acquire);
     const uint32_t activeLoopEpoch = scheduler_.loopEpoch();
     while (preparedSchedulerEvents_.pop(event)) {
-        if (event.generation != activeGeneration || event.loopEpoch < activeLoopEpoch ||
+        if (event.generation != activeGeneration ||
+            event.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire) ||
+            event.loopEpoch < activeLoopEpoch ||
             preparedSchedulerCacheCount_ >= static_cast<int32_t>(preparedSchedulerCache_.size())) {
             discardPreparedSchedulerEvent(event);
             continue;
@@ -1207,7 +1219,9 @@ void AudioEngineCore::drainPreparedSchedulerEvents() noexcept {
 
     for (int32_t i = 0; i < preparedSchedulerCacheCount_;) {
         const auto& cached = preparedSchedulerCache_[i];
-        if (cached.generation != activeGeneration || cached.loopEpoch < activeLoopEpoch) {
+        if (cached.generation != activeGeneration ||
+            cached.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire) ||
+            cached.loopEpoch < activeLoopEpoch) {
             discardPreparedSchedulerEvent(cached);
             preparedSchedulerCache_[i] = preparedSchedulerCache_[--preparedSchedulerCacheCount_];
         } else {
@@ -1219,7 +1233,9 @@ void AudioEngineCore::drainPreparedSchedulerEvents() noexcept {
 uint8_t AudioEngineCore::takePreparedSchedulerEvent(const TriggeredEventItem& event) noexcept {
     for (int32_t i = 0; i < preparedSchedulerCacheCount_;) {
         const PreparedSchedulerEvent cached = preparedSchedulerCache_[i];
-        if (cached.generation != event.generation || cached.loopEpoch < event.loopEpoch ||
+        if (cached.generation != event.generation ||
+            cached.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire) ||
+            cached.loopEpoch < event.loopEpoch ||
             (cached.loopEpoch == event.loopEpoch && cached.occurrenceId < event.occurrenceId)) {
             discardPreparedSchedulerEvent(cached);
             preparedSchedulerCache_[i] = preparedSchedulerCache_[--preparedSchedulerCacheCount_];
@@ -1375,6 +1391,7 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
 
                 PreparedSchedulerEvent prepared{};
                 prepared.generation = item.generation;
+                prepared.scheduleRevision = snapshot.scheduleRevision;
                 prepared.eventIndex = item.eventIndex;
                 prepared.loopEpoch = item.loopEpoch;
                 prepared.occurrenceId = item.occurrenceId;
