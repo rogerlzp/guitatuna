@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdlib>
+#include <cstdio>
 #include <cmath>
 #include <cstdint>
 
