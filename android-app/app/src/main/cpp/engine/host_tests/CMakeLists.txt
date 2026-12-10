@@ -107,6 +107,6 @@ target_link_libraries(exact_pitch_gbank_test PRIVATE guitar_engine_core)
 target_compile_options(exact_pitch_gbank_test PRIVATE -O3 -Wall -Wextra)
 add_test(
     NAME ExactPitchWithLoadedGbankSuite
-    COMMAND exact_pitch_gbank_test \${ENGINE_ROOT}/../../assets/samples/guitar_v1.gbank
+    COMMAND exact_pitch_gbank_test ${ENGINE_ROOT}/../../assets/samples/guitar_v1.gbank
 )
 set_tests_properties(ExactPitchWithLoadedGbankSuite PROPERTIES TIMEOUT 30)
