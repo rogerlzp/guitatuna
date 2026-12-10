@@ -12,6 +12,7 @@ void WaveguideStringVoice::reset() noexcept {
     active_ = false;
     preparedState_ = nullptr;
     preparedSlotIndex_ = kNoPreparedVoiceSlot;
+    sampleStorageLease_ = nullptr;
     vert_.ring = vert_.ownedRing.data();
     horiz_.ring = horiz_.ownedRing.data();
     transientData_ = ownedTransient_.data();
@@ -285,13 +286,15 @@ void WaveguideStringVoice::noteOn(
     const SampleZoneData* sampleZone,
     uint8_t velocity,
     PreparedVoiceState* preparedState,
-    uint8_t preparedSlotIndex
+    uint8_t preparedSlotIndex,
+    SampleBankStorage* sampleStorageLease
 ) noexcept {
     vert_.ring = vert_.ownedRing.data();
     horiz_.ring = horiz_.ownedRing.data();
     transientData_ = ownedTransient_.data();
     preparedState_ = preparedState;
     preparedSlotIndex_ = preparedState ? preparedSlotIndex : kNoPreparedVoiceSlot;
+    sampleStorageLease_ = sampleZone ? sampleStorageLease : nullptr;
     sampleRate_ = sampleRate > 0 ? sampleRate : kDefaultSampleRate;
     stringChannel_ = stringChannel;
     stem_ = stem;
