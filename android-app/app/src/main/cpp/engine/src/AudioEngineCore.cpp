@@ -1137,6 +1137,24 @@ void AudioEngineCore::renderInterleavedStereo(float* outInterleavedLR, int32_t n
     rtEpoch_.fetch_add(1, std::memory_order_release);
 }
 
+
+void AudioEngineCore::renderOfflineInterleavedStereo(float* outInterleavedLR, int32_t numFrames) noexcept {
+    // This entry point is for deterministic offline renderers only. It is
+    // deliberately separate from the real-time callback and may wait here.
+    processPendingCommands();
+    if (activePlanGeneration_.load(std::memory_order_acquire) != 0) {
+        publishSchedulerLookAheadSnapshot(std::min<int32_t>(numFrames, kSubBlockFrames));
+        const uint64_t target = schedulerPublishedSequence_.load(std::memory_order_acquire);
+        const uint32_t generation = activePlanGeneration_.load(std::memory_order_acquire);
+        for (int32_t waitMs = 0; waitMs < 2000; ++waitMs) {
+            if (schedulerCompletedSequence_.load(std::memory_order_acquire) >= target &&
+                schedulerReadyGeneration_.load(std::memory_order_acquire) == generation) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+    renderInterleavedStereo(outInterleavedLR, numFrames);
+}
+
 void AudioEngineCore::renderGuitarBusImpulseResponse(float* outInterleavedLR, int32_t numFrames, float amplitude) noexcept {
     RealtimeCallbackScope guard;
     if (!outInterleavedLR || numFrames <= 0) return;
@@ -1187,12 +1205,15 @@ void AudioEngineCore::publishSchedulerLookAheadSnapshot(int32_t blockFrames) noe
     snapshot.scheduler = scheduler_;
     snapshot.generation = scheduler_.generation();
     snapshot.scheduleRevision = schedulerScheduleRevision_.load(std::memory_order_acquire);
+    snapshot.sequence = schedulerPublishedSequence_.load(std::memory_order_relaxed) + 1;
     snapshot.sampleRate = sampleRate_;
     snapshot.blockFrames = std::max<int32_t>(1, blockFrames);
     snapshot.planSlotIndex = slotIndex;
     if (!lookAheadSnapshots_.push(snapshot)) {
         slot.workerReaders.fetch_sub(1, std::memory_order_release);
         schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
+    } else {
+        schedulerPublishedSequence_.store(snapshot.sequence, std::memory_order_release);
     }
 }
 
@@ -1280,11 +1301,15 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
             snapshot = newer;
         }
 
-        if (snapshot.planSlotIndex < 0 || snapshot.planSlotIndex >= kPlanSlotCount) continue;
+        if (snapshot.planSlotIndex < 0 || snapshot.planSlotIndex >= kPlanSlotCount) {
+            schedulerCompletedSequence_.store(snapshot.sequence, std::memory_order_release);
+            continue;
+        }
         PlanSlot& plan = planSlots_[snapshot.planSlotIndex];
         if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire) ||
             snapshot.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire)) {
             plan.workerReaders.fetch_sub(1, std::memory_order_release);
+            schedulerCompletedSequence_.store(snapshot.sequence, std::memory_order_release);
             continue;
         }
         if (snapshot.generation != lastGeneration) {
@@ -1410,6 +1435,7 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
             schedulerReadyGeneration_.store(snapshot.generation, std::memory_order_release);
         }
         plan.workerReaders.fetch_sub(1, std::memory_order_release);
+        schedulerCompletedSequence_.store(snapshot.sequence, std::memory_order_release);
     }
 
     LookAheadSnapshot pending{};
