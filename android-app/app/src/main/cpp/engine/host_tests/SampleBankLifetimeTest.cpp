@@ -90,7 +90,7 @@ int main() {
             right.fill(0.0f);
             voice.renderBlock(left.data(), right.data(), static_cast<int32_t>(left.size()));
         }
-        if (!waitForRetiredCount(voiceBank, 0, 1000)) return 11;
+        if (!waitForRetiredCount(voiceBank, 0, 1000)) return 13;
     }
 
     // A rejected voice-install path must not leak the lease it was handed.
@@ -101,14 +101,14 @@ int main() {
                                         48000, INSTR_NYLON_GUITAR, 0, 0, 0, 0, 1)) return 12;
         SampleZoneLease rejectLease = rejectBank.acquireZone(
             60.0, INSTR_NYLON_GUITAR, 96, 0, 0, 2.5);
-        if (!rejectLease) return 13;
+        if (!rejectLease) return 14;
         WaveguideStringVoice rejectedVoice;
         rejectedVoice.noteOn(261.6256, 0.1, 0.4f, 0.22f, 0.0f, 3, StemId::GUITAR,
                              ArticulationId::FRET_NOISE, false, false, 48000, 0, 0,
                              std::move(rejectLease), 96);
-        if (rejectedVoice.isActive()) return 14;
+        if (rejectedVoice.isActive()) return 15;
         rejectBank.clear();
-        if (!waitForRetiredCount(rejectBank, 0, 1000)) return 15;
+        if (!waitForRetiredCount(rejectBank, 0, 1000)) return 17;
     }
 
     // Percussion samples have a separate voice owner. Verify that its lease is
@@ -122,7 +122,7 @@ int main() {
                                       INSTR_PERCUSSION, 0, 0, 0, 0, 1)) return 16;
         SampleZoneLease drumLease = drumBank.acquireZone(
             static_cast<double>(piece), INSTR_PERCUSSION, 100, 0, 0, 0.4);
-        if (!drumLease) return 17;
+        if (!drumLease) return 18;
         DrumPlaybackVoice voice;
         const std::vector<float>& leasedDrumPcm = drumLease->pcmMono;
         voice.trigger(leasedDrumPcm, piece, 0.8f, 0.0f, 0, std::move(drumLease));
@@ -130,17 +130,17 @@ int main() {
         // Repeated bank generations must leave the playing percussion snapshot pinned.
         for (uint8_t note = 40; note <= 42; ++note) {
             if (!drumBank.registerPcmZone(note, drumPcm.data(), static_cast<int32_t>(drumPcm.size()),
-                                          48000, INSTR_PERCUSSION, 0, 0, 0, 0, note)) return 18;
+                                          48000, INSTR_PERCUSSION, 0, 0, 0, 0, note)) return 19;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(80));
-        if (drumBank.retiredStorageCountForDiagnostics() != 1) return 19;
+        if (drumBank.retiredStorageCountForDiagnostics() != 1) return 20;
         std::array<float, 64> left{}, right{};
         while (voice.isActive()) {
             left.fill(0.0f);
             right.fill(0.0f);
             voice.renderBlock(left.data(), right.data(), static_cast<int32_t>(left.size()));
         }
-        if (!waitForRetiredCount(drumBank, 0, 1000)) return 19;
+        if (!waitForRetiredCount(drumBank, 0, 1000)) return 21;
     }
 
     // Race repeated publication/reclamation against real-time-style lookups.
