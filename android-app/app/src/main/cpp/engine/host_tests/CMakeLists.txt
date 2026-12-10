@@ -45,8 +45,9 @@ add_test(
     COMMAND guitar_engine_bench --out-wav ${CMAKE_CURRENT_BINARY_DIR}/wave1_preview.wav --gbank ${ENGINE_ROOT}/../../assets/samples/guitar_v1.gbank
 )
 
-add_executable(sample_bank_lifetime_test SampleBankLifetimeTest.cpp)
+add_executable(sample_bank_lifetime_test RealtimeAllocHook.cpp SampleBankLifetimeTest.cpp)
 target_link_libraries(sample_bank_lifetime_test PRIVATE guitar_engine_core)
+target_compile_definitions(sample_bank_lifetime_test PRIVATE GUITAR_ENGINE_TEST_ALLOC_GUARD=1)
 target_compile_options(sample_bank_lifetime_test PRIVATE -O3 -Wall -Wextra)
 add_test(NAME SampleBankLeaseLifetimeAndHotSwap COMMAND sample_bank_lifetime_test)
 set_tests_properties(SampleBankLeaseLifetimeAndHotSwap PROPERTIES TIMEOUT 20)
