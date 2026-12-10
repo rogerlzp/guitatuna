@@ -1,5 +1,7 @@
 #include "PreparedVoiceState.h"
 #include <atomic>
+#include <chrono>
+#include <cstdio>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -66,11 +68,18 @@ void testConcurrentPublication() {
     PreparedVoicePool<8> pool;
     std::atomic<bool> producerDone{false};
     std::atomic<uint64_t> consumedCount{0};
+    std::atomic<uint64_t> publishedCount{0};
+    std::atomic<bool> timedOut{false};
     std::atomic<uint64_t> checksum{0};
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     std::array<std::atomic<uint8_t>, kIterations + 1> seen{};
 
     std::thread producer([&] {
-        for (uint64_t seq = 1; seq <= kIterations;) {
+        for (uint64_t seq = 1; seq <= kIterations && !timedOut.load(std::memory_order_relaxed);) {
+            if (std::chrono::steady_clock::now() >= deadline) {
+                timedOut.store(true, std::memory_order_relaxed);
+                break;
+            }
             std::size_t index = 0;
             auto* payload = pool.acquireForBuild(&index);
             if (!payload) {
@@ -83,13 +92,19 @@ void testConcurrentPublication() {
             payload->vertical.ring[0] = static_cast<float>(seq);
             payload->horizontal.ring[17] = static_cast<float>(seq ^ 0x5a5aU);
             assert(pool.publishReady(index));
+            publishedCount.fetch_add(1, std::memory_order_relaxed);
             ++seq;
         }
         producerDone.store(true, std::memory_order_release);
     });
 
     std::thread consumer([&] {
-        while (consumedCount.load(std::memory_order_relaxed) < kIterations) {
+        while (consumedCount.load(std::memory_order_relaxed) < kIterations &&
+               !timedOut.load(std::memory_order_relaxed)) {
+            if (std::chrono::steady_clock::now() >= deadline) {
+                timedOut.store(true, std::memory_order_relaxed);
+                break;
+            }
             std::size_t index = 0;
             const auto* payload = pool.acquireReady(&index);
             if (!payload) {
@@ -113,6 +128,15 @@ void testConcurrentPublication() {
 
     producer.join();
     consumer.join();
+    if (timedOut.load(std::memory_order_relaxed)) {
+        std::fprintf(stderr,
+            "[FAIL] PreparedVoicePool timed out: published=%llu consumed=%llu/%llu\\n",
+            static_cast<unsigned long long>(publishedCount.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(consumedCount.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(kIterations));
+    }
+    assert(!timedOut.load(std::memory_order_relaxed));
+    assert(publishedCount.load(std::memory_order_relaxed) == kIterations);
     assert(consumedCount.load(std::memory_order_relaxed) == kIterations);
     assert(checksum.load(std::memory_order_relaxed) ==
            (kIterations * (kIterations + 1)) / 2);
