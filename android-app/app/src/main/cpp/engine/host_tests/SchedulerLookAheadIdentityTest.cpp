@@ -13,7 +13,7 @@ int main() {
     plan.reserveMax();
     plan.header.ppq = 960;
     plan.header.bpm = 120;
-    plan.header.beatsPerBar = 4;
+    plan.header.beatsPerBar = 1;
     plan.header.totalBars = 1;
     plan.header.totalTicks = 3840;
     plan.activeCount = 2;
