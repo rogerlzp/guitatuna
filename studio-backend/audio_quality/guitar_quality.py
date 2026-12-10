@@ -232,6 +232,158 @@ def compare_wav_files(reference_path: str | Path, candidate_path: str | Path) ->
     }
 
 
+
+def _stable_spectrum(audio: np.ndarray, sample_rate: int, onset: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return a Hann-windowed stable spectrum without time stretching."""
+    start = onset + int(sample_rate * 0.045)
+    length = min(int(sample_rate * 0.35), audio.size - start)
+    if length < int(sample_rate * 0.12):
+        raise ValueError("Not enough stable audio for polyphonic analysis")
+    segment = np.asarray(audio[start:start + length], dtype=np.float64)
+    segment = segment - np.mean(segment)
+    window = np.hanning(length)
+    nfft = max(16384, 1 << (length - 1).bit_length())
+    magnitude = np.abs(np.fft.rfft(segment * window, n=nfft))
+    frequencies = np.fft.rfftfreq(nfft, 1.0 / sample_rate)
+    return frequencies, magnitude
+
+
+def analyze_chord_audio(
+    sample_rate: int,
+    audio: np.ndarray,
+    expected_frequencies_hz: list[float] | tuple[float, ...],
+    tolerance_cents: float = 45.0,
+    max_harmonics: int = 8,
+) -> dict[str, Any]:
+    """Evaluate a known chord voicing by harmonic evidence around each expected note.
+
+    This is a reference-conditioned diagnostic, not blind polyphonic transcription.
+    Expected fundamentals must come from trusted score/MIDI/annotation metadata.
+    """
+    signal = _to_float_mono(audio)
+    if sample_rate < 8000:
+        raise ValueError("Sample rate must be at least 8 kHz")
+    expected = [float(f) for f in expected_frequencies_hz]
+    if not expected or any(not np.isfinite(f) or f <= 0.0 for f in expected):
+        raise ValueError("expected_frequencies_hz must contain positive finite values")
+    if len(expected) > 12:
+        raise ValueError("Chord analysis is limited to 12 expected notes")
+    onset = _onset_index(signal, sample_rate)
+    frequencies, magnitude = _stable_spectrum(signal, sample_rate, onset)
+    if float(np.max(magnitude)) < 1e-10:
+        raise ValueError("Stable spectrum is silent")
+
+    note_results: list[dict[str, Any]] = []
+    nyquist = sample_rate / 2.0
+    for target in sorted(expected):
+        cents_ratio = 2.0 ** (tolerance_cents / 1200.0)
+        lo, hi = target / cents_ratio, target * cents_ratio
+        fundamental_mask = (frequencies >= lo) & (frequencies <= hi)
+        if not np.any(fundamental_mask):
+            raise ValueError(f"FFT resolution cannot resolve expected note {target:.3f} Hz")
+        local_indices = np.flatnonzero(fundamental_mask)
+        peak_index = int(local_indices[np.argmax(magnitude[fundamental_mask])])
+        estimated = float(frequencies[peak_index])
+        cents_error = float(1200.0 * np.log2(estimated / target)) if estimated > 0 else 0.0
+
+        harmonic_scores: list[float] = []
+        for harmonic in range(1, max_harmonics + 1):
+            center = target * harmonic
+            if center >= nyquist:
+                break
+            # Integrate a narrow frequency neighborhood to tolerate FFT-bin alignment.
+            width = max(sample_rate / 16384.0 * 1.6, center * 0.006)
+            mask = (frequencies >= center - width) & (frequencies <= center + width)
+            harmonic_scores.append(float(np.max(magnitude[mask])) if np.any(mask) else 0.0)
+        weights = np.asarray([1.0 / (i + 1) for i in range(len(harmonic_scores))])
+        score = float(np.sum(np.asarray(harmonic_scores) * weights))
+        note_results.append({
+            "expected_f0_hz": target,
+            "estimated_f0_hz": estimated,
+            "cents_error": cents_error,
+            "harmonic_salience": score,
+            "harmonics_measured": len(harmonic_scores),
+            "within_tolerance": abs(cents_error) <= tolerance_cents,
+        })
+
+    saliences = np.asarray([n["harmonic_salience"] for n in note_results], dtype=np.float64)
+    max_salience = float(np.max(saliences)) if saliences.size else 0.0
+    normalized = saliences / max(max_salience, 1e-12)
+    present = normalized >= 0.08
+    errors = np.asarray([abs(n["cents_error"]) for n in note_results], dtype=np.float64)
+    return {
+        "classification": "REFERENCE_CONDITIONED_CHORD_DIAGNOSTIC",
+        "sample_rate_hz": int(sample_rate),
+        "onset_ms": float(onset * 1000.0 / sample_rate),
+        "expected_note_count": len(expected),
+        "detected_note_count": int(np.count_nonzero(present)),
+        "coverage_ratio": float(np.mean(present)),
+        "mean_absolute_cents_error": float(np.mean(errors)),
+        "max_absolute_cents_error": float(np.max(errors)),
+        "notes": note_results,
+        "limitations": [
+            "Reference-conditioned harmonic evidence; not blind multi-pitch transcription.",
+            "Harmonic overlap, room modes, distortion and inharmonicity can cause false positives.",
+            "Does not score guitar authenticity or replace listening tests.",
+        ],
+    }
+
+
+def analyze_condition_matrix(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Batch a frozen set of note/chord WAVs with register and intensity metadata.
+
+    Each item requires path, register, intensity and articulation. Supply either
+    expected_f0_hz for monophonic items or expected_frequencies_hz for chords.
+    """
+    rows: list[dict[str, Any]] = []
+    for item in items:
+        required = ("path", "register", "intensity", "articulation")
+        missing = [key for key in required if key not in item]
+        if missing:
+            raise ValueError(f"matrix item missing fields: {', '.join(missing)}")
+        sr, audio = load_wav(item["path"])
+        if "expected_frequencies_hz" in item:
+            metrics: dict[str, Any] = analyze_chord_audio(
+                sr, audio, item["expected_frequencies_hz"]
+            )
+            mode = "chord"
+        else:
+            metrics = asdict(analyze_audio(sr, audio))
+            if "expected_f0_hz" in item:
+                expected_f0 = float(item["expected_f0_hz"])
+                if expected_f0 <= 0.0:
+                    raise ValueError("expected_f0_hz must be positive")
+                metrics["expected_f0_hz"] = expected_f0
+                metrics["f0_error_cents"] = float(
+                    1200.0 * np.log2(metrics["fundamental_hz"] / expected_f0)
+                )
+            mode = "monophonic"
+        rows.append({
+            "path": str(item["path"]),
+            "register": str(item["register"]),
+            "intensity": str(item["intensity"]),
+            "articulation": str(item["articulation"]),
+            "mode": mode,
+            "metrics": metrics,
+        })
+    groups: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        key = "|".join((row["register"], row["intensity"], row["articulation"], row["mode"]))
+        group = groups.setdefault(key, {"count": 0, "items": []})
+        group["count"] += 1
+        group["items"].append(row["path"])
+    return {
+        "classification": "BATCH_CONDITION_MATRIX_ANALYSIS",
+        "item_count": len(rows),
+        "groups": groups,
+        "items": rows,
+        "limitations": [
+            "Metadata labels are supplied by the caller and are not independently verified.",
+            "This report stratifies measurements; it does not set release thresholds.",
+        ],
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compare two monophonic guitar WAV files")
     parser.add_argument("reference", type=Path)
