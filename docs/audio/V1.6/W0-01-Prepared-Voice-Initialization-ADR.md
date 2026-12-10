@@ -259,7 +259,7 @@ W0-01 与 W0-03 有依赖关系：
 2. `SchedulerLookAheadRealtimeAndUnderrun`：验证 tick-zero event 通过精确 slot 播放、没有 prepared miss、输出非静音；新增 tick 10 与 tick 0 的端到端波形平移对照，确认事件延后 250 samples 而音频内容保持对齐；暂停 worker 后推进超过 look-ahead horizon，确认 miss/underrun 计数上升且 callback allocation count 为 0。
 3. 原有 `GuitarEngineOfflineSuite` 改走 offline driver，验证高速离线渲染不依赖后台 worker 的实时调度速度。
 
-当前已知 Host CTest 为 6/6 通过（CI run `48488017967`；最新代码还需以 `48488647633` 的 Android 完成状态为最终 CI 依据）。
+代码与测试 commit `65fefebdc35d345e2c2cfe196ced792597fb6afd` 的 CI run `48491452598` 已三 Gate 全部通过：C++ Host CTest 6/6、Python Gate、Android NDK/Kotlin Gate。Android 日志确认 Daishu Debug build 与 Makam Debug build 均 `BUILD SUCCESSFUL`。
 
 ### 11.5 未关闭边界
 
