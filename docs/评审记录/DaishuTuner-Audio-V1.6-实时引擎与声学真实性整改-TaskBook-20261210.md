@@ -129,7 +129,7 @@ V1.6 的目标不是增加更多 DSP 名词或一次性替换音频栈，而是�
 - **A/B**：固定 PreparedVoiceState / pool、非 RT prepare 与 RT pointer install、Release-safe host checks、逐样本输出 parity。
 - **C（部分）**：外部 `PLUCK_NOTE + EXACT_PITCH` 在 `enqueueCommand()` 非 RT prepare；`EngineCommand.reserved` 与 prepared slot index 同一条命令传递；RT 通过 `acquireReadyAt()` 精准认领。
 - **C 回收**：command queue 满取消 Ready 槽；Voice stealing 覆盖旧 Voice 前回收；正常 render 完成、choke 完成和 `prepare()` reset 前回收；pool 耗尽或 sample-rate 不匹配时确定性拒绝，不执行昂贵 RT fallback。
-- **D（部分）**：长于 230ms period-capture 窗口的 sample-backed Voice 跳过初始谐波 ring 填充与 transient 构造；sample capture 从 index 0 开始写 ring。短 sample 保留原初始化，避免 handoff 读取未捕获 ring。
+- **D（部分）**：长于 `230ms + (kMaxDelayLine-4)/outputSampleRate` 完整 period-capture 窗口的 sample-backed Voice 跳过初始谐波 ring 填充与 transient 构造；sample capture 从 index 0 开始写 ring。短 sample 保留原初始化，避免 handoff 读取未捕获 ring。
 - **新增验证**：`PreparedVoicePoolOwnership` 增加精准索引/取消测试；新增 `PreparedVoiceCommandLifecycle`，覆盖 32 槽填满、超额拒绝、render 后再次填满。
 
 **明确未完成项**：
