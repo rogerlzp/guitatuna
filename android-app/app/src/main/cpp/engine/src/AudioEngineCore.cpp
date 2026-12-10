@@ -74,9 +74,37 @@ void AudioEngineCore::syncSampleRateIfNeeded(int32_t sampleRate) {
     prepared_ = true;
 }
 
-bool AudioEngineCore::enqueueCommand(const EngineCommand& cmd) noexcept {
+bool AudioEngineCore::enqueueCommand(const EngineCommand& input) noexcept {
     std::lock_guard<std::mutex> lock(nonRtMutex_);
-    return cmdQueue_.push(cmd);
+    EngineCommand cmd = input;
+    std::size_t preparedIndex = 0;
+    bool hasPrepared = false;
+    if (static_cast<CmdType>(cmd.cmdType) == CmdType::PLUCK_NOTE &&
+        (cmd.flags & CMD_FLAG_EXACT_PITCH) != 0 &&
+        static_cast<ArticulationId>(cmd.articulation) != ArticulationId::HAMMER_PULL) {
+        PreparedVoiceState* state = preparedVoicePool_.acquireForBuild(&preparedIndex);
+        if (!state || preparedIndex >= kNoPreparedVoiceSlot) return false;
+        const bool isBass = (cmd.flags & CMD_FLAG_IS_BASS) != 0;
+        const double hz = cmd.f0 > 1.0f ? static_cast<double>(cmd.f0) : midiToHz(cmd.notes[0]);
+        const double dur = cmd.f1 > 0.05f ? static_cast<double>(cmd.f1) : 1.55;
+        const float gain = cmd.f2 > 0.0f ? cmd.f2 : 0.38f;
+        const float warmth = cmd.i0 > 0 ? (static_cast<float>(cmd.i0) / 65536.0f) : 0.24f;
+        const int32_t midi = hzToApproxMidi(hz);
+        const int32_t channel = cmd.channel > 0 ? static_cast<int32_t>(cmd.channel) : (isBass ? 7 : inferGuitarStringChannel(midi));
+        const float pan = isBass ? 0.0f : std::clamp(-0.18f + (6 - channel) * 0.06f, -0.25f, 0.25f);
+        WaveguideStringVoice::prepareNoteOn(*state, hz, dur, gain, warmth, pan, channel,
+            (channel >= 8) ? StemId::LEAD : (isBass ? StemId::BASS : StemId::GUITAR),
+            static_cast<ArticulationId>(cmd.articulation), isBass, true, sampleRate_, 0u, velocityFromGain(gain));
+        if (!preparedVoicePool_.publishReady(preparedIndex)) {
+            preparedVoicePool_.cancelBuild(preparedIndex);
+            return false;
+        }
+        cmd.reserved = static_cast<uint8_t>(preparedIndex);
+        hasPrepared = true;
+    }
+    if (cmdQueue_.push(cmd)) return true;
+    if (hasPrepared) preparedVoicePool_.cancelReady(preparedIndex);
+    return false;
 }
 
 void AudioEngineCore::setSpeakerOptimization(bool enabled) noexcept {
