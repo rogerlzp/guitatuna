@@ -152,7 +152,7 @@ PR #10 的 `SampleBankLifetimeSuite` 覆盖：
 
 ## 8. 完成标准
 
-W0-03 只有在以下条件全部满足后才能关闭：
+W0-03 Storage 保护协议只有在以下条件全部满足后才能关闭：
 
 - [ ] PR #10 最新 head C++ Host、Android NDK/Kotlin、Python CI 全通过；
 - [ ] 独立审查确认全部 SampleBank 查找/PCM 消费路径均受 lease 保护；
