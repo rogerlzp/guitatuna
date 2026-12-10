@@ -1149,4 +1149,217 @@ void AudioEngineCore::renderGuitarBusImpulseResponse(float* outInterleavedLR, in
     }
 }
 
+
+void AudioEngineCore::publishSchedulerLookAheadSnapshot(int32_t blockFrames) noexcept {
+    if (!scheduler_.isRunning()) return;
+    const int32_t slotIndex = activePlanSlot_.load(std::memory_order_acquire);
+    if (slotIndex < 0 || slotIndex >= kPlanSlotCount) return;
+
+    PlanSlot& slot = planSlots_[slotIndex];
+    slot.workerReaders.fetch_add(1, std::memory_order_acq_rel);
+    LookAheadSnapshot snapshot{};
+    snapshot.scheduler = scheduler_;
+    snapshot.generation = scheduler_.generation();
+    snapshot.sampleRate = sampleRate_;
+    snapshot.blockFrames = std::max<int32_t>(1, blockFrames);
+    snapshot.planSlotIndex = slotIndex;
+    if (!lookAheadSnapshots_.push(snapshot)) {
+        slot.workerReaders.fetch_sub(1, std::memory_order_release);
+        schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+void AudioEngineCore::discardPreparedSchedulerEvent(const PreparedSchedulerEvent& event) noexcept {
+    if (event.slotIndex != kNoPreparedVoiceSlot) {
+        preparedVoicePool_.discardReadyFromRealtime(event.slotIndex);
+    }
+}
+
+void AudioEngineCore::drainPreparedSchedulerEvents() noexcept {
+    PreparedSchedulerEvent event{};
+    const uint32_t activeGeneration = activePlanGeneration_.load(std::memory_order_acquire);
+    const uint32_t activeLoopEpoch = scheduler_.loopEpoch();
+    while (preparedSchedulerEvents_.pop(event)) {
+        if (event.generation != activeGeneration || event.loopEpoch != activeLoopEpoch ||
+            preparedSchedulerCacheCount_ >= static_cast<int32_t>(preparedSchedulerCache_.size())) {
+            discardPreparedSchedulerEvent(event);
+            continue;
+        }
+        preparedSchedulerCache_[preparedSchedulerCacheCount_++] = event;
+    }
+
+    for (int32_t i = 0; i < preparedSchedulerCacheCount_;) {
+        const auto& cached = preparedSchedulerCache_[i];
+        if (cached.generation != activeGeneration || cached.loopEpoch != activeLoopEpoch) {
+            discardPreparedSchedulerEvent(cached);
+            preparedSchedulerCache_[i] = preparedSchedulerCache_[--preparedSchedulerCacheCount_];
+        } else {
+            ++i;
+        }
+    }
+}
+
+uint8_t AudioEngineCore::takePreparedSchedulerEvent(const TriggeredEventItem& event) noexcept {
+    for (int32_t i = 0; i < preparedSchedulerCacheCount_;) {
+        const PreparedSchedulerEvent cached = preparedSchedulerCache_[i];
+        if (cached.generation != event.generation || cached.loopEpoch != event.loopEpoch ||
+            cached.occurrenceId < event.occurrenceId) {
+            discardPreparedSchedulerEvent(cached);
+            preparedSchedulerCache_[i] = preparedSchedulerCache_[--preparedSchedulerCacheCount_];
+            continue;
+        }
+        if (cached.occurrenceId == event.occurrenceId && cached.eventIndex == event.eventIndex) {
+            preparedSchedulerCache_[i] = preparedSchedulerCache_[--preparedSchedulerCacheCount_];
+            return cached.slotIndex;
+        }
+        ++i;
+    }
+    return kNoPreparedVoiceSlot;
+}
+
+void AudioEngineCore::schedulerLookAheadWorker() noexcept {
+    constexpr int32_t kLookAheadBlocks = 16;
+    constexpr int32_t kWorkerPollMs = 1;
+    uint32_t lastGeneration = 0;
+    uint64_t lastProducedOccurrence = 0;
+    std::array<TriggeredEventItem, EventScheduler::kMaxTriggeredPerBlock> scratch{};
+
+    while (!stopSchedulerWorker_.load(std::memory_order_acquire)) {
+        if (schedulerWorkerPausedForTest_.load(std::memory_order_acquire)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(kWorkerPollMs));
+            continue;
+        }
+
+        LookAheadSnapshot snapshot{};
+        if (!lookAheadSnapshots_.pop(snapshot)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(kWorkerPollMs));
+            continue;
+        }
+
+        // Prefer the freshest cursor snapshot. Older snapshots are no longer
+        // useful for look-ahead and are released without touching their plans.
+        LookAheadSnapshot newer{};
+        while (lookAheadSnapshots_.pop(newer)) {
+            if (snapshot.planSlotIndex >= 0 && snapshot.planSlotIndex < kPlanSlotCount) {
+                planSlots_[snapshot.planSlotIndex].workerReaders.fetch_sub(1, std::memory_order_release);
+            }
+            snapshot = newer;
+        }
+
+        if (snapshot.planSlotIndex < 0 || snapshot.planSlotIndex >= kPlanSlotCount) continue;
+        PlanSlot& plan = planSlots_[snapshot.planSlotIndex];
+        if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire)) {
+            plan.workerReaders.fetch_sub(1, std::memory_order_release);
+            continue;
+        }
+        if (snapshot.generation != lastGeneration) {
+            lastGeneration = snapshot.generation;
+            lastProducedOccurrence = 0;
+        }
+
+        EventScheduler future = snapshot.scheduler;
+        for (int32_t block = 0; block < kLookAheadBlocks; ++block) {
+            const int32_t count = future.advanceBlock(
+                snapshot.blockFrames, snapshot.sampleRate, scratch.data(),
+                EventScheduler::kMaxTriggeredPerBlock
+            );
+            for (int32_t i = 0; i < count; ++i) {
+                const TriggeredEventItem& item = scratch[i];
+                if (item.generation != snapshot.generation ||
+                    item.occurrenceId <= lastProducedOccurrence) continue;
+                lastProducedOccurrence = item.occurrenceId;
+
+                const EventRecord& ev = item.event;
+                const StemId stem = static_cast<StemId>(ev.stem);
+                const ArticulationId articulation = static_cast<ArticulationId>(ev.articulation);
+                if (stem == StemId::DRUMS ||
+                    (stem == StemId::GUITAR &&
+                     (articulation == ArticulationId::CHUCK ||
+                      articulation == ArticulationId::FRET_NOISE))) {
+                    continue;
+                }
+
+                int32_t midi = static_cast<int32_t>(ev.midiNote) + future.transpose();
+                bool isBass = false;
+                int32_t channel = 0;
+                switch (stem) {
+                    case StemId::LEAD:
+                        midi = std::clamp(midi, 28, 96);
+                        channel = ev.stringChannel > 0 ? ev.stringChannel : 8;
+                        break;
+                    case StemId::GUITAR:
+                        midi = std::clamp(midi, 28, 88);
+                        channel = ev.stringChannel > 0 ? ev.stringChannel : inferGuitarStringChannel(midi);
+                        break;
+                    case StemId::BASS:
+                        midi = std::clamp(midi, 24, 68);
+                        channel = 7;
+                        isBass = true;
+                        break;
+                    default:
+                        continue;
+                }
+
+                const uint32_t seedMix = snapshot.generation * 0x9E3779B9u ^
+                    item.loopEpoch * 0x85EBCA6Bu ^ item.eventIndex * 0xC2B2AE35u;
+                const uint32_t rrSeed = (seedMix ^ (seedMix >> 16)) & 3u;
+
+                std::lock_guard<std::mutex> producerLock(preparedProducerMutex_);
+                if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire)) break;
+                std::size_t slotIndex = 0;
+                PreparedVoiceState* state = preparedVoicePool_.acquireForBuild(&slotIndex);
+                if (!state || slotIndex >= kNoPreparedVoiceSlot) {
+                    schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
+                    continue;
+                }
+
+                // Ring excitation depends on pitch, articulation and RR seed.
+                // Runtime gain/pan/duration/polyphony scalars are recomputed by
+                // noteOn() at the exact event offset; no future voice-state guess
+                // is baked into the prepared payload.
+                WaveguideStringVoice::prepareNoteOn(
+                    *state, midiToHz(midi), 1.0, 0.30f, 0.24f, 0.0f, channel,
+                    stem, articulation, isBass, false, snapshot.sampleRate,
+                    rrSeed, ev.velocity
+                );
+
+                if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire)) {
+                    preparedVoicePool_.cancelBuild(slotIndex);
+                    break;
+                }
+                if (!preparedVoicePool_.publishReady(slotIndex)) {
+                    preparedVoicePool_.cancelBuild(slotIndex);
+                    schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
+                    continue;
+                }
+
+                PreparedSchedulerEvent prepared{};
+                prepared.generation = item.generation;
+                prepared.eventIndex = item.eventIndex;
+                prepared.loopEpoch = item.loopEpoch;
+                prepared.occurrenceId = item.occurrenceId;
+                prepared.slotIndex = static_cast<uint8_t>(slotIndex);
+                if (!preparedSchedulerEvents_.push(prepared)) {
+                    preparedVoicePool_.cancelReady(slotIndex);
+                    schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
+                    continue;
+                }
+                schedulerPreparedCount_.fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+
+        if (snapshot.generation == activePlanGeneration_.load(std::memory_order_acquire)) {
+            schedulerReadyGeneration_.store(snapshot.generation, std::memory_order_release);
+        }
+        plan.workerReaders.fetch_sub(1, std::memory_order_release);
+    }
+
+    LookAheadSnapshot pending{};
+    while (lookAheadSnapshots_.pop(pending)) {
+        if (pending.planSlotIndex >= 0 && pending.planSlotIndex < kPlanSlotCount) {
+            planSlots_[pending.planSlotIndex].workerReaders.fetch_sub(1, std::memory_order_release);
+        }
+    }
+}
+
 } // namespace guitatuna::engine
