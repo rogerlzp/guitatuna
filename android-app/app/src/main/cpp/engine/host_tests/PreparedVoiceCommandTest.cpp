@@ -48,6 +48,21 @@ int main() {
     CHECK(enqueuePreparedBatch(ordinaryPluckEngine, false));
     ordinaryPluckEngine.renderInterleavedStereo(output.data(), 4096);
 
+    // Every declared articulation must recycle its prepared slot, including
+    // the no-sample FRET_NOISE miss path.
+    AudioEngineCore articulationEngine;
+    for (uint8_t articulation = 0; articulation <=
+         static_cast<uint8_t>(ArticulationId::FRET_NOISE); ++articulation) {
+        EngineCommand cmd = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
+        cmd.f0 = 196.0f + static_cast<float>(articulation) * 3.0f;
+        cmd.f1 = 0.12f;
+        cmd.f2 = 0.32f;
+        cmd.channel = static_cast<uint8_t>(articulation % 6 + 1);
+        cmd.articulation = articulation;
+        CHECK(articulationEngine.enqueueCommand(cmd));
+        articulationEngine.renderInterleavedStereo(output.data(), 1024);
+    }
+
     // Five six-note chords consume 30 slots. The sixth must fail atomically
     // rather than publish a partial chord; after rendering, all slots recycle.
     AudioEngineCore strumEngine;
