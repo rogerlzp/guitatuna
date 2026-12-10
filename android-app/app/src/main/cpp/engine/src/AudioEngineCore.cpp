@@ -80,7 +80,72 @@ bool AudioEngineCore::enqueueCommand(const EngineCommand& input) noexcept {
     cmd.reserved = kNoPreparedVoiceSlot;
     std::size_t preparedIndex = 0;
     bool hasPrepared = false;
-    if (static_cast<CmdType>(cmd.cmdType) == CmdType::PLUCK_NOTE &&
+    if (static_cast<CmdType>(cmd.cmdType) == CmdType::STRUM_CHORD) {
+        const int32_t noteCount = std::clamp<int32_t>(cmd.noteCount, 0, 6);
+        if (noteCount == 0) return false;
+        uint8_t sorted[6]{};
+        uint8_t ordered[6]{};
+        for (int32_t i = 0; i < noteCount; ++i) sorted[i] = cmd.notes[i];
+        std::sort(sorted, sorted + noteCount);
+        const bool upstroke = (cmd.flags & CMD_FLAG_UPSTROKE) != 0;
+        const int32_t playCount = upstroke ? std::min<int32_t>(4, noteCount) : noteCount;
+        for (int32_t i = 0; i < playCount; ++i) {
+            ordered[i] = upstroke ? sorted[noteCount - 1 - i] : sorted[i];
+        }
+
+        // All-or-nothing batch: a chord must never consume only a subset of
+        // prepared slots and then silently fall back note-by-note on the RT thread.
+        std::array<uint8_t, 6> acquired{};
+        std::array<std::size_t, 6> indices{};
+        int32_t acquiredCount = 0;
+        const float baseGain = cmd.f2 > 0.0f ? cmd.f2 : 0.28f;
+        const uint8_t baseVel = velocityFromGain(baseGain);
+        double delayAccSec = 0.0;
+        const uint32_t batchSeed = 0x5354524Du ^ static_cast<uint32_t>(ordered[0]) ^
+                                   (static_cast<uint32_t>(playCount) << 16);
+        for (int32_t idx = 0; idx < playCount; ++idx) {
+            const uint32_t h = (batchSeed + static_cast<uint32_t>(idx) * 131u) * 2654435761u ^
+                               ((batchSeed + static_cast<uint32_t>(idx) * 131u) * 2654435761u >> 16);
+            const float jitterGain = 1.0f +
+                ((static_cast<float>((h >> 16) & 0xFFFFu) / 32767.5f) - 1.0f) * 0.04f;
+            const int32_t midi = ordered[idx];
+            const int32_t channel = upstroke ? std::clamp(idx + 1, 1, 6) : std::clamp(6 - idx, 1, 6);
+            float noteGain = baseGain * jitterGain;
+            if (upstroke) noteGain *= 0.72f * (1.0f - idx * 0.05f);
+            else noteGain *= (idx == 0) ? 1.04f : ((idx == playCount - 1) ? 0.84f : 0.92f);
+            const float warmth = upstroke ? 0.15f : std::clamp(0.21f - idx * 0.010f, 0.14f, 0.22f);
+            const float pan = std::clamp(-0.48f + (6 - channel) * 0.175f, -0.50f, 0.42f);
+            const uint32_t noteSeed = static_cast<uint32_t>(idx & 3);
+            PreparedVoiceState* state = preparedVoicePool_.acquireForBuild(&indices[idx]);
+            if (!state || indices[idx] >= kNoPreparedVoiceSlot) break;
+            acquired[idx] = 1;
+            ++acquiredCount;
+            WaveguideStringVoice::prepareNoteOn(
+                *state, midiToHz(midi), 1.95, noteGain, warmth, pan, channel,
+                StemId::GUITAR, upstroke ? ArticulationId::UPSTROKE : ArticulationId::NONE,
+                false, false, sampleRate_, noteSeed, baseVel
+            );
+            delayAccSec += upstroke ? 0.010 : std::max(0.010, 0.018 - idx * 0.0014);
+        }
+        if (acquiredCount != playCount) {
+            for (int32_t i = 0; i < acquiredCount; ++i) preparedVoicePool_.cancelBuild(indices[i]);
+            return false;
+        }
+        uint32_t packedSlots = 0;
+        for (int32_t i = 0; i < playCount; ++i) {
+            if (!preparedVoicePool_.publishReady(indices[i])) {
+                for (int32_t j = 0; j < playCount; ++j) {
+                    if (j <= i) preparedVoicePool_.cancelReady(indices[j]);
+                    else preparedVoicePool_.cancelBuild(indices[j]);
+                }
+                return false;
+            }
+            packedSlots |= (static_cast<uint32_t>(indices[i]) & 0x1Fu) << (i * 5);
+        }
+        cmd.i0 = static_cast<int32_t>(packedSlots);
+        cmd.transpose = static_cast<int8_t>(0x40u | static_cast<uint8_t>(playCount));
+        hasPrepared = true;
+    } else if (static_cast<CmdType>(cmd.cmdType) == CmdType::PLUCK_NOTE &&
         (cmd.flags & CMD_FLAG_EXACT_PITCH) != 0) {
         PreparedVoiceState* state = preparedVoicePool_.acquireForBuild(&preparedIndex);
         if (!state || preparedIndex >= kNoPreparedVoiceSlot) return false;
@@ -103,7 +168,17 @@ bool AudioEngineCore::enqueueCommand(const EngineCommand& input) noexcept {
         hasPrepared = true;
     }
     if (cmdQueue_.push(cmd)) return true;
-    if (hasPrepared) preparedVoicePool_.cancelReady(preparedIndex);
+    if (hasPrepared) {
+        if (static_cast<CmdType>(cmd.cmdType) == CmdType::STRUM_CHORD) {
+            const int32_t count = cmd.transpose & 0x07;
+            const uint32_t packed = static_cast<uint32_t>(cmd.i0);
+            for (int32_t i = 0; i < count; ++i) {
+                preparedVoicePool_.cancelReady((packed >> (i * 5)) & 0x1Fu);
+            }
+        } else {
+            preparedVoicePool_.cancelReady(preparedIndex);
+        }
+    }
     return false;
 }
 
@@ -424,7 +499,7 @@ void AudioEngineCore::triggerNote(
     }
 
     if (voice->isActive()) releasePreparedVoice(*voice);
-    const uint32_t rrSeed = exactPitch ? 0u : rrSeedCounter_++;
+    const uint32_t rrSeed = preparedState ? preparedState->rrSeed : (exactPitch ? 0u : rrSeedCounter_++);
     if (isBass) {
         rhythmHoldSamples_ = sampleRate_ * 2;
     }
@@ -479,7 +554,9 @@ void AudioEngineCore::triggerStrum(
     float gain,
     bool upstroke,
     bool preferNylon,
-    int32_t startOffsetInBlock
+    int32_t startOffsetInBlock,
+    uint32_t packedPreparedSlots,
+    bool hasPreparedBatch
 ) noexcept {
     if (!midis || count <= 0) return;
     compHoldSamples_ = sampleRate_ * 2;
@@ -528,9 +605,12 @@ void AudioEngineCore::triggerStrum(
             startOffsetInBlock + static_cast<int32_t>(noteDelaySec * sampleRate_)
         );
 
+        const uint8_t preparedSlot = hasPreparedBatch
+            ? static_cast<uint8_t>((packedPreparedSlots >> (idx * 5)) & 0x1Fu)
+            : kNoPreparedVoiceSlot;
         triggerNote(hz, 1.95, noteGain, warmth, pan, strCh, StemId::GUITAR,
                     upstroke ? ArticulationId::UPSTROKE : ArticulationId::NONE,
-                    false, false, baseVel, preferNylon, offset);
+                    false, false, baseVel, preferNylon, offset, preparedSlot);
         delayAccSec += upstroke ? 0.010 : std::max(0.010, 0.018 - idx * 0.0014);
     }
 }
@@ -612,7 +692,9 @@ void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
             const bool upstroke = (cmd.flags & CMD_FLAG_UPSTROKE) != 0;
             const bool preferNylon = (cmd.flags & CMD_FLAG_PREFER_NYLON) != 0;
             const float gain = cmd.f2 > 0.0f ? cmd.f2 : 0.28f;
-            triggerStrum(cmd.notes, static_cast<int32_t>(cmd.noteCount), gain, upstroke, preferNylon, 0);
+            const bool hasPreparedBatch = (static_cast<uint8_t>(cmd.transpose) & 0x40u) != 0;
+            triggerStrum(cmd.notes, static_cast<int32_t>(cmd.noteCount), gain, upstroke, preferNylon, 0,
+                         hasPreparedBatch ? static_cast<uint32_t>(cmd.i0) : 0u, hasPreparedBatch);
             break;
         }
         case CmdType::PLAY_DRUM: {
