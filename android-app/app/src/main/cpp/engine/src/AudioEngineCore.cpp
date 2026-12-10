@@ -49,7 +49,7 @@ void AudioEngineCore::prepare(int32_t sampleRate) {
     clock_.setSampleRate(sampleRate_);
     drumBank_.prepare(sampleRate_);
     mixingBus_.prepare(sampleRate_);
-    for (auto& v : stringVoices_) v.reset();
+    for (auto& v : stringVoices_) { releasePreparedVoice(v); v.reset(); }
     for (auto& d : drumVoices_) d.reset();
     initSympatheticStrings(sampleRate_);
     leadDuckEnv_ = 0.0f;
@@ -77,6 +77,7 @@ void AudioEngineCore::syncSampleRateIfNeeded(int32_t sampleRate) {
 bool AudioEngineCore::enqueueCommand(const EngineCommand& input) noexcept {
     std::lock_guard<std::mutex> lock(nonRtMutex_);
     EngineCommand cmd = input;
+    cmd.reserved = kNoPreparedVoiceSlot;
     std::size_t preparedIndex = 0;
     bool hasPrepared = false;
     if (static_cast<CmdType>(cmd.cmdType) == CmdType::PLUCK_NOTE &&
@@ -405,6 +406,10 @@ void AudioEngineCore::triggerNote(
     if (preparedSlotIndex != kNoPreparedVoiceSlot) {
         preparedState = preparedVoicePool_.acquireReadyAt(preparedSlotIndex);
         if (!preparedState) return;
+        if (preparedState->sampleRate != sampleRate_) {
+            preparedVoicePool_.releaseFromRealtime(preparedSlotIndex);
+            return;
+        }
     }
     bool reuseLegato = false;
     WaveguideStringVoice* voice = allocateStringVoice(stringChannel, articulation, &reuseLegato);
@@ -466,6 +471,7 @@ void AudioEngineCore::triggerNote(
         preparedState,
         preparedSlotIndex
     );
+    if (!voice->isActive()) releasePreparedVoice(*voice);
 }
 
 void AudioEngineCore::triggerStrum(
