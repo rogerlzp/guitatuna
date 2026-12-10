@@ -1,4 +1,5 @@
 #include "WaveguideStringVoice.h"
+#include <utility>
 #include <algorithm>
 #include <cmath>
 
@@ -17,6 +18,7 @@ void WaveguideStringVoice::reset() noexcept {
     transientData_ = ownedTransient_.data();
     choking_ = false;
     chokeGain_ = 1.0f;
+    zoneLease_.reset();
     zone_ = nullptr;
     hasLegatoJumped_ = false;
     legatoSamplesRem_ = 0;
@@ -236,7 +238,7 @@ void WaveguideStringVoice::prepareNoteOn(
     WaveguideStringVoice builder;
     builder.noteOn(freqHz, durationSec, gain, toneWarmth, pan, stringChannel,
                    stem, articulation, isBass, exactPitch, sampleRate, rrSeed,
-                   0, nullptr, velocity, nullptr);
+                   0, SampleZoneLease{}, velocity, nullptr);
 
     auto copyMode = [](PreparedVoiceModeState& dst, const ModeState& src) noexcept {
         std::copy_n(src.ring, kMaxDelayLine, dst.ring.data());
@@ -282,7 +284,7 @@ void WaveguideStringVoice::noteOn(
     int32_t sampleRate,
     uint32_t rrSeed,
     int32_t startOffsetInBlock,
-    const SampleZoneData* sampleZone,
+    SampleZoneLease sampleLease,
     uint8_t velocity,
     PreparedVoiceState* preparedState,
     uint8_t preparedSlotIndex
@@ -292,6 +294,8 @@ void WaveguideStringVoice::noteOn(
     transientData_ = ownedTransient_.data();
     preparedState_ = preparedState;
     preparedSlotIndex_ = preparedState ? preparedSlotIndex : kNoPreparedVoiceSlot;
+    zoneLease_ = std::move(sampleLease);
+    zone_ = zoneLease_.get();
     sampleRate_ = sampleRate > 0 ? sampleRate : kDefaultSampleRate;
     stringChannel_ = stringChannel;
     stem_ = stem;
@@ -397,8 +401,8 @@ void WaveguideStringVoice::noteOn(
                            verticalTau * 1.32);
         transientData_ = preparedState->transient.data();
         transientLen_ = preparedState->transientLen;
-    } else if (sampleZone != nullptr && sampleZone->sampleRate > 0 &&
-               (static_cast<double>(sampleZone->pcmMono.size()) / sampleZone->sampleRate) >
+    } else if (zone_ != nullptr && zone_->sampleRate > 0 &&
+               (static_cast<double>(zone_->pcmMono.size()) / zone_->sampleRate) >
                    (0.230 + static_cast<double>(kMaxDelayLine - 4) / sampleRate_)) {
         // Sample-backed voices capture a complete real-sample period into both
         // rings before the later waveguide handoff. Their initial harmonic
@@ -428,7 +432,6 @@ void WaveguideStringVoice::noteOn(
     }
 
     // Real sample hybrid setup (exactPitch keeps rr=0, centsShift=0, kVelHuman=1.0, allowOrganicVibrato_=false)
-    zone_ = sampleZone;
     zonePos_ = 0.0;
     hybridSampleAttack_ = false;
     hasLegatoJumped_ = false;
@@ -473,6 +476,8 @@ void WaveguideStringVoice::noteOn(
             hybridSampleAttack_ = true;
         } else {
             active_ = false;
+            zoneLease_.reset();
+            zone_ = nullptr;
             return;
         }
     } else if (articulation == ArticulationId::PALM_MUTE) {
@@ -540,6 +545,8 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
     if (count <= 0) {
         if (rem <= 0) {
             active_ = false;
+            zoneLease_.reset();
+            zone_ = nullptr;
             return false;
         }
         return true;
@@ -714,6 +721,8 @@ bool WaveguideStringVoice::renderBlock(float* outL, float* outR, int32_t frameCo
     renderedSamples_ += count;
     if (renderedSamples_ >= totalSamples_ || (choking_ && chokeGain_ <= 0.0001f)) {
         active_ = false;
+        zoneLease_.reset();
+        zone_ = nullptr;
         return false;
     }
     return true;

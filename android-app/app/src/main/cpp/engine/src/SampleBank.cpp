@@ -1,8 +1,11 @@
 #include "SampleBank.h"
+#include <cassert>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <chrono>
+#include <utility>
 
 namespace guitatuna::engine {
 
@@ -83,62 +86,98 @@ bool decodeImaAdpcmBlock(const uint8_t* src, size_t srcBytes, uint32_t frameCoun
 } // namespace
 
 SampleBank::SampleBank() {
-    auto* empty = new SampleBankStorage();
-    activeStorage_.store(empty, std::memory_order_release);
+    activeStorage_.store(new SampleBankStorage(), std::memory_order_seq_cst);
+    reclaimerThread_ = std::thread(&SampleBank::reclaimerLoop, this);
 }
 
 SampleBank::~SampleBank() {
-    const SampleBankStorage* cur = activeStorage_.exchange(nullptr, std::memory_order_acq_rel);
-    delete cur;
-    for (SampleBankStorage* old : retiredStorages_) {
+    stopReclaimer_.store(true, std::memory_order_release);
+    if (reclaimerThread_.joinable()) reclaimerThread_.join();
+
+    // AudioEngineCore destroys its voices before SampleBank. No lease may
+    // outlive its owning bank; this assertion-by-contract is checked in tests.
+    SampleBankStorage* current = activeStorage_.exchange(nullptr, std::memory_order_seq_cst);
+    assert(!current || current->leaseCount.load(std::memory_order_seq_cst) == 0);
+    delete current;
+    std::lock_guard<std::mutex> lock(retiredMutex_);
+    while (retiredHead_) {
+        SampleBankStorage* old = retiredHead_;
+        retiredHead_ = old->retiredNext;
+        assert(old->leaseCount.load(std::memory_order_seq_cst) == 0);
         delete old;
     }
-    retiredStorages_.clear();
+    retiredCount_ = 0;
 }
 
-void SampleBank::reclaimRetired(uint64_t currentSampleCounter, int32_t activeVoices, int32_t sampleRate, uint64_t currentRtEpoch) noexcept {
-    if (retiredStorages_.empty()) return;
-    const uint64_t safeHorizon = static_cast<uint64_t>(std::max(8000, sampleRate)) * 10ULL;
-    auto it = retiredStorages_.begin();
-    while (it != retiredStorages_.end()) {
-        SampleBankStorage* old = *it;
-        const bool epochSafe = (currentRtEpoch == 0) || (currentRtEpoch >= old->retiredAtEpoch + 2ULL);
-        const bool elapsedEnough =
-            (currentSampleCounter >= old->retiredAtSample) &&
-            ((currentSampleCounter - old->retiredAtSample) >= safeHorizon);
-        if (epochSafe && (activeVoices == 0 || elapsedEnough)) {
+SampleBankStorage* SampleBank::pinActiveStorage() const noexcept {
+    // The gate closes the load-pointer / increment-refcount reclamation race.
+    // seq_cst gives the exchange, gate and lease-count operations one total order.
+    acquiringReaders_.fetch_add(1, std::memory_order_seq_cst);
+    SampleBankStorage* storage = activeStorage_.load(std::memory_order_seq_cst);
+    if (storage) storage->leaseCount.fetch_add(1, std::memory_order_seq_cst);
+    acquiringReaders_.fetch_sub(1, std::memory_order_seq_cst);
+    return storage;
+}
+
+void SampleBank::unpinStorage(SampleBankStorage* storage) const noexcept {
+    if (storage) storage->leaseCount.fetch_sub(1, std::memory_order_seq_cst);
+}
+
+void SampleBank::reclaimRetired() noexcept {
+    if (acquiringReaders_.load(std::memory_order_seq_cst) != 0) return;
+    std::lock_guard<std::mutex> lock(retiredMutex_);
+    if (acquiringReaders_.load(std::memory_order_seq_cst) != 0) return;
+    SampleBankStorage** link = &retiredHead_;
+    while (*link) {
+        SampleBankStorage* old = *link;
+        if (old->leaseCount.load(std::memory_order_seq_cst) == 0 &&
+            acquiringReaders_.load(std::memory_order_seq_cst) == 0) {
+            *link = old->retiredNext;
             delete old;
-            it = retiredStorages_.erase(it);
+            --retiredCount_;
         } else {
-            ++it;
+            link = &old->retiredNext;
         }
     }
+}
+
+void SampleBank::reclaimerLoop() noexcept {
+    while (!stopReclaimer_.load(std::memory_order_acquire)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        reclaimRetired();
+    }
+}
+
+int32_t SampleBank::retiredStorageCountForDiagnostics() const noexcept {
+    std::lock_guard<std::mutex> lock(retiredMutex_);
+    return retiredCount_;
 }
 
 void SampleBank::publishBuilder(uint64_t currentSampleCounter, uint64_t currentRtEpoch) {
     auto* next = new SampleBankStorage();
     next->zones = builderZones_;
-    const SampleBankStorage* prev = activeStorage_.exchange(next, std::memory_order_acq_rel);
+    SampleBankStorage* prev = activeStorage_.exchange(next, std::memory_order_seq_cst);
     if (prev) {
-        auto* mutPrev = const_cast<SampleBankStorage*>(prev);
-        mutPrev->retiredAtSample = currentSampleCounter;
-        mutPrev->retiredAtEpoch = currentRtEpoch;
-        retiredStorages_.push_back(mutPrev);
-    }
-    if (retiredStorages_.size() > 32) {
-        reclaimRetired(currentSampleCounter, 1, kDefaultSampleRate, currentRtEpoch);
+        prev->retiredAtSample = currentSampleCounter;
+        prev->retiredAtEpoch = currentRtEpoch;
+        std::lock_guard<std::mutex> lock(retiredMutex_);
+        prev->retiredNext = retiredHead_;
+        retiredHead_ = prev;
+        ++retiredCount_;
     }
 }
 
 void SampleBank::clear(uint64_t currentSampleCounter, uint64_t currentRtEpoch) noexcept {
     builderZones_.clear();
     auto* empty = new SampleBankStorage();
-    const SampleBankStorage* prev = activeStorage_.exchange(empty, std::memory_order_acq_rel);
+    SampleBankStorage* prev = activeStorage_.exchange(empty, std::memory_order_seq_cst);
     if (prev) {
-        auto* mutPrev = const_cast<SampleBankStorage*>(prev);
-        mutPrev->retiredAtSample = currentSampleCounter;
-        mutPrev->retiredAtEpoch = currentRtEpoch;
-        retiredStorages_.push_back(mutPrev);
+        prev->retiredAtSample = currentSampleCounter;
+        prev->retiredAtEpoch = currentRtEpoch;
+        std::lock_guard<std::mutex> lock(retiredMutex_);
+        prev->retiredNext = retiredHead_;
+        retiredHead_ = prev;
+        ++retiredCount_;
     }
 }
 
@@ -291,7 +330,7 @@ bool SampleBank::loadGbankV1(const uint8_t* data, size_t len, uint64_t currentSa
     return true;
 }
 
-const SampleZoneData* SampleBank::findZone(
+SampleZoneLease SampleBank::acquireZone(
     double targetMidi,
     uint8_t instrumentId,
     uint8_t velocity,
@@ -299,9 +338,8 @@ const SampleZoneData* SampleBank::findZone(
     uint8_t articulation,
     double maxDistSemitones
 ) const noexcept {
-    const SampleBankStorage* storage = activeStorage_.load(std::memory_order_acquire);
-    if (!storage || storage->zones.empty()) return nullptr;
-
+    SampleBankStorage* storage = pinActiveStorage();
+    if (!storage) return {};
     const SampleZoneData* best = nullptr;
     double bestScore = 1e9;
     const uint8_t desiredRr = static_cast<uint8_t>(rrSeed & 3u);
@@ -320,44 +358,36 @@ const SampleZoneData* SampleBank::findZone(
         const double dist = std::abs(static_cast<double>(z.midiNote) - targetMidi);
         const double effMaxDist = wantsFretNoise ? 12.0 : (wantsNativePalmMute ? std::max(maxDistSemitones, 7.0) : maxDistSemitones);
         if (dist > effMaxDist) continue;
-
         double velPenalty = 0.0;
-        if (velocity < z.velMin) {
-            velPenalty = static_cast<double>(z.velMin - velocity) * 0.06;
-        } else if (velocity > z.velMax) {
-            velPenalty = static_cast<double>(velocity - z.velMax) * 0.06;
-        }
-
+        if (velocity < z.velMin) velPenalty = static_cast<double>(z.velMin - velocity) * 0.06;
+        else if (velocity > z.velMax) velPenalty = static_cast<double>(velocity - z.velMax) * 0.06;
         double score = dist + velPenalty;
-        if (z.articulation != articulation) {
-            score += wantsNativePalmMute ? 4.50 : 0.25;
-        }
+        if (z.articulation != articulation) score += wantsNativePalmMute ? 4.50 : 0.25;
         const uint8_t rrMatch = (z.rrIndex >= 2) ? desiredRr : desiredRr2;
-        if ((z.rrIndex & 3u) != rrMatch && (z.rrIndex & 1u) != desiredRr2) {
-            score += 0.12;
-        } else if (z.rrIndex != rrMatch) {
-            score += 0.05;
-        }
-        if (score < bestScore) {
-            bestScore = score;
-            best = &z;
-        }
+        if ((z.rrIndex & 3u) != rrMatch && (z.rrIndex & 1u) != desiredRr2) score += 0.12;
+        else if (z.rrIndex != rrMatch) score += 0.05;
+        if (score < bestScore) { bestScore = score; best = &z; }
     }
-    return best;
+    return SampleZoneLease(storage, best);
 }
 
 bool SampleBank::hasInstrument(uint8_t instrumentId) const noexcept {
-    const SampleBankStorage* storage = activeStorage_.load(std::memory_order_acquire);
+    SampleBankStorage* storage = pinActiveStorage();
     if (!storage) return false;
+    bool found = false;
     for (const auto& z : storage->zones) {
-        if (z.instrumentId == instrumentId) return true;
+        if (z.instrumentId == instrumentId) { found = true; break; }
     }
-    return false;
+    unpinStorage(storage);
+    return found;
 }
 
 int32_t SampleBank::zoneCount() const noexcept {
-    const SampleBankStorage* storage = activeStorage_.load(std::memory_order_acquire);
-    return storage ? static_cast<int32_t>(storage->zones.size()) : 0;
+    SampleBankStorage* storage = pinActiveStorage();
+    if (!storage) return 0;
+    const int32_t count = static_cast<int32_t>(storage->zones.size());
+    unpinStorage(storage);
+    return count;
 }
 
 } // namespace guitatuna::engine

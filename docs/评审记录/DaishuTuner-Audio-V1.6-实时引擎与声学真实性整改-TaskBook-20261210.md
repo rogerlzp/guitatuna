@@ -569,3 +569,75 @@ Audio Engine V1.1 Stabilization & Asset CI run `48450475272` 在 `c904d451` 基�
 **当前验证**：CI run `48491452598` 已三 Gate 全部通过：C++ Host CTest 6/6、Python Gate、Android NDK/Kotlin Gate。Android 日志确认 Daishu 与 Makam Debug build 均 `BUILD SUCCESSFUL`。前一版 CTest 中新增测试曾因把“首个非零声学输出帧”错误限制在 offset 后 10 帧内而失败；该断言已改为 tick 0/tick 10 波形平移对照，最新 CTest 通过。
 
 **仍然不关闭**：W0-03 SampleBank storage/zone lifetime、TSan/高密度事件/rapid seek-loop-plan replacement 压力、真机 callback P99.9/XRun。Look-ahead 的容量是有界预算，超限显式 miss，不保证任意密度计划无丢音。PR #3 保持 Draft。
+
+
+---
+
+
+## 15. W0-03 Storage Lease 协议实现记录（2026-12-10）
+
+**实现分支**：`feat/audio-w0-03-storage-leases`  
+**PR**：[ #10 — SampleBank Storage Lease 与非 RT 回收协议 ](https://github.com/rogerlzp/guitatuna/pull/10)（Draft，等待 Android 最新 Gate 与外部 review）  
+**ADR**：`docs/audio/V1.6/W0-03-SampleBank-Storage-Lease-Protocol-ADR.md`  
+**当前实现 head**：`04b097904eef504c1239ac89c170cbb5a29775e0`
+
+### 协议实现
+
+- `SampleBank::findZone()` 已由 move-only `SampleZoneLease` / `acquireZone()` 替代。
+- 用 seq_cst acquisition gate 覆盖 active Storage pointer load + 对应 Storage lease increment，关闭 lookup 与 publication/reclaim 的竞争窗口。
+- 每个 immutable `SampleBankStorage` 有独立 lease count；Voice 持有 lease 直到不再读取 PCM。
+- `WaveguideStringVoice` 覆盖 Guitar/Bass；`DrumPlaybackVoice` 覆盖 SampleBank percussion；`DrumSynthBank` fallback 仍由自己的缓冲区所有者管理。
+- `hasInstrument()`、`zoneCount()`、scheduler look-ahead 也在读取期间 pin Storage。
+- 非 RT reclaimer 每 20ms 扫描 retired Storage；仅在 acquisition gate 为零且该 Storage lease count 为零时 delete。
+- retired list 改为 intrusive linked list，publication 不为 retired-list 节点额外分配内存。
+- callback 侧只执行静态断言保证 lock-free 的 32-bit 原子计数与 lease 转移；Storage/vector 析构只发生在 reclaimer 线程。
+- SampleBank 析构增加 outstanding lease assertions，避免 Engine shutdown 顺序错误被静默掩盖。
+
+### Voice 生命周期与压力测试
+
+`SampleBankLifetimeSuite` 覆盖：
+1. 单次 swap 后没有后续 bank mutation，lease 仍保护旧 PCM；
+2. 最后一个 lease 释放后，后台 reclaimer 自动回收；
+3. Guitar Voice 跨多次 bank publication 继续读取第一代 PCM，EOF 后才回收；
+4. DrumPlaybackVoice 跨多次 bank publication 继续读取第一代 percussion PCM，EOF 后才回收；
+5. FRET_NOISE 不匹配导致 voice install 被拒绝时，lease 立即释放；
+6. 并发 lookup 与重复 publication/clear；
+7. 所有 lease 释放后 retired linked list 最终归零。
+
+同时迁移 `PreparedVoiceInstallTest`、`EngineOfflineBenchTest`，消除旧 `findZone()` API 调用。
+
+### Owner shutdown 源码审计
+
+已核对 Android owner 链：
+- JNI `nativeDestroy()` 调用 `OboeAudioDriver::stopAndClose()` 后才 delete driver；
+- `stopAndClose()` 先停止并 join control worker，再对 Oboe stream 执行 `requestStop()` 与 `close()`；
+- `AudioEngineCore core_` 是 OboeAudioDriver 首个成员，因此在 stream close 与其他成员析构后最后析构；
+- AudioEngineCore 析构先停止并 join scheduler worker；成员销毁顺序保证 Voices 先于 SampleBank 析构。
+
+这完成了源码层面的 shutdown 顺序核验；真实 Android 生命周期仍需在设备运行中确认无 callback 残留。
+
+### 最新 CI 证据
+
+Workflow run `48508801518`，source head `04b097904eef504c1239ac89c170cbb5a29775e0`：
+
+| Gate | 结果 |
+|---|---|
+| C++17 Host build | 通过 |
+| CTest（含 SampleBankLifetimeSuite） | 通过 |
+| bundled gbank offline render | 通过 |
+| Python Clean-Room Gate | 通过 |
+| SampleBank ASan/UBSan | 通过 |
+| SampleBank TSan | 通过 |
+| Android NDK / Kotlin | 仍在执行 Daishu Debug APK 与 Kotlin tests |
+
+前序 run `48508562893` 也已通过 C++、Python、ASan/UBSan、TSan；但最终以当前实现 head 的完整 Gate 为准。
+
+### 当前裁决
+
+**Storage lease 协议、Voice 所有权接线、并发回收测试和 Sanitizer 门禁已实现。** PR #8 已关闭并由 PR #10 supersede。W0-03 仍暂不标记最终关闭，等待：
+
+- 当前 head Android NDK/Kotlin Gate 通过；
+- PR #10 外部 review；
+- 真实 Android callback P99.9/max/XRun 与 atomic cache-coherence 测量（独立 W1 设备门禁，不由 Host/Sanitizer 结果替代）。
+
+Issue #6 保持 Open，因为 W0-01 / PR #9 是另一条尚未关闭的 P0 工作流。

@@ -72,3 +72,40 @@ jobs:
         with:
           name: DaishuTuner-v3.4.0-beta1-debug
           path: android-app/app/build/outputs/apk/debug/app-debug.apk
+
+  samplebank-asan-ubsan:
+    name: SampleBank Lifetime ASan/UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Address/UndefinedBehavior Sanitizers
+        run: |
+          cmake -S android-app/app/src/main/cpp/engine/host_tests -B build_samplebank_asan \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+      - name: Build focused SampleBank lifetime suite
+        run: cmake --build build_samplebank_asan --target sample_bank_lifetime_test -j4
+      - name: Run SampleBank lifetime suite under ASan/UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ./build_samplebank_asan/sample_bank_lifetime_test
+
+  samplebank-tsan:
+    name: SampleBank Lifetime ThreadSanitizer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure ThreadSanitizer
+        run: |
+          cmake -S android-app/app/src/main/cpp/engine/host_tests -B build_samplebank_tsan \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-O1 -g -fsanitize=thread -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
+      - name: Build focused SampleBank lifetime suite
+        run: cmake --build build_samplebank_tsan --target sample_bank_lifetime_test -j4
+      - name: Run SampleBank lifetime suite under TSan
+        env:
+          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+        run: ./build_samplebank_tsan/sample_bank_lifetime_test

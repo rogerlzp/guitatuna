@@ -724,39 +724,39 @@ void testSampleBankExhaustiveZoneRouting(const std::string& gbankPath) {
     for (double m : midis) {
         for (uint8_t vel : vels) {
             for (uint8_t rr = 0; rr < 4; ++rr) {
-                const SampleZoneData* z = bank.findZone(
+                auto z = bank.acquireZone(
                     m, INSTR_STEEL_GUITAR, vel, rr, static_cast<uint8_t>(ArticulationId::NONE), 2.5);
-                CHECK(z != nullptr);
+                CHECK(static_cast<bool>(z));
                 CHECK(z->instrumentId == INSTR_STEEL_GUITAR);
                 CHECK(z->articulation == static_cast<uint8_t>(ArticulationId::NONE));
 
                 // Acoustic steel must ignore PALM_MUTE (8) zones and fall back safely to sustained (0)
-                const SampleZoneData* zPmAcoustic = bank.findZone(
+                auto zPmAcoustic = bank.acquireZone(
                     m, INSTR_STEEL_GUITAR, vel, rr, static_cast<uint8_t>(ArticulationId::PALM_MUTE), 2.5);
-                CHECK(zPmAcoustic != nullptr);
+                CHECK(static_cast<bool>(zPmAcoustic));
                 CHECK(zPmAcoustic->articulation == static_cast<uint8_t>(ArticulationId::NONE));
             }
         }
     }
 
     if (zc == 389) {
-        const SampleZoneData* zFret = bank.findZone(
+        auto zFret = bank.acquireZone(
             52.0, INSTR_STEEL_GUITAR, 70, 0, static_cast<uint8_t>(ArticulationId::FRET_NOISE), 2.5);
-        CHECK(zFret != nullptr && zFret->articulation == static_cast<uint8_t>(ArticulationId::FRET_NOISE));
+        CHECK(static_cast<bool>(zFret) && zFret->articulation == static_cast<uint8_t>(ArticulationId::FRET_NOISE));
 
         for (uint8_t elecInstr : {INSTR_ELECTRIC_CLEAN, INSTR_ELECTRIC_DRIVE}) {
             CHECK(bank.hasInstrument(elecInstr));
-            const SampleZoneData* zElec = bank.findZone(
+            auto zElec = bank.acquireZone(
                 52.0, elecInstr, 95, 1, static_cast<uint8_t>(ArticulationId::NONE), 2.5);
-            CHECK(zElec != nullptr && zElec->articulation == static_cast<uint8_t>(ArticulationId::NONE));
+            CHECK(static_cast<bool>(zElec) && zElec->articulation == static_cast<uint8_t>(ArticulationId::NONE));
 
-            const SampleZoneData* zElecPm = bank.findZone(
+            auto zElecPm = bank.acquireZone(
                 45.0, elecInstr, 95, 1, static_cast<uint8_t>(ArticulationId::PALM_MUTE), 2.5);
-            CHECK(zElecPm != nullptr && zElecPm->articulation == static_cast<uint8_t>(ArticulationId::PALM_MUTE));
+            CHECK(static_cast<bool>(zElecPm) && zElecPm->articulation == static_cast<uint8_t>(ArticulationId::PALM_MUTE));
 
-            const SampleZoneData* zElecFret = bank.findZone(
+            auto zElecFret = bank.acquireZone(
                 52.0, elecInstr, 70, 0, static_cast<uint8_t>(ArticulationId::FRET_NOISE), 2.5);
-            CHECK(zElecFret != nullptr && zElecFret->articulation == static_cast<uint8_t>(ArticulationId::FRET_NOISE));
+            CHECK(static_cast<bool>(zElecFret) && zElecFret->articulation == static_cast<uint8_t>(ArticulationId::FRET_NOISE));
         }
     }
     std::printf("[PASS] SampleBank exhaustive zone routing (%d zones, %s)\n", zc, gbankPath.c_str());

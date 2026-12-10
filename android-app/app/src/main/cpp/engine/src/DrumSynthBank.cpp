@@ -1,4 +1,5 @@
 #include "DrumSynthBank.h"
+#include <utility>
 #include <algorithm>
 #include <cmath>
 
@@ -251,12 +252,17 @@ void DrumPlaybackVoice::trigger(
     DrumPieceId piece,
     float gain,
     float pan,
-    int32_t startOffsetInBlock
+    int32_t startOffsetInBlock,
+    SampleZoneLease sampleLease
 ) noexcept {
     if (pcm.empty()) {
+        sampleLease_.reset();
+        buf_ = nullptr;
+        len_ = 0;
         active_ = false;
         return;
     }
+    sampleLease_ = std::move(sampleLease);
     piece_ = piece;
     choking_ = false;
     chokeGain_ = 1.0f;
@@ -298,6 +304,9 @@ bool DrumPlaybackVoice::renderBlock(float* outL, float* outR, int32_t frameCount
     if (cursor_ >= len_ || (choking_ && chokeGain_ <= 0.0001f)) {
         active_ = false;
         choking_ = false;
+        sampleLease_.reset();
+        buf_ = nullptr;
+        len_ = 0;
         return false;
     }
     return true;

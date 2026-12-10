@@ -5,6 +5,7 @@
 #include <cstring>
 #include <chrono>
 #include <thread>
+#include <utility>
 
 namespace guitatuna::engine {
 
@@ -331,12 +332,7 @@ void AudioEngineCore::pushSampleStatusCommandLocked() noexcept {
     if (hasRealGuitar) cmd.flags |= CMD_FLAG_ENABLED;
     cmdQueue_.push(cmd);
 
-    sampleBank_.reclaimRetired(
-        static_cast<uint64_t>(std::max<int64_t>(0, snapSampleCounter_.load(std::memory_order_relaxed))),
-        static_cast<int32_t>(snapActiveVoices_.load(std::memory_order_relaxed)),
-        sampleRate_,
-        rtEpoch_.load(std::memory_order_acquire)
-    );
+    sampleBank_.reclaimRetired();
 }
 
 bool AudioEngineCore::loadGbankV1(const uint8_t* data, size_t len) {
@@ -531,19 +527,20 @@ void AudioEngineCore::triggerNote(
     const double approxMidi = 69.0 + 12.0 * std::log2(std::max(25.0, freqHz) / 440.0);
     const uint8_t instr = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
     const uint8_t effRr = exactPitch ? 0u : static_cast<uint8_t>(sampleLookupSeed);
-    const SampleZoneData* zone = nullptr;
+    SampleZoneLease zoneLease;
     if (!exactPitch) {
-        zone = sampleBank_.findZone(
+        zoneLease = sampleBank_.acquireZone(
             approxMidi, instr, velocity, effRr,
             static_cast<uint8_t>(articulation), 2.5
         );
-        if (zone == nullptr) {
-            zone = sampleBank_.findZone(
+        if (!zoneLease) {
+            zoneLease = sampleBank_.acquireZone(
                 approxMidi, instr, velocity, effRr,
                 static_cast<uint8_t>(articulation), 4.5
             );
         }
     }
+    const SampleZoneData* zone = zoneLease.get();
 
     uint32_t rrSeed = sampleLookupSeed;
     if (articulation == ArticulationId::FRET_NOISE && zone == nullptr) {
@@ -602,7 +599,7 @@ void AudioEngineCore::triggerNote(
         sampleRate_,
         rrSeed,
         startOffsetInBlock,
-        zone,
+        std::move(zoneLease),
         velocity,
         preparedState,
         preparedState ? preparedSlotIndex : kNoPreparedVoiceSlot
@@ -704,13 +701,15 @@ void AudioEngineCore::triggerDrum(DrumPieceId piece, float gain, float pan, int3
     }
 
     const uint8_t vel = velocityFromGain(gain);
-    const SampleZoneData* drumZone = sampleBank_.findZone(
-        static_cast<double>(piece), INSTR_PERCUSSION, vel, static_cast<uint8_t>(rrSeedCounter_++), 0, 0.4
+    SampleZoneLease drumLease = sampleBank_.acquireZone(
+        static_cast<double>(piece), INSTR_PERCUSSION, vel,
+        static_cast<uint8_t>(rrSeedCounter_++), 0, 0.4
     );
-    const std::vector<float>& pcm = (drumZone && !drumZone->pcmMono.empty())
-                                        ? drumZone->pcmMono
-                                        : drumBank_.getBuffer(piece);
-    if (pcm.empty()) return;
+    const bool usingSampleBankZone = drumLease && !drumLease->pcmMono.empty();
+    const std::vector<float>* pcm = usingSampleBankZone
+        ? &drumLease->pcmMono : &drumBank_.getBuffer(piece);
+    if (pcm->empty()) return;
+    if (!usingSampleBankZone) drumLease.reset();
 
     DrumPlaybackVoice* target = nullptr;
     DrumPlaybackVoice* oldest = &drumVoices_[0];
@@ -725,7 +724,7 @@ void AudioEngineCore::triggerDrum(DrumPieceId piece, float gain, float pan, int3
     }
     if (!target) target = oldest;
     target->setTriggerOrder(voiceTriggerSeq_++);
-    target->trigger(pcm, piece, gain, pan, startOffsetInBlock);
+    target->trigger(*pcm, piece, gain, pan, startOffsetInBlock, std::move(drumLease));
 }
 
 void AudioEngineCore::handleCommand(const EngineCommand& cmd) noexcept {
@@ -1423,13 +1422,15 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                     const bool preferNylon = (ev.flags & EVENT_FLAG_PREFER_NYLON) != 0;
                     const uint8_t instrument = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
                     for (uint8_t sampleRr = 0; sampleRr < 4 && !hasMatchingSample; ++sampleRr) {
-                        hasMatchingSample = sampleBank_.findZone(
+                        auto zoneLease = sampleBank_.acquireZone(
                             static_cast<double>(midi), instrument, ev.velocity, sampleRr,
-                            static_cast<uint8_t>(articulation), 2.5) != nullptr;
+                            static_cast<uint8_t>(articulation), 2.5);
+                        hasMatchingSample = static_cast<bool>(zoneLease);
                         if (!hasMatchingSample) {
-                            hasMatchingSample = sampleBank_.findZone(
+                            zoneLease = sampleBank_.acquireZone(
                                 static_cast<double>(midi), instrument, ev.velocity, sampleRr,
-                                static_cast<uint8_t>(articulation), 4.5) != nullptr;
+                                static_cast<uint8_t>(articulation), 4.5);
+                            hasMatchingSample = static_cast<bool>(zoneLease);
                         }
                     }
                 }

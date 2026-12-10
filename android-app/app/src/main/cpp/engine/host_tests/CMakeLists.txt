@@ -100,3 +100,10 @@ target_compile_definitions(scheduler_lookahead_realtime_test PRIVATE GUITAR_ENGI
 target_compile_options(scheduler_lookahead_realtime_test PRIVATE -O3 -Wall -Wextra)
 add_test(NAME SchedulerLookAheadRealtimeAndUnderrun COMMAND scheduler_lookahead_realtime_test)
 set_tests_properties(SchedulerLookAheadRealtimeAndUnderrun PROPERTIES TIMEOUT 20)
+
+
+add_executable(sample_bank_lifetime_test SampleBankLifetimeTest.cpp)
+target_link_libraries(sample_bank_lifetime_test PRIVATE guitar_engine_core)
+target_compile_options(sample_bank_lifetime_test PRIVATE -O3 -Wall -Wextra)
+add_test(NAME SampleBankLifetimeSuite COMMAND sample_bank_lifetime_test)
+set_tests_properties(SampleBankLifetimeSuite PROPERTIES TIMEOUT 10)

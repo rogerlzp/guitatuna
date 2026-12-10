@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EngineTypes.h"
+#include "SampleBank.h"
 #include <array>
 #include <vector>
 
@@ -25,6 +26,7 @@ public:
         choking_ = false;
         chokeGain_ = 1.0f;
         piece_ = DrumPieceId::NONE;
+        sampleLease_.reset();
         buf_ = nullptr;
         len_ = 0;
         cursor_ = 0;
@@ -36,7 +38,8 @@ public:
         DrumPieceId piece,
         float gain,
         float pan,
-        int32_t startOffsetInBlock
+        int32_t startOffsetInBlock,
+        SampleZoneLease sampleLease = {}
     ) noexcept;
     void beginChoke(int32_t sampleRate = kDefaultSampleRate) noexcept;
     bool isActive() const noexcept { return active_; }
@@ -53,6 +56,7 @@ private:
     float chokeStep_{1.0f / 288.0f};
     DrumPieceId piece_{DrumPieceId::NONE};
     uint64_t triggerOrder_{0};
+    SampleZoneLease sampleLease_{};
     const float* buf_{nullptr};
     int32_t len_{0};
     int32_t cursor_{0};
