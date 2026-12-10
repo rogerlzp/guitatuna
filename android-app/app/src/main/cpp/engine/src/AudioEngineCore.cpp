@@ -1168,7 +1168,6 @@ void AudioEngineCore::renderOfflineInterleavedStereo(float* outInterleavedLR, in
                 target = schedulerPublishedSequence_.load(std::memory_order_acquire);
                 if (!published || target == before) std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
-            const uint32_t generation = activePlanGeneration_.load(std::memory_order_acquire);
             for (int32_t waitMs = 0; waitMs < 5000; ++waitMs) {
                 if (published && schedulerCompletedSequence_.load(std::memory_order_acquire) >= target &&
                     schedulerWorkerReady()) break;
@@ -1486,8 +1485,8 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
 
         if (snapshot.generation == activePlanGeneration_.load(std::memory_order_acquire) &&
             snapshot.scheduleRevision == schedulerScheduleRevision_.load(std::memory_order_acquire)) {
-            schedulerReadyGeneration_.store(snapshot.generation, std::memory_order_release);
             schedulerReadyRevision_.store(snapshot.scheduleRevision, std::memory_order_release);
+            schedulerReadyGeneration_.store(snapshot.generation, std::memory_order_release);
         }
         plan.workerReaders.fetch_sub(1, std::memory_order_release);
         schedulerCompletedSequence_.store(snapshot.sequence, std::memory_order_release);
