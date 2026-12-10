@@ -1,4 +1,5 @@
 #include "SampleBank.h"
+#include <cassert>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -96,9 +97,13 @@ SampleBank::~SampleBank() {
     // AudioEngineCore destroys its voices before SampleBank. No lease may
     // outlive its owning bank; this assertion-by-contract is checked in tests.
     SampleBankStorage* current = activeStorage_.exchange(nullptr, std::memory_order_seq_cst);
+    assert(!current || current->leaseCount.load(std::memory_order_seq_cst) == 0);
     delete current;
     std::lock_guard<std::mutex> lock(retiredMutex_);
-    for (SampleBankStorage* old : retiredStorages_) delete old;
+    for (SampleBankStorage* old : retiredStorages_) {
+        assert(old->leaseCount.load(std::memory_order_seq_cst) == 0);
+        delete old;
+    }
     retiredStorages_.clear();
 }
 
