@@ -1,6 +1,6 @@
 # W0-01 ADR：预计算 Voice 初始化与 RT 所有权协议
 
-- 状态：Implementation in progress（W0-01-A 基础设施已提交；W0-01-B 至 E 尚未完成）
+- 状态：Implementation in progress（A 已提交；B 已建立 prepare/install API 与离线 parity gate，尚待 CI 验证；C–E 未完成）
 - 日期：2026-12-10
 - 基线：`fix/audio-v16-wave0-exactpitch@568e5d88162ac4ab74a56a0fcd4c22e3b45a9c73`
 - 关联任务：DaishuTuner Audio V1.6 Task Book / W0-01
@@ -80,6 +80,24 @@ W0-01 与 W0-03 有依赖关系：
 - 依靠固定 sleep、延迟若干毫秒或增大 buffer 来规避初始化峰值。
 - 队列满时在 callback 中等待、加锁、分配或执行昂贵 fallback。
 - 把无堆分配测试作为最坏时延验收的替代。
+
+## 4.1 W0-01-B 当前实现切片（2026-12-10）
+
+已在 `WaveguideStringVoice` 建立以下 API/数据流：
+
+- `prepareNoteOn(PreparedVoiceState&, ...)`：仅供非 RT 调用。复用当前 canonical `noteOn` 初始化路径构建两个 delay ring 与 transient，再将结果复制进调用方提供的固定容量状态槽。
+- `noteOn(..., PreparedVoiceState*)`：安装时将 Voice 的 ring/transient 指针绑定到该槽，复制的只有模式标量和指针；不会在 RT 路径复制 2 × 2048 ring 或 transient 大数组，也不会调用 `setupModeParameters(initRing=true)` / `buildTransient()`。
+- `preparedState()`：向引擎暴露非拥有句柄，供后续 C 阶段在 Voice 停止后归还槽位。
+- `PreparedVoicePool::acquireReady()` 返回可变的 RT 独占 payload：delay ring 在 Voice 播放期间是运行态，RT 必须写入；producer 在槽归还前不得读取或改写。
+- 新增 `PreparedVoiceInstallParity` host test，覆盖普通音、ExactPitch、Bass Palm Mute、Harmonic、Slide，与原 inline 初始化输出逐样本对照。
+- 并发池测试增加 10 秒硬超时及 published/consumed 进度诊断，避免 CI 永久挂起；这不是放宽正确性断言。
+
+**本切片的明确边界**：
+
+1. 尚未把 `AudioEngineCore` 外部命令或 `EventScheduler` 接到 prepare/install API；它们仍可能走旧 inline `noteOn`。
+2. 目前 `prepareNoteOn` 为保持 DSP 公式唯一来源，使用一个临时 Voice 在非 RT 构建，再把固定数组复制到目标 slot。复制发生在非 RT，RT 安装不复制大型数组；后续需测量 builder 栈占用和非 RT 准备吞吐。
+3. `PreparedVoiceState` 不保存 `SampleZoneData*`。sample zone 仍由既有调用方传给 RT install；在 W0-03 生命周期协议完成前，不得宣称 bank swap 与 prepared voice 生命周期安全。
+4. 当前 host parity 是波导/瞬态合成分支的输出一致性证据，不代表手动命令、计划事件、STRUM、队列耗尽降级或 callback 最坏时延已完成验收。
 
 ## 5. 实施分解
 
