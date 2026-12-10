@@ -1347,18 +1347,20 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
         }
 
         EventScheduler future = snapshot.scheduler;
-        for (int32_t block = 0; block < kLookAheadBlocks; ++block) {
+        bool stopLookAhead = false;
+        for (int32_t block = 0; block < kLookAheadBlocks && !stopLookAhead; ++block) {
             const int32_t count = future.advanceBlock(
                 snapshot.blockFrames, snapshot.sampleRate, scratch.data(),
                 EventScheduler::kMaxTriggeredPerBlock
             );
             for (int32_t i = 0; i < count; ++i) {
                 const TriggeredEventItem& item = scratch[i];
-                if (snapshot.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire)) break;
+                if (snapshot.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire)) {
+                    stopLookAhead = true;
+                    break;
+                }
                 if (item.generation != snapshot.generation ||
                     (hasLastProducedOccurrence && item.occurrenceId <= lastProducedOccurrence)) continue;
-                lastProducedOccurrence = item.occurrenceId;
-                hasLastProducedOccurrence = true;
 
                 const EventRecord& ev = item.event;
                 const StemId stem = static_cast<StemId>(ev.stem);
@@ -1367,6 +1369,8 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                     (stem == StemId::GUITAR &&
                      (articulation == ArticulationId::CHUCK ||
                       articulation == ArticulationId::FRET_NOISE))) {
+                    lastProducedOccurrence = item.occurrenceId;
+                    hasLastProducedOccurrence = true;
                     continue;
                 }
 
@@ -1388,6 +1392,8 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                         isBass = true;
                         break;
                     default:
+                        lastProducedOccurrence = item.occurrenceId;
+                        hasLastProducedOccurrence = true;
                         continue;
                 }
 
@@ -1411,16 +1417,24 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                         }
                     }
                 }
-                if (hasMatchingSample) continue;
+                if (hasMatchingSample) {
+                    lastProducedOccurrence = item.occurrenceId;
+                    hasLastProducedOccurrence = true;
+                    continue;
+                }
 
                 std::lock_guard<std::mutex> producerLock(preparedProducerMutex_);
                 if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire) ||
-                    snapshot.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire)) break;
+                    snapshot.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire)) {
+                    stopLookAhead = true;
+                    break;
+                }
                 std::size_t slotIndex = 0;
                 PreparedVoiceState* state = preparedVoicePool_.acquireForBuild(&slotIndex);
                 if (!state || slotIndex >= kNoPreparedVoiceSlot) {
                     schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
-                    continue;
+                    stopLookAhead = true;
+                    break;
                 }
 
                 // Ring excitation depends on pitch, articulation and RR seed.
@@ -1436,12 +1450,14 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                 if (snapshot.generation != activePlanGeneration_.load(std::memory_order_acquire) ||
                     snapshot.scheduleRevision != schedulerScheduleRevision_.load(std::memory_order_acquire)) {
                     preparedVoicePool_.cancelBuild(slotIndex);
+                    stopLookAhead = true;
                     break;
                 }
                 if (!preparedVoicePool_.publishReady(slotIndex)) {
                     preparedVoicePool_.cancelBuild(slotIndex);
                     schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
-                    continue;
+                    stopLookAhead = true;
+                    break;
                 }
 
                 PreparedSchedulerEvent prepared{};
@@ -1454,9 +1470,12 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                 if (!preparedSchedulerEvents_.push(prepared)) {
                     preparedVoicePool_.cancelReady(slotIndex);
                     schedulerLookAheadUnderrunCount_.fetch_add(1, std::memory_order_relaxed);
-                    continue;
+                    stopLookAhead = true;
+                    break;
                 }
                 schedulerPreparedCount_.fetch_add(1, std::memory_order_relaxed);
+                lastProducedOccurrence = item.occurrenceId;
+                hasLastProducedOccurrence = true;
             }
         }
 
