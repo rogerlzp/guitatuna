@@ -381,15 +381,23 @@ void AudioEngineCore::triggerNote(
     const double approxMidi = 69.0 + 12.0 * std::log2(std::max(25.0, freqHz) / 440.0);
     const uint8_t instr = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
     const uint8_t effRr = exactPitch ? 0u : static_cast<uint8_t>(rrSeed);
-    const SampleZoneData* zone = sampleBank_.findZone(
-        approxMidi, instr, velocity, effRr,
-        static_cast<uint8_t>(articulation), 2.5
-    );
-    if (zone == nullptr) {
+
+    // Exact-pitch events (notably tuner references) must remain on the
+    // deterministic waveguide path even when a real sample bank is loaded.
+    // Disabling RR/cents variation alone is insufficient: a sample zone would
+    // still introduce sample attack/handoff behavior and bank-dependent output.
+    const SampleZoneData* zone = nullptr;
+    if (!exactPitch) {
         zone = sampleBank_.findZone(
             approxMidi, instr, velocity, effRr,
-            static_cast<uint8_t>(articulation), 4.5
+            static_cast<uint8_t>(articulation), 2.5
         );
+        if (zone == nullptr) {
+            zone = sampleBank_.findZone(
+                approxMidi, instr, velocity, effRr,
+                static_cast<uint8_t>(articulation), 4.5
+            );
+        }
     }
 
     voice->setTriggerOrder(voiceTriggerSeq_++);
