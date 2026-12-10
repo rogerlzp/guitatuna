@@ -1292,6 +1292,7 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
     constexpr int32_t kLookAheadBlocks = 16;
     constexpr int32_t kWorkerPollMs = 1;
     uint32_t lastGeneration = 0;
+    uint32_t lastScheduleRevision = 0;
     uint64_t lastProducedOccurrence = 0;
     bool hasLastProducedOccurrence = false;
     std::array<TriggeredEventItem, EventScheduler::kMaxTriggeredPerBlock> scratch{};
@@ -1329,8 +1330,9 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
             schedulerCompletedSequence_.store(snapshot.sequence, std::memory_order_release);
             continue;
         }
-        if (snapshot.generation != lastGeneration) {
+        if (snapshot.generation != lastGeneration || snapshot.scheduleRevision != lastScheduleRevision) {
             lastGeneration = snapshot.generation;
+            lastScheduleRevision = snapshot.scheduleRevision;
             lastProducedOccurrence = 0;
             hasLastProducedOccurrence = false;
         }
@@ -1384,18 +1386,20 @@ void AudioEngineCore::schedulerLookAheadWorker() noexcept {
                     item.loopEpoch * 0x85EBCA6Bu ^ item.eventIndex * 0xC2B2AE35u;
                 const uint32_t rrSeed = (seedMix ^ (seedMix >> 16)) & 3u;
 
-                std::lock_guard<std::mutex> nonRtLock(nonRtMutex_);
-                const bool preferNylon = (ev.flags & EVENT_FLAG_PREFER_NYLON) != 0;
-                const uint8_t instrument = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
                 bool hasMatchingSample = false;
-                for (uint8_t sampleRr = 0; sampleRr < 4 && !hasMatchingSample; ++sampleRr) {
-                    hasMatchingSample = sampleBank_.findZone(
-                        static_cast<double>(midi), instrument, ev.velocity, sampleRr,
-                        static_cast<uint8_t>(articulation), 2.5) != nullptr;
-                    if (!hasMatchingSample) {
+                {
+                    std::lock_guard<std::mutex> nonRtLock(nonRtMutex_);
+                    const bool preferNylon = (ev.flags & EVENT_FLAG_PREFER_NYLON) != 0;
+                    const uint8_t instrument = isBass ? INSTR_FINGER_BASS : resolveGuitarInstrumentLockedOrRt(preferNylon);
+                    for (uint8_t sampleRr = 0; sampleRr < 4 && !hasMatchingSample; ++sampleRr) {
                         hasMatchingSample = sampleBank_.findZone(
                             static_cast<double>(midi), instrument, ev.velocity, sampleRr,
-                            static_cast<uint8_t>(articulation), 4.5) != nullptr;
+                            static_cast<uint8_t>(articulation), 2.5) != nullptr;
+                        if (!hasMatchingSample) {
+                            hasMatchingSample = sampleBank_.findZone(
+                                static_cast<double>(midi), instrument, ev.velocity, sampleRr,
+                                static_cast<uint8_t>(articulation), 4.5) != nullptr;
+                        }
                     }
                 }
                 if (hasMatchingSample) continue;
