@@ -15,7 +15,7 @@ using namespace guitatuna::engine;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "[FAIL] %s:%d %s\n", __FILE__, __LINE__, #x); std::abort(); } } while (false)
 
 namespace {
-std::vector<uint8_t> makePlan(uint32_t eventCount) {
+std::vector<uint8_t> makePlan(uint32_t eventCount, int32_t firstEventTick = 0) {
     Gpl1Header header{};
     header.magic = kGpl1Magic;
     header.version = 1;
@@ -30,7 +30,7 @@ std::vector<uint8_t> makePlan(uint32_t eventCount) {
     auto* events = reinterpret_cast<EventRecord*>(bytes.data() + sizeof(header));
     for (uint32_t i = 0; i < eventCount; ++i) {
         events[i] = EventRecord{
-            static_cast<int32_t>(i * 20u), 240,
+            firstEventTick + static_cast<int32_t>(i * 20u), 240,
             static_cast<uint8_t>(StemId::GUITAR), 0,
             static_cast<uint8_t>(60 + (i % 12)), 100,
             static_cast<uint8_t>(ArticulationId::NONE), 0, 0, 0
@@ -64,6 +64,34 @@ int main() {
         bool audible = false;
         for (float sample : output) audible = audible || std::abs(sample) > 1.0e-8f;
         CHECK(audible);
+    }
+
+    {
+        // End-to-end sample timing: the worker prepares the event before the
+        // callback, but the event must still begin at its original tick offset.
+        AudioEngineCore engine;
+        const auto plan = makePlan(1, 10); // 10 ticks = 250 samples at 48 kHz / 120 BPM.
+        CHECK(engine.loadPlaybackPlanGpl1(plan.data(), plan.size(), 1, 1, 1.0, 0, 0));
+        std::array<float, 512 * 2> output{};
+        engine.renderInterleavedStereo(output.data(), 512);
+        CHECK(waitUntilPrepared(engine, 1));
+        resetRealtimeAllocCount();
+        engine.renderInterleavedStereo(output.data(), 512);
+        CHECK(getRealtimeAllocCount() == 0);
+        CHECK(engine.schedulerPreparedMissCount() == 0);
+        for (int32_t frame = 0; frame < 250; ++frame) {
+            CHECK(std::abs(output[frame * 2]) <= 1.0e-12f);
+            CHECK(std::abs(output[frame * 2 + 1]) <= 1.0e-12f);
+        }
+        int32_t firstAudibleFrame = -1;
+        for (int32_t frame = 250; frame < 512; ++frame) {
+            if (std::abs(output[frame * 2]) + std::abs(output[frame * 2 + 1]) > 1.0e-12f) {
+                firstAudibleFrame = frame;
+                break;
+            }
+        }
+        CHECK(firstAudibleFrame >= 250);
+        CHECK(firstAudibleFrame <= 260);
     }
 
     {
