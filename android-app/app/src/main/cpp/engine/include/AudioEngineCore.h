@@ -88,11 +88,13 @@ private:
         bool exactPitch,
         uint8_t velocity,
         bool preferNylon,
-        int32_t startOffsetInBlock
+        int32_t startOffsetInBlock,
+        uint8_t preparedSlotIndex = kNoPreparedVoiceSlot
     ) noexcept;
     void triggerStrum(const uint8_t* midis, int32_t count, float gain, bool upstroke, bool preferNylon, int32_t startOffsetInBlock) noexcept;
     void triggerDrum(DrumPieceId piece, float gain, float pan, int32_t startOffsetInBlock) noexcept;
     WaveguideStringVoice* allocateStringVoice(int32_t stringChannel, ArticulationId articulation, bool* outReuseLegato) noexcept;
+    void releasePreparedVoice(WaveguideStringVoice& voice) noexcept;
 
     bool prepared_{false};
     int32_t sampleRate_{kDefaultSampleRate};
@@ -111,6 +113,7 @@ private:
     MixingBus mixingBus_;
 
     std::array<WaveguideStringVoice, kMaxStringVoices> stringVoices_;
+    PreparedVoicePool<kPreparedVoicePoolCapacity> preparedVoicePool_;
     std::array<DrumPlaybackVoice, kMaxDrumVoices> drumVoices_;
     struct SympatheticString {
         std::array<float, 2048> ring{};
