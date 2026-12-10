@@ -44,5 +44,6 @@ add_test(
 
 add_executable(prepared_voice_pool_test PreparedVoicePoolTest.cpp)
 target_include_directories(prepared_voice_pool_test PRIVATE ${ENGINE_ROOT}/include)
+target_link_libraries(prepared_voice_pool_test PRIVATE Threads::Threads)
 target_compile_options(prepared_voice_pool_test PRIVATE -O3 -Wall -Wextra)
 add_test(NAME PreparedVoicePoolOwnership COMMAND prepared_voice_pool_test)
