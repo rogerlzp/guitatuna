@@ -112,6 +112,7 @@ private:
     void releasePreparedVoice(WaveguideStringVoice& voice) noexcept;
     struct PreparedSchedulerEvent {
         uint32_t generation{0};
+        uint32_t scheduleRevision{0};
         uint32_t eventIndex{0};
         uint32_t loopEpoch{0};
         uint64_t occurrenceId{0};
