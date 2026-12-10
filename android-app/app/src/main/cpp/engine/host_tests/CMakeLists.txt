@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(guitar_engine_host_tests LANGUAGES CXX)
+project(guitar_engine_host_tests LANGUAGES CXX)\n\nfind_package(Threads REQUIRED)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
