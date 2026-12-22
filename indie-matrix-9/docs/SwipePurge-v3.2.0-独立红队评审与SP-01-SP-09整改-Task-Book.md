@@ -405,7 +405,8 @@ OCR 关键词分类只能证明“识别到了某些词”，不能证明“没�
 - 新增工作流：`.github/workflows/swipe-purge-android-ci.yml`。
 - 覆盖 SwipePurge 独立 Gradle 工程的 Debug APK 构建、`testDebugUnitTest`、`lintRelease`、合并 Manifest 权限审计、TFLite 资产完整性/未压缩检查及构建产物归档。
 - JDK 17、Android SDK 34 / Build Tools 34.0.0 固定；工作流同时响应该工程的 push 和面向 main 的 PR。
-- 最终通过状态以源码整改 PR 的 GitHub Actions 结果为准；本记录不把排队或运行中的 Job 记为通过。
+- 首轮 CI 暴露 KSP 插件 marker 无法解析（构建尚未进入 Kotlin 编译）；已调整独立工程的 plugin repository 顺序，并对 KSP 使用 Maven Central 模块坐标显式解析。
+- 修复后的 CI 已重新触发；最终通过状态以源码整改 PR 的 GitHub Actions 结果为准。本记录不把排队或运行中的 Job 记为通过。
 
 ### SP-03：LiteRT 模型契约
 
