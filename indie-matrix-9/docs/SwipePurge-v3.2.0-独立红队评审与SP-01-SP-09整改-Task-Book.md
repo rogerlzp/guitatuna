@@ -393,3 +393,35 @@ OCR 关键词分类只能证明“识别到了某些词”，不能证明“没�
 **当前状态：NOT RELEASE READY。**
 
 本 Task Book 只建立整改要求，不代表上述任何代码整改、CI、真机或真实数据门禁已经完成。
+
+
+---
+
+## 9. 首批整改执行记录（2026-12-22）
+
+### SP-05：独立 Android CI
+
+- 状态：**实现已提交，CI 验证进行中**。
+- 新增工作流：`.github/workflows/swipe-purge-android-ci.yml`。
+- 覆盖 SwipePurge 独立 Gradle 工程的 Debug APK 构建、`testDebugUnitTest`、`lintRelease`、合并 Manifest 权限审计、TFLite 资产完整性/未压缩检查及构建产物归档。
+- JDK 17、Android SDK 34 / Build Tools 34.0.0 固定；工作流同时响应该工程的 push 和面向 main 的 PR。
+- 最终通过状态以源码整改 PR 的 GitHub Actions 结果为准；本记录不把排队或运行中的 Job 记为通过。
+
+### SP-03：LiteRT 模型契约
+
+- 状态：**实现已提交，CI 与模型运行验证待完成**。
+- 解释器加载阶段校验输入/输出 tensor 数量、Float32 类型、输入 NHWC RGB 形状、尺寸范围、字节数、量化参数，以及输出严格 128 维契约。
+- 删除任意输出维度的块均值压缩；错误维度、非有限值、零范数向量拒绝作为有效 embedding。
+- 模型加载/推理失败保留 `lastModelFailure` 诊断信息，并回退至本地 Kotlin 视觉描述符。
+- 连拍匹配、偏好学习和以图搜图按 embedding 版本隔离，禁止将 LiteRT 语义向量与 Kotlin fallback 描述符混合比较；未知版本不参与语义比较。
+- 增加错误维度、NaN/Infinity、零向量和跨版本隔离测试。
+- **仍待验证**：CI 全绿；实际打包模型能否满足 128 维 tensor 契约；Android 设备上的真实图片推理、性能与内存行为。
+
+### 源码 PR
+
+- PR：`https://github.com/rogerlzp/guitatuna/pull/12`（Draft）。
+- 分支：`fix/swipe-purge-sp05-sp03`。
+- 本 Task Book PR #11 保持文档独立；源码整改不混入该文档 PR。
+- PR #12 未合并；`main` 未修改。
+
+**当前结论：SP-05 / SP-03 尚未达到最终验收状态；SwipePurge 仍为 NOT RELEASE READY。**
