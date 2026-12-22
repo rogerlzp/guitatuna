@@ -1,0 +1,453 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 7,
+    "identityHash": "0247533c27f8e903edacc6cee8d8ee59",
+    "entities": [
+      {
+        "tableName": "media_index",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `mediaStoreId` INTEGER, `mediaType` TEXT NOT NULL, `isSandbox` INTEGER NOT NULL, `dateModifiedSec` INTEGER NOT NULL, `sizeBytes` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, `dHash` INTEGER NOT NULL, `dHashHex` TEXT NOT NULL, `sharpnessScore` REAL NOT NULL, `qualityScore` REAL NOT NULL, `isBlurry` INTEGER NOT NULL, `analyzed` INTEGER NOT NULL, `faceCount` INTEGER NOT NULL, `eyesOpenProb` REAL NOT NULL, `smileProb` REAL NOT NULL, `faceScore` REAL NOT NULL, `faceAnalyzed` INTEGER NOT NULL, `isProtectedDoc` INTEGER NOT NULL, `protectedReason` TEXT NOT NULL, `ocrAnalyzed` INTEGER NOT NULL, `headHashHex` TEXT NOT NULL, `fullHashHex` TEXT NOT NULL, `compressedOutputUri` TEXT NOT NULL, `compressedSizeBytes` INTEGER NOT NULL, `aestheticScore` REAL NOT NULL, `ocrText` TEXT NOT NULL, `isDisposableExpired` INTEGER NOT NULL, `disposableReason` TEXT NOT NULL, `videoHash0` INTEGER NOT NULL, `videoHash1` INTEGER NOT NULL, `videoHash2` INTEGER NOT NULL, `validFrameMask` INTEGER NOT NULL, `videoFrameError` TEXT NOT NULL, `isAccidentalClip` INTEGER NOT NULL, `accidentalReason` TEXT NOT NULL, `videoAnalyzed` INTEGER NOT NULL, `embeddingBlob` BLOB, `embeddingVer` INTEGER NOT NULL, `deepIndexStatus` TEXT NOT NULL, `deepIndexFailCount` INTEGER NOT NULL, `deepIndexRetryAfterMs` INTEGER NOT NULL, `lastModelFailure` TEXT NOT NULL, `ocrShieldState` TEXT NOT NULL, `userProtectionOverride` INTEGER NOT NULL, `status` TEXT NOT NULL, `updatedAtMs` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mediaStoreId",
+            "columnName": "mediaStoreId",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "mediaType",
+            "columnName": "mediaType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isSandbox",
+            "columnName": "isSandbox",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dateModifiedSec",
+            "columnName": "dateModifiedSec",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sizeBytes",
+            "columnName": "sizeBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "durationMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dHash",
+            "columnName": "dHash",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dHashHex",
+            "columnName": "dHashHex",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sharpnessScore",
+            "columnName": "sharpnessScore",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "qualityScore",
+            "columnName": "qualityScore",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isBlurry",
+            "columnName": "isBlurry",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "analyzed",
+            "columnName": "analyzed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "faceCount",
+            "columnName": "faceCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "eyesOpenProb",
+            "columnName": "eyesOpenProb",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "smileProb",
+            "columnName": "smileProb",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "faceScore",
+            "columnName": "faceScore",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "faceAnalyzed",
+            "columnName": "faceAnalyzed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isProtectedDoc",
+            "columnName": "isProtectedDoc",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "protectedReason",
+            "columnName": "protectedReason",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ocrAnalyzed",
+            "columnName": "ocrAnalyzed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "headHashHex",
+            "columnName": "headHashHex",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fullHashHex",
+            "columnName": "fullHashHex",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "compressedOutputUri",
+            "columnName": "compressedOutputUri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "compressedSizeBytes",
+            "columnName": "compressedSizeBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "aestheticScore",
+            "columnName": "aestheticScore",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ocrText",
+            "columnName": "ocrText",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isDisposableExpired",
+            "columnName": "isDisposableExpired",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "disposableReason",
+            "columnName": "disposableReason",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "videoHash0",
+            "columnName": "videoHash0",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "videoHash1",
+            "columnName": "videoHash1",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "videoHash2",
+            "columnName": "videoHash2",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "validFrameMask",
+            "columnName": "validFrameMask",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "videoFrameError",
+            "columnName": "videoFrameError",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isAccidentalClip",
+            "columnName": "isAccidentalClip",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accidentalReason",
+            "columnName": "accidentalReason",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "videoAnalyzed",
+            "columnName": "videoAnalyzed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "embeddingBlob",
+            "columnName": "embeddingBlob",
+            "affinity": "BLOB",
+            "notNull": false
+          },
+          {
+            "fieldPath": "embeddingVer",
+            "columnName": "embeddingVer",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deepIndexStatus",
+            "columnName": "deepIndexStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deepIndexFailCount",
+            "columnName": "deepIndexFailCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deepIndexRetryAfterMs",
+            "columnName": "deepIndexRetryAfterMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastModelFailure",
+            "columnName": "lastModelFailure",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ocrShieldState",
+            "columnName": "ocrShieldState",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "userProtectionOverride",
+            "columnName": "userProtectionOverride",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtMs",
+            "columnName": "updatedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "idx_media_size_head",
+            "unique": false,
+            "columnNames": [
+              "sizeBytes",
+              "headHashHex"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_media_size_head` ON `${TABLE_NAME}` (`sizeBytes`, `headHashHex`)"
+          },
+          {
+            "name": "idx_media_emb_ver",
+            "unique": false,
+            "columnNames": [
+              "analyzed",
+              "embeddingVer"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_media_emb_ver` ON `${TABLE_NAME}` (`analyzed`, `embeddingVer`)"
+          },
+          {
+            "name": "idx_media_deep_queue",
+            "unique": false,
+            "columnNames": [
+              "isSandbox",
+              "mediaType",
+              "deepIndexStatus",
+              "deepIndexRetryAfterMs"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `idx_media_deep_queue` ON `${TABLE_NAME}` (`isSandbox`, `mediaType`, `deepIndexStatus`, `deepIndexRetryAfterMs`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "deep_index_cursor",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`mediaType` TEXT NOT NULL, `permissionScope` TEXT NOT NULL, `scanGeneration` INTEGER NOT NULL, `cursorDateAddedSec` INTEGER NOT NULL, `cursorMediaId` INTEGER NOT NULL, `passCompleted` INTEGER NOT NULL, `highWaterDateAddedSec` INTEGER NOT NULL, `highWaterMediaId` INTEGER NOT NULL, `deltaInProgress` INTEGER NOT NULL, `deltaCursorDateAddedSec` INTEGER NOT NULL, `deltaCursorMediaId` INTEGER NOT NULL, `deltaTargetHighWaterDateAddedSec` INTEGER NOT NULL, `deltaTargetHighWaterMediaId` INTEGER NOT NULL, `lastFullPassCompletedAtMs` INTEGER NOT NULL, `scannedInCurrentPass` INTEGER NOT NULL, `lastScanAtMs` INTEGER NOT NULL, PRIMARY KEY(`mediaType`))",
+        "fields": [
+          {
+            "fieldPath": "mediaType",
+            "columnName": "mediaType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "permissionScope",
+            "columnName": "permissionScope",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "scanGeneration",
+            "columnName": "scanGeneration",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cursorDateAddedSec",
+            "columnName": "cursorDateAddedSec",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cursorMediaId",
+            "columnName": "cursorMediaId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "passCompleted",
+            "columnName": "passCompleted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "highWaterDateAddedSec",
+            "columnName": "highWaterDateAddedSec",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "highWaterMediaId",
+            "columnName": "highWaterMediaId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deltaInProgress",
+            "columnName": "deltaInProgress",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deltaCursorDateAddedSec",
+            "columnName": "deltaCursorDateAddedSec",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deltaCursorMediaId",
+            "columnName": "deltaCursorMediaId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deltaTargetHighWaterDateAddedSec",
+            "columnName": "deltaTargetHighWaterDateAddedSec",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deltaTargetHighWaterMediaId",
+            "columnName": "deltaTargetHighWaterMediaId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastFullPassCompletedAtMs",
+            "columnName": "lastFullPassCompletedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "scannedInCurrentPass",
+            "columnName": "scannedInCurrentPass",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastScanAtMs",
+            "columnName": "lastScanAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "mediaType"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '0247533c27f8e903edacc6cee8d8ee59')"
+    ]
+  }
+}

@@ -98,6 +98,7 @@ import com.indiematrix.swipepurge.model.StorageFormatter
 import com.indiematrix.swipepurge.model.SwipeActionType
 import com.indiematrix.swipepurge.model.SwipeHistoryRecord
 import com.indiematrix.swipepurge.model.evaluateGalleryPermissionState
+import com.indiematrix.swipepurge.model.filterSafeBatchTrashCandidates
 import com.indiematrix.swipepurge.reminder.DeepIndexScheduler
 import com.indiematrix.swipepurge.reminder.OnThisDayReminderWorker
 import com.indiematrix.swipepurge.reminder.ReminderScheduler
@@ -233,18 +234,6 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
         mutableStateOf(getGalleryPermissionState(context))
     }
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val latest = getGalleryPermissionState(context)
-                if (latest != permissionState) {
-                    permissionState = latest
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
     var cumulativeFreedBytes by remember {
         mutableLongStateOf(prefs.getLong(KEY_CUMULATIVE_FREED, 0L))
     }
@@ -420,6 +409,10 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
                         "⚠️ 媒体库读取失败（请检查系统权限），已暂切至沙盒演示"
                     perm.mode == GalleryAccessMode.PARTIAL_USER_SELECTED ->
                         "当前已选部分媒体为空，可点顶部添加更多或先体验沙盒"
+                    perm.mode == GalleryAccessMode.FULL_IMAGES_PARTIAL_VIDEOS ->
+                        "当前可读取全部图片与部分视频，但未读到媒体，可补充完整视频权限或体验沙盒"
+                    perm.mode == GalleryAccessMode.FULL_VIDEOS_PARTIAL_IMAGES ->
+                        "当前可读取全部视频与部分图片，但未读到媒体，可补充完整图片权限或体验沙盒"
                     perm.mode == GalleryAccessMode.IMAGES_ONLY ->
                         "当前仅授权图片且未读到照片，可补充视频权限或体验沙盒"
                     perm.mode == GalleryAccessMode.VIDEOS_ONLY ->
@@ -521,11 +514,34 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
         }
     }
 
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val prev = permissionState
+                val latest = getGalleryPermissionState(context)
+                if (latest != prev) {
+                    permissionState = latest
+                    scope.launch { indexRepo.resetCursors() }
+                    if (!showOnboarding && !isSandboxMode) {
+                        if (latest.hasAnyAccess) {
+                            launchRealGalleryScan()
+                        } else if (prev.hasAnyAccess) {
+                            launchSandbox24Analysis("⚠️ 系统相册权限已被撤销，已自动切回沙盒演示模式")
+                        }
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
         val updatedState = getGalleryPermissionState(context)
         permissionState = updatedState
+        scope.launch { indexRepo.resetCursors() }
         prefs.edit().putBoolean(KEY_ONBOARDING_DONE, true).apply()
         showOnboarding = false
         if (updatedState.hasAnyAccess) {
@@ -760,14 +776,27 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
 
     fun batchMoveCandidatesToTrash(candidates: List<PhotoItem>, label: String) {
         if (candidates.isEmpty()) return
-        val ids = candidates.map { it.id }.toSet()
-        historyStack.add(candidates.map { SwipeHistoryRecord(it.id, it.status, PhotoStatus.TRASHED) })
+        val filtered = filterSafeBatchTrashCandidates(candidates)
+        val safeCandidates = filtered.safeCandidates
+        if (safeCandidates.isEmpty()) {
+            if (filtered.totalBlockedCount > 0) {
+                bannerHint = "🛡️ 已拦截 ${filtered.totalBlockedCount} 项受保护或 OCR 未明内容，未移入待删回收站"
+            }
+            return
+        }
+        val ids = safeCandidates.map { it.id }.toSet()
+        historyStack.add(safeCandidates.map { SwipeHistoryRecord(it.id, it.status, PhotoStatus.TRASHED) })
         photos = photos.map {
             if (ids.contains(it.id)) it.copy(status = PhotoStatus.TRASHED, checkedInTrash = true) else it
         }
-        scope.launch { indexRepo.persistBatchDecisions(candidates, PhotoStatus.TRASHED) }
+        scope.launch { indexRepo.persistBatchDecisions(safeCandidates, PhotoStatus.TRASHED) }
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        bannerHint = "⚡ 已将 ${candidates.size} 项${label}一键移入待删回收站！"
+        val skippedSuffix = if (filtered.totalBlockedCount > 0) {
+            "（已自动跳过 ${filtered.totalBlockedCount} 项受保护/OCR 未明项）"
+        } else {
+            ""
+        }
+        bannerHint = "⚡ 已将 ${safeCandidates.size} 项${label}一键移入待删回收站！$skippedSuffix"
     }
 
     fun executePhysicalPurgeFromTrash(mode: PurgeMode, overrideTargets: List<PhotoItem>? = null) {

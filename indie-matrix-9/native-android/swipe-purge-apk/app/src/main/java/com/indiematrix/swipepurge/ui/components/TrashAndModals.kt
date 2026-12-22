@@ -1835,6 +1835,8 @@ fun AboutAndSupportDialog(
                             )
                             Text(
                                 text = when (permissionState.mode) {
+                                    GalleryAccessMode.FULL_IMAGES_PARTIAL_VIDEOS -> "当前可访问全部图片和部分已选视频，补充完整视频权限后可覆盖全部视频瘦身与查重。"
+                                    GalleryAccessMode.FULL_VIDEOS_PARTIAL_IMAGES -> "当前可访问全部视频和部分已选图片，补充完整图片权限后可覆盖全部连拍与截屏护盾。"
                                     GalleryAccessMode.IMAGES_ONLY -> "当前未授予视频权限，视频瘦身与重复视频检测暂不可用。"
                                     GalleryAccessMode.VIDEOS_ONLY -> "当前未授予图片权限，照片连拍与截屏护盾暂不可用。"
                                     GalleryAccessMode.PARTIAL_USER_SELECTED -> "当前仅可访问你勾选的部分照片/视频，可随时添加更多授权。"

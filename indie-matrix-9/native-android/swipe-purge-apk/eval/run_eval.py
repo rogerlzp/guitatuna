@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""
-SP-09 Frozen Offline Evaluation Harness for SwipePurge.
-- --self-check: validates contract JSON schema, threshold invariants, and bundled TFLite SHA-256 (safe for CI).
-- --dataset-dir <path>: evaluates an external anonymized real-media dataset manifest and reports honest metrics.
-Never fabricates real-dataset pass status when no external dataset is supplied.
+"""SP-09 offline real-dataset evaluation harness (frozen contract, integrity & provenance checks).
+
+Usage:
+  python3 eval/run_eval.py --self-check
+  python3 eval/run_eval.py --dataset-dir /path/to/external-non-pii-dataset [--expected-manifest-sha256 <hex>]
 """
 from __future__ import annotations
 
@@ -11,11 +11,14 @@ import argparse
 import hashlib
 import json
 import sys
+import tempfile
+from collections import Counter
 from pathlib import Path
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 CONTRACT_PATH = Path(__file__).resolve().parent / "eval_contract.json"
 PII_TOKENS = ("身份证", "passport", "idcard", "invoice", "发票", "密码", "password", "bank")
+VALID_SPLITS = {"tune", "test"}
 
 
 def sha256_file(path: Path) -> str:
@@ -26,95 +29,174 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def self_check() -> int:
-    contract = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
-    assert contract["contract_version"] == "1.0.0"
-    gov = contract["data_governance"]
-    assert gov["allow_private_photos_in_repo"] is False
-    assert gov["allow_pii_filenames"] is False
-    assert set(gov["splits"]) == {"tune", "test"}
-
-    mc = contract["model_contract"]
-    asset = APP_ROOT / mc["asset_path"]
-    if not asset.is_file():
-        print(f"ERROR: model asset missing at {asset}", file=sys.stderr)
-        return 1
-    actual_sha = sha256_file(asset)
-    if actual_sha != mc["sha256"]:
-        print(f"ERROR: model sha mismatch expected={mc['sha256']} actual={actual_sha}", file=sys.stderr)
-        return 1
-
-    th = contract["release_thresholds"]
-    assert 0.0 < th["burst_grouping_precision_min"] <= 1.0
-    assert 0.0 <= th["video_dup_confirmed_fpr_max"] < 0.1
-    assert 0.8 <= th["screenshot_shield_sensitive_recall_min"] <= 1.0
-    assert 0.0 < th["embedding_top5_recall_min"] <= 1.0
-
-    print(
-        json.dumps(
-            {
-                "status": "SELF_CHECK_OK",
-                "dataset_gate": "PENDING_DATASET_VALIDATION",
-                "model_sha256": actual_sha,
-                "embedding_ver": mc["embedding_ver"],
-                "thresholds": th,
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-    )
-    return 0
+def _fail(msg: str, quiet: bool = False) -> int:
+    if not quiet:
+        print(f"ERROR: {msg}", file=sys.stderr)
+    return 1
 
 
-def evaluate_dataset(dataset_dir: Path) -> int:
+def evaluate_dataset(
+    dataset_dir: Path,
+    expected_manifest_sha256: str | None = None,
+    quiet: bool = False,
+) -> int:
     manifest_path = dataset_dir / "manifest.json"
     if not manifest_path.is_file():
-        print(
-            json.dumps(
-                {
-                    "status": "PENDING_DATASET_VALIDATION",
-                    "reason": f"manifest.json not found under {dataset_dir}",
-                },
-                ensure_ascii=False,
-                indent=2,
+        if not quiet:
+            print(
+                json.dumps(
+                    {
+                        "status": "PENDING_DATASET_VALIDATION",
+                        "reason": f"manifest.json not found under {dataset_dir}",
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
             )
-        )
         return 2
 
     contract = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
+    actual_manifest_sha = sha256_file(manifest_path)
+    if expected_manifest_sha256 and actual_manifest_sha.lower() != expected_manifest_sha256.lower():
+        return _fail(
+            f"manifest SHA-256 mismatch: expected={expected_manifest_sha256} actual={actual_manifest_sha}",
+            quiet=quiet,
+        )
+
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     samples = manifest.get("samples", [])
-    if not samples:
-        print("ERROR: dataset manifest contains no samples", file=sys.stderr)
-        return 1
+    if not isinstance(samples, list) or not samples:
+        return _fail("dataset manifest contains no samples", quiet=quiet)
 
-    for s in samples:
+    seen_ids: set[str] = set()
+    split_counts: Counter[str] = Counter()
+    test_sample_ids: set[str] = set()
+    test_category_counts: Counter[str] = Counter()
+
+    for idx, s in enumerate(samples):
+        if not isinstance(s, dict):
+            return _fail(f"sample at index {idx} is not an object", quiet=quiet)
+        sample_id = str(s.get("sample_id", "")).strip()
+        if not sample_id:
+            return _fail(f"sample at index {idx} missing non-empty sample_id", quiet=quiet)
+        if sample_id in seen_ids:
+            return _fail(f"duplicate sample_id in manifest: {sample_id}", quiet=quiet)
+        seen_ids.add(sample_id)
+
         name = str(s.get("rel_path", "")).lower()
         if any(tok in name for tok in PII_TOKENS):
-            print(f"ERROR: potential PII filename detected in dataset manifest: {name}", file=sys.stderr)
-            return 1
+            return _fail(f"potential PII filename detected in dataset manifest: {name}", quiet=quiet)
 
-    # Expected prediction fields are produced by an offline device/emulator runner exporting predictions.json.
+        split = str(s.get("split", "")).strip()
+        if split not in VALID_SPLITS:
+            return _fail(f"invalid split '{split}' for sample_id={sample_id}; expected tune/test", quiet=quiet)
+        category = str(s.get("category", "")).strip()
+        if not category:
+            return _fail(f"missing category for sample_id={sample_id}", quiet=quiet)
+
+        split_counts[split] += 1
+        if split == "test":
+            test_sample_ids.add(sample_id)
+            test_category_counts[category] += 1
+
+    for req_split in ("tune", "test"):
+        if split_counts[req_split] <= 0:
+            return _fail(f"manifest must contain non-empty '{req_split}' split", quiet=quiet)
+
+    min_counts = contract["minimum_real_dataset_samples"]
+    for cat, req_min in min_counts.items():
+        actual_cat = test_category_counts[cat]
+        if actual_cat < int(req_min):
+            return _fail(
+                f"insufficient test split samples for category '{cat}': got {actual_cat}, require >= {req_min}",
+                quiet=quiet,
+            )
+
     preds_path = dataset_dir / "predictions.json"
     if not preds_path.is_file():
-        print(
-            json.dumps(
-                {
-                    "status": "PENDING_DATASET_VALIDATION",
-                    "reason": "predictions.json missing; run device evaluation exporter first.",
-                    "sample_count": len(samples),
-                },
-                ensure_ascii=False,
-                indent=2,
+        if not quiet:
+            print(
+                json.dumps(
+                    {
+                        "status": "PENDING_DATASET_VALIDATION",
+                        "reason": "predictions.json missing; run device evaluation exporter first.",
+                        "manifest_sha256": actual_manifest_sha,
+                        "sample_count": len(samples),
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
             )
-        )
         return 2
 
     preds = json.loads(preds_path.read_text(encoding="utf-8"))
+    mc = contract["model_contract"]
+
+    pred_manifest_sha = str(preds.get("manifest_sha256", "")).strip().lower()
+    if pred_manifest_sha != actual_manifest_sha.lower():
+        return _fail(
+            f"predictions manifest_sha256 mismatch: expected={actual_manifest_sha} got={pred_manifest_sha}",
+            quiet=quiet,
+        )
+
+    git_commit = str(preds.get("git_commit", "")).strip()
+    if not git_commit:
+        return _fail("predictions.json missing non-empty provenance field 'git_commit'", quiet=quiet)
+
+    pred_model_sha = str(preds.get("model_sha256", "")).strip().lower()
+    if pred_model_sha != mc["sha256"].lower():
+        return _fail(
+            f"predictions model_sha256 mismatch: expected={mc['sha256']} got={pred_model_sha}",
+            quiet=quiet,
+        )
+
+    pred_emb_ver = preds.get("embedding_ver")
+    if pred_emb_ver != mc["embedding_ver"]:
+        return _fail(
+            f"predictions embedding_ver mismatch: expected={mc['embedding_ver']} got={pred_emb_ver}",
+            quiet=quiet,
+        )
+
+    pred_contract_ver = str(preds.get("contract_version", "")).strip()
+    if pred_contract_ver != contract["contract_version"]:
+        return _fail(
+            f"predictions contract_version mismatch: expected={contract['contract_version']} got={pred_contract_ver}",
+            quiet=quiet,
+        )
+
+    sample_preds = preds.get("sample_predictions")
+    if not isinstance(sample_preds, list):
+        return _fail("predictions.json missing list field 'sample_predictions'", quiet=quiet)
+
+    pred_ids: set[str] = set()
+    for idx, sp in enumerate(sample_preds):
+        if not isinstance(sp, dict):
+            return _fail(f"sample_predictions[{idx}] is not an object", quiet=quiet)
+        sid = str(sp.get("sample_id", "")).strip()
+        if not sid:
+            return _fail(f"sample_predictions[{idx}] missing non-empty sample_id", quiet=quiet)
+        if sid in pred_ids:
+            return _fail(f"duplicate sample_id in sample_predictions: {sid}", quiet=quiet)
+        pred_ids.add(sid)
+
+    missing_pred_ids = test_sample_ids - pred_ids
+    extra_pred_ids = pred_ids - test_sample_ids
+    if missing_pred_ids:
+        return _fail(f"sample_predictions missing {len(missing_pred_ids)} test sample_ids", quiet=quiet)
+    if extra_pred_ids:
+        return _fail(f"sample_predictions contains {len(extra_pred_ids)} unknown/non-test sample_ids", quiet=quiet)
+
     thresholds = contract["release_thresholds"]
     report = {
         "status": "EVALUATED",
+        "contract_version": contract["contract_version"],
+        "manifest_sha256": actual_manifest_sha,
+        "git_commit": git_commit,
+        "model_sha256": pred_model_sha,
+        "embedding_ver": pred_emb_ver,
         "sample_count": len(samples),
+        "split_counts": dict(split_counts),
+        "test_category_counts": dict(test_category_counts),
         "metrics": preds.get("metrics", {}),
         "thresholds": thresholds,
         "gates": {},
@@ -133,19 +215,187 @@ def evaluate_dataset(dataset_dir: Path) -> int:
             all_pass = False
 
     report["overall_pass"] = all_pass
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if not quiet:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if all_pass else 1
+
+
+def _run_negative_self_tests(contract: dict) -> list[str]:
+    mc = contract["model_contract"]
+    min_counts = contract["minimum_real_dataset_samples"]
+
+    def build_valid_samples():
+        samples = [
+            {
+                "sample_id": "tune_0",
+                "rel_path": "tune/img_0.jpg",
+                "split": "tune",
+                "category": "image_pairs_exact_and_burst",
+            }
+        ]
+        for cat, cnt in min_counts.items():
+            for i in range(int(cnt)):
+                samples.append(
+                    {
+                        "sample_id": f"{cat}_{i}",
+                        "rel_path": f"test/{cat}_{i}.jpg",
+                        "split": "test",
+                        "category": cat,
+                    }
+                )
+        return samples
+
+    def write_pack(d: Path, samples: list[dict], preds_override: dict | None = None) -> str:
+        manifest_path = d / "manifest.json"
+        manifest_path.write_text(json.dumps({"samples": samples}), encoding="utf-8")
+        m_sha = sha256_file(manifest_path)
+        preds = {
+            "manifest_sha256": m_sha,
+            "git_commit": "deadbeef",
+            "model_sha256": mc["sha256"],
+            "embedding_ver": mc["embedding_ver"],
+            "contract_version": contract["contract_version"],
+            "sample_predictions": [
+                {"sample_id": s["sample_id"], "score": 0.95}
+                for s in samples
+                if s["split"] == "test"
+            ],
+            "metrics": {
+                "burst_grouping_precision_min": 0.95,
+                "video_dup_confirmed_fpr_max": 0.005,
+                "screenshot_shield_sensitive_recall_min": 0.98,
+                "screenshot_unknown_rate_max": 0.10,
+                "embedding_top5_recall_min": 0.90,
+                "false_delete_auto_suggestion_rate_max": 0.005,
+            },
+        }
+        if preds_override:
+            preds.update(preds_override)
+        (d / "predictions.json").write_text(json.dumps(preds), encoding="utf-8")
+        return m_sha
+
+    passed_checks: list[str] = []
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+
+        # Baseline valid synthetic pack must pass
+        d_ok = root / "ok"
+        d_ok.mkdir()
+        write_pack(d_ok, build_valid_samples())
+        assert evaluate_dataset(d_ok, quiet=True) == 0, "valid synthetic fixture should pass"
+        passed_checks.append("valid_fixture_passes")
+
+        # 1. Tampered manifest_sha256
+        d1 = root / "bad_sha"
+        d1.mkdir()
+        write_pack(d1, build_valid_samples(), {"manifest_sha256": "0" * 64})
+        assert evaluate_dataset(d1, quiet=True) == 1, "tampered manifest_sha256 must fail"
+        passed_checks.append("rejects_tampered_manifest_sha256")
+
+        # 2. Duplicate sample_id in manifest
+        d2 = root / "dup_id"
+        d2.mkdir()
+        s_dup = build_valid_samples()
+        s_dup.append(dict(s_dup[-1]))
+        write_pack(d2, s_dup)
+        assert evaluate_dataset(d2, quiet=True) == 1, "duplicate sample_id must fail"
+        passed_checks.append("rejects_duplicate_sample_id")
+
+        # 3. Missing sample_id in sample_predictions
+        d3 = root / "missing_pred"
+        d3.mkdir()
+        s_ok = build_valid_samples()
+        missing_preds = [
+            {"sample_id": s["sample_id"], "score": 0.95}
+            for s in s_ok
+            if s["split"] == "test"
+        ][:-1]
+        write_pack(d3, s_ok, {"sample_predictions": missing_preds})
+        assert evaluate_dataset(d3, quiet=True) == 1, "missing prediction sample_id must fail"
+        passed_checks.append("rejects_missing_prediction_id")
+
+        # 4. PII filename
+        d4 = root / "pii"
+        d4.mkdir()
+        s_pii = build_valid_samples()
+        s_pii[0]["rel_path"] = "tune/my_passport_scan.jpg"
+        write_pack(d4, s_pii)
+        assert evaluate_dataset(d4, quiet=True) == 1, "PII filename must fail"
+        passed_checks.append("rejects_pii_filename")
+
+        # 5. Mismatched model_sha256
+        d5 = root / "bad_model"
+        d5.mkdir()
+        write_pack(d5, build_valid_samples(), {"model_sha256": "f" * 64})
+        assert evaluate_dataset(d5, quiet=True) == 1, "mismatched model_sha256 must fail"
+        passed_checks.append("rejects_mismatched_model_sha256")
+
+        # 6. Insufficient per-category test samples
+        d6 = root / "small_cat"
+        d6.mkdir()
+        s_small = build_valid_samples()[:-1]
+        write_pack(d6, s_small)
+        assert evaluate_dataset(d6, quiet=True) == 1, "insufficient category samples must fail"
+        passed_checks.append("rejects_insufficient_category_samples")
+
+    return passed_checks
+
+
+def self_check() -> int:
+    contract = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
+    assert contract["contract_version"] == "1.0.0"
+    gov = contract["data_governance"]
+    assert gov["allow_private_photos_in_repo"] is False
+    assert gov["allow_pii_filenames"] is False
+    assert set(gov["splits"]) == {"tune", "test"}
+
+    mc = contract["model_contract"]
+    asset = APP_ROOT / mc["asset_path"]
+    if not asset.is_file():
+        return _fail(f"model asset missing at {asset}")
+    actual_sha = sha256_file(asset)
+    if actual_sha != mc["sha256"]:
+        return _fail(f"model sha mismatch expected={mc['sha256']} actual={actual_sha}")
+
+    th = contract["release_thresholds"]
+    assert 0.0 < th["burst_grouping_precision_min"] <= 1.0
+    assert 0.0 <= th["video_dup_confirmed_fpr_max"] < 0.1
+    assert 0.8 <= th["screenshot_shield_sensitive_recall_min"] <= 1.0
+    assert 0.0 < th["embedding_top5_recall_min"] <= 1.0
+
+    neg_tests = _run_negative_self_tests(contract)
+
+    print(
+        json.dumps(
+            {
+                "status": "SELF_CHECK_OK",
+                "dataset_gate": "PENDING_DATASET_VALIDATION",
+                "model_sha256": actual_sha,
+                "embedding_ver": mc["embedding_ver"],
+                "thresholds": th,
+                "integrity_self_tests": neg_tests,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--self-check", action="store_true")
     parser.add_argument("--dataset-dir", type=Path)
+    parser.add_argument("--expected-manifest-sha256", type=str, default=None)
     args = parser.parse_args()
     if args.self_check:
         return self_check()
     if args.dataset_dir is not None:
-        return evaluate_dataset(args.dataset_dir)
+        return evaluate_dataset(
+            args.dataset_dir,
+            expected_manifest_sha256=args.expected_manifest_sha256,
+        )
     parser.print_help()
     return 1
 

@@ -5,6 +5,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -12,6 +13,7 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
+import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.indiematrix.swipepurge.model.Int8Embedding
 import com.indiematrix.swipepurge.model.OcrShieldState
@@ -20,7 +22,17 @@ import com.indiematrix.swipepurge.model.PhotoStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-@Entity(tableName = "media_index")
+@Entity(
+    tableName = "media_index",
+    indices = [
+        Index(name = "idx_media_size_head", value = ["sizeBytes", "headHashHex"]),
+        Index(name = "idx_media_emb_ver", value = ["analyzed", "embeddingVer"]),
+        Index(
+            name = "idx_media_deep_queue",
+            value = ["isSandbox", "mediaType", "deepIndexStatus", "deepIndexRetryAfterMs"]
+        )
+    ]
+)
 data class MediaIndexEntity(
     @PrimaryKey val id: String,
     val mediaStoreId: Long?,
@@ -78,16 +90,26 @@ data class MediaIndexEntity(
 @Entity(tableName = "deep_index_cursor")
 data class DeepIndexCursorEntity(
     @PrimaryKey val mediaType: String, // "IMAGE" or "VIDEO"
+    val permissionScope: String = "NONE", // "FULL", "PARTIAL", "NONE"
+    val scanGeneration: Int = 1,
     val cursorDateAddedSec: Long = Long.MAX_VALUE,
     val cursorMediaId: Long = Long.MAX_VALUE,
     val passCompleted: Boolean = false,
+    val highWaterDateAddedSec: Long = 0L,
+    val highWaterMediaId: Long = 0L,
+    val deltaInProgress: Boolean = false,
+    val deltaCursorDateAddedSec: Long = Long.MAX_VALUE,
+    val deltaCursorMediaId: Long = Long.MAX_VALUE,
+    val deltaTargetHighWaterDateAddedSec: Long = 0L,
+    val deltaTargetHighWaterMediaId: Long = 0L,
+    val lastFullPassCompletedAtMs: Long = 0L,
     val scannedInCurrentPass: Int = 0,
     val lastScanAtMs: Long = 0L
 )
 
 /**
  * SP-06 Single source of truth for all Room migration SQL statements.
- * Tested directly in real SQLite (v1 -> v2 -> v3 -> v4 -> v5 -> v6) by CI without destructive fallbacks.
+ * Tested directly in real SQLite (v1->v7, v4->v7, v6->v7) against exported 7.json schema & indices.
  */
 object MediaIndexMigrations {
     val MIGRATION_1_2_SQL = listOf(
@@ -146,6 +168,23 @@ object MediaIndexMigrations {
         "CREATE TABLE IF NOT EXISTS deep_index_cursor (mediaType TEXT NOT NULL, cursorDateAddedSec INTEGER NOT NULL, cursorMediaId INTEGER NOT NULL, passCompleted INTEGER NOT NULL, scannedInCurrentPass INTEGER NOT NULL, lastScanAtMs INTEGER NOT NULL, PRIMARY KEY(mediaType))"
     )
 
+    val MIGRATION_6_7_SQL = listOf(
+        "ALTER TABLE deep_index_cursor ADD COLUMN permissionScope TEXT NOT NULL DEFAULT 'NONE'",
+        "ALTER TABLE deep_index_cursor ADD COLUMN scanGeneration INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE deep_index_cursor ADD COLUMN highWaterDateAddedSec INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE deep_index_cursor ADD COLUMN highWaterMediaId INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE deep_index_cursor ADD COLUMN deltaInProgress INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE deep_index_cursor ADD COLUMN deltaCursorDateAddedSec INTEGER NOT NULL DEFAULT 9223372036854775807",
+        "ALTER TABLE deep_index_cursor ADD COLUMN deltaCursorMediaId INTEGER NOT NULL DEFAULT 9223372036854775807",
+        "ALTER TABLE deep_index_cursor ADD COLUMN deltaTargetHighWaterDateAddedSec INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE deep_index_cursor ADD COLUMN deltaTargetHighWaterMediaId INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE deep_index_cursor ADD COLUMN lastFullPassCompletedAtMs INTEGER NOT NULL DEFAULT 0",
+        "UPDATE deep_index_cursor SET passCompleted = 0, cursorDateAddedSec = 9223372036854775807, cursorMediaId = 9223372036854775807 WHERE permissionScope = 'NONE'",
+        "CREATE INDEX IF NOT EXISTS idx_media_size_head ON media_index(sizeBytes, headHashHex)",
+        "CREATE INDEX IF NOT EXISTS idx_media_emb_ver ON media_index(analyzed, embeddingVer)",
+        "CREATE INDEX IF NOT EXISTS idx_media_deep_queue ON media_index(isSandbox, mediaType, deepIndexStatus, deepIndexRetryAfterMs)"
+    )
+
     /**
      * SP-04 P1 Pure-Kotlin stale pruning guard:
      * Only allow deleting missing Room rows when the caller holds full permission for that media type,
@@ -165,6 +204,9 @@ interface MediaIndexDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(entries: List<MediaIndexEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnoreAll(entries: List<MediaIndexEntity>)
 
     @Query("UPDATE media_index SET status = :status, updatedAtMs = :updatedAtMs WHERE id = :id")
     suspend fun updateStatus(id: String, status: String, updatedAtMs: Long)
@@ -255,7 +297,7 @@ data class DeepIndexStats(
 
 @Database(
     entities = [MediaIndexEntity::class, DeepIndexCursorEntity::class],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class MediaIndexDatabase : RoomDatabase() {
@@ -295,6 +337,12 @@ abstract class MediaIndexDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MediaIndexMigrations.MIGRATION_6_7_SQL.forEach { db.execSQL(it) }
+            }
+        }
+
         /**
          * SP-06: NO unconditional fallbackToDestructiveMigration(). All schema changes must carry
          * explicit lossless migrations so user KEEP/FAVORITE/TRASHED/manual-lock decisions survive.
@@ -311,7 +359,8 @@ abstract class MediaIndexDatabase : RoomDatabase() {
                         MIGRATION_2_3,
                         MIGRATION_3_4,
                         MIGRATION_4_5,
-                        MIGRATION_5_6
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
                     )
                     .build()
                     .also { INSTANCE = it }
@@ -321,7 +370,8 @@ abstract class MediaIndexDatabase : RoomDatabase() {
 }
 
 class MediaIndexRepository(context: Context) {
-    private val dao: MediaIndexDao = MediaIndexDatabase.getInstance(context).mediaIndexDao()
+    private val db: MediaIndexDatabase = MediaIndexDatabase.getInstance(context)
+    private val dao: MediaIndexDao = db.mediaIndexDao()
 
     /**
      * SP-04 P1 Safe Cache Merge:
@@ -494,6 +544,26 @@ class MediaIndexRepository(context: Context) {
 
     suspend fun resetCursors() = withContext(Dispatchers.IO) {
         dao.clearCursors()
+    }
+
+    /**
+     * SP-04 R-01/R-02 Atomic page commit: inserts new stubs (IGNORE keeps existing user decisions
+     * and analysis untouched) and advances the keyset cursor inside a single Room transaction so a
+     * crash can never advance the cursor past unpersisted items.
+     */
+    suspend fun commitScannedPage(
+        items: List<PhotoItem>,
+        nextCursor: DeepIndexCursorEntity
+    ) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            if (items.isNotEmpty()) {
+                items.map { it.toEntity(now) }
+                    .chunked(400)
+                    .forEach { chunk -> dao.insertIgnoreAll(chunk) }
+            }
+            dao.upsertCursor(nextCursor)
+        }
     }
 
     suspend fun getPendingDeepImages(

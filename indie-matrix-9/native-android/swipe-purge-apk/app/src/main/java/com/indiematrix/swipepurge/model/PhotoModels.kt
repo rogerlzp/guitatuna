@@ -13,6 +13,8 @@ enum class GalleryAccessMode {
     PARTIAL_USER_SELECTED,
     IMAGES_ONLY,
     VIDEOS_ONLY,
+    FULL_IMAGES_PARTIAL_VIDEOS,
+    FULL_VIDEOS_PARTIAL_IMAGES,
     FULL_ALL
 }
 
@@ -24,17 +26,33 @@ data class GalleryPermissionState(
     val mode: GalleryAccessMode
         get() = when {
             hasFullImages && hasFullVideos -> GalleryAccessMode.FULL_ALL
+            hasFullImages && hasPartialVisual -> GalleryAccessMode.FULL_IMAGES_PARTIAL_VIDEOS
+            hasFullVideos && hasPartialVisual -> GalleryAccessMode.FULL_VIDEOS_PARTIAL_IMAGES
             hasFullImages -> GalleryAccessMode.IMAGES_ONLY
             hasFullVideos -> GalleryAccessMode.VIDEOS_ONLY
             hasPartialVisual -> GalleryAccessMode.PARTIAL_USER_SELECTED
             else -> GalleryAccessMode.NONE
         }
 
+    val imageScope: String?
+        get() = when {
+            hasFullImages -> "FULL"
+            hasPartialVisual -> "PARTIAL"
+            else -> null
+        }
+
+    val videoScope: String?
+        get() = when {
+            hasFullVideos -> "FULL"
+            hasPartialVisual -> "PARTIAL"
+            else -> null
+        }
+
     val canReadImages: Boolean
-        get() = hasFullImages || hasPartialVisual
+        get() = imageScope != null
 
     val canReadVideos: Boolean
-        get() = hasFullVideos || hasPartialVisual
+        get() = videoScope != null
 
     val hasAnyAccess: Boolean
         get() = hasFullImages || hasFullVideos || hasPartialVisual
@@ -42,6 +60,8 @@ data class GalleryPermissionState(
     val summaryLabel: String
         get() = when (mode) {
             GalleryAccessMode.FULL_ALL -> "完整媒体授权"
+            GalleryAccessMode.FULL_IMAGES_PARTIAL_VIDEOS -> "全部图片 + 部分已选视频 · 补充完整视频"
+            GalleryAccessMode.FULL_VIDEOS_PARTIAL_IMAGES -> "全部视频 + 部分已选图片 · 补充完整图片"
             GalleryAccessMode.IMAGES_ONLY -> "仅图片授权 · 点此补充视频"
             GalleryAccessMode.VIDEOS_ONLY -> "仅视频授权 · 点此补充图片"
             GalleryAccessMode.PARTIAL_USER_SELECTED -> "仅已选部分媒体 · 添加更多"
@@ -233,6 +253,33 @@ data class PhotoItem(
                     ocrShieldState == OcrShieldState.UNKNOWN_UNCERTAIN ||
                     ocrShieldState == OcrShieldState.OCR_FAILED)
             )
+}
+
+data class BatchTrashFilterResult(
+    val safeCandidates: List<PhotoItem>,
+    val blockedProtectedCount: Int,
+    val blockedUnknownOcrCount: Int
+) {
+    val totalBlockedCount: Int get() = blockedProtectedCount + blockedUnknownOcrCount
+}
+
+/**
+ * SP-07 R-04 Centralized last-line defense for batch trash operations.
+ * Guarantees protected docs, manual locks, and unknown/failed OCR screenshots can never be
+ * accidentally batch-moved to trash regardless of caller path.
+ */
+fun filterSafeBatchTrashCandidates(candidates: List<PhotoItem>): BatchTrashFilterResult {
+    val safe = ArrayList<PhotoItem>(candidates.size)
+    var protectedBlocked = 0
+    var unknownOcrBlocked = 0
+    for (item in candidates) {
+        when {
+            item.isEffectivelyProtected -> protectedBlocked++
+            item.isBatchCleanBlockedByOcr -> unknownOcrBlocked++
+            else -> safe.add(item)
+        }
+    }
+    return BatchTrashFilterResult(safe, protectedBlocked, unknownOcrBlocked)
 }
 
 data class MonthBucket(

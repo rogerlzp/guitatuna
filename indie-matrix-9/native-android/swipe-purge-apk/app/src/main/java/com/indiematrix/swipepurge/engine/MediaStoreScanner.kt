@@ -74,7 +74,9 @@ object MediaStoreScanner {
         val nextCursorDateAddedSec: Long?,
         val nextCursorMediaId: Long?,
         val hasMore: Boolean,
-        val queryFailed: Boolean = false
+        val queryFailed: Boolean = false,
+        val firstDateAddedSec: Long? = null,
+        val firstMediaId: Long? = null
     )
 
     data class GalleryScanResult(
@@ -134,6 +136,7 @@ object MediaStoreScanner {
 
     /**
      * SP-04 稳定 keyset 分页查询（`DATE_ADDED DESC, _ID DESC`）：
+     * - 支持上界游标（向历史回填）与可选下界停止位（高水位增量追赶）
      * - 供 `MediaDeepIndexWorker` 分页推进大型相册（>5000 项）且不触发 stale 删除
      */
     suspend fun scanCollectionPage(
@@ -141,14 +144,18 @@ object MediaStoreScanner {
         isVideo: Boolean,
         cursorDateAddedSec: Long? = null,
         cursorMediaId: Long? = null,
-        pageSize: Int = 200
+        pageSize: Int = 200,
+        stopAfterDateAddedSec: Long? = null,
+        stopAfterMediaId: Long? = null
     ): MediaPageResult = withContext(Dispatchers.IO) {
         queryMediaCollectionPage(
             resolver = context.contentResolver,
             isVideo = isVideo,
             cursorDateAddedSec = cursorDateAddedSec,
             cursorMediaId = cursorMediaId,
-            pageSize = pageSize
+            pageSize = pageSize,
+            stopAfterDateAddedSec = stopAfterDateAddedSec,
+            stopAfterMediaId = stopAfterMediaId
         )
     }
 
@@ -157,10 +164,14 @@ object MediaStoreScanner {
         isVideo: Boolean,
         cursorDateAddedSec: Long? = null,
         cursorMediaId: Long? = null,
-        pageSize: Int
+        pageSize: Int,
+        stopAfterDateAddedSec: Long? = null,
+        stopAfterMediaId: Long? = null
     ): MediaPageResult {
         val safePageSize = pageSize.coerceAtLeast(1)
         val result = ArrayList<PhotoItem>(safePageSize)
+        var firstAddedSec: Long? = null
+        var firstMediaId: Long? = null
         var lastAddedSec: Long? = null
         var lastMediaId: Long? = null
         var hasMore = false
@@ -213,26 +224,42 @@ object MediaStoreScanner {
 
         val hasCursor = cursorDateAddedSec != null && cursorMediaId != null &&
             cursorDateAddedSec < Long.MAX_VALUE && cursorMediaId < Long.MAX_VALUE
-        val clauses = ArrayList<String>(2)
-        val argsList = ArrayList<String>(3)
+        val hasStopBoundary = stopAfterDateAddedSec != null && stopAfterMediaId != null &&
+            stopAfterDateAddedSec > 0L && stopAfterMediaId >= 0L
+        val dateAddedColName = MediaStore.MediaColumns.DATE_ADDED
+        val idColName = MediaStore.MediaColumns._ID
+        val upperClause = "($dateAddedColName < ? OR ($dateAddedColName = ? AND $idColName < ?))"
+        val lowerClause = "($dateAddedColName > ? OR ($dateAddedColName = ? AND $idColName > ?))"
+
+        val clauses = ArrayList<String>(3)
+        val argsList = ArrayList<String>(6)
+        val fallbackClauses = ArrayList<String>(2)
+        val fallbackArgsList = ArrayList<String>(6)
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             clauses.add("${MediaStore.MediaColumns.IS_TRASHED} = 0")
         }
         if (hasCursor) {
-            clauses.add("(${MediaStore.MediaColumns.DATE_ADDED} < ? OR (${MediaStore.MediaColumns.DATE_ADDED} = ? AND ${MediaStore.MediaColumns._ID} < ?))")
-            argsList.add(cursorDateAddedSec.toString())
-            argsList.add(cursorDateAddedSec.toString())
-            argsList.add(cursorMediaId.toString())
+            clauses.add(upperClause)
+            fallbackClauses.add(upperClause)
+            val cDate = cursorDateAddedSec.toString()
+            val cId = cursorMediaId.toString()
+            argsList.add(cDate); argsList.add(cDate); argsList.add(cId)
+            fallbackArgsList.add(cDate); fallbackArgsList.add(cDate); fallbackArgsList.add(cId)
+        }
+        if (hasStopBoundary) {
+            clauses.add(lowerClause)
+            fallbackClauses.add(lowerClause)
+            val sDate = stopAfterDateAddedSec.toString()
+            val sId = stopAfterMediaId.toString()
+            argsList.add(sDate); argsList.add(sDate); argsList.add(sId)
+            fallbackArgsList.add(sDate); fallbackArgsList.add(sDate); fallbackArgsList.add(sId)
         }
         val selectionPrimary = clauses.takeIf { it.isNotEmpty() }?.joinToString(" AND ")
         val argsPrimary = argsList.takeIf { it.isNotEmpty() }?.toTypedArray()
 
-        val fallbackClause = if (hasCursor) {
-            "(${MediaStore.MediaColumns.DATE_ADDED} < ? OR (${MediaStore.MediaColumns.DATE_ADDED} = ? AND ${MediaStore.MediaColumns._ID} < ?))"
-        } else null
-        val fallbackArgs = if (hasCursor) {
-            arrayOf(cursorDateAddedSec.toString(), cursorDateAddedSec.toString(), cursorMediaId.toString())
-        } else null
+        val fallbackClause = fallbackClauses.takeIf { it.isNotEmpty() }?.joinToString(" AND ")
+        val fallbackArgs = fallbackArgsList.takeIf { it.isNotEmpty() }?.toTypedArray()
 
         fun runQuery(sel: String?, selArgs: Array<String>?): android.database.Cursor? {
             return resolver.query(collection, projection, sel, selArgs, sortOrder)
@@ -334,6 +361,10 @@ object MediaStoreScanner {
                             dateModifiedSec = modSec
                         )
                     )
+                    if (firstAddedSec == null) {
+                        firstAddedSec = addedSec
+                        firstMediaId = mediaId
+                    }
                     lastAddedSec = addedSec
                     lastMediaId = mediaId
                 }
@@ -341,7 +372,15 @@ object MediaStoreScanner {
         } catch (_: SecurityException) {
             return MediaPageResult(emptyList(), null, null, hasMore = false, queryFailed = true)
         } catch (_: Throwable) {
-            return MediaPageResult(result, lastAddedSec, lastMediaId, hasMore = false, queryFailed = true)
+            return MediaPageResult(
+                items = result,
+                nextCursorDateAddedSec = lastAddedSec,
+                nextCursorMediaId = lastMediaId,
+                hasMore = false,
+                queryFailed = true,
+                firstDateAddedSec = firstAddedSec,
+                firstMediaId = firstMediaId
+            )
         }
 
         return MediaPageResult(
@@ -349,7 +388,9 @@ object MediaStoreScanner {
             nextCursorDateAddedSec = lastAddedSec,
             nextCursorMediaId = lastMediaId,
             hasMore = hasMore,
-            queryFailed = false
+            queryFailed = false,
+            firstDateAddedSec = firstAddedSec,
+            firstMediaId = firstMediaId
         )
     }
 

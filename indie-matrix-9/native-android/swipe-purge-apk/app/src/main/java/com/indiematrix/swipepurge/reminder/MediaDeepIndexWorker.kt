@@ -98,10 +98,269 @@ object DeepIndexSchedulerPolicy {
 }
 
 /**
- * 充电空闲后台深度索引器（Wave B · SP-04 P1/P2 完全整改）：
+ * SP-04 R-01/R-02 纯 Kotlin 游标生命周期与高水位增量追赶引擎（零 Android 依赖，可完整 JVM 单测）：
+ * - 游标绑定 `permissionScope`（`FULL`/`PARTIAL`/`NONE`），授权范围变化自动开启新代次 `scanGeneration + 1`
+ * - `PARTIAL` 模式下绝不推进可被 `FULL` 复用的全量游标；跨时间戳再次运行时重启新代次以捕获用户新勾选旧照
+ * - `FULL` 完成后以 `highWaterDateAddedSec/highWaterMediaId` 为下界做多页增量追赶，不依赖固定 40/20 条 head scan
+ * - `queryFailed` 或 `commitPage` 抛出异常时游标不前移，保证断点重启零漏扫
+ */
+object DeepIndexPaginationEngine {
+    const val SCOPE_FULL = "FULL"
+    const val SCOPE_PARTIAL = "PARTIAL"
+    const val SCOPE_NONE = "NONE"
+    const val FULL_RESWEEP_INTERVAL_MS = 7L * 24L * 60L * 60L * 1000L
+
+    data class PaginationStepResult(
+        val discovered: List<PhotoItem>,
+        val hasMoreWork: Boolean,
+        val queryFailed: Boolean,
+        val updatedCursor: DeepIndexCursorEntity
+    )
+
+    fun isNewer(dateA: Long, idA: Long, dateB: Long, idB: Long): Boolean {
+        return dateA > dateB || (dateA == dateB && idA > idB)
+    }
+
+    fun normalizeCursorForRun(
+        stored: DeepIndexCursorEntity,
+        currentScope: String,
+        nowMs: Long,
+        fullResweepIntervalMs: Long = FULL_RESWEEP_INTERVAL_MS
+    ): DeepIndexCursorEntity {
+        return when {
+            stored.permissionScope != currentScope -> stored.copy(
+                permissionScope = currentScope,
+                scanGeneration = stored.scanGeneration + 1,
+                cursorDateAddedSec = Long.MAX_VALUE,
+                cursorMediaId = Long.MAX_VALUE,
+                passCompleted = false,
+                highWaterDateAddedSec = 0L,
+                highWaterMediaId = 0L,
+                deltaInProgress = false,
+                deltaCursorDateAddedSec = Long.MAX_VALUE,
+                deltaCursorMediaId = Long.MAX_VALUE,
+                deltaTargetHighWaterDateAddedSec = 0L,
+                deltaTargetHighWaterMediaId = 0L,
+                lastFullPassCompletedAtMs = 0L,
+                scannedInCurrentPass = 0
+            )
+            currentScope == SCOPE_PARTIAL && stored.passCompleted && nowMs > stored.lastScanAtMs -> stored.copy(
+                scanGeneration = stored.scanGeneration + 1,
+                cursorDateAddedSec = Long.MAX_VALUE,
+                cursorMediaId = Long.MAX_VALUE,
+                passCompleted = false,
+                deltaInProgress = false,
+                deltaCursorDateAddedSec = Long.MAX_VALUE,
+                deltaCursorMediaId = Long.MAX_VALUE,
+                deltaTargetHighWaterDateAddedSec = 0L,
+                deltaTargetHighWaterMediaId = 0L,
+                scannedInCurrentPass = 0
+            )
+            currentScope == SCOPE_FULL &&
+                stored.passCompleted &&
+                !stored.deltaInProgress &&
+                (stored.highWaterDateAddedSec <= 0L ||
+                    (stored.lastFullPassCompletedAtMs > 0L &&
+                        nowMs - stored.lastFullPassCompletedAtMs >= fullResweepIntervalMs)) -> stored.copy(
+                scanGeneration = stored.scanGeneration + 1,
+                cursorDateAddedSec = Long.MAX_VALUE,
+                cursorMediaId = Long.MAX_VALUE,
+                passCompleted = false,
+                highWaterDateAddedSec = 0L,
+                highWaterMediaId = 0L,
+                deltaInProgress = false,
+                deltaCursorDateAddedSec = Long.MAX_VALUE,
+                deltaCursorMediaId = Long.MAX_VALUE,
+                deltaTargetHighWaterDateAddedSec = 0L,
+                deltaTargetHighWaterMediaId = 0L,
+                scannedInCurrentPass = 0
+            )
+            else -> stored
+        }
+    }
+
+    suspend fun stepCollection(
+        mediaType: String,
+        currentScope: String,
+        storedCursor: DeepIndexCursorEntity,
+        nowMs: Long,
+        pageSize: Int,
+        fullResweepIntervalMs: Long = FULL_RESWEEP_INTERVAL_MS,
+        fetchPage: suspend (
+            cursorDate: Long?,
+            cursorId: Long?,
+            stopDate: Long?,
+            stopId: Long?,
+            limit: Int
+        ) -> MediaStoreScanner.MediaPageResult,
+        commitPage: suspend (items: List<PhotoItem>, nextCursor: DeepIndexCursorEntity) -> Unit
+    ): PaginationStepResult {
+        val cursor = normalizeCursorForRun(
+            stored = storedCursor.copy(mediaType = mediaType),
+            currentScope = currentScope,
+            nowMs = nowMs,
+            fullResweepIntervalMs = fullResweepIntervalMs
+        )
+
+        // Case 1: Backfill pass
+        if (!cursor.passCompleted) {
+            val isFirstPage = cursor.cursorDateAddedSec == Long.MAX_VALUE
+            val page = fetchPage(
+                cursor.cursorDateAddedSec.takeIf { it < Long.MAX_VALUE },
+                cursor.cursorMediaId.takeIf { it < Long.MAX_VALUE },
+                null,
+                null,
+                pageSize
+            )
+            if (page.queryFailed) {
+                return PaginationStepResult(
+                    discovered = emptyList(),
+                    hasMoreWork = true,
+                    queryFailed = true,
+                    updatedCursor = cursor
+                )
+            }
+            val hwDate = if (isFirstPage && page.firstDateAddedSec != null && page.firstMediaId != null) {
+                page.firstDateAddedSec
+            } else {
+                cursor.highWaterDateAddedSec
+            }
+            val hwId = if (isFirstPage && page.firstDateAddedSec != null && page.firstMediaId != null) {
+                page.firstMediaId
+            } else {
+                cursor.highWaterMediaId
+            }
+            val nextCursor = cursor.copy(
+                permissionScope = currentScope,
+                cursorDateAddedSec = page.nextCursorDateAddedSec ?: cursor.cursorDateAddedSec,
+                cursorMediaId = page.nextCursorMediaId ?: cursor.cursorMediaId,
+                passCompleted = !page.hasMore,
+                highWaterDateAddedSec = hwDate,
+                highWaterMediaId = hwId,
+                lastFullPassCompletedAtMs = if (!page.hasMore && currentScope == SCOPE_FULL) {
+                    nowMs
+                } else {
+                    cursor.lastFullPassCompletedAtMs
+                },
+                scannedInCurrentPass = cursor.scannedInCurrentPass + page.items.size,
+                lastScanAtMs = nowMs
+            )
+            commitPage(page.items, nextCursor)
+            return PaginationStepResult(
+                discovered = page.items,
+                hasMoreWork = page.hasMore,
+                queryFailed = false,
+                updatedCursor = nextCursor
+            )
+        }
+
+        // Case 2: Bounded high-water incremental delta catch-up (FULL scope only)
+        if (currentScope == SCOPE_FULL) {
+            val upperDate = if (cursor.deltaInProgress) {
+                cursor.deltaCursorDateAddedSec.takeIf { it < Long.MAX_VALUE }
+            } else null
+            val upperId = if (cursor.deltaInProgress) {
+                cursor.deltaCursorMediaId.takeIf { it < Long.MAX_VALUE }
+            } else null
+            val page = fetchPage(
+                upperDate,
+                upperId,
+                cursor.highWaterDateAddedSec,
+                cursor.highWaterMediaId,
+                pageSize
+            )
+            if (page.queryFailed) {
+                return PaginationStepResult(
+                    discovered = emptyList(),
+                    hasMoreWork = true,
+                    queryFailed = true,
+                    updatedCursor = cursor
+                )
+            }
+            if (page.items.isEmpty() && !cursor.deltaInProgress) {
+                val nextCursor = cursor.copy(lastScanAtMs = nowMs)
+                commitPage(emptyList(), nextCursor)
+                return PaginationStepResult(
+                    discovered = emptyList(),
+                    hasMoreWork = false,
+                    queryFailed = false,
+                    updatedCursor = nextCursor
+                )
+            }
+            val targetHwDate = if (!cursor.deltaInProgress && page.firstDateAddedSec != null && page.firstMediaId != null) {
+                page.firstDateAddedSec
+            } else {
+                cursor.deltaTargetHighWaterDateAddedSec
+            }
+            val targetHwId = if (!cursor.deltaInProgress && page.firstDateAddedSec != null && page.firstMediaId != null) {
+                page.firstMediaId
+            } else {
+                cursor.deltaTargetHighWaterMediaId
+            }
+
+            if (page.hasMore) {
+                val nextCursor = cursor.copy(
+                    deltaInProgress = true,
+                    deltaCursorDateAddedSec = page.nextCursorDateAddedSec ?: cursor.deltaCursorDateAddedSec,
+                    deltaCursorMediaId = page.nextCursorMediaId ?: cursor.deltaCursorMediaId,
+                    deltaTargetHighWaterDateAddedSec = targetHwDate,
+                    deltaTargetHighWaterMediaId = targetHwId,
+                    scannedInCurrentPass = cursor.scannedInCurrentPass + page.items.size,
+                    lastScanAtMs = nowMs
+                )
+                commitPage(page.items, nextCursor)
+                return PaginationStepResult(
+                    discovered = page.items,
+                    hasMoreWork = true,
+                    queryFailed = false,
+                    updatedCursor = nextCursor
+                )
+            } else {
+                val promoteNewHw = targetHwDate > 0L && isNewer(
+                    targetHwDate,
+                    targetHwId,
+                    cursor.highWaterDateAddedSec,
+                    cursor.highWaterMediaId
+                )
+                val finalHwDate = if (promoteNewHw) targetHwDate else cursor.highWaterDateAddedSec
+                val finalHwId = if (promoteNewHw) targetHwId else cursor.highWaterMediaId
+                val nextCursor = cursor.copy(
+                    scanGeneration = cursor.scanGeneration + 1,
+                    highWaterDateAddedSec = finalHwDate,
+                    highWaterMediaId = finalHwId,
+                    deltaInProgress = false,
+                    deltaCursorDateAddedSec = Long.MAX_VALUE,
+                    deltaCursorMediaId = Long.MAX_VALUE,
+                    deltaTargetHighWaterDateAddedSec = 0L,
+                    deltaTargetHighWaterMediaId = 0L,
+                    scannedInCurrentPass = cursor.scannedInCurrentPass + page.items.size,
+                    lastScanAtMs = nowMs
+                )
+                commitPage(page.items, nextCursor)
+                return PaginationStepResult(
+                    discovered = page.items,
+                    hasMoreWork = false,
+                    queryFailed = false,
+                    updatedCursor = nextCursor
+                )
+            }
+        }
+
+        // Case 3: PARTIAL scope already completed at same timestamp
+        return PaginationStepResult(
+            discovered = emptyList(),
+            hasMoreWork = false,
+            queryFailed = false,
+            updatedCursor = cursor
+        )
+    }
+}
+
+/**
+ * 充电空闲后台深度索引器（Wave B · SP-04 R-01/R-02 游标生命周期完整整改）：
  * - 强制 `NetworkType.NOT_REQUIRED`（绝对零联网）
- * - 使用 Room `deep_index_cursor` 按 `DATE_ADDED DESC, _ID DESC` keyset 分页独立推进图片/视频
- * - **永不**对部分/分页扫描结果执行 stale 删除，彻底根除 >5000 媒体丢失历史决策风险
+ * - 使用 `DeepIndexPaginationEngine` 绑定权限范围并执行高水位多页增量追赶，废除固定 40/20 条 head scan
+ * - 分页结果与游标在 Room 事务内原子提交，**永不**对部分/分页扫描结果执行 stale 删除
  * - 退避到期后通过 `scheduleBackoffWakeup` 精准唤醒，不依赖 24 小时周期任务兜底
  */
 class MediaDeepIndexWorker(
@@ -142,71 +401,59 @@ class MediaDeepIndexWorker(
             var imgCursorPending = false
             var vidCursorPending = false
 
-            // 1. Small head scan catches newly captured media without starving historical cursor
-            if (perm.canReadImages) {
-                val headImgs = MediaStoreScanner.scanCollectionPage(
-                    applicationContext, isVideo = false, pageSize = 40
-                )
-                discovered.addAll(headImgs.items)
-                val imgCursor = repo.getCursor("IMAGE")
-                if (!imgCursor.passCompleted) {
-                    val page = MediaStoreScanner.scanCollectionPage(
-                        context = applicationContext,
-                        isVideo = false,
-                        cursorDateAddedSec = imgCursor.cursorDateAddedSec.takeIf { it < Long.MAX_VALUE },
-                        cursorMediaId = imgCursor.cursorMediaId.takeIf { it < Long.MAX_VALUE },
-                        pageSize = 200
-                    )
-                    discovered.addAll(page.items)
-                    if (!page.queryFailed) {
-                        repo.upsertCursor(
-                            DeepIndexCursorEntity(
-                                mediaType = "IMAGE",
-                                cursorDateAddedSec = page.nextCursorDateAddedSec ?: imgCursor.cursorDateAddedSec,
-                                cursorMediaId = page.nextCursorMediaId ?: imgCursor.cursorMediaId,
-                                passCompleted = !page.hasMore,
-                                scannedInCurrentPass = imgCursor.scannedInCurrentPass + page.items.size,
-                                lastScanAtMs = nowMs
-                            )
+            // 1. Scope-bound keyset pagination + high-water delta catch-up committed atomically
+            val imgScope = perm.imageScope
+            if (imgScope != null) {
+                val imgStep = DeepIndexPaginationEngine.stepCollection(
+                    mediaType = "IMAGE",
+                    currentScope = imgScope,
+                    storedCursor = repo.getCursor("IMAGE"),
+                    nowMs = nowMs,
+                    pageSize = 200,
+                    fetchPage = { cDate, cId, sDate, sId, limit ->
+                        MediaStoreScanner.scanCollectionPage(
+                            context = applicationContext,
+                            isVideo = false,
+                            cursorDateAddedSec = cDate,
+                            cursorMediaId = cId,
+                            pageSize = limit,
+                            stopAfterDateAddedSec = sDate,
+                            stopAfterMediaId = sId
                         )
-                        imgCursorPending = page.hasMore
-                    } else {
-                        imgCursorPending = true
+                    },
+                    commitPage = { items, nextCursor ->
+                        repo.commitScannedPage(items, nextCursor)
                     }
-                }
+                )
+                discovered.addAll(imgStep.discovered)
+                imgCursorPending = imgStep.hasMoreWork
             }
 
-            if (perm.canReadVideos) {
-                val headVids = MediaStoreScanner.scanCollectionPage(
-                    applicationContext, isVideo = true, pageSize = 20
-                )
-                discovered.addAll(headVids.items)
-                val vidCursor = repo.getCursor("VIDEO")
-                if (!vidCursor.passCompleted) {
-                    val page = MediaStoreScanner.scanCollectionPage(
-                        context = applicationContext,
-                        isVideo = true,
-                        cursorDateAddedSec = vidCursor.cursorDateAddedSec.takeIf { it < Long.MAX_VALUE },
-                        cursorMediaId = vidCursor.cursorMediaId.takeIf { it < Long.MAX_VALUE },
-                        pageSize = 100
-                    )
-                    discovered.addAll(page.items)
-                    if (!page.queryFailed) {
-                        repo.upsertCursor(
-                            DeepIndexCursorEntity(
-                                mediaType = "VIDEO",
-                                cursorDateAddedSec = page.nextCursorDateAddedSec ?: vidCursor.cursorDateAddedSec,
-                                cursorMediaId = page.nextCursorMediaId ?: vidCursor.cursorMediaId,
-                                passCompleted = !page.hasMore,
-                                scannedInCurrentPass = vidCursor.scannedInCurrentPass + page.items.size,
-                                lastScanAtMs = nowMs
-                            )
+            val vidScope = perm.videoScope
+            if (vidScope != null) {
+                val vidStep = DeepIndexPaginationEngine.stepCollection(
+                    mediaType = "VIDEO",
+                    currentScope = vidScope,
+                    storedCursor = repo.getCursor("VIDEO"),
+                    nowMs = nowMs,
+                    pageSize = 100,
+                    fetchPage = { cDate, cId, sDate, sId, limit ->
+                        MediaStoreScanner.scanCollectionPage(
+                            context = applicationContext,
+                            isVideo = true,
+                            cursorDateAddedSec = cDate,
+                            cursorMediaId = cId,
+                            pageSize = limit,
+                            stopAfterDateAddedSec = sDate,
+                            stopAfterMediaId = sId
                         )
-                        vidCursorPending = page.hasMore
-                    } else {
-                        vidCursorPending = true
+                    },
+                    commitPage = { items, nextCursor ->
+                        repo.commitScannedPage(items, nextCursor)
                     }
-                }
+                )
+                discovered.addAll(vidStep.discovered)
+                vidCursorPending = vidStep.hasMoreWork
             }
 
             val dedupedDiscovered = discovered.distinctBy { it.id }
@@ -217,7 +464,6 @@ class MediaDeepIndexWorker(
                 allowPruneImages = false,
                 allowPruneVideos = false
             )
-            repo.registerNewInventoryStubs(merged)
             val byId = merged.associateBy { it.id }
 
             // 2. Fairly pull pending work from Room (independent of current scan page)

@@ -3,7 +3,7 @@
 > **版本**：v3.2.0 remediation (`versionCode = 32` · SP-01～SP-09 全面收口)  
 > **工程路径**：[`native-android/swipe-purge-apk/`](../native-android/swipe-purge-apk/)  
 > **CI 门禁**：[`.github/workflows/swipe-purge-android-ci.yml`](../../.github/workflows/swipe-purge-android-ci.yml)  
-> **技术栈**：Kotlin `1.9.24` · Jetpack Compose (`BOM 2024.06.00`) · **Room `2.6.1` (v6, `exportSchema = true`, 无破坏性兜底)** · **LiteRT `1.0.1`** + `mobilenet_v3_small.tflite` (CPU XNNPACK) · Media3 Transformer `1.4.1` · ExifInterface `1.3.7` · ML Kit Face `16.1.7` · ML Kit Chinese OCR `16.0.1` · WorkManager `2.9.1`
+> **技术栈**：Kotlin `1.9.24` · Jetpack Compose (`BOM 2024.06.00`) · **Room `2.6.1` (v7, `exportSchema = true`, 显式 `@Entity` 索引, 无破坏性兜底)** · **LiteRT `1.0.1`** + `mobilenet_v3_small.tflite` (CPU XNNPACK) · Media3 Transformer `1.4.1` · ExifInterface `1.3.7` · ML Kit Face `16.1.7` · ML Kit Chinese OCR `16.0.1` · WorkManager `2.9.1`
 
 ---
 
@@ -100,19 +100,21 @@ flowchart TD
 
 ## 六、SP-06～SP-09：数据保护、OCR 三态、权限状态机与评测门禁
 
-- **SP-06 Room v6 无损迁移与 schema 导出**：
-  - KSP 配置 `room.schemaLocation = "$projectDir/schemas"`，导出并纳入版本控制：`app/schemas/com.indiematrix.swipepurge.data.MediaIndexDatabase/6.json`。
-  - 彻底移除 `.fallbackToDestructiveMigration()`；全部迁移 SQL 收口至 `MediaIndexMigrations`，CI 用真实 `sqlite3` 从 `v1` 依次执行 `MIGRATION_1_2 → MIGRATION_5_6` 并核验列集与 `6.json` 完全一致且用户 `KEPT`/`FAVORITE`/`TRASHED` 决策完好。
-- **SP-04 P1/P2 安全缓存合并与精准退避唤醒**：
+- **SP-06 Room v7 无损迁移与完整 schema 导出**：
+  - KSP 配置 `room.schemaLocation = "$projectDir/schemas"`，保留历史 `6.json` 并导出纳入版本控制：`app/schemas/com.indiematrix.swipepurge.data.MediaIndexDatabase/7.json`。
+  - 在 `MediaIndexEntity` 上显式声明 3 个索引（`idx_media_size_head` / `idx_media_emb_ver` / `idx_media_deep_queue`）以消除 Room `onValidateSchema` 漂移；彻底移除 `.fallbackToDestructiveMigration()`；全部迁移 SQL 收口至 `MediaIndexMigrations`。
+  - CI 对 `v1→v7`、`v4→v7`（main 基线无索引版）、`v6→v7`（直接自 `6.json` 建表）三条路径执行真实 SQLite `TableInfo` 全量等价性校验（列名、affinity、`notNull`、主键顺序、`PRAGMA index_list/index_info` 及 `identity_hash`）。
+- **SP-04 R-01/R-02 游标生命周期、高水位增量追赶与安全缓存合并**：
   - `MediaIndexRepository.mergeWithCache` 默认 `allowPruneImages = false, allowPruneVideos = false`；仅当 `MediaIndexMigrations.shouldPruneCollection(isFullPermission, hasMore, queryFailed)` 为 `true` 时允许清理对应类型过期缓存。
-  - 新增 `deep_index_cursor` 表保存图片/视频独立 `DATE_ADDED DESC, _ID DESC` keyset 游标；`MediaDeepIndexWorker` 永不触发 stale 删除，退避期满通过 `DeepIndexScheduler.scheduleBackoffWakeup` 按 15/30/60 分钟唤醒，不再受 24 小时周期任务拖延。
-- **SP-07 OCR 三态保护性降级与用户手动加锁**：
+  - `deep_index_cursor`（Room v7）绑定 `permissionScope`（`FULL`/`PARTIAL`/`NONE`）、`scanGeneration`、高水位边界（`highWaterDateAddedSec`/`highWaterMediaId`）、增量追赶游标与 `lastFullPassCompletedAtMs`；授权变化或部分授权重选自动开新代次，`FULL` 完成态以高水位为下界多页增量追赶（替代固定 40/20 条 head scan），7 天周期兜底回扫历史补录文件。
+  - `MediaIndexRepository.commitScannedPage` 在 Room `withTransaction` 内用 `INSERT OR IGNORE` 与 `upsertCursor` 原子提交，避免崩溃导致游标越过未持久化项；退避期满通过 `DeepIndexScheduler.scheduleBackoffWakeup` 按 15/30/60 分钟唤醒。
+- **SP-07 OCR 三态保护性降级、手动加锁与集中批量防线**：
   - `OnDeviceVisionKit.recognizeScreenshotTextDetailed` 显式区分成功空文本与识别失败；`ScreenshotShieldClassifier.evaluateScreenshot` 输出 6 态（`PROTECTED` / `DISPOSABLE_EXPIRED` / `DISPOSABLE_ACTIVE` / `CLEAR_NORMAL` / `UNKNOWN_UNCERTAIN` / `OCR_FAILED`）。
-  - 不确定/失败/未分析截屏与手动加锁（`userProtectionOverride = 1`）一律从批量清理与偏好学习推荐中剔除；手动覆盖在重扫与元数据变化后依然保留。
-- **SP-08 Android 7–14+ 五态媒体权限模型**：
-  - `evaluateGalleryPermissionState` 精确建模 `FULL_ALL` / `IMAGES_ONLY` / `VIDEOS_ONLY` / `PARTIAL_USER_SELECTED` / `NONE`，并在 `ON_RESUME` 生命周期自动重检刷新。
-- **SP-09 冻结评测契约与离线脚本**：
-  - [`eval/eval_contract.json`](../native-android/swipe-purge-apk/eval/eval_contract.json) 与 [`eval/run_eval.py`](../native-android/swipe-purge-apk/eval/run_eval.py) 冻结模型契约、零 PII 治理规则、分集规范与阈值门禁；CI 执行 `--self-check`。
+  - `batchMoveCandidatesToTrash` 内部统一调用纯 Kotlin `filterSafeBatchTrashCandidates`，作为最后一道集中防线拦截受保护、手动锁定及不确定/失败截屏，并向用户反馈跳过数量；偏好学习同步排除上述项目。
+- **SP-08 Android 7–14+ 七态媒体权限模型**：
+  - `evaluateGalleryPermissionState` 精确建模 7 态（新增 `FULL_IMAGES_PARTIAL_VIDEOS` / `FULL_VIDEOS_PARTIAL_IMAGES`），显式分离 `imageScope` / `videoScope` 读取能力；`ON_RESUME` 与重授权回调自动重置游标并刷新扫描（撤销全部权限时安全切回沙盒演示）。
+- **SP-09 冻结评测契约与完整性校验**：
+  - [`eval/eval_contract.json`](../native-android/swipe-purge-apk/eval/eval_contract.json) 与 [`eval/run_eval.py`](../native-android/swipe-purge-apk/eval/run_eval.py) 冻结模型契约、零 PII 治理规则、`manifest_sha256` 绑定、`tune/test` 分割、分类样本量下限、`sample_id` 一一对应及溯源字段（`git_commit`、`model_sha256`、`embedding_ver`、`contract_version`）；CI 执行含 6 项负例自检的 `--self-check`。
 
 ## 七、待完成验证项（诚实边界）
 

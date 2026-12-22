@@ -1,5 +1,6 @@
 package com.indiematrix.swipepurge
 
+import com.indiematrix.swipepurge.data.DeepIndexCursorEntity
 import com.indiematrix.swipepurge.data.MediaIndexMigrations
 import com.indiematrix.swipepurge.engine.ExactDuplicateDetector
 import com.indiematrix.swipepurge.engine.ImageAnalyzer
@@ -13,7 +14,10 @@ import com.indiematrix.swipepurge.model.GalleryAccessMode
 import com.indiematrix.swipepurge.model.Int8Embedding
 import com.indiematrix.swipepurge.model.OcrShieldState
 import com.indiematrix.swipepurge.model.evaluateGalleryPermissionState
+import com.indiematrix.swipepurge.model.filterSafeBatchTrashCandidates
+import com.indiematrix.swipepurge.reminder.DeepIndexPaginationEngine
 import com.indiematrix.swipepurge.reminder.DeepIndexSchedulerPolicy
+import kotlinx.coroutines.runBlocking
 import com.indiematrix.swipepurge.model.MediaType
 import com.indiematrix.swipepurge.model.PhotoItem
 import com.indiematrix.swipepurge.model.PhotoStatus
@@ -691,17 +695,24 @@ class ImageAnalyzerTest {
     }
 
     @Test
-    fun mediaIndexMigrations_sqlScriptsCoverV1ToV6WithoutDestructiveOps() {
+    fun mediaIndexMigrations_sqlScriptsCoverV1ToV7WithoutDestructiveOps() {
         val allSql = MediaIndexMigrations.MIGRATION_1_2_SQL +
             MediaIndexMigrations.MIGRATION_2_3_SQL +
             MediaIndexMigrations.MIGRATION_3_4_SQL +
             MediaIndexMigrations.MIGRATION_4_5_SQL +
-            MediaIndexMigrations.MIGRATION_5_6_SQL
-        assertTrue(allSql.size >= 25)
+            MediaIndexMigrations.MIGRATION_5_6_SQL +
+            MediaIndexMigrations.MIGRATION_6_7_SQL
+        assertTrue(allSql.size >= 35)
         assertTrue(allSql.none { it.contains("DROP TABLE", ignoreCase = true) })
         assertTrue(MediaIndexMigrations.MIGRATION_5_6_SQL.any { it.contains("deep_index_cursor") })
         assertTrue(MediaIndexMigrations.MIGRATION_5_6_SQL.any { it.contains("ocrShieldState") })
         assertTrue(MediaIndexMigrations.MIGRATION_5_6_SQL.any { it.contains("userProtectionOverride") })
+        assertTrue(MediaIndexMigrations.MIGRATION_6_7_SQL.any { it.contains("permissionScope") })
+        assertTrue(MediaIndexMigrations.MIGRATION_6_7_SQL.any { it.contains("scanGeneration") })
+        assertTrue(MediaIndexMigrations.MIGRATION_6_7_SQL.any { it.contains("highWaterDateAddedSec") })
+        assertTrue(MediaIndexMigrations.MIGRATION_6_7_SQL.any { it.contains("idx_media_size_head") })
+        assertTrue(MediaIndexMigrations.MIGRATION_6_7_SQL.any { it.contains("idx_media_emb_ver") })
+        assertTrue(MediaIndexMigrations.MIGRATION_6_7_SQL.any { it.contains("idx_media_deep_queue") })
     }
 
     @Test
@@ -763,18 +774,346 @@ class ImageAnalyzerTest {
         assertTrue(recIds.contains("j1"))
     }
 
+    private data class FakeMediaRow(
+        val id: String,
+        val mediaId: Long,
+        val dateAddedSec: Long,
+        val item: PhotoItem
+    )
+
+    private fun fakeQueryPage(
+        rows: List<FakeMediaRow>,
+        cursorDate: Long?,
+        cursorId: Long?,
+        stopDate: Long?,
+        stopId: Long?,
+        limit: Int
+    ): MediaStoreScanner.MediaPageResult {
+        val sorted = rows.sortedWith(
+            compareByDescending<FakeMediaRow> { it.dateAddedSec }.thenByDescending { it.mediaId }
+        )
+        val filtered = sorted.filter { r ->
+            val okUpper = if (cursorDate != null && cursorId != null) {
+                r.dateAddedSec < cursorDate || (r.dateAddedSec == cursorDate && r.mediaId < cursorId)
+            } else true
+            val okLower = if (stopDate != null && stopId != null) {
+                r.dateAddedSec > stopDate || (r.dateAddedSec == stopDate && r.mediaId > stopId)
+            } else true
+            okUpper && okLower
+        }
+        val page = filtered.take(limit)
+        val hasMore = filtered.size > limit
+        return MediaStoreScanner.MediaPageResult(
+            items = page.map { it.item },
+            nextCursorDateAddedSec = page.lastOrNull()?.dateAddedSec,
+            nextCursorMediaId = page.lastOrNull()?.mediaId,
+            hasMore = hasMore,
+            queryFailed = false,
+            firstDateAddedSec = page.firstOrNull()?.dateAddedSec,
+            firstMediaId = page.firstOrNull()?.mediaId
+        )
+    }
+
+    @Test
+    fun paginationEngine_backfillsLargeLibraryWithSameTimestampTieBreakZeroLossZeroDup() = runBlocking {
+        // 520 items with frequent same DATE_ADDED ties straddling pageSize=50 boundaries
+        val store = (1..520).map { i ->
+            val dateSec = 1_700_000_000L + (i / 7) * 10L
+            FakeMediaRow("img_$i", i.toLong(), dateSec, makeTestItem("img_$i", dateSec * 1000L))
+        }
+        val persisted = LinkedHashSet<String>()
+        var cursor = DeepIndexCursorEntity(mediaType = "IMAGE")
+        var pages = 0
+        while (true) {
+            val step = DeepIndexPaginationEngine.stepCollection(
+                mediaType = "IMAGE",
+                currentScope = DeepIndexPaginationEngine.SCOPE_FULL,
+                storedCursor = cursor,
+                nowMs = 10_000L + pages,
+                pageSize = 50,
+                fetchPage = { cD, cI, sD, sI, lim -> fakeQueryPage(store, cD, cI, sD, sI, lim) },
+                commitPage = { items, next ->
+                    items.forEach { assertTrue("Duplicate item ${it.id}", persisted.add(it.id)) }
+                    cursor = next
+                }
+            )
+            pages++
+            if (!step.hasMoreWork) break
+            assertTrue("Pagination loop exceeded expected bound", pages <= 20)
+        }
+        assertEquals(520, persisted.size)
+        assertTrue(cursor.passCompleted)
+        assertEquals(DeepIndexPaginationEngine.SCOPE_FULL, cursor.permissionScope)
+        assertEquals(11, pages)
+    }
+
+    @Test
+    fun paginationEngine_deltaCatchUpDiscoversAll100NewItemsAfterCompletedPass() = runBlocking {
+        val initial = (1..40).map { i ->
+            FakeMediaRow("img_$i", i.toLong(), 1_700_000_000L + i, makeTestItem("img_$i", (1_700_000_000L + i) * 1000L))
+        }
+        val persisted = LinkedHashSet<String>()
+        var cursor = DeepIndexCursorEntity(mediaType = "IMAGE")
+
+        // Complete initial backfill
+        var done = false
+        while (!done) {
+            val step = DeepIndexPaginationEngine.stepCollection(
+                mediaType = "IMAGE",
+                currentScope = DeepIndexPaginationEngine.SCOPE_FULL,
+                storedCursor = cursor,
+                nowMs = 100_000L,
+                pageSize = 30,
+                fetchPage = { cD, cI, sD, sI, lim -> fakeQueryPage(initial, cD, cI, sD, sI, lim) },
+                commitPage = { items, next ->
+                    items.forEach { persisted.add(it.id) }
+                    cursor = next
+                }
+            )
+            done = !step.hasMoreWork
+        }
+        assertEquals(40, persisted.size)
+        val genBeforeDelta = cursor.scanGeneration
+        assertEquals(1_700_000_040L, cursor.highWaterDateAddedSec)
+
+        // Add 100 brand-new photos including same-second ties straddling pageSize=30
+        val newItems = (41..140).map { i ->
+            val dateSec = 1_700_000_041L + (i / 5)
+            FakeMediaRow("img_$i", i.toLong(), dateSec, makeTestItem("img_$i", dateSec * 1000L))
+        }
+        val expanded = initial + newItems
+        var fetchCalls = 0
+        var deltaPages = 0
+        var deltaDone = false
+        while (!deltaDone) {
+            val step = DeepIndexPaginationEngine.stepCollection(
+                mediaType = "IMAGE",
+                currentScope = DeepIndexPaginationEngine.SCOPE_FULL,
+                storedCursor = cursor,
+                nowMs = 200_000L + deltaPages,
+                pageSize = 30,
+                fetchPage = { cD, cI, sD, sI, lim ->
+                    fetchCalls++
+                    fakeQueryPage(expanded, cD, cI, sD, sI, lim)
+                },
+                commitPage = { items, next ->
+                    items.forEach { assertTrue("Delta re-scanned existing ${it.id}", persisted.add(it.id)) }
+                    cursor = next
+                }
+            )
+            deltaPages++
+            deltaDone = !step.hasMoreWork
+            assertTrue("Delta loop runaway", deltaPages <= 10)
+        }
+        assertEquals(140, persisted.size)
+        assertEquals(4, deltaPages)
+        assertTrue(cursor.scanGeneration > genBeforeDelta)
+        assertFalse(cursor.deltaInProgress)
+        assertEquals(expanded.maxBy { it.dateAddedSec * 10000L + it.mediaId }.mediaId, cursor.highWaterMediaId)
+    }
+
+    @Test
+    fun paginationEngine_partialToFullResetsCursorAndDiscoversPreviouslyHiddenMedia() = runBlocking {
+        val fullStore = (1..120).map { i ->
+            FakeMediaRow("img_$i", i.toLong(), 1_700_000_000L + i, makeTestItem("img_$i", (1_700_000_000L + i) * 1000L))
+        }
+        // User initially picks only 10 newest items in PARTIAL mode
+        val partialStore = fullStore.takeLast(10)
+        val persisted = LinkedHashSet<String>()
+        var cursor = DeepIndexCursorEntity(mediaType = "IMAGE")
+
+        val pStep = DeepIndexPaginationEngine.stepCollection(
+            mediaType = "IMAGE",
+            currentScope = DeepIndexPaginationEngine.SCOPE_PARTIAL,
+            storedCursor = cursor,
+            nowMs = 10_000L,
+            pageSize = 50,
+            fetchPage = { cD, cI, sD, sI, lim -> fakeQueryPage(partialStore, cD, cI, sD, sI, lim) },
+            commitPage = { items, next ->
+                items.forEach { persisted.add(it.id) }
+                cursor = next
+            }
+        )
+        assertEquals(10, persisted.size)
+        assertTrue(pStep.updatedCursor.passCompleted)
+        val partialGen = cursor.scanGeneration
+
+        // User later re-selects additional OLDER items while staying in PARTIAL at a later timestamp
+        val partialExpanded = fullStore.take(5) + partialStore
+        DeepIndexPaginationEngine.stepCollection(
+            mediaType = "IMAGE",
+            currentScope = DeepIndexPaginationEngine.SCOPE_PARTIAL,
+            storedCursor = cursor,
+            nowMs = 20_000L,
+            pageSize = 50,
+            fetchPage = { cD, cI, sD, sI, lim -> fakeQueryPage(partialExpanded, cD, cI, sD, sI, lim) },
+            commitPage = { items, next ->
+                items.forEach { persisted.add(it.id) }
+                cursor = next
+            }
+        )
+        assertEquals(15, persisted.size)
+        assertTrue("PARTIAL re-selection must bump scanGeneration", cursor.scanGeneration > partialGen)
+        val genBeforeFull = cursor.scanGeneration
+
+        // User expands permission to FULL: cursor must NOT skip the older 105 hidden items!
+        var done = false
+        while (!done) {
+            val step = DeepIndexPaginationEngine.stepCollection(
+                mediaType = "IMAGE",
+                currentScope = DeepIndexPaginationEngine.SCOPE_FULL,
+                storedCursor = cursor,
+                nowMs = 30_000L,
+                pageSize = 40,
+                fetchPage = { cD, cI, sD, sI, lim -> fakeQueryPage(fullStore, cD, cI, sD, sI, lim) },
+                commitPage = { items, next ->
+                    items.forEach { persisted.add(it.id) }
+                    cursor = next
+                }
+            )
+            done = !step.hasMoreWork
+        }
+        assertEquals(120, persisted.size)
+        assertEquals(DeepIndexPaginationEngine.SCOPE_FULL, cursor.permissionScope)
+        assertTrue(cursor.scanGeneration > genBeforeFull)
+    }
+
+    @Test
+    fun paginationEngine_queryFailureAndCommitCrashNeverAdvanceCursor() = runBlocking {
+        val store = (1..60).map { i ->
+            FakeMediaRow("img_$i", i.toLong(), 1_700_000_000L + i, makeTestItem("img_$i", (1_700_000_000L + i) * 1000L))
+        }
+        val persisted = LinkedHashSet<String>()
+        var cursor = DeepIndexCursorEntity(mediaType = "IMAGE")
+
+        // Page 1 succeeds (items 60..41)
+        val first = DeepIndexPaginationEngine.stepCollection(
+            mediaType = "IMAGE",
+            currentScope = DeepIndexPaginationEngine.SCOPE_FULL,
+            storedCursor = cursor,
+            nowMs = 1_000L,
+            pageSize = 20,
+            fetchPage = { cD, cI, sD, sI, lim -> fakeQueryPage(store, cD, cI, sD, sI, lim) },
+            commitPage = { items, next ->
+                items.forEach { persisted.add(it.id) }
+                cursor = next
+            }
+        )
+        assertEquals(20, persisted.size)
+        val savedCursorAfterP1 = first.updatedCursor
+
+        // Page 2 query fails -> cursor must remain unchanged
+        val failed = DeepIndexPaginationEngine.stepCollection(
+            mediaType = "IMAGE",
+            currentScope = DeepIndexPaginationEngine.SCOPE_FULL,
+            storedCursor = cursor,
+            nowMs = 2_000L,
+            pageSize = 20,
+            fetchPage = { _, _, _, _, _ ->
+                MediaStoreScanner.MediaPageResult(emptyList(), null, null, hasMore = false, queryFailed = true)
+            },
+            commitPage = { _, _ -> throw AssertionError("commitPage must NOT run on queryFailed") }
+        )
+        assertTrue(failed.queryFailed)
+        assertTrue(failed.hasMoreWork)
+        assertEquals(savedCursorAfterP1, cursor)
+
+        // Page 2 commit crashes midway -> simulated DB rollback leaves cursor unchanged
+        val crashed = runCatching {
+            DeepIndexPaginationEngine.stepCollection(
+                mediaType = "IMAGE",
+                currentScope = DeepIndexPaginationEngine.SCOPE_FULL,
+                storedCursor = cursor,
+                nowMs = 3_000L,
+                pageSize = 20,
+                fetchPage = { cD, cI, sD, sI, lim -> fakeQueryPage(store, cD, cI, sD, sI, lim) },
+                commitPage = { _, _ -> throw RuntimeException("Simulated process death inside tx") }
+            )
+        }
+        assertTrue(crashed.isFailure)
+        assertEquals(savedCursorAfterP1, cursor)
+
+        // Worker restarts and finishes all remaining pages with 100% coverage
+        var done = false
+        while (!done) {
+            val step = DeepIndexPaginationEngine.stepCollection(
+                mediaType = "IMAGE",
+                currentScope = DeepIndexPaginationEngine.SCOPE_FULL,
+                storedCursor = cursor,
+                nowMs = 4_000L,
+                pageSize = 20,
+                fetchPage = { cD, cI, sD, sI, lim -> fakeQueryPage(store, cD, cI, sD, sI, lim) },
+                commitPage = { items, next ->
+                    items.forEach { assertTrue("Retry duplicated ${it.id}", persisted.add(it.id)) }
+                    cursor = next
+                }
+            )
+            done = !step.hasMoreWork
+        }
+        assertEquals(60, persisted.size)
+    }
+
+    @Test
+    fun filterSafeBatchTrashCandidates_blocksProtectedAndUnknownOcrCentrally() {
+        val baseTs = 1_765_000_000_000L
+        val doc = makeTestItem("doc", baseTs).copy(isScreenshot = true, isProtectedDoc = true, ocrAnalyzed = true, ocrShieldState = OcrShieldState.PROTECTED)
+        val locked = makeTestItem("locked", baseTs).copy(userProtectionOverride = 1)
+        val unknown = makeTestItem("unknown", baseTs).copy(isScreenshot = true, ocrAnalyzed = true, ocrShieldState = OcrShieldState.UNKNOWN_UNCERTAIN)
+        val failed = makeTestItem("failed", baseTs).copy(isScreenshot = true, ocrAnalyzed = false, ocrShieldState = OcrShieldState.OCR_FAILED)
+        val expired = makeTestItem("expired", baseTs).copy(isScreenshot = true, ocrAnalyzed = true, ocrShieldState = OcrShieldState.DISPOSABLE_EXPIRED, isDisposableExpired = true)
+        val clear = makeTestItem("clear", baseTs).copy(isScreenshot = true, ocrAnalyzed = true, ocrShieldState = OcrShieldState.CLEAR_NORMAL)
+        val unlocked = makeTestItem("unlocked", baseTs).copy(isScreenshot = true, ocrAnalyzed = true, ocrShieldState = OcrShieldState.UNKNOWN_UNCERTAIN, userProtectionOverride = -1)
+        val normalVideo = makeTestItem("vid", baseTs, mediaType = MediaType.VIDEO)
+
+        val res = filterSafeBatchTrashCandidates(listOf(doc, locked, unknown, failed, expired, clear, unlocked, normalVideo))
+        assertEquals(setOf("expired", "clear", "unlocked", "vid"), res.safeCandidates.map { it.id }.toSet())
+        assertEquals(2, res.blockedProtectedCount)
+        assertEquals(2, res.blockedUnknownOcrCount)
+        assertEquals(4, res.totalBlockedCount)
+    }
+
     @Test
     fun galleryPermissionState_modelsAllAndroid13And14CombinationsAccurately() {
-        assertEquals(GalleryAccessMode.FULL_ALL, evaluateGalleryPermissionState(34, true, true, false, false).mode)
-        assertEquals(GalleryAccessMode.IMAGES_ONLY, evaluateGalleryPermissionState(34, true, false, true, false).mode)
-        assertEquals(GalleryAccessMode.VIDEOS_ONLY, evaluateGalleryPermissionState(34, false, true, true, false).mode)
-        assertEquals(GalleryAccessMode.PARTIAL_USER_SELECTED, evaluateGalleryPermissionState(34, false, false, true, false).mode)
-        assertEquals(GalleryAccessMode.NONE, evaluateGalleryPermissionState(34, false, false, false, false).mode)
+        val full14 = evaluateGalleryPermissionState(34, true, true, false, false)
+        assertEquals(GalleryAccessMode.FULL_ALL, full14.mode)
+        assertEquals("FULL", full14.imageScope)
+        assertEquals("FULL", full14.videoScope)
 
-        assertEquals(GalleryAccessMode.IMAGES_ONLY, evaluateGalleryPermissionState(33, true, false, false, false).mode)
-        assertEquals(GalleryAccessMode.VIDEOS_ONLY, evaluateGalleryPermissionState(33, false, true, false, false).mode)
+        val fullImgPartialVid = evaluateGalleryPermissionState(34, true, false, true, false)
+        assertEquals(GalleryAccessMode.FULL_IMAGES_PARTIAL_VIDEOS, fullImgPartialVid.mode)
+        assertTrue(fullImgPartialVid.canReadImages && fullImgPartialVid.canReadVideos)
+        assertEquals("FULL", fullImgPartialVid.imageScope)
+        assertEquals("PARTIAL", fullImgPartialVid.videoScope)
+        assertTrue(fullImgPartialVid.summaryLabel.contains("视频"))
+
+        val fullVidPartialImg = evaluateGalleryPermissionState(34, false, true, true, false)
+        assertEquals(GalleryAccessMode.FULL_VIDEOS_PARTIAL_IMAGES, fullVidPartialImg.mode)
+        assertTrue(fullVidPartialImg.canReadImages && fullVidPartialImg.canReadVideos)
+        assertEquals("PARTIAL", fullVidPartialImg.imageScope)
+        assertEquals("FULL", fullVidPartialImg.videoScope)
+        assertTrue(fullVidPartialImg.summaryLabel.contains("图片"))
+
+        val partialOnly = evaluateGalleryPermissionState(34, false, false, true, false)
+        assertEquals(GalleryAccessMode.PARTIAL_USER_SELECTED, partialOnly.mode)
+        assertEquals("PARTIAL", partialOnly.imageScope)
+        assertEquals("PARTIAL", partialOnly.videoScope)
+
+        val none14 = evaluateGalleryPermissionState(34, false, false, false, false)
+        assertEquals(GalleryAccessMode.NONE, none14.mode)
+        assertNull(none14.imageScope)
+        assertNull(none14.videoScope)
+
+        val img33 = evaluateGalleryPermissionState(33, true, false, false, false)
+        assertEquals(GalleryAccessMode.IMAGES_ONLY, img33.mode)
+        assertEquals("FULL", img33.imageScope)
+        assertNull(img33.videoScope)
+
+        val vid33 = evaluateGalleryPermissionState(33, false, true, false, false)
+        assertEquals(GalleryAccessMode.VIDEOS_ONLY, vid33.mode)
+        assertNull(vid33.imageScope)
+        assertEquals("FULL", vid33.videoScope)
+
         assertEquals(GalleryAccessMode.FULL_ALL, evaluateGalleryPermissionState(33, true, true, false, false).mode)
-
         assertEquals(GalleryAccessMode.FULL_ALL, evaluateGalleryPermissionState(32, false, false, false, true).mode)
         assertEquals(GalleryAccessMode.NONE, evaluateGalleryPermissionState(32, false, false, false, false).mode)
     }
