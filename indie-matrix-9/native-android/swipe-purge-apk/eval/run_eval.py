@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""SP-09 offline real-dataset evaluation harness (frozen contract, integrity & provenance checks).
+"""SP-09 offline real-dataset evaluation harness (frozen contract, integrity & commit provenance).
 
 Usage:
   python3 eval/run_eval.py --self-check
-  python3 eval/run_eval.py --dataset-dir /path/to/external-non-pii-dataset [--expected-manifest-sha256 <hex>]
+  python3 eval/run_eval.py --dataset-dir /path/to/external-non-pii-dataset \
+      --expected-git-commit <sha> [--expected-manifest-sha256 <hex>]
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import re
 import sys
 import tempfile
 from collections import Counter
@@ -19,6 +21,7 @@ APP_ROOT = Path(__file__).resolve().parent.parent
 CONTRACT_PATH = Path(__file__).resolve().parent / "eval_contract.json"
 PII_TOKENS = ("身份证", "passport", "idcard", "invoice", "发票", "密码", "password", "bank")
 VALID_SPLITS = {"tune", "test"}
+GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 
 
 def sha256_file(path: Path) -> str:
@@ -38,6 +41,7 @@ def _fail(msg: str, quiet: bool = False) -> int:
 def evaluate_dataset(
     dataset_dir: Path,
     expected_manifest_sha256: str | None = None,
+    expected_git_commit: str | None = None,
     quiet: bool = False,
 ) -> int:
     manifest_path = dataset_dir / "manifest.json"
@@ -64,6 +68,26 @@ def evaluate_dataset(
         )
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    # Strict R-06 P2 git_commit provenance binding
+    cli_commit = expected_git_commit.strip() if expected_git_commit else None
+    manifest_commit = str(manifest.get("expected_git_commit", "")).strip() or None
+    if cli_commit and not GIT_SHA_RE.match(cli_commit):
+        return _fail(f"invalid --expected-git-commit format: {cli_commit}", quiet=quiet)
+    if manifest_commit and not GIT_SHA_RE.match(manifest_commit):
+        return _fail(f"invalid manifest expected_git_commit format: {manifest_commit}", quiet=quiet)
+    if cli_commit and manifest_commit and cli_commit.lower() != manifest_commit.lower():
+        return _fail(
+            f"expected_git_commit conflict between CLI ({cli_commit}) and manifest ({manifest_commit})",
+            quiet=quiet,
+        )
+    effective_expected_commit = cli_commit or manifest_commit
+    if not effective_expected_commit:
+        return _fail(
+            "expected_git_commit must be provided via --expected-git-commit or manifest.json",
+            quiet=quiet,
+        )
+
     samples = manifest.get("samples", [])
     if not isinstance(samples, list) or not samples:
         return _fail("dataset manifest contains no samples", quiet=quiet)
@@ -121,6 +145,7 @@ def evaluate_dataset(
                         "status": "PENDING_DATASET_VALIDATION",
                         "reason": "predictions.json missing; run device evaluation exporter first.",
                         "manifest_sha256": actual_manifest_sha,
+                        "expected_git_commit": effective_expected_commit.lower(),
                         "sample_count": len(samples),
                     },
                     ensure_ascii=False,
@@ -140,8 +165,13 @@ def evaluate_dataset(
         )
 
     git_commit = str(preds.get("git_commit", "")).strip()
-    if not git_commit:
-        return _fail("predictions.json missing non-empty provenance field 'git_commit'", quiet=quiet)
+    if not GIT_SHA_RE.match(git_commit):
+        return _fail(f"predictions.json invalid git_commit format: '{git_commit}'", quiet=quiet)
+    if git_commit.lower() != effective_expected_commit.lower():
+        return _fail(
+            f"predictions git_commit mismatch: expected={effective_expected_commit} got={git_commit}",
+            quiet=quiet,
+        )
 
     pred_model_sha = str(preds.get("model_sha256", "")).strip().lower()
     if pred_model_sha != mc["sha256"].lower():
@@ -191,7 +221,9 @@ def evaluate_dataset(
         "status": "EVALUATED",
         "contract_version": contract["contract_version"],
         "manifest_sha256": actual_manifest_sha,
-        "git_commit": git_commit,
+        "expected_git_commit": effective_expected_commit.lower(),
+        "git_commit": git_commit.lower(),
+        "git_commit_verified": True,
         "model_sha256": pred_model_sha,
         "embedding_ver": pred_emb_ver,
         "sample_count": len(samples),
@@ -223,6 +255,7 @@ def evaluate_dataset(
 def _run_negative_self_tests(contract: dict) -> list[str]:
     mc = contract["model_contract"]
     min_counts = contract["minimum_real_dataset_samples"]
+    valid_sha = "a" * 40
 
     def build_valid_samples():
         samples = [
@@ -245,13 +278,21 @@ def _run_negative_self_tests(contract: dict) -> list[str]:
                 )
         return samples
 
-    def write_pack(d: Path, samples: list[dict], preds_override: dict | None = None) -> str:
+    def write_pack(
+        d: Path,
+        samples: list[dict],
+        preds_override: dict | None = None,
+        manifest_expected_commit: str | None = valid_sha,
+    ) -> str:
+        manifest_obj: dict = {"samples": samples}
+        if manifest_expected_commit is not None:
+            manifest_obj["expected_git_commit"] = manifest_expected_commit
         manifest_path = d / "manifest.json"
-        manifest_path.write_text(json.dumps({"samples": samples}), encoding="utf-8")
+        manifest_path.write_text(json.dumps(manifest_obj), encoding="utf-8")
         m_sha = sha256_file(manifest_path)
         preds = {
             "manifest_sha256": m_sha,
-            "git_commit": "deadbeef",
+            "git_commit": valid_sha,
             "model_sha256": mc["sha256"],
             "embedding_ver": mc["embedding_ver"],
             "contract_version": contract["contract_version"],
@@ -283,14 +324,14 @@ def _run_negative_self_tests(contract: dict) -> list[str]:
         d_ok = root / "ok"
         d_ok.mkdir()
         write_pack(d_ok, build_valid_samples())
-        assert evaluate_dataset(d_ok, quiet=True) == 0, "valid synthetic fixture should pass"
+        assert evaluate_dataset(d_ok, expected_git_commit=valid_sha, quiet=True) == 0, "valid fixture should pass"
         passed_checks.append("valid_fixture_passes")
 
         # 1. Tampered manifest_sha256
         d1 = root / "bad_sha"
         d1.mkdir()
         write_pack(d1, build_valid_samples(), {"manifest_sha256": "0" * 64})
-        assert evaluate_dataset(d1, quiet=True) == 1, "tampered manifest_sha256 must fail"
+        assert evaluate_dataset(d1, expected_git_commit=valid_sha, quiet=True) == 1
         passed_checks.append("rejects_tampered_manifest_sha256")
 
         # 2. Duplicate sample_id in manifest
@@ -299,7 +340,7 @@ def _run_negative_self_tests(contract: dict) -> list[str]:
         s_dup = build_valid_samples()
         s_dup.append(dict(s_dup[-1]))
         write_pack(d2, s_dup)
-        assert evaluate_dataset(d2, quiet=True) == 1, "duplicate sample_id must fail"
+        assert evaluate_dataset(d2, expected_git_commit=valid_sha, quiet=True) == 1
         passed_checks.append("rejects_duplicate_sample_id")
 
         # 3. Missing sample_id in sample_predictions
@@ -312,7 +353,7 @@ def _run_negative_self_tests(contract: dict) -> list[str]:
             if s["split"] == "test"
         ][:-1]
         write_pack(d3, s_ok, {"sample_predictions": missing_preds})
-        assert evaluate_dataset(d3, quiet=True) == 1, "missing prediction sample_id must fail"
+        assert evaluate_dataset(d3, expected_git_commit=valid_sha, quiet=True) == 1
         passed_checks.append("rejects_missing_prediction_id")
 
         # 4. PII filename
@@ -321,14 +362,14 @@ def _run_negative_self_tests(contract: dict) -> list[str]:
         s_pii = build_valid_samples()
         s_pii[0]["rel_path"] = "tune/my_passport_scan.jpg"
         write_pack(d4, s_pii)
-        assert evaluate_dataset(d4, quiet=True) == 1, "PII filename must fail"
+        assert evaluate_dataset(d4, expected_git_commit=valid_sha, quiet=True) == 1
         passed_checks.append("rejects_pii_filename")
 
         # 5. Mismatched model_sha256
         d5 = root / "bad_model"
         d5.mkdir()
         write_pack(d5, build_valid_samples(), {"model_sha256": "f" * 64})
-        assert evaluate_dataset(d5, quiet=True) == 1, "mismatched model_sha256 must fail"
+        assert evaluate_dataset(d5, expected_git_commit=valid_sha, quiet=True) == 1
         passed_checks.append("rejects_mismatched_model_sha256")
 
         # 6. Insufficient per-category test samples
@@ -336,8 +377,29 @@ def _run_negative_self_tests(contract: dict) -> list[str]:
         d6.mkdir()
         s_small = build_valid_samples()[:-1]
         write_pack(d6, s_small)
-        assert evaluate_dataset(d6, quiet=True) == 1, "insufficient category samples must fail"
+        assert evaluate_dataset(d6, expected_git_commit=valid_sha, quiet=True) == 1
         passed_checks.append("rejects_insufficient_category_samples")
+
+        # 7. Invalid git_commit format
+        d7 = root / "bad_commit_fmt"
+        d7.mkdir()
+        write_pack(d7, build_valid_samples(), {"git_commit": "not-a-valid-sha"})
+        assert evaluate_dataset(d7, expected_git_commit=valid_sha, quiet=True) == 1
+        passed_checks.append("rejects_invalid_git_commit_format")
+
+        # 8. Mismatched git_commit
+        d8 = root / "bad_commit_mismatch"
+        d8.mkdir()
+        write_pack(d8, build_valid_samples(), {"git_commit": "b" * 40})
+        assert evaluate_dataset(d8, expected_git_commit=valid_sha, quiet=True) == 1
+        passed_checks.append("rejects_mismatched_git_commit")
+
+        # 9. Unbound git_commit (neither manifest nor CLI supplied)
+        d9 = root / "unbound_commit"
+        d9.mkdir()
+        write_pack(d9, build_valid_samples(), manifest_expected_commit=None)
+        assert evaluate_dataset(d9, expected_git_commit=None, quiet=True) == 1
+        passed_checks.append("rejects_unbound_git_commit")
 
     return passed_checks
 
@@ -388,6 +450,7 @@ def main() -> int:
     parser.add_argument("--self-check", action="store_true")
     parser.add_argument("--dataset-dir", type=Path)
     parser.add_argument("--expected-manifest-sha256", type=str, default=None)
+    parser.add_argument("--expected-git-commit", type=str, default=None)
     args = parser.parse_args()
     if args.self_check:
         return self_check()
@@ -395,6 +458,7 @@ def main() -> int:
         return evaluate_dataset(
             args.dataset_dir,
             expected_manifest_sha256=args.expected_manifest_sha256,
+            expected_git_commit=args.expected_git_commit,
         )
     parser.print_help()
     return 1

@@ -99,6 +99,36 @@ fun evaluateGalleryPermissionState(
     }
 }
 
+data class ResumePermissionAction(
+    val shouldResetCursors: Boolean,
+    val shouldRescanGallery: Boolean,
+    val shouldFallbackToSandbox: Boolean
+)
+
+/**
+ * SP-08 R-05 P2: Handles ON_RESUME permission and Android 14 partial-selection refresh.
+ * When returning from background while holding `hasPartialVisual`, the user may have modified
+ * the selected media set without changing grant booleans (`prev == latest`), so cursors must
+ * be reset and the visible media refreshed.
+ */
+fun decideResumePermissionAction(
+    prev: GalleryPermissionState,
+    latest: GalleryPermissionState,
+    returnedFromBackground: Boolean,
+    inRealGalleryUi: Boolean
+): ResumePermissionAction {
+    val stateChanged = latest != prev
+    val partialSelectionMayHaveChanged = returnedFromBackground && latest.hasPartialVisual
+    val shouldReset = stateChanged || partialSelectionMayHaveChanged
+    val shouldRescan = inRealGalleryUi && shouldReset && latest.hasAnyAccess
+    val shouldFallback = inRealGalleryUi && stateChanged && prev.hasAnyAccess && !latest.hasAnyAccess
+    return ResumePermissionAction(
+        shouldResetCursors = shouldReset,
+        shouldRescanGallery = shouldRescan,
+        shouldFallbackToSandbox = shouldFallback
+    )
+}
+
 enum class OcrShieldState {
     PROTECTED,
     DISPOSABLE_EXPIRED,

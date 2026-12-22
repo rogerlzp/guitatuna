@@ -97,6 +97,7 @@ import com.indiematrix.swipepurge.model.PurgeMode
 import com.indiematrix.swipepurge.model.StorageFormatter
 import com.indiematrix.swipepurge.model.SwipeActionType
 import com.indiematrix.swipepurge.model.SwipeHistoryRecord
+import com.indiematrix.swipepurge.model.decideResumePermissionAction
 import com.indiematrix.swipepurge.model.evaluateGalleryPermissionState
 import com.indiematrix.swipepurge.model.filterSafeBatchTrashCandidates
 import com.indiematrix.swipepurge.reminder.DeepIndexScheduler
@@ -515,21 +516,36 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
     }
 
     DisposableEffect(lifecycleOwner) {
+        var returnedFromBackground = false
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val prev = permissionState
-                val latest = getGalleryPermissionState(context)
-                if (latest != prev) {
-                    permissionState = latest
-                    scope.launch { indexRepo.resetCursors() }
-                    if (!showOnboarding && !isSandboxMode) {
-                        if (latest.hasAnyAccess) {
-                            launchRealGalleryScan()
-                        } else if (prev.hasAnyAccess) {
-                            launchSandbox24Analysis("⚠️ 系统相册权限已被撤销，已自动切回沙盒演示模式")
-                        }
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    returnedFromBackground = true
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    val wasBackgrounded = returnedFromBackground
+                    returnedFromBackground = false
+                    val prev = permissionState
+                    val latest = getGalleryPermissionState(context)
+                    if (latest != prev) {
+                        permissionState = latest
+                    }
+                    val action = decideResumePermissionAction(
+                        prev = prev,
+                        latest = latest,
+                        returnedFromBackground = wasBackgrounded,
+                        inRealGalleryUi = !showOnboarding && !isSandboxMode
+                    )
+                    if (action.shouldResetCursors) {
+                        scope.launch { indexRepo.resetCursors() }
+                    }
+                    if (action.shouldRescanGallery && !isScanning) {
+                        launchRealGalleryScan()
+                    } else if (action.shouldFallbackToSandbox) {
+                        launchSandbox24Analysis("⚠️ 系统相册权限已被撤销，已自动切回沙盒演示模式")
                     }
                 }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

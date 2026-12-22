@@ -393,6 +393,8 @@ jobs:
           print("Room v7 schema export and full SQLite TableInfo equivalence verified across v1->v7, v4->v7, and v6->v7!")
           PY
           python3 eval/run_eval.py --self-check
+          python3 eval/build_manifest.py --self-check
+          bash -n eval/device_validation.sh
 
       - name: Upload APK and test reports
         if: always()

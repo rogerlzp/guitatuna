@@ -13,6 +13,7 @@ import com.indiematrix.swipepurge.engine.VideoIntelligenceEngine
 import com.indiematrix.swipepurge.model.GalleryAccessMode
 import com.indiematrix.swipepurge.model.Int8Embedding
 import com.indiematrix.swipepurge.model.OcrShieldState
+import com.indiematrix.swipepurge.model.decideResumePermissionAction
 import com.indiematrix.swipepurge.model.evaluateGalleryPermissionState
 import com.indiematrix.swipepurge.model.filterSafeBatchTrashCandidates
 import com.indiematrix.swipepurge.reminder.DeepIndexPaginationEngine
@@ -1116,6 +1117,68 @@ class ImageAnalyzerTest {
         assertEquals(GalleryAccessMode.FULL_ALL, evaluateGalleryPermissionState(33, true, true, false, false).mode)
         assertEquals(GalleryAccessMode.FULL_ALL, evaluateGalleryPermissionState(32, false, false, false, true).mode)
         assertEquals(GalleryAccessMode.NONE, evaluateGalleryPermissionState(32, false, false, false, false).mode)
+    }
+
+    @Test
+    fun resumePermissionAction_refreshesAndroid14PartialSelectionEvenWhenGrantsUnchanged() {
+        val partialOnly = evaluateGalleryPermissionState(34, false, false, true, false)
+        val hybridImgFullVidPartial = evaluateGalleryPermissionState(34, true, false, true, false)
+        val fullAll = evaluateGalleryPermissionState(34, true, true, false, false)
+        val none = evaluateGalleryPermissionState(34, false, false, false, false)
+
+        // Cold start: no redundant reset/rescan when grants didn't change
+        val coldPartial = decideResumePermissionAction(
+            prev = partialOnly,
+            latest = partialOnly,
+            returnedFromBackground = false,
+            inRealGalleryUi = true
+        )
+        assertFalse(coldPartial.shouldResetCursors)
+        assertFalse(coldPartial.shouldRescanGallery)
+        assertFalse(coldPartial.shouldFallbackToSandbox)
+
+        // Return from background in PARTIAL_USER_SELECTED: refresh even when booleans match
+        val bgPartial = decideResumePermissionAction(
+            prev = partialOnly,
+            latest = partialOnly,
+            returnedFromBackground = true,
+            inRealGalleryUi = true
+        )
+        assertTrue(bgPartial.shouldResetCursors)
+        assertTrue(bgPartial.shouldRescanGallery)
+        assertFalse(bgPartial.shouldFallbackToSandbox)
+
+        // Return from background in hybrid FULL_IMAGES_PARTIAL_VIDEOS: refresh partial videos
+        val bgHybrid = decideResumePermissionAction(
+            prev = hybridImgFullVidPartial,
+            latest = hybridImgFullVidPartial,
+            returnedFromBackground = true,
+            inRealGalleryUi = true
+        )
+        assertTrue(bgHybrid.shouldResetCursors)
+        assertTrue(bgHybrid.shouldRescanGallery)
+
+        // Return from background in FULL_ALL: no unnecessary cursor reset
+        val bgFull = decideResumePermissionAction(
+            prev = fullAll,
+            latest = fullAll,
+            returnedFromBackground = true,
+            inRealGalleryUi = true
+        )
+        assertFalse(bgFull.shouldResetCursors)
+        assertFalse(bgFull.shouldRescanGallery)
+        assertFalse(bgFull.shouldFallbackToSandbox)
+
+        // Revocation FULL_ALL -> NONE: reset cursors and fall back to sandbox
+        val revoked = decideResumePermissionAction(
+            prev = fullAll,
+            latest = none,
+            returnedFromBackground = true,
+            inRealGalleryUi = true
+        )
+        assertTrue(revoked.shouldResetCursors)
+        assertFalse(revoked.shouldRescanGallery)
+        assertTrue(revoked.shouldFallbackToSandbox)
     }
 
     @Test

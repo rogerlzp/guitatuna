@@ -112,9 +112,10 @@ flowchart TD
   - `OnDeviceVisionKit.recognizeScreenshotTextDetailed` 显式区分成功空文本与识别失败；`ScreenshotShieldClassifier.evaluateScreenshot` 输出 6 态（`PROTECTED` / `DISPOSABLE_EXPIRED` / `DISPOSABLE_ACTIVE` / `CLEAR_NORMAL` / `UNKNOWN_UNCERTAIN` / `OCR_FAILED`）。
   - `batchMoveCandidatesToTrash` 内部统一调用纯 Kotlin `filterSafeBatchTrashCandidates`，作为最后一道集中防线拦截受保护、手动锁定及不确定/失败截屏，并向用户反馈跳过数量；偏好学习同步排除上述项目。
 - **SP-08 Android 7–14+ 七态媒体权限模型**：
-  - `evaluateGalleryPermissionState` 精确建模 7 态（新增 `FULL_IMAGES_PARTIAL_VIDEOS` / `FULL_VIDEOS_PARTIAL_IMAGES`），显式分离 `imageScope` / `videoScope` 读取能力；`ON_RESUME` 与重授权回调自动重置游标并刷新扫描（撤销全部权限时安全切回沙盒演示）。
-- **SP-09 冻结评测契约与完整性校验**：
-  - [`eval/eval_contract.json`](../native-android/swipe-purge-apk/eval/eval_contract.json) 与 [`eval/run_eval.py`](../native-android/swipe-purge-apk/eval/run_eval.py) 冻结模型契约、零 PII 治理规则、`manifest_sha256` 绑定、`tune/test` 分割、分类样本量下限、`sample_id` 一一对应及溯源字段（`git_commit`、`model_sha256`、`embedding_ver`、`contract_version`）；CI 执行含 6 项负例自检的 `--self-check`。
+  - `evaluateGalleryPermissionState` 精确建模 7 态（新增 `FULL_IMAGES_PARTIAL_VIDEOS` / `FULL_VIDEOS_PARTIAL_IMAGES`），显式分离 `imageScope` / `videoScope` 读取能力；`decideResumePermissionAction` 在 `ON_RESUME` 从后台返回时，即使授权布尔值未变，只要处于 `hasPartialVisual` 状态仍主动重置游标并刷新可见媒体集合（R-05 P2），撤销全部权限时安全切回沙盒演示。
+- **SP-09 冻结评测契约与真机/数据集验收工具链**：
+  - [`eval/eval_contract.json`](../native-android/swipe-purge-apk/eval/eval_contract.json) 与 [`eval/run_eval.py`](../native-android/swipe-purge-apk/eval/run_eval.py) 冻结模型契约、零 PII 治理规则、`manifest_sha256` 绑定、`expected_git_commit` 强校验（R-06 P2）、`tune/test` 分割、分类样本量下限、`sample_id` 一一对应及溯源字段；CI 执行含 9 项负例自检的 `--self-check`。
+  - [`eval/build_manifest.py`](../native-android/swipe-purge-apk/eval/build_manifest.py) 提供仓库外脱敏复制与 `manifest.json` / `predictions.template.json` 生成；[`eval/device_validation.sh`](../native-android/swipe-purge-apk/eval/device_validation.sh) 与 [`eval/DEVICE_VALIDATION_CHECKLIST.md`](../native-android/swipe-purge-apk/eval/DEVICE_VALIDATION_CHECKLIST.md) 提供真机预检、权限审计、Room v7 检查与性能/温控快照采集。
 
 ## 七、待完成验证项（诚实边界）
 
