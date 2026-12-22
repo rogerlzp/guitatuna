@@ -426,9 +426,15 @@ private fun PhotoCardContent(
                         )
                     } else if (photo.mediaType == MediaType.VIDEO && photo.videoDupGroupId != null) {
                         HudChip(
-                            text = "📹 视觉重复视频组 #${photo.videoDupGroupId}",
+                            text = "📹 ${photo.videoDupConfidence.ifBlank { "确认重复视频组 #${photo.videoDupGroupId}" }}",
                             bgColor = Color(0xD94C1D95),
                             borderColor = NeonPalette.NeonPurple
+                        )
+                    } else if (photo.mediaType == MediaType.VIDEO && photo.videoDupCandidateGroupId != null) {
+                        HudChip(
+                            text = "📹 相似视频候选（需人工复核）",
+                            bgColor = Color(0xD978350F),
+                            borderColor = NeonPalette.StarAmber
                         )
                     }
 

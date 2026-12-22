@@ -33,8 +33,10 @@ object PreferenceLearner {
     ): PreferenceRecommendation? {
         val seedVersion = photos.firstOrNull {
             it.status == PhotoStatus.TRASHED && !it.isProtectedDoc &&
+                (it.embeddingVer == OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT ||
+                    it.embeddingVer == OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK) &&
                 it.embeddingInt8?.bytes?.size == OnDeviceEmbeddingEngine.EMBEDDING_DIM
-        }?.embeddingVer?.takeIf { it != 0 } ?: return null
+        }?.embeddingVer ?: return null
         val trashed = photos.filter {
             it.status == PhotoStatus.TRASHED &&
                 !it.isProtectedDoc &&
@@ -68,7 +70,7 @@ object PreferenceLearner {
             if ((it.status == PhotoStatus.KEPT || it.status == PhotoStatus.FAVORITE) &&
                 it.embeddingVer == seedVersion &&
                     it.embeddingInt8?.bytes?.size == dim
-            ) it.embeddingInt8!!.bytes else null
+            ) it.embeddingInt8.bytes else null
         }
 
         val scored = ArrayList<Pair<PhotoItem, Float>>()
@@ -115,11 +117,12 @@ object PreferenceLearner {
         minCosine: Float = 0.72f
     ): List<Pair<PhotoItem, Float>> {
         val anchorBytes = anchor.embeddingInt8?.bytes ?: return emptyList()
-        if (anchorBytes.size != OnDeviceEmbeddingEngine.EMBEDDING_DIM) return emptyList()
+        val anchorValidVer = anchor.embeddingVer == OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT ||
+            anchor.embeddingVer == OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK
+        if (!anchorValidVer || anchorBytes.size != OnDeviceEmbeddingEngine.EMBEDDING_DIM) return emptyList()
         return photos.asSequence()
             .filter {
                 it.id != anchor.id &&
-                    anchor.embeddingVer != 0 &&
                     it.embeddingVer == anchor.embeddingVer &&
                     it.embeddingInt8?.bytes?.size == anchorBytes.size
             }

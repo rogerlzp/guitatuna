@@ -243,9 +243,12 @@ object ImageAnalyzer {
                     videoHash0 = vf.hash0,
                     videoHash1 = vf.hash1,
                     videoHash2 = vf.hash2,
+                    validFrameMask = vf.validFrameMask,
+                    videoFrameError = vf.frameError,
                     isAccidentalClip = vf.isAccidentalClip,
                     accidentalReason = vf.accidentalReason,
-                    videoAnalyzed = true
+                    videoAnalyzed = vf.validFrameMask.countOneBits() >= VideoIntelligenceEngine.MIN_ALIGNED_VALID_FRAMES ||
+                        vf.frameError == "ZERO_DURATION"
                 )
                 working[idx] = updatedItem
                 vidDelta.add(updatedItem)
@@ -591,7 +594,9 @@ object ImageAnalyzer {
         val h = hammingDistance(a.dHash, b.dHash)
         val embA = a.embeddingInt8?.bytes
         val embB = b.embeddingInt8?.bytes
-        return if (a.embeddingVer != 0 && a.embeddingVer == b.embeddingVer && embA != null && embB != null &&
+        val validVer = a.embeddingVer == OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT ||
+            a.embeddingVer == OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK
+        return if (validVer && a.embeddingVer == b.embeddingVer && embA != null && embB != null &&
             embA.size == OnDeviceEmbeddingEngine.EMBEDDING_DIM &&
             embB.size == OnDeviceEmbeddingEngine.EMBEDDING_DIM) {
             val cos = OnDeviceEmbeddingEngine.cosineSimilarityInt8(embA, embB)

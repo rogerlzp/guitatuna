@@ -16,18 +16,54 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * 端侧离线 128 维 Int8 图像向量引擎（Wave B）：
+ * 端侧离线 128 维 Int8 图像向量引擎（Wave B · SP-03 契约加固）：
  * - 主引擎：LiteRT 1.0.1 CPU XNNPACK + 内置 MobileNetV3-Small (`assets/mobilenet_v3_small.tflite`, ~3.9MB)
  * - 零拷贝 MappedByteBuffer 加载（依赖 build.gradle.kts 中 `noCompress += "tflite"`）
- * - 严格接受 128-d Float32 输出；不对未知维度做块均值压缩
- * - 降级方案：模型加载异常或低内存时自动回退至纯 Kotlin 128 维空间 HSV + 边缘方向直方图
+ * - 真实模型契约：INPUT `[1, 224, 224, 3]` FLOAT32 -> OUTPUT `[1, 1024]` FLOAT32（无仿射量化）
+ * - 降维契约：确定性固定种子稀疏 Johnson-Lindenstrauss (JL) 投影 `1024 -> 128`（k=8，±1/√8，零额外资产）
+ *   拒绝任何非 1024 维输出、NaN/Infinity 或零范数向量；升级 `MODEL_VERSION_LITERT = 2` 彻底隔离旧块均值向量
+ * - 降级方案：模型加载/校验/推理异常时记录 `lastModelFailure` 并回退至纯 Kotlin 128 维空间 HSV + 梯度特征 (`ver = -1`)
  */
 object OnDeviceEmbeddingEngine {
 
+    const val MODEL_INPUT_HEIGHT = 224
+    const val MODEL_INPUT_WIDTH = 224
+    const val MODEL_OUTPUT_DIM = 1024
     const val EMBEDDING_DIM = 128
-    const val MODEL_VERSION_LITERT = 1
+    const val MODEL_VERSION_LITERT = 2
+    const val MODEL_VERSION_LEGACY_BLOCK_AVG = 1
     const val MODEL_VERSION_FALLBACK = -1
+    const val MODEL_ASSET_SHA256 = "bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40"
     private const val MODEL_ASSET_NAME = "mobilenet_v3_small.tflite"
+    private const val JL_SEED = 0x5350_3332_4A4C_3132L
+    private const val JL_SPARSITY_K = 8
+
+    // Deterministic sparse JL projection rows: each row holds K distinct column indices and ±1/sqrt(K) signs.
+    private val jlIndices: Array<IntArray> by lazy {
+        val rng = kotlin.random.Random(JL_SEED)
+        Array(EMBEDDING_DIM) {
+            val chosen = HashSet<Int>(JL_SPARSITY_K * 2)
+            val cols = IntArray(JL_SPARSITY_K)
+            var count = 0
+            while (count < JL_SPARSITY_K) {
+                val c = rng.nextInt(MODEL_OUTPUT_DIM)
+                if (chosen.add(c)) {
+                    cols[count++] = c
+                }
+            }
+            cols
+        }
+    }
+
+    private val jlSigns: Array<DoubleArray> by lazy {
+        val rng = kotlin.random.Random(JL_SEED xor 0x51F7_A9B3_2C4D_6E8FL)
+        val scale = 1.0 / sqrt(JL_SPARSITY_K.toDouble())
+        Array(EMBEDDING_DIM) {
+            DoubleArray(JL_SPARSITY_K) {
+                if (rng.nextBoolean()) scale else -scale
+            }
+        }
+    }
 
     @Volatile
     private var interpreter: Interpreter? = null
@@ -78,9 +114,9 @@ object OnDeviceEmbeddingEngine {
     }
 
     /**
-     * This app only accepts the model contract used by the 128-d embedding pipeline:
-     * float32 NHWC RGB input [1,H,W,3] and float32 output with exactly 128 values.
-     * A different tensor contract is rejected instead of being guessed or reshaped.
+     * Exact contract for bundled `mobilenet_v3_small.tflite` (verified via FlatBuffer inspection):
+     * float32 NHWC RGB input [1, 224, 224, 3] and float32 feature vector output [1, 1024]
+     * with no affine quantization. Any mismatch is rejected and falls back cleanly.
      */
     private fun validateModelContract(interp: Interpreter) {
         require(interp.inputTensorCount == 1) { "Expected exactly one model input" }
@@ -89,13 +125,10 @@ object OnDeviceEmbeddingEngine {
         val input = interp.getInputTensor(0)
         val shape = input.shape()
         require(input.dataType().name == "FLOAT32") { "Input tensor must be FLOAT32" }
-        require(shape.size == 4 && shape[0] == 1 && shape[3] == 3) {
-            "Input tensor must use NHWC [1,H,W,3], got ${shape.contentToString()}"
+        require(shape.contentEquals(intArrayOf(1, MODEL_INPUT_HEIGHT, MODEL_INPUT_WIDTH, 3))) {
+            "Input tensor must be [1,$MODEL_INPUT_HEIGHT,$MODEL_INPUT_WIDTH,3], got ${shape.contentToString()}"
         }
-        require(shape[1] in 32..1024 && shape[2] in 32..1024) {
-            "Input image dimensions are outside the supported range: ${shape.contentToString()}"
-        }
-        require(input.numBytes() == shape[1] * shape[2] * 3 * Float.SIZE_BYTES) {
+        require(input.numBytes() == MODEL_INPUT_HEIGHT * MODEL_INPUT_WIDTH * 3 * Float.SIZE_BYTES) {
             "Input tensor byte size does not match float32 RGB contract"
         }
         val inputQuantization = input.quantizationParams()
@@ -106,20 +139,53 @@ object OnDeviceEmbeddingEngine {
         val output = interp.getOutputTensor(0)
         val outputShape = output.shape()
         require(output.dataType().name == "FLOAT32") { "Output tensor must be FLOAT32" }
-        require(output.numElements() == EMBEDDING_DIM) {
-            "Output tensor must contain exactly $EMBEDDING_DIM values, got ${outputShape.contentToString()}"
+        require(output.numElements() == MODEL_OUTPUT_DIM) {
+            "Output tensor must contain exactly $MODEL_OUTPUT_DIM values, got ${outputShape.contentToString()}"
         }
-        require(outputShape.isNotEmpty() && outputShape.last() == EMBEDDING_DIM &&
+        require(outputShape.isNotEmpty() && outputShape.last() == MODEL_OUTPUT_DIM &&
             outputShape.dropLast(1).all { it == 1 }) {
-            "Output tensor must be a single 128-d vector, got ${outputShape.contentToString()}"
+            "Output tensor must be a single $MODEL_OUTPUT_DIM-d feature vector, got ${outputShape.contentToString()}"
         }
-        require(output.numBytes() == EMBEDDING_DIM * Float.SIZE_BYTES) {
-            "Output tensor byte size does not match 128-d float32 contract"
+        require(output.numBytes() == MODEL_OUTPUT_DIM * Float.SIZE_BYTES) {
+            "Output tensor byte size does not match $MODEL_OUTPUT_DIM-d float32 contract"
         }
         val outputQuantization = output.quantizationParams()
         require(outputQuantization.scale == 0.0f && outputQuantization.zeroPoint == 0) {
             "Float32 output must not declare affine quantization"
         }
+    }
+
+    /**
+     * Pure-Kotlin deterministic sparse Johnson-Lindenstrauss projection from 1024-d model feature
+     * vector to 128-d storage vector (zero extra asset, preserves pairwise cosine distances).
+     */
+    fun projectModelOutputTo128(raw1024: FloatArray): FloatArray {
+        require(raw1024.size == MODEL_OUTPUT_DIM) {
+            "Model output dimension mismatch: expected $MODEL_OUTPUT_DIM, got ${raw1024.size}"
+        }
+        require(raw1024.all { it.isFinite() }) { "Model output contains NaN or Infinity" }
+
+        var rawNormSq = 0.0
+        for (v in raw1024) rawNormSq += v.toDouble() * v.toDouble()
+        val rawNorm = sqrt(rawNormSq)
+        require(rawNorm.isFinite() && rawNorm >= 1e-6) {
+            "Model output vector has zero or invalid norm"
+        }
+
+        val indices = jlIndices
+        val signs = jlSigns
+        val projected = FloatArray(EMBEDDING_DIM)
+        for (row in 0 until EMBEDDING_DIM) {
+            val cols = indices[row]
+            val s = signs[row]
+            var acc = 0.0
+            for (j in 0 until JL_SPARSITY_K) {
+                acc += s[j] * raw1024[cols[j]].toDouble()
+            }
+            projected[row] = acc.toFloat()
+        }
+        require(projected.all { it.isFinite() }) { "Projected embedding contains NaN or Infinity" }
+        return projected
     }
 
     private fun loadMappedModel(context: Context, assetName: String): MappedByteBuffer {
@@ -190,9 +256,9 @@ object OnDeviceEmbeddingEngine {
                 interp.run(inputBuf, outputBuf)
                 outputBuf.rewind()
 
-                val raw = FloatArray(EMBEDDING_DIM) { outputBuf.float }
-                require(raw.all { it.isFinite() }) { "Model output contains NaN or Infinity" }
-                return quantizeL2ToInt8(raw, EMBEDDING_DIM)
+                val raw = FloatArray(MODEL_OUTPUT_DIM) { outputBuf.float }
+                val projected = projectModelOutputTo128(raw)
+                return quantizeL2ToInt8(projected, EMBEDDING_DIM)
             } finally {
                 if (scaled !== source && !scaled.isRecycled) scaled.recycle()
             }

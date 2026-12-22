@@ -97,18 +97,27 @@ data class PhotoItem(
     val isDisposableExpired: Boolean = false,
     val disposableReason: String = "",
     val ocrAnalyzed: Boolean = false,
-    // Wave A: Video 3-frame intelligence (accidental recording + cross-reencode visual dup)
+    // Wave A: Video 3-frame intelligence (SP-01 anti-chaining + SP-02 per-frame validity)
     val videoHash0: Long = 0L,
     val videoHash1: Long = 0L,
     val videoHash2: Long = 0L,
+    val validFrameMask: Int = 0,
+    val videoFrameError: String = "",
     val isAccidentalClip: Boolean = false,
     val accidentalReason: String = "",
     val videoDupGroupId: Int? = null,
+    val videoDupCandidateGroupId: Int? = null,
+    val videoDupConfidence: String = "",
     val videoAnalyzed: Boolean = false,
     // Wave B: Non-portrait composition/aesthetic score + 128-d Int8 LiteRT visual embedding
     val aestheticScore: Float = -1f,
     val embeddingInt8: Int8Embedding? = null,
     val embeddingVer: Int = 0,
+    // SP-04: Resumable deep index queue state & SP-03 diagnostics
+    val deepIndexStatus: String = "PENDING",
+    val deepIndexFailCount: Int = 0,
+    val deepIndexRetryAfterMs: Long = 0L,
+    val lastModelFailure: String = "",
     // 3-stage exact byte duplicate detection (distinct from perceptual dHash bursts)
     val headHashHex: String = "",
     val fullHashHex: String = "",

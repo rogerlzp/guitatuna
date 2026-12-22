@@ -9,6 +9,7 @@ import com.indiematrix.swipepurge.engine.ScreenshotShieldClassifier
 import com.indiematrix.swipepurge.engine.VideoCompressor
 import com.indiematrix.swipepurge.engine.VideoIntelligenceEngine
 import com.indiematrix.swipepurge.model.Int8Embedding
+import com.indiematrix.swipepurge.reminder.DeepIndexSchedulerPolicy
 import com.indiematrix.swipepurge.model.MediaType
 import com.indiematrix.swipepurge.model.PhotoItem
 import com.indiematrix.swipepurge.model.PhotoStatus
@@ -332,13 +333,20 @@ class ImageAnalyzerTest {
         val embA = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(0)
         val embB = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(1)
         // dHash differs by 14 bits (> 10), but semantic cosine >= 0.90 rescues it into the same burst!
-        val p1 = makeTestItem("angle1", baseTs, dHash = 0x0000_0000_0000_0001L).copy(embeddingInt8 = embA, embeddingVer = 1)
-        val p2 = makeTestItem("angle2", baseTs - 4_000L, dHash = 0x0000_0000_0000_7FFFL).copy(embeddingInt8 = embB, embeddingVer = 1)
+        val p1 = makeTestItem("angle1", baseTs, dHash = 0x0000_0000_0000_0001L)
+            .copy(embeddingInt8 = embA, embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT)
+        val p2 = makeTestItem("angle2", baseTs - 4_000L, dHash = 0x0000_0000_0000_7FFFL)
+            .copy(embeddingInt8 = embB, embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT)
         assertEquals(14, ImageAnalyzer.hammingDistance(p1.dHash, p2.dHash))
 
         val clustered = ImageAnalyzer.clusterSimilarBursts(listOf(p1, p2)).associateBy { it.id }
         assertNotNull(clustered["angle1"]?.similarGroupId)
         assertEquals(clustered["angle1"]?.similarGroupId, clustered["angle2"]?.similarGroupId)
+
+        // Legacy v1 block-averaged vectors must NOT participate in semantic rescue
+        val legacy1 = p1.copy(embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LEGACY_BLOCK_AVG)
+        val legacy2 = p2.copy(embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LEGACY_BLOCK_AVG)
+        assertFalse(ImageAnalyzer.areBurstSimilar(legacy1, legacy2))
     }
 
     @Test
@@ -419,16 +427,220 @@ class ImageAnalyzerTest {
 
         val baseTs = 1_765_000_000_000L
         val vOrig = makeTestItem("v_orig", baseTs, sizeBytes = 180_000_000L, mediaType = MediaType.VIDEO)
-            .copy(durationMs = 100_000L, videoHash0 = 0x3C7E_FF81L, videoHash1 = 0x3C7E_FF83L, videoHash2 = 0x1C7E_FF81L, videoAnalyzed = true)
+            .copy(
+                durationMs = 100_000L,
+                videoHash0 = 0x3C7E_FF81L,
+                videoHash1 = 0x3C7E_FF83L,
+                videoHash2 = 0x1C7E_FF81L,
+                validFrameMask = VideoIntelligenceEngine.ALL_FRAMES_MASK,
+                videoAnalyzed = true
+            )
         val vReencode = makeTestItem("v_wx", baseTs + 60_000L, sizeBytes = 42_000_000L, mediaType = MediaType.VIDEO)
-            .copy(durationMs = 99_000L, videoHash0 = 0x3C7E_FF80L, videoHash1 = 0x3C7E_FF82L, videoHash2 = 0x1C7E_FF83L, videoAnalyzed = true)
+            .copy(
+                durationMs = 99_000L,
+                videoHash0 = 0x3C7E_FF80L,
+                videoHash1 = 0x3C7E_FF82L,
+                videoHash2 = 0x1C7E_FF83L,
+                validFrameMask = VideoIntelligenceEngine.ALL_FRAMES_MASK,
+                videoAnalyzed = true
+            )
         val vOther = makeTestItem("v_cat", baseTs, sizeBytes = 42_000_000L, mediaType = MediaType.VIDEO)
-            .copy(durationMs = 20_000L, videoHash0 = 0xFFFF_0000L, videoHash1 = 0x00FF_FF00L, videoHash2 = 0xF0F0_0F0FL, videoAnalyzed = true)
+            .copy(
+                durationMs = 20_000L,
+                videoHash0 = 0xFFFF_0000L,
+                videoHash1 = 0x00FF_FF00L,
+                videoHash2 = 0xF0F0_0F0FL,
+                validFrameMask = VideoIntelligenceEngine.ALL_FRAMES_MASK,
+                videoAnalyzed = true
+            )
 
         val grouped = VideoIntelligenceEngine.groupVisualDuplicateVideos(listOf(vOrig, vReencode, vOther)).associateBy { it.id }
         assertNotNull(grouped["v_orig"]?.videoDupGroupId)
         assertEquals(grouped["v_orig"]?.videoDupGroupId, grouped["v_wx"]?.videoDupGroupId)
         assertNull(grouped["v_cat"]?.videoDupGroupId)
+    }
+
+    @Test
+    fun videoIntelligence_preventsTransitiveChainingAndIsOrderDeterministic() {
+        val baseTs = 1_765_000_000_000L
+        // A-B differ by 5 bits per frame (confirmed), B-C differ by 5 bits per frame (confirmed),
+        // but A-C differ by 10 bits per frame (> confirmed 6.0!).
+        val vA = makeTestItem("v_a", baseTs, mediaType = MediaType.VIDEO).copy(
+            durationMs = 60_000L,
+            videoHash0 = 0x0000_0000_0000_001FL,
+            videoHash1 = 0x0000_0000_0000_001FL,
+            videoHash2 = 0x0000_0000_0000_001FL,
+            validFrameMask = VideoIntelligenceEngine.ALL_FRAMES_MASK,
+            videoAnalyzed = true
+        )
+        val vB = makeTestItem("v_b", baseTs + 1000L, mediaType = MediaType.VIDEO).copy(
+            durationMs = 60_000L,
+            videoHash0 = 0x0000_0000_0000_03FFL,
+            videoHash1 = 0x0000_0000_0000_03FFL,
+            videoHash2 = 0x0000_0000_0000_03FFL,
+            validFrameMask = VideoIntelligenceEngine.ALL_FRAMES_MASK,
+            videoAnalyzed = true
+        )
+        val vC = makeTestItem("v_c", baseTs + 2000L, mediaType = MediaType.VIDEO).copy(
+            durationMs = 60_000L,
+            videoHash0 = 0x0000_0000_0000_7FFFL,
+            videoHash1 = 0x0000_0000_0000_7FFFL,
+            videoHash2 = 0x0000_0000_0000_7FFFL,
+            validFrameMask = VideoIntelligenceEngine.ALL_FRAMES_MASK,
+            videoAnalyzed = true
+        )
+
+        val forward = VideoIntelligenceEngine.groupVisualDuplicateVideos(listOf(vA, vB, vC)).associateBy { it.id }
+        val reversed = VideoIntelligenceEngine.groupVisualDuplicateVideos(listOf(vC, vB, vA)).associateBy { it.id }
+
+        assertNotNull(forward["v_a"]?.videoDupGroupId)
+        assertEquals(forward["v_a"]?.videoDupGroupId, forward["v_b"]?.videoDupGroupId)
+        assertNull("C must NOT chain into confirmed group (A,B)!", forward["v_c"]?.videoDupGroupId)
+        // Deterministic regardless of input order
+        assertEquals(forward["v_a"]?.videoDupGroupId, reversed["v_a"]?.videoDupGroupId)
+        assertEquals(forward["v_b"]?.videoDupGroupId, reversed["v_b"]?.videoDupGroupId)
+        assertEquals(forward["v_c"]?.videoDupGroupId, reversed["v_c"]?.videoDupGroupId)
+    }
+
+    @Test
+    fun videoIntelligence_separatesLooseCandidatesAndRejectsLargeDurationDrift() {
+        val baseTs = 1_765_000_000_000L
+        // Mean Hamming = 8 bits (between 6.0 confirmed and 10.0 candidate)
+        val v1 = makeTestItem("v_cand1", baseTs, mediaType = MediaType.VIDEO).copy(
+            durationMs = 60_000L,
+            videoHash0 = 0x0000_0000_0000_00FFL,
+            videoHash1 = 0x0000_0000_0000_00FFL,
+            videoHash2 = 0x0000_0000_0000_00FFL,
+            validFrameMask = VideoIntelligenceEngine.ALL_FRAMES_MASK,
+            videoAnalyzed = true
+        )
+        val v2 = makeTestItem("v_cand2", baseTs, mediaType = MediaType.VIDEO).copy(
+            durationMs = 60_000L,
+            videoHash0 = 0x0000_0000_0000_FFFFL,
+            videoHash1 = 0x0000_0000_0000_FFFFL,
+            videoHash2 = 0x0000_0000_0000_FFFFL,
+            validFrameMask = VideoIntelligenceEngine.ALL_FRAMES_MASK,
+            videoAnalyzed = true
+        )
+        // Same hashes but duration differs by > 8%
+        val vShort = makeTestItem("v_short", baseTs, mediaType = MediaType.VIDEO).copy(
+            durationMs = 45_000L,
+            videoHash0 = 0x0000_0000_0000_00FFL,
+            videoHash1 = 0x0000_0000_0000_00FFL,
+            videoHash2 = 0x0000_0000_0000_00FFL,
+            validFrameMask = VideoIntelligenceEngine.ALL_FRAMES_MASK,
+            videoAnalyzed = true
+        )
+
+        val grouped = VideoIntelligenceEngine.groupVisualDuplicateVideos(listOf(v1, v2, vShort)).associateBy { it.id }
+        assertNull(grouped["v_cand1"]?.videoDupGroupId)
+        assertNotNull(grouped["v_cand1"]?.videoDupCandidateGroupId)
+        assertEquals(grouped["v_cand1"]?.videoDupCandidateGroupId, grouped["v_cand2"]?.videoDupCandidateGroupId)
+        assertNull(grouped["v_short"]?.videoDupGroupId)
+        assertNull(grouped["v_short"]?.videoDupCandidateGroupId)
+    }
+
+    @Test
+    fun videoIntelligence_enforcesPerFrameValidityAndIgnoresZeroHashes() {
+        val baseTs = 1_765_000_000_000L
+        // Non-overlapping valid frames (0b011 vs 0b110 => only slot 1 overlaps, < 2!)
+        val a = makeTestItem("v_mask_a", baseTs, mediaType = MediaType.VIDEO).copy(
+            durationMs = 50_000L,
+            videoHash0 = 0x1234L,
+            videoHash1 = 0x5678L,
+            videoHash2 = 0L,
+            validFrameMask = 0b011,
+            videoAnalyzed = true
+        )
+        val b = makeTestItem("v_mask_b", baseTs, mediaType = MediaType.VIDEO).copy(
+            durationMs = 50_000L,
+            videoHash0 = 0L,
+            videoHash1 = 0x5678L,
+            videoHash2 = 0x9ABCL,
+            validFrameMask = 0b110,
+            videoAnalyzed = true
+        )
+        assertNull(VideoIntelligenceEngine.computeAlignedVideoMatch(a, b))
+
+        // Zero-hash placeholder frames must never match even if mask claims valid
+        val z1 = makeTestItem("v_zero1", baseTs, mediaType = MediaType.VIDEO).copy(
+            durationMs = 50_000L, videoHash0 = 0L, videoHash1 = 0L, videoHash2 = 0L,
+            validFrameMask = VideoIntelligenceEngine.ALL_FRAMES_MASK, videoAnalyzed = true
+        )
+        val z2 = makeTestItem("v_zero2", baseTs, mediaType = MediaType.VIDEO).copy(
+            durationMs = 50_000L, videoHash0 = 0L, videoHash1 = 0L, videoHash2 = 0L,
+            validFrameMask = VideoIntelligenceEngine.ALL_FRAMES_MASK, videoAnalyzed = true
+        )
+        assertNull(VideoIntelligenceEngine.computeAlignedVideoMatch(z1, z2))
+
+        // Only 1 valid dark frame must NOT be judged accidental (uncertain!)
+        val (accidentalInsufficient, _) = VideoIntelligenceEngine.evaluateVideoHealth(
+            durationMs = 15_000L,
+            frameLumas = floatArrayOf(5f, Float.NaN, Float.NaN),
+            frameSharpnesses = floatArrayOf(3f, Float.NaN, Float.NaN),
+            frameHashes = longArrayOf(1L, 0L, 0L),
+            validFrameMask = 0b001
+        )
+        assertFalse(accidentalInsufficient)
+    }
+
+    @Test
+    fun sparseJlProjection_isDeterministicRejectsBadContractsAndPreservesCosine() {
+        val v1 = FloatArray(1024) { i -> kotlin.math.sin(i * 0.13).toFloat() }
+        val v2 = FloatArray(1024) { i -> kotlin.math.sin(i * 0.13 + 0.08).toFloat() }
+        val vOrtho = FloatArray(1024) { i -> kotlin.math.cos(i * 1.37).toFloat() }
+
+        val p1a = OnDeviceEmbeddingEngine.quantizeL2ToInt8(OnDeviceEmbeddingEngine.projectModelOutputTo128(v1), 128)
+        val p1b = OnDeviceEmbeddingEngine.quantizeL2ToInt8(OnDeviceEmbeddingEngine.projectModelOutputTo128(v1), 128)
+        val p2 = OnDeviceEmbeddingEngine.quantizeL2ToInt8(OnDeviceEmbeddingEngine.projectModelOutputTo128(v2), 128)
+        val p3 = OnDeviceEmbeddingEngine.quantizeL2ToInt8(OnDeviceEmbeddingEngine.projectModelOutputTo128(vOrtho), 128)
+
+        assertTrue("Sparse JL projection must be deterministic", p1a.contentEquals(p1b))
+        val simClose = OnDeviceEmbeddingEngine.cosineSimilarityInt8(p1a, p2)
+        val simFar = OnDeviceEmbeddingEngine.cosineSimilarityInt8(p1a, p3)
+        assertTrue("Expected JL close cosine > 0.88, got $simClose", simClose > 0.88f)
+        assertTrue("Expected JL orthogonal cosine < 0.45, got $simFar", simFar < 0.45f)
+
+        // Reject wrong dims (including mistaken 128-d raw model output), NaN, zero norm
+        assertTrue(runCatching { OnDeviceEmbeddingEngine.projectModelOutputTo128(FloatArray(128) { 1f }) }.isFailure)
+        assertTrue(runCatching { OnDeviceEmbeddingEngine.projectModelOutputTo128(FloatArray(512) { 1f }) }.isFailure)
+        assertTrue(runCatching { OnDeviceEmbeddingEngine.projectModelOutputTo128(FloatArray(1024) { if (it == 3) Float.POSITIVE_INFINITY else 1f }) }.isFailure)
+        assertTrue(runCatching { OnDeviceEmbeddingEngine.projectModelOutputTo128(FloatArray(1024)) }.isFailure)
+    }
+
+    @Test
+    fun deepIndexSchedulerPolicy_handlesExponentialBackoffTerminalFailureAndFairSplit() {
+        val now = 1_000_000_000L
+        val r1 = DeepIndexSchedulerPolicy.computeRetryAfterMs(1, now)
+        val r2 = DeepIndexSchedulerPolicy.computeRetryAfterMs(2, now)
+        val r3 = DeepIndexSchedulerPolicy.computeRetryAfterMs(3, now)
+        val rCap = DeepIndexSchedulerPolicy.computeRetryAfterMs(20, now)
+
+        assertEquals(now + 15L * 60_000L, r1)
+        assertEquals(now + 30L * 60_000L, r2)
+        assertEquals(now + 60L * 60_000L, r3)
+        assertEquals(now + 24L * 3600_000L, rCap)
+
+        assertEquals("PENDING", DeepIndexSchedulerPolicy.nextStatusAfterFailure(1))
+        assertEquals("PENDING", DeepIndexSchedulerPolicy.nextStatusAfterFailure(2))
+        assertEquals("FAILED", DeepIndexSchedulerPolicy.nextStatusAfterFailure(DeepIndexSchedulerPolicy.MAX_RETRY_ATTEMPTS))
+
+        // Fair split guarantees video share when both queues are full
+        val imgs = (1..30).toList()
+        val vids = (1..20).toList()
+        val (selI, selV) = DeepIndexSchedulerPolicy.selectFairBatch(imgs, vids, totalBudget = 24, minVideoShare = 8)
+        assertEquals(16, selI.size)
+        assertEquals(8, selV.size)
+
+        // Surplus reallocation when videos are scarce
+        val (selI2, selV2) = DeepIndexSchedulerPolicy.selectFairBatch(imgs, listOf(1, 2), totalBudget = 24, minVideoShare = 8)
+        assertEquals(22, selI2.size)
+        assertEquals(2, selV2.size)
+
+        // Surplus reallocation when images are scarce
+        val (selI3, selV3) = DeepIndexSchedulerPolicy.selectFairBatch(listOf(1, 2, 3), vids, totalBudget = 24, minVideoShare = 8)
+        assertEquals(3, selI3.size)
+        assertEquals(20, selV3.size)
     }
 
     @Test

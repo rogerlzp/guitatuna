@@ -54,12 +54,19 @@ data class MediaIndexEntity(
     val videoHash0: Long = 0L,
     val videoHash1: Long = 0L,
     val videoHash2: Long = 0L,
+    val validFrameMask: Int = 0,
+    val videoFrameError: String = "",
     val isAccidentalClip: Boolean = false,
     val accidentalReason: String = "",
     val videoAnalyzed: Boolean = false,
     @ColumnInfo(typeAffinity = ColumnInfo.BLOB)
     val embeddingBlob: ByteArray? = null,
     val embeddingVer: Int = 0,
+    // SP-04: Resumable deep index queue state & SP-03 diagnostics
+    val deepIndexStatus: String = "PENDING",
+    val deepIndexFailCount: Int = 0,
+    val deepIndexRetryAfterMs: Long = 0L,
+    val lastModelFailure: String = "",
     val status: String,
     val updatedAtMs: Long
 )
@@ -85,16 +92,64 @@ interface MediaIndexDao {
     suspend fun clearSandbox()
 
     @Query(
-        "SELECT * FROM media_index WHERE isSandbox = 0 AND " +
-            "(embeddingVer <= 0 OR (mediaType = 'VIDEO' AND videoAnalyzed = 0)) " +
-            "ORDER BY updatedAtMs ASC LIMIT :limit"
+        "SELECT * FROM media_index WHERE isSandbox = 0 AND mediaType = 'IMAGE' AND " +
+            "deepIndexStatus != 'SKIPPED' AND deepIndexStatus != 'FAILED' AND " +
+            "deepIndexFailCount < :maxFails AND deepIndexRetryAfterMs <= :nowMs AND " +
+            "embeddingVer != :targetEmbVer AND embeddingVer != -1 " +
+            "ORDER BY deepIndexRetryAfterMs ASC, updatedAtMs ASC, id ASC LIMIT :limit"
     )
-    suspend fun getPendingDeepIndex(limit: Int): List<MediaIndexEntity>
+    suspend fun getPendingDeepImages(
+        nowMs: Long,
+        maxFails: Int,
+        targetEmbVer: Int,
+        limit: Int
+    ): List<MediaIndexEntity>
+
+    @Query(
+        "SELECT * FROM media_index WHERE isSandbox = 0 AND mediaType = 'VIDEO' AND " +
+            "deepIndexStatus != 'SKIPPED' AND deepIndexStatus != 'FAILED' AND " +
+            "deepIndexFailCount < :maxFails AND deepIndexRetryAfterMs <= :nowMs AND " +
+            "videoAnalyzed = 0 " +
+            "ORDER BY deepIndexRetryAfterMs ASC, updatedAtMs ASC, id ASC LIMIT :limit"
+    )
+    suspend fun getPendingDeepVideos(
+        nowMs: Long,
+        maxFails: Int,
+        limit: Int
+    ): List<MediaIndexEntity>
+
+    @Query(
+        "SELECT COUNT(*) FROM media_index WHERE isSandbox = 0 AND " +
+            "deepIndexStatus != 'SKIPPED' AND deepIndexStatus != 'FAILED' AND " +
+            "deepIndexFailCount < :maxFails AND deepIndexRetryAfterMs <= :nowMs AND (" +
+            "(mediaType = 'IMAGE' AND embeddingVer != :targetEmbVer AND embeddingVer != -1) OR " +
+            "(mediaType = 'VIDEO' AND videoAnalyzed = 0)" +
+            ")"
+    )
+    suspend fun countRemainingReadyWork(
+        nowMs: Long,
+        maxFails: Int,
+        targetEmbVer: Int
+    ): Int
+
+    @Query("SELECT COUNT(*) FROM media_index WHERE isSandbox = 0 AND deepIndexStatus = :status")
+    suspend fun countDeepByStatus(status: String): Int
+
+    @Query("SELECT COUNT(*) FROM media_index WHERE isSandbox = 0 AND deepIndexStatus = 'PENDING' AND deepIndexFailCount > 0 AND deepIndexFailCount < :maxFails AND deepIndexRetryAfterMs > :nowMs")
+    suspend fun countPendingBackoff(nowMs: Long, maxFails: Int): Int
 }
+
+data class DeepIndexStats(
+    val readyCount: Int,
+    val backoffCount: Int,
+    val doneCount: Int,
+    val failedCount: Int,
+    val skippedCount: Int
+)
 
 @Database(
     entities = [MediaIndexEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class MediaIndexDatabase : RoomDatabase() {
@@ -145,6 +200,32 @@ abstract class MediaIndexDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE media_index ADD COLUMN validFrameMask INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE media_index ADD COLUMN videoFrameError TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE media_index ADD COLUMN deepIndexStatus TEXT NOT NULL DEFAULT 'PENDING'")
+                db.execSQL("ALTER TABLE media_index ADD COLUMN deepIndexFailCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE media_index ADD COLUMN deepIndexRetryAfterMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE media_index ADD COLUMN lastModelFailure TEXT NOT NULL DEFAULT ''")
+                // Invalidate legacy block-averaged v1 embeddings so they get re-indexed with SP-03 1024->JL128 (v2)
+                db.execSQL("UPDATE media_index SET embeddingVer = 0, embeddingBlob = NULL, deepIndexStatus = 'PENDING' WHERE embeddingVer = 1")
+                // Invalidate legacy all-zero video hashes so SP-02 re-extracts with explicit validFrameMask
+                db.execSQL(
+                    "UPDATE media_index SET videoAnalyzed = 0, validFrameMask = 0, deepIndexStatus = 'PENDING' " +
+                        "WHERE mediaType = 'VIDEO' AND videoAnalyzed = 1 AND videoHash0 = 0 AND videoHash1 = 0 AND videoHash2 = 0"
+                )
+                // Backfill validFrameMask = 7 for legacy non-zero analyzed videos
+                db.execSQL(
+                    "UPDATE media_index SET validFrameMask = 7, deepIndexStatus = 'DONE' " +
+                        "WHERE mediaType = 'VIDEO' AND videoAnalyzed = 1 AND (videoHash0 != 0 OR videoHash1 != 0 OR videoHash2 != 0)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS idx_media_deep_queue ON media_index(isSandbox, mediaType, deepIndexStatus, deepIndexRetryAfterMs)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): MediaIndexDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -152,7 +233,7 @@ abstract class MediaIndexDatabase : RoomDatabase() {
                     MediaIndexDatabase::class.java,
                     "swipepurge_media_index.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }
@@ -217,11 +298,17 @@ class MediaIndexRepository(context: Context) {
                         videoHash0 = cached.videoHash0,
                         videoHash1 = cached.videoHash1,
                         videoHash2 = cached.videoHash2,
+                        validFrameMask = cached.validFrameMask,
+                        videoFrameError = cached.videoFrameError,
                         isAccidentalClip = cached.isAccidentalClip,
                         accidentalReason = cached.accidentalReason,
                         videoAnalyzed = cached.videoAnalyzed,
                         embeddingInt8 = cached.embeddingBlob?.let { Int8Embedding(it) },
                         embeddingVer = cached.embeddingVer,
+                        deepIndexStatus = cached.deepIndexStatus,
+                        deepIndexFailCount = cached.deepIndexFailCount,
+                        deepIndexRetryAfterMs = cached.deepIndexRetryAfterMs,
+                        lastModelFailure = cached.lastModelFailure,
                         status = restoredStatus
                     )
                 }
@@ -238,11 +325,17 @@ class MediaIndexRepository(context: Context) {
                         videoHash0 = cached.videoHash0,
                         videoHash1 = cached.videoHash1,
                         videoHash2 = cached.videoHash2,
+                        validFrameMask = cached.validFrameMask,
+                        videoFrameError = cached.videoFrameError,
                         isAccidentalClip = cached.isAccidentalClip,
                         accidentalReason = cached.accidentalReason,
                         videoAnalyzed = cached.videoAnalyzed,
                         embeddingInt8 = cached.embeddingBlob?.let { Int8Embedding(it) },
                         embeddingVer = cached.embeddingVer,
+                        deepIndexStatus = cached.deepIndexStatus,
+                        deepIndexFailCount = cached.deepIndexFailCount,
+                        deepIndexRetryAfterMs = cached.deepIndexRetryAfterMs,
+                        lastModelFailure = cached.lastModelFailure,
                         status = restoredStatus
                     )
                 }
@@ -289,8 +382,45 @@ class MediaIndexRepository(context: Context) {
         dao.clearSandbox()
     }
 
-    suspend fun getPendingDeepIndex(limit: Int = 64): List<MediaIndexEntity> = withContext(Dispatchers.IO) {
-        dao.getPendingDeepIndex(limit)
+    suspend fun getPendingDeepImages(
+        nowMs: Long,
+        maxFails: Int,
+        targetEmbVer: Int,
+        limit: Int
+    ): List<MediaIndexEntity> = withContext(Dispatchers.IO) {
+        dao.getPendingDeepImages(nowMs, maxFails, targetEmbVer, limit)
+    }
+
+    suspend fun getPendingDeepVideos(
+        nowMs: Long,
+        maxFails: Int,
+        limit: Int
+    ): List<MediaIndexEntity> = withContext(Dispatchers.IO) {
+        dao.getPendingDeepVideos(nowMs, maxFails, limit)
+    }
+
+    suspend fun getDeepIndexStats(
+        nowMs: Long,
+        maxFails: Int,
+        targetEmbVer: Int
+    ): DeepIndexStats = withContext(Dispatchers.IO) {
+        DeepIndexStats(
+            readyCount = dao.countRemainingReadyWork(nowMs, maxFails, targetEmbVer),
+            backoffCount = dao.countPendingBackoff(nowMs, maxFails),
+            doneCount = dao.countDeepByStatus("DONE"),
+            failedCount = dao.countDeepByStatus("FAILED"),
+            skippedCount = dao.countDeepByStatus("SKIPPED")
+        )
+    }
+
+    suspend fun registerNewInventoryStubs(items: List<PhotoItem>) = withContext(Dispatchers.IO) {
+        if (items.isEmpty()) return@withContext
+        val existingIds = dao.getBySandbox(isSandbox = false).map { it.id }.toHashSet()
+        val now = System.currentTimeMillis()
+        val newItems = items.filter { !existingIds.contains(it.id) }
+        newItems.map { it.toEntity(now) }
+            .chunked(400)
+            .forEach { chunk -> dao.upsertAll(chunk) }
     }
 
     private fun PhotoItem.toEntity(nowMs: Long): MediaIndexEntity {
@@ -327,11 +457,17 @@ class MediaIndexRepository(context: Context) {
             videoHash0 = videoHash0,
             videoHash1 = videoHash1,
             videoHash2 = videoHash2,
+            validFrameMask = validFrameMask,
+            videoFrameError = videoFrameError,
             isAccidentalClip = isAccidentalClip,
             accidentalReason = accidentalReason,
             videoAnalyzed = videoAnalyzed,
             embeddingBlob = embeddingInt8?.bytes,
             embeddingVer = embeddingVer,
+            deepIndexStatus = deepIndexStatus,
+            deepIndexFailCount = deepIndexFailCount,
+            deepIndexRetryAfterMs = deepIndexRetryAfterMs,
+            lastModelFailure = lastModelFailure.take(200),
             status = status.name,
             updatedAtMs = nowMs
         )

@@ -1204,8 +1204,9 @@ fun PhotoInspectDialog(
                                     }
                                     if (photo.aestheticScore >= 0f || photo.embeddingVer != 0) {
                                         val embLabel = when (photo.embeddingVer) {
-                                            OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT -> "LiteRT MobileNetV3 (128d Int8)"
-                                            OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK -> "视觉HSV+梯度 (128d Int8)"
+                                            OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT -> "LiteRT MobileNetV3 (1024→JL128 Int8 v2)"
+                                            OnDeviceEmbeddingEngine.MODEL_VERSION_LEGACY_BLOCK_AVG -> "旧版块均值向量 (待重算)"
+                                            OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK -> "视觉HSV+梯度 (128d Int8 降级)"
                                             else -> "待充电索引"
                                         }
                                         val aesTxt = if (photo.aestheticScore >= 0f) String.format(Locale.US, "构图 %.1f · ", photo.aestheticScore) else ""
@@ -1213,6 +1214,31 @@ fun PhotoInspectDialog(
                                             text = "${aesTxt}向量: $embLabel",
                                             color = NeonPalette.CyberCyan,
                                             fontSize = 10.sp
+                                        )
+                                    }
+                                    if (photo.mediaType == MediaType.VIDEO && (photo.videoAnalyzed || photo.videoFrameError.isNotBlank())) {
+                                        val maskBin = photo.validFrameMask.toString(2).padStart(3, '0')
+                                        val errTxt = if (photo.videoFrameError.isNotBlank()) " · 异常:${photo.videoFrameError}" else ""
+                                        Text(
+                                            text = "视频有效帧: $maskBin (${photo.validFrameMask.countOneBits()}/3)$errTxt",
+                                            color = NeonPalette.TextSecondary,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    if (photo.videoDupConfidence.isNotBlank()) {
+                                        Text(
+                                            text = "视频去重证据: ${photo.videoDupConfidence}",
+                                            color = if (photo.videoDupGroupId != null) NeonPalette.KeepEmerald else NeonPalette.StarAmber,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    if (photo.lastModelFailure.isNotBlank()) {
+                                        Text(
+                                            text = "诊断: ${photo.lastModelFailure}",
+                                            color = NeonPalette.StarAmber,
+                                            fontSize = 9.5.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     if (photo.faceCount > 0 && photo.faceSharpness >= 0f) {
@@ -1730,7 +1756,7 @@ fun AboutAndSupportDialog(
                 }
 
                 Text(
-                    text = "内置 LiteRT MobileNetV3-Small（128 维 Int8 向量）、ML Kit 人脸检测与中文 OCR、SHA-256 精确去重及 Media3 视频瘦身，全部在本机离线运行，APK 不含 INTERNET 权限。",
+                    text = "内置 LiteRT MobileNetV3-Small（1024→JL128 Int8 v2）、ML Kit 人脸检测与中文 OCR、SHA-256 精确去重及 Media3 视频瘦身，全部在本机离线运行，APK 不含 INTERNET 权限。",
                     color = NeonPalette.TextSecondary,
                     fontSize = 12.sp,
                     lineHeight = 18.sp

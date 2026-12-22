@@ -1183,14 +1183,22 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
 
                 FilterMode.LARGE_VIDEO -> {
                     val totalLargeBytes = filteredDeck.sumOf { it.sizeBytes }
+                    val confirmedDupGroups = filteredDeck
+                        .filter { it.mediaType == MediaType.VIDEO && it.videoDupGroupId != null }
+                        .groupBy { it.videoDupGroupId!! }
+                    val confirmedNonCanonicalDupIds = confirmedDupGroups.values.flatMap { grp ->
+                        val canonicalId = VideoIntelligenceEngine.pickCanonicalVideo(grp).id
+                        grp.filter { it.id != canonicalId }.map { it.id }
+                    }.toSet()
                     val suspectVideos = filteredDeck.filter {
-                        it.mediaType == MediaType.VIDEO && (it.isAccidentalClip || it.videoDupGroupId != null)
+                        it.mediaType == MediaType.VIDEO &&
+                            (it.isAccidentalClip || confirmedNonCanonicalDupIds.contains(it.id))
                     }
                     if (suspectVideos.isNotEmpty()) {
                         SmartBatchActionBar(
-                            label = "📹 检出 ${suspectVideos.size} 条疑似误录/视觉重复视频",
+                            label = "📹 检出 ${suspectVideos.size} 条疑似误录/确认重复副本（已保留原件）",
                             btnText = "移入回收站",
-                            onClick = { batchMoveCandidatesToTrash(suspectVideos, "疑似误录/重复视频") }
+                            onClick = { batchMoveCandidatesToTrash(suspectVideos, "疑似误录/确认重复视频副本") }
                         )
                     } else if (filteredDeck.isNotEmpty()) {
                         SmartBatchActionBar(

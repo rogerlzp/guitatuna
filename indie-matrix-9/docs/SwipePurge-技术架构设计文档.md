@@ -1,8 +1,9 @@
 # SwipePurge 滑滑清相册（原生 Android 版）技术架构设计文档
 
-> **版本**：v3.2.0 (`versionCode = 32`) · Wave A + Wave B 端侧 AI 完全体  
+> **版本**：v3.2.0 remediation (`versionCode = 32` · SP-01～SP-05 红队整改收口)  
 > **工程路径**：[`native-android/swipe-purge-apk/`](../native-android/swipe-purge-apk/)  
-> **技术栈**：Kotlin `1.9.24` · Jetpack Compose (`BOM 2024.06.00`) · Room `2.6.1` (KSP) · **LiteRT `1.0.1`** + `mobilenet_v3_small.tflite` (CPU XNNPACK) · Media3 Transformer `1.4.1` · ExifInterface `1.3.7` · ML Kit Face `16.1.7` · ML Kit Chinese OCR `16.0.1` · WorkManager `2.9.1`
+> **CI 门禁**：[`.github/workflows/swipe-purge-android-ci.yml`](../../.github/workflows/swipe-purge-android-ci.yml)  
+> **技术栈**：Kotlin `1.9.24` · Jetpack Compose (`BOM 2024.06.00`) · **Room `2.6.1` (v5)** · **LiteRT `1.0.1`** + `mobilenet_v3_small.tflite` (CPU XNNPACK) · Media3 Transformer `1.4.1` · ExifInterface `1.3.7` · ML Kit Face `16.1.7` · ML Kit Chinese OCR `16.0.1` · WorkManager `2.9.1`
 
 ---
 
@@ -12,12 +13,12 @@
 flowchart TD
     UI["Compose UI 层 (MainActivity, OnboardingScreen, SwipeCardDeck, BurstCompareWorkspace, OfflineSearchDialog, TrashAndModals)"]
     VM["状态编排层 (SwipePurgeRootApp)"]
-    REPO["持久化层 (MediaIndexRepository / Room v4 BLOB)"]
+    REPO["持久化层 (MediaIndexRepository / Room v5 BLOB + 队列退避)"]
     T0["Tier 0 · 毫秒确定性层: ExactDuplicateDetector (SHA-256) / MediaStore / ExifInterface"]
-    T1["Tier 1 · 轻量视觉特征层: ImageAnalyzer (dHash + 构图美学) / OnDeviceEmbeddingEngine (LiteRT 128d Int8)"]
-    T2["Tier 2 · 按需精算层: OnDeviceVisionKit (ACCURATE 人脸 ROI+姿态) / ScreenshotShieldClassifier (护盾+过期雷达) / VideoIntelligenceEngine (3帧)"]
-    PREF["在线偏好学习层: PreferenceLearner (L2 质心 + 防过拟合 + 负反馈)"]
-    WORK["后台调度层: MediaDeepIndexWorker (充电/温控/内存护栏) & OnThisDayReminderWorker"]
+    T1["Tier 1 · 轻量视觉特征层: ImageAnalyzer (dHash + 构图美学) / OnDeviceEmbeddingEngine (LiteRT 1024→JL128 Int8 v2)"]
+    T2["Tier 2 · 按需精算层: OnDeviceVisionKit (ACCURATE 人脸 ROI+姿态) / ScreenshotShieldClassifier (护盾+过期雷达) / VideoIntelligenceEngine (SP-01/SP-02)"]
+    PREF["在线偏好学习层: PreferenceLearner (版本隔离 + L2 质心 + 防过拟合 + 负反馈)"]
+    WORK["后台调度层: MediaDeepIndexWorker (SP-04 公平配额/退避/温控) & OnThisDayReminderWorker (SP-05 内联权限)"]
     OS["Android OS (MediaStore, PowerManager, ActivityManager, NotificationManager)"]
 
     UI --> VM
@@ -32,92 +33,73 @@ flowchart TD
     WORK --> T1
     WORK --> T2
     WORK --> REPO
-    REPO --> DB[(SQLite: swipepurge_media_index.db v4)]
+    REPO --> DB[(SQLite: swipepurge_media_index.db v5)]
 ```
 
 ---
 
-## 二、核心包结构（v3.2.0）
+## 二、SP-03：LiteRT 真实模型契约与确定性稀疏 JL 投影
 
-```text
-com.indiematrix.swipepurge/
-├── MainActivity.kt                         # Compose 根宿主、API 34 三态权限、偏好建议栏、离线搜索入口
-├── model/PhotoModels.kt                    # PhotoItem, Int8Embedding(值相等封装), FilterMode(7), PurgeMode
-├── data/MediaIndexDatabase.kt              # Room v4 Entity/Dao/MIGRATION_1_2/2_3/3_4 & BLOB embedding
-├── engine/
-│   ├── MediaStoreScanner.kt                # 双表扫描、EXIF 旋转矫正、3张预加载、33项高仿真沙盒
-│   ├── ExactDuplicateDetector.kt           # 三段式 SHA-256 精确去重
-│   ├── OnDeviceEmbeddingEngine.kt          # LiteRT 1.0.1 MobileNetV3-Small 零拷贝推理 + 128d Int8 量化 + HSV 降级
-│   ├── VideoCompressor.kt                  # Media3 Transformer 1.4.1 离线视频瘦身（H.264 + IS_PENDING）
-│   ├── VideoIntelligenceEngine.kt          # 视频 10%/50%/90% 三帧健康诊断 + 跨重编码视觉重复聚类
-│   ├── ImageAnalyzer.kt                    # 反链式星形/Medoid 聚类、ROI 锐度、三分法美学分、四阶段增量管线
-│   ├── OnDeviceVisionKit.kt                # ML Kit ACCURATE 人脸(全员最低睁眼+脸域锐度+姿态) & 中文 OCR
-│   ├── ScreenshotShieldClassifier.kt       # 护盾优先分类器 + 过期短命截屏雷达 (classifyDisposable)
-│   └── PreferenceLearner.kt                # 「删≥3张找同类」质心偏好学习 + 离线以图搜相似 (findVisuallySimilar)
-├── reminder/
-│   ├── OnThisDayReminderWorker.kt          # 每日「历史上的今天」纯离线本地通知
-│   └── MediaDeepIndexWorker.kt             # 充电空闲 LiteRT 向量与视频抽帧后台深度索引器
-└── ui/components/
-    ├── OnboardingScreen.kt                 # 极简单屏欢迎页
-    ├── SwipeCardDeck.kt                    # 克制徽章、前瞻预加载、视频瘦身按钮
-    ├── BurstCompareWorkspace.kt            # ExactDuplicateWorkspace + BurstCompareWorkspace
-    └── TrashAndModals.kt                   # 安全回收站、缩放灯箱、VideoCompressDialog、AboutAndSupportDialog、OfflineSearchDialog
-```
+经 FlatBuffer 二进制解析核实，打包资产 `app/src/main/assets/mobilenet_v3_small.tflite`（`4,117,670` 字节，`Stored` 未压缩）的实际契约为：
+
+| 项目 | 锁定契约值 |
+| :--- | :--- |
+| 文件 SHA-256 | `bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40` |
+| Input Tensor `[0]` | `FLOAT32`，形状 **`[1, 224, 224, 3]`**，NHWC RGB 归一化 `[0, 1]`，无仿射量化（`scale=0, zp=0`） |
+| Output Tensor `[0]` | `FLOAT32`，形状 **`[1, 1024]`**，无仿射量化（`scale=0, zp=0`） |
+| 降维与量化 | 确定性固定种子稀疏 **Johnson-Lindenstrauss (JL)** 投影 `1024 → 128`（`k=8`，`±1/√8`，种子 `0x535033324A4C3132L`，Double 累加）→ L2 归一化 → Int8 `[-127, 127]` |
+| 模型版本标识 | `MODEL_VERSION_LITERT = 2`（彻底作废旧块均值 `v1`），`MODEL_VERSION_FALLBACK = -1` |
+
+- **运行期与 CI 双重门禁**：
+  - `OnDeviceEmbeddingEngine.validateModelContract` 严格校验 tensor 数量、类型、形状、字节数与量化参数，并拒绝任何非 1024 维输出、`NaN`/`Infinity`、零范数向量；失败记录 `lastModelFailure` 并安全降级至 Kotlin HSV + 梯度特征。
+  - `.github/workflows/swipe-purge-android-ci.yml` 在干净 Runner 上用 Python FlatBuffer 解析器强校验 SHA-256、magic `TFL3`、输入/输出 shape 与类型以及 APK 内 `ZIP_STORED` 未压缩状态。
+  - **版本隔离**：`ImageAnalyzer.areBurstSimilar`、`PreferenceLearner.recommendSimilarJunk` 与 `findVisuallySimilar` 严格要求 `embeddingVer ∈ {2, -1}` 且双方版本完全一致。
 
 ---
 
-## 三、Room v4 Schema 与无损迁移 (`MIGRATION_3_4`)
+## 三、SP-01 & SP-02：视频逐帧有效性掩码与反链式聚类
 
-新增列（表名 `media_index`，`version = 4`）：
+- **SP-02 逐帧有效性 (`validFrameMask`)**：
+  - 在时长 `10% / 50% / 90%` 处采样，解码失败帧保留 `NaN` / `0L` 且对应位保持 `0`（绝不伪造默认亮度或零哈希）。
+  - 记录显式 `videoFrameError`（`ZERO_DURATION` / `DECODE_FAILED` / `INSUFFICIENT_FRAMES` / `PERMISSION_DENIED` / `MEDIA_ERROR`）。
+  - 仅在双方对齐有效且非退化（`countOneBits() ∈ 1..63`）帧数 `≥ 2` 时参与健康评估与相似性计算；证据不足一律返回不确定。
+- **SP-01 确定性反链式聚类 (`VideoIntelligenceEngine.groupVisualDuplicateVideos`)**：
+  - 彻底移除 Union-Find 传递闭包，改为按 `id` 字典序规范化后的 **Complete-Linkage**（新成员必须与组内**所有**既有成员达标才允许入组），消除扫描顺序漂移与 `A~B~C` 链式串组。
+  - 拆分两级置信度：
+    - **确认重复 (`videoDupGroupId`)**：时长差 `≤ 4%` 且对齐有效均距 `≤ 6.0`，通过 `pickCanonicalVideo` 保护原件后仅将非主副本纳入建议清理；
+    - **相似候选 (`videoDupCandidateGroupId`)**：时长差 `≤ 8%` 且均距 `≤ 10.0`，仅提示人工复核，**永不进入一键批量清理**。
+  - 每条记录附可追溯 `videoDupConfidence` 证据文本（有效帧数、平均汉明距离、时长差百分比）。
+
+---
+
+## 四、SP-04：Room v5 (`MIGRATION_4_5`) 与公平可恢复深度索引
+
+表名：`media_index`（`version = 5`），v4→v5 新增列：
 
 | 字段 | 类型 | 说明 |
 | :--- | :--- | :--- |
-| `aestheticScore` | `REAL DEFAULT -1.0` | 非人像构图美学分 |
-| `ocrText` | `TEXT DEFAULT ''` | 截屏 OCR 文本缓存（截断至 4KB，供本地检索） |
-| `isDisposableExpired` / `disposableReason` | `INT` / `TEXT` | 过期短命截屏标记与人话依据 |
-| `videoHash0` / `videoHash1` / `videoHash2` | `INTEGER DEFAULT 0` | 视频 10%/50%/90% 三帧 `dHash64` |
-| `isAccidentalClip` / `accidentalReason` / `videoAnalyzed` | `INT` / `TEXT` / `INT` | 误录检测标记、原因与抽帧完成标记 |
-| `embeddingBlob` | `BLOB DEFAULT NULL` | 128 字节 L2 归一化 Int8 视觉向量 |
-| `embeddingVer` | `INTEGER DEFAULT 0` | `1` = LiteRT MobileNetV3，`-1` = HSV 降级/沙盒，`0` = 待计算 |
+| `validFrameMask` | `INTEGER DEFAULT 0` | 3-bit 采样帧有效掩码（SP-02） |
+| `videoFrameError` | `TEXT DEFAULT ''` | 显式视频抽帧异常码（SP-02） |
+| `deepIndexStatus` | `TEXT DEFAULT 'PENDING'` | `PENDING` / `DONE` / `FAILED` / `SKIPPED` |
+| `deepIndexFailCount` | `INTEGER DEFAULT 0` | 单项连续失败次数 |
+| `deepIndexRetryAfterMs` | `INTEGER DEFAULT 0` | 指数退避截止时间戳 |
+| `lastModelFailure` | `TEXT DEFAULT ''` | 模型/解码失败诊断摘要（截断 200 字） |
 
-- 索引：`idx_media_size_head(sizeBytes, headHashHex)`（v3）与 **`idx_media_emb_ver(analyzed, embeddingVer)`**（v4）。
-- 128 字节 × 10,000 张 ≈ **1.28 MB** 磁盘/内存开销，全库 Int32 点积扫描 `< 10 ms`，无需引入 sqlite-vec 等重型原生扩展。
-
----
-
-## 四、核心算法细节与阈值
-
-1. **LiteRT MobileNetV3-Small 零拷贝与量化 (`OnDeviceEmbeddingEngine`)**
-   - Gradle 配置 `androidResources { noCompress += "tflite" }`，通过 `FileChannel.map(READ_ONLY)` 零拷贝加载 `assets/mobilenet_v3_small.tflite`（`3.9 MB`，`TFL3`）。
-   - CPU XNNPACK 双线程推理（禁用 GPU Delegate 避免中低端机发热/崩溃）；RGB 归一化至 `[0.0, 1.0]`。
-   - 输出向量经确定性块均值压至 128 维，L2 归一化后量化为 `Int8 [-127, 127]`；余弦相似度使用纯整数 `Int32` 点积。
-2. **反链式星形 / Medoid 连拍聚类 (`ImageAnalyzer.clusterSimilarBursts`)**
-   - 移除旧版「同月相邻 8 张」松散传递条件，严格要求 `|Δt| ≤ 15 min`、单组上限 `12`。
-   - 混合相似判定 `areBurstSimilar`：双向量均就绪时 `(H ≤ 10 ∧ cos ≥ 0.80) ∨ (cos ≥ 0.90 ∧ H ≤ 18)`；无向量时退化为 `H ≤ 10`。
-   - 贪心入组要求同时匹配锚点与 `≥ 75%` 现有成员（簇规模 `≤ 4` 要求 `100%` complete-linkage），收尾重算 Medoid 并踢除离群点。
-3. **人像连拍评分（`OnDeviceVisionKit` + `ImageAnalyzer.computeFaceScore`）**
-   - 仅连拍组启用 `PERFORMANCE_MODE_ACCURATE` + `LANDMARK_MODE_ALL`。
-   - 全员最低睁眼 $e^* = \min_i \min(p_L^i, p_R^i)$；人脸框外扩 10% ROI 计算局部拉普拉斯锐度 `faceSharp`。
-   - 公式：$\text{score} = \text{clip}(100(0.42 e^* + 0.18 s + 0.25 \frac{\text{faceSharp}}{100} + 0.15 \frac{q}{100}) - 32\cdot[e^* < 0.50] - \text{posePen}, 0, 100)$。
-4. **非人像构图美学分 (`computeAestheticFromLumaAndSat`)**
-   - 三分法梯度质心距离（`0.40`）+ 饱和度层次与均值均衡（`0.35`）+ 中心/边缘能量分离度（`0.25`）。
-5. **过期短命截屏雷达 (`ScreenshotShieldClassifier.classifyDisposable`)**
-   - 严格先执行 `classify()` 护盾，命中敏感文档立即返回空。
-   - 匹配 6 大短命类别，综合过期词、文本日期（`+48h`）及拍摄天数（超短命码 `≥ 7 天`）判定并输出人话原因。
-6. **视频三帧健康与视觉重复 (`VideoIntelligenceEngine`)**
-   - 抽 `10%/50%/90%` 关键帧：≥2 帧平均亮度 `< 16` 判口袋误录；全帧锐度 `< 12` 且时长 `≤ 35s` 判全程模糊；暗场几乎静止且 `≥ 6s` 判误触。
-   - 跨重编码视觉重复：时长误差 `≤ 6%` 且三帧平均汉明距离 `≤ 8`。
-7. **端侧在线偏好学习 (`PreferenceLearner`)**
-   - 需 `≥ 3` 张非受保护 `TRASHED` 向量且具备跨组或跨 1 小时多样性；
-   - 候选满足 `cosJunk ≥ 0.84`、`maxCosKeep < 0.86` 且 `cosJunk - maxCosKeep ≥ 0.06`。
-8. **充电空闲索引器 (`MediaDeepIndexWorker`)**
-   - `NetworkType.NOT_REQUIRED` + `requiresCharging = true` + `requiresBatteryNotLow = true`。
-   - 每批前检查 `availMem ≥ 300 MB` 与 API 29+ `currentThermalStatus < THERMAL_STATUS_MODERATE`；结束时 `finally` 释放 LiteRT `Interpreter`。
+- `MIGRATION_4_5` 同时自动将历史 `embeddingVer = 1`（旧块均值向量）重置为待重算，并将历史全零视频哈希重置为待重抽帧；创建复合索引 `idx_media_deep_queue(isSandbox, mediaType, deepIndexStatus, deepIndexRetryAfterMs)`。
+- **`DeepIndexSchedulerPolicy`**：指数退避 `15min × 2^(fail-1)`（上限 24h），达到 `MAX_RETRY_ATTEMPTS = 3` 转 `FAILED` 隔离不饿死队列；每批 24 项预留 `minVideoShare = 8` 公平配额，空闲预算自动让渡。
+- **准确完成语义**：温控过热 / 内存 `< 300 MB` 或仍有到期未处理项时返回 `Result.retry()`，绝不把单批成功或温控中断误标为“全库已完成”。
 
 ---
 
-## 五、包体预算、权限与构建校验
+## 五、SP-05：独立 Android CI 与权限审计
 
-- **零网络红线**：`AndroidManifest.xml` 保持 `tools:node="remove"` 剔除 `INTERNET` 与 `ACCESS_NETWORK_STATE`。
-- **ABI 瘦身**：仅打包 `arm64-v8a`，结合单一 `LiteRT 1.0.1` + `3.9 MB` 模型，目标体积 `< 50 MB`。
-- **单元测试（`ImageAnalyzerTest`）**：共 **19 项**纯 Kotlin 单测，覆盖反链式漂移防护、跨角度向量救援、脸域锐度与姿态/单人闭眼惩罚、三分法构图评分、过期短命雷达与护盾优先级、视频误录与跨重编码重复、Int8 量化余弦保真度及偏好学习防过拟合护栏。
+- `OnThisDayReminderWorker` 在 `notify()` 调用处内联 `POST_NOTIFICATIONS` 运行时检查与 `SecurityException` 捕获，零 `@SuppressLint` 通过 `:app:lintRelease`。
+- 独立工作流 `.github/workflows/swipe-purge-android-ci.yml` 覆盖 `assembleDebug`、`testDebugUnitTest`（**28+ 项单测**）、`lintRelease`、合并 Manifest 零网络权限审计、TFLite FlatBuffer 契约/SHA-256 校验、APK 内未压缩校验及报告归档。
+
+---
+
+## 六、待完成验证项（诚实边界）
+
+- **`PENDING_DEVICE_VALIDATION`**：真机上 MobileNetV3-Small 推理耗时/温升/内存峰值、`MediaMetadataRetriever` 异常视频实测、Android 13/14 权限撤销与回收站恢复流程。
+- **`PENDING_DATASET_VALIDATION`**：脱敏真实媒体评测集（SP-09）上的 Precision/Recall/误删安全门槛标定。
+- **后续波次（SP-06～SP-09）**：移除无条件 `fallbackToDestructiveMigration()` 并导出 Room schema、OCR 不确定保护态与用户手动加锁、Android 13/14 图片/视频独立权限建模及真实样本评测门禁。
