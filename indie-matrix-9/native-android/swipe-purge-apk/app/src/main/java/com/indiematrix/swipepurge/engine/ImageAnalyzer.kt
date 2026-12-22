@@ -591,7 +591,9 @@ object ImageAnalyzer {
         val h = hammingDistance(a.dHash, b.dHash)
         val embA = a.embeddingInt8?.bytes
         val embB = b.embeddingInt8?.bytes
-        return if (embA != null && embB != null && embA.size == embB.size && embA.isNotEmpty()) {
+        return if (a.embeddingVer != 0 && a.embeddingVer == b.embeddingVer && embA != null && embB != null &&
+            embA.size == OnDeviceEmbeddingEngine.EMBEDDING_DIM &&
+            embB.size == OnDeviceEmbeddingEngine.EMBEDDING_DIM) {
             val cos = OnDeviceEmbeddingEngine.cosineSimilarityInt8(embA, embB)
             (h <= SIMILAR_HAMMING_THRESHOLD && cos >= SEMANTIC_HYBRID_MIN_COSINE) ||
                 (cos >= SEMANTIC_RESCUE_COSINE && h <= 18)
