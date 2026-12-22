@@ -478,7 +478,7 @@ class ImageAnalyzerTest {
         val fallback = makeTestItem(
             "fallback",
             baseTs - 1_000L,
-            dHash = 0xFFFF_FFFF_FFFF_FFFFL
+            dHash = -1L
         ).copy(
             embeddingInt8 = embedding,
             embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK
