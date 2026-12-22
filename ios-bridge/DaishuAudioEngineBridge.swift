@@ -1,18 +1,13 @@
 import Foundation
 import AVFoundation
+import CDaishuAudioEngine
 
-/// DaishuTuner iOS 音频引擎桥。
+/// DaishuTuner iOS / macOS 跨端音频引擎桥。
 ///
-/// 通过 `AudioEngineCBridge.h` 的纯 C ABI 驱动 guitatuna 引擎：
-/// `AVAudioEngine` + `AVAudioSourceNode` 提供实时渲染回调，
-/// 回调内仅调用 `daishu_engine_render_interleaved_f32`（引擎侧严格零堆分配）。
-///
-/// 使用方式：
-/// ```swift
-/// let bridge = DaishuAudioEngineBridge(sampleRate: 48000)
-/// try bridge.start()
-/// bridge.pluckNote(stringIndex: 1, midiNote: 64, velocity: 100)
-/// ```
+/// 通过 `AudioEngineCBridge.h` 的纯 C ABI 驱动共享 C++17 guitatuna 引擎：
+/// - 对齐 `sampleRate` 与 `AVAudioFormat`（消除非 48kHz 速率失配）；
+/// - `AVAudioSourceNode` 实时回调使用非阻塞 `renderLock.try()`（竞争时输出静音帧，杜绝优先级反转与阻塞）；
+/// - 延迟挂载音频节点至 `start()`，支持无硬件环境下 `renderOfflineInterleaved` 离线单测。
 public final class DaishuAudioEngineBridge {
 
     public enum TimbreMode: Int32 {
@@ -20,30 +15,34 @@ public final class DaishuAudioEngineBridge {
         case nylon = 1
     }
 
+    public let sampleRate: Double
     public private(set) var isRunning = false
+    private var nodeAttached = false
+
     public var xrunCount: Int64 {
         renderLock.lock()
-        let count = daishu_engine_get_xrun_count(engine)
-        renderLock.unlock()
-        return count
+        defer { renderLock.unlock() }
+        guard let engine = engine else { return 0 }
+        return daishu_engine_get_xrun_count(engine)
     }
 
-    private let engine: DaishuEngineHandle?
+    private let engine: OpaquePointer?
     private let avEngine = AVAudioEngine()
-    /// 保护 C 引擎句柄生命周期；渲染回调与加载/拨弦控制互斥。
+    /// 保护 C 引擎句柄生命周期；渲染回调内仅允许非阻塞 `try()`。
     private let renderLock = NSLock()
 
     public init(sampleRate: Double = 48000) {
-        let sr = sampleRate > 0 ? Int32(sampleRate) : Int32(48000)
-        engine = daishu_engine_create(sr)
-        guard engine != nil else { return }
-        attachSourceNode()
+        let resolvedSr = sampleRate > 0 ? sampleRate : 48000
+        self.sampleRate = resolvedSr
+        self.engine = daishu_engine_create(Int32(resolvedSr))
     }
 
     deinit {
         stop()
         renderLock.lock()
-        daishu_engine_destroy(engine)
+        if let engine = engine {
+            daishu_engine_destroy(engine)
+        }
         renderLock.unlock()
     }
 
@@ -56,6 +55,9 @@ public final class DaishuAudioEngineBridge {
             ])
         }
         if isRunning { return }
+        if !nodeAttached {
+            try attachSourceNode()
+        }
         try avEngine.start()
         isRunning = true
     }
@@ -113,32 +115,52 @@ public final class DaishuAudioEngineBridge {
         exactPitch: Bool = false
     ) {
         renderLock.lock()
-        daishu_engine_pluck_note(
-            engine, stringIndex, midiNote, velocity,
-            timbreMode.rawValue, targetHz, exactPitch ? 1 : 0
-        )
+        if let engine = engine {
+            daishu_engine_pluck_note(
+                engine, stringIndex, midiNote, velocity,
+                timbreMode.rawValue, targetHz, exactPitch ? 1 : 0
+            )
+        }
         renderLock.unlock()
     }
 
     public func setPlaying(_ playing: Bool) {
         renderLock.lock()
-        daishu_engine_set_playing(engine, playing ? 1 : 0)
+        if let engine = engine {
+            daishu_engine_set_playing(engine, playing ? 1 : 0)
+        }
         renderLock.unlock()
+    }
+
+    /// 离线确定性渲染交错双声道 Float32 PCM（供宿主测试与无硬件校验使用）。
+    public func renderOfflineInterleaved(frames: Int32) -> [Float] {
+        guard frames > 0, let engine = engine else { return [] }
+        var buffer = [Float](repeating: 0, count: Int(frames) * 2)
+        renderLock.lock()
+        buffer.withUnsafeMutableBufferPointer { ptr in
+            daishu_engine_render_interleaved_f32(engine, ptr.baseAddress, frames)
+        }
+        renderLock.unlock()
+        return buffer
     }
 
     // MARK: - AVAudioEngine 接线
 
-    private func attachSourceNode() {
-        let format = AVAudioFormat(
+    private func attachSourceNode() throws {
+        guard let format = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
-            sampleRate: 48000,
+            sampleRate: sampleRate,
             channels: 2,
             interleaved: true
-        )!
+        ) else {
+            throw NSError(domain: "DaishuAudioEngineBridge", code: -2, userInfo: [
+                NSLocalizedDescriptionKey: "failed to create AVAudioFormat for sampleRate=\(sampleRate)"
+            ])
+        }
 
         let sourceNode = AVAudioSourceNode(format: format) { [weak self] _, _, frameCount, audioBufferList -> OSStatus in
-            guard let abl = audioBufferList, abl.pointee.mNumberBuffers > 0 else { return noErr }
-            let out = abl.pointee.mBuffers[0]
+            let ablPointer = UnsafeMutableAudioBufferListPointer(audioBufferList)
+            guard let out = ablPointer.first else { return noErr }
             let frames = Int(frameCount)
 
             guard let self = self, let engine = self.engine else {
@@ -148,15 +170,23 @@ public final class DaishuAudioEngineBridge {
                 return noErr
             }
 
-            self.renderLock.lock()
-            daishu_engine_render_interleaved_f32(
-                engine, out.mData?.assumingMemoryBound(to: Float.self), Int32(frames)
-            )
-            self.renderLock.unlock()
+            // Real-time thread must never block on control-thread lock.
+            guard self.renderLock.try() else {
+                if let data = out.mData {
+                    memset(data, 0, Int(out.mDataByteSize))
+                }
+                return noErr
+            }
+            defer { self.renderLock.unlock() }
+
+            if let floatPtr = out.mData?.assumingMemoryBound(to: Float.self) {
+                daishu_engine_render_interleaved_f32(engine, floatPtr, Int32(frames))
+            }
             return noErr
         }
 
         avEngine.attach(sourceNode)
         avEngine.connect(sourceNode, to: avEngine.mainMixerNode, format: format)
+        nodeAttached = true
     }
 }

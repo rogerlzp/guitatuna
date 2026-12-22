@@ -65,6 +65,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -1467,7 +1469,10 @@ fun VirtualGuitarScreen(
                                 lastTouchFlash = ActiveTouchFlash(0, 0, "✋ ${context.getString(R.string.song_stem_muted)}", System.currentTimeMillis())
                             },
                             pointerStateHolder = { fretSpanFraction, pointerEventModifier ->
-                                Modifier.pointerInput(stringsLowToHigh.size, playMode, fretWindow) {
+                                val a11yFretDesc = context.getString(R.string.vg_a11y_fretboard)
+                                Modifier
+                                    .semantics { contentDescription = a11yFretDesc }
+                                    .pointerInput(stringsLowToHigh.size, playMode, fretWindow) {
                                     handleGuitarMultiTouch(
                                         widthPx = size.width.toFloat(),
                                         heightPx = size.height.toFloat(),
@@ -1569,7 +1574,10 @@ fun VirtualGuitarScreen(
                             lastTouchFlash = ActiveTouchFlash(0, 0, "✋ ${context.getString(R.string.song_stem_muted)}", System.currentTimeMillis())
                         },
                         pointerStateHolder = { fretSpanFraction, pointerEventModifier ->
-                            Modifier.pointerInput(stringsLowToHigh.size, playMode, fretWindow) {
+                            val a11yStrumDesc = context.getString(R.string.vg_a11y_strum_zone)
+                            Modifier
+                                .semantics { contentDescription = a11yStrumDesc }
+                                .pointerInput(stringsLowToHigh.size, playMode, fretWindow) {
                                 handleGuitarMultiTouch(
                                     widthPx = size.width.toFloat(),
                                     heightPx = size.height.toFloat(),

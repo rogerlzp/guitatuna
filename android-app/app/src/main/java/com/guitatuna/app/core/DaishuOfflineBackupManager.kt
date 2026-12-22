@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -23,10 +24,12 @@ data class BackupSummary(
 /**
  * 100% offline device-migration backup manager (`.daishu` ZIP archive with SHA-256 manifest).
  *
- * Security & trust invariants:
+ * Security & durability invariants:
  * - Zero network permissions; pure JDK zip/digest/JSON.
+ * - Bounded stream reader (`readBoundedBytes`) prevents OOM before archive parsing.
  * - Strict relative path allowlist rejecting ZipSlip, absolute paths, and unlisted entries.
- * - Full SHA-256 checksum & schema verification before any atomic temp-file swap.
+ * - Full SHA-256 checksum & schema verification before staging `.stage_tmp` files.
+ * - Snapshot + rollback on any commit failure, plus orphan reconciliation in `recordings/practice_mic/`.
  * - Restored imported songs are always forced to `is_private_import = true`.
  */
 object DaishuOfflineBackupManager {
@@ -42,6 +45,7 @@ object DaishuOfflineBackupManager {
     private const val CUSTOM_TUNINGS_FILE = "custom_tunings_v1.json"
     private const val IMPORTED_SONGS_FILE = "user_imported_songs.json"
     private const val VIRTUAL_TAKES_FILE = "virtual_guitar_takes.json"
+    private const val BILLING_LICENSE_REL = "billing/license.dat"
     private const val MIC_DIR_REL = "recordings/practice_mic"
     private const val MAX_MIC_TAKES_IN_BACKUP = 5
     private const val MAX_EXPORT_WAV_BUDGET_BYTES = 20L * 1024L * 1024L
@@ -54,6 +58,44 @@ object DaishuOfflineBackupManager {
     )
     private val MIC_ENTRY_REGEX = Regex("^recordings/practice_mic/[A-Za-z0-9_.-]+\\.(json|wav)$")
     private val HEX = "0123456789abcdef".toCharArray()
+
+    /** Streams an InputStream up to maxBytes + 1, failing immediately on oversized content to avoid OOM. */
+    fun readBoundedBytes(
+        input: InputStream,
+        maxBytes: Int,
+        errorTag: String = "FILE_TOO_LARGE"
+    ): ByteArray {
+        val bos = ByteArrayOutputStream(minOf(maxBytes, 65536).coerceAtLeast(1024))
+        val chunk = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val read = input.read(chunk)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes.toLong()) {
+                throw IllegalArgumentException("$errorTag: > $maxBytes bytes")
+            }
+            bos.write(chunk, 0, read)
+        }
+        return bos.toByteArray()
+    }
+
+    /** Maps internal backup error tags into concise localized messages for UI Toasts. */
+    fun friendlyErrorReason(err: Throwable, preferEnglish: Boolean): String {
+        val msg = err.message.orEmpty()
+        return when {
+            msg.contains("BACKUP_TOO_LARGE") || msg.contains("FILE_TOO_LARGE") ->
+                if (preferEnglish) "Backup file exceeds 32 MB limit." else "备份文件超过 32 MB 上限。"
+            msg.contains("BACKUP_CHECKSUM_MISMATCH") ->
+                if (preferEnglish) "Backup integrity check failed (file may be corrupted)." else "备份校验失败，文件可能已损坏。"
+            msg.contains("BACKUP_PATH_REJECTED") || msg.contains("BACKUP_UNLISTED_ENTRY") ->
+                if (preferEnglish) "Unsupported or unsafe archive structure." else "备份包结构不受支持或包含非法路径。"
+            msg.contains("BACKUP_INVALID_MAGIC") || msg.contains("BACKUP_MISSING_MANIFEST") || msg.contains("BACKUP_UNSUPPORTED_VERSION") ->
+                if (preferEnglish) "Not a valid .daishu backup archive." else "不是有效的 .daishu 备份文件。"
+            else ->
+                if (preferEnglish) "Could not restore backup file." else "无法恢复该备份文件。"
+        }
+    }
 
     fun sha256Hex(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
@@ -69,13 +111,13 @@ object DaishuOfflineBackupManager {
         if (path.isBlank() || path.contains("..") || path.contains('\\') || path.startsWith('/')) {
             return false
         }
-        if (path in ROOT_ALLOWLIST) return true
+        if (path in ROOT_ALLOWLIST || path == BILLING_LICENSE_REL) return true
         return MIC_ENTRY_REGEX.matches(path)
     }
 
     fun exportToBytes(
         filesDir: File,
-        appVersion: String = "4.3.0-rc1",
+        appVersion: String = "4.4.0-rc1",
         nowMs: Long = System.currentTimeMillis()
     ): Pair<ByteArray, BackupSummary> {
         val payloads = LinkedHashMap<String, ByteArray>()
@@ -95,6 +137,11 @@ object DaishuOfflineBackupManager {
                     VIRTUAL_TAKES_FILE -> virtualTakeCount = countJsonArray(bytes)
                 }
             }
+        }
+
+        val licenseFile = File(filesDir, BILLING_LICENSE_REL)
+        if (licenseFile.isFile && licenseFile.length() > 0L) {
+            payloads[BILLING_LICENSE_REL] = licenseFile.readBytes()
         }
 
         val micDir = File(filesDir, MIC_DIR_REL)
@@ -262,12 +309,10 @@ object DaishuOfflineBackupManager {
             LearnerSerializer.fromJson(String(bytes, Charsets.UTF_8))
         }
         validatedPayloads[CUSTOM_TUNINGS_FILE]?.let { bytes ->
-            val arr = JSONArray(String(bytes, Charsets.UTF_8))
-            customTuningCount = arr.length()
+            customTuningCount = JSONArray(String(bytes, Charsets.UTF_8)).length()
         }
         validatedPayloads[VIRTUAL_TAKES_FILE]?.let { bytes ->
-            val arr = JSONArray(String(bytes, Charsets.UTF_8))
-            virtualTakeCount = arr.length()
+            virtualTakeCount = JSONArray(String(bytes, Charsets.UTF_8)).length()
         }
         validatedPayloads[IMPORTED_SONGS_FILE]?.let { bytes ->
             val arr = JSONArray(String(bytes, Charsets.UTF_8))
@@ -285,18 +330,63 @@ object DaishuOfflineBackupManager {
             }
         }
 
-        // Atomic write via temp files
+        // Stage all new files into .stage_tmp + capture rollback snapshot of existing files
         targetFilesDir.mkdirs()
-        for ((relPath, bytes) in validatedPayloads) {
-            val dest = File(targetFilesDir, relPath)
-            dest.parentFile?.mkdirs()
-            val tmp = File(dest.parentFile, "${dest.name}.tmp")
-            tmp.writeBytes(bytes)
-            if (dest.exists()) dest.delete()
-            if (!tmp.renameTo(dest)) {
-                tmp.copyTo(dest, overwrite = true)
-                tmp.delete()
+        val stagedFiles = LinkedHashMap<File, File>()
+        val rollbackSnapshot = LinkedHashMap<File, ByteArray?>()
+        val micDir = File(targetFilesDir, MIC_DIR_REL)
+        val orphanMicFiles = ArrayList<File>()
+        if (micDir.isDirectory) {
+            micDir.listFiles { f -> f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".wav")) }
+                ?.forEach { f ->
+                    val rel = "$MIC_DIR_REL/${f.name}"
+                    if (rel !in validatedPayloads) {
+                        orphanMicFiles.add(f)
+                        rollbackSnapshot[f] = f.readBytes()
+                    }
+                }
+        }
+
+        try {
+            for ((relPath, bytes) in validatedPayloads) {
+                val dest = File(targetFilesDir, relPath)
+                dest.parentFile?.mkdirs()
+                if (!rollbackSnapshot.containsKey(dest)) {
+                    rollbackSnapshot[dest] = if (dest.isFile) dest.readBytes() else null
+                }
+                val tmp = File(dest.parentFile, "${dest.name}.stage_tmp")
+                tmp.writeBytes(bytes)
+                stagedFiles[dest] = tmp
             }
+
+            // Commit staged replacements
+            for ((dest, tmp) in stagedFiles) {
+                if (dest.exists() && !dest.delete()) {
+                    throw IllegalStateException("Cannot replace ${dest.name}")
+                }
+                if (!tmp.renameTo(dest)) {
+                    tmp.copyTo(dest, overwrite = true)
+                    tmp.delete()
+                }
+            }
+
+            // Reconcile orphaned mic recordings not present in the restored archive
+            for (orphan in orphanMicFiles) {
+                if (orphan.exists()) orphan.delete()
+            }
+        } catch (err: Throwable) {
+            stagedFiles.values.forEach { tmp -> if (tmp.exists()) tmp.delete() }
+            for ((file, oldBytes) in rollbackSnapshot) {
+                runCatching {
+                    if (oldBytes == null) {
+                        if (file.exists()) file.delete()
+                    } else {
+                        file.parentFile?.mkdirs()
+                        file.writeBytes(oldBytes)
+                    }
+                }
+            }
+            throw err
         }
 
         return BackupSummary(

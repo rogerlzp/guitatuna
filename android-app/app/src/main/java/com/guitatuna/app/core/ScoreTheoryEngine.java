@@ -76,8 +76,13 @@ public class ScoreTheoryEngine {
         String sym, int semitones, boolean simplify, boolean toDegree, String baseKey
     ) {
         if (sym == null || sym.trim().isEmpty()) return "";
-        if (!STRICT_CHORD_TOKEN.matcher(sym.trim()).matches()) return sym;
-        Matcher m = CHORD_SPLIT_PATTERN.matcher(sym.trim());
+        String trimmed = sym.trim();
+        if (!STRICT_CHORD_TOKEN.matcher(trimmed).matches()) return sym;
+        int slashIdx = trimmed.indexOf('/');
+        String mainPart = slashIdx >= 0 ? trimmed.substring(0, slashIdx) : trimmed;
+        String bassRaw = (slashIdx >= 0 && slashIdx < trimmed.length() - 1) ? trimmed.substring(slashIdx + 1) : "";
+
+        Matcher m = CHORD_SPLIT_PATTERN.matcher(mainPart);
         if (!m.matches()) return sym;
 
         String root = normalizeRoot(m.group(1));
@@ -86,21 +91,29 @@ public class ScoreTheoryEngine {
         if (idx < 0) return sym;
 
         idx = (idx + semitones + 120) % 12;
-        String transposed = NOTES.get(idx) + suffix;
+        String transposedRoot = NOTES.get(idx);
+
+        String transposedBass = "";
+        if (!bassRaw.isEmpty()) {
+            int bIdx = NOTES.indexOf(normalizeRoot(bassRaw));
+            transposedBass = bIdx >= 0 ? NOTES.get((bIdx + semitones + 120) % 12) : bassRaw;
+        }
 
         // Chord-symbol simplification must never substitute a different harmony.
         // Easier voicings belong in a separate fingering/voicing model.
 
         if (toDegree) {
-            Matcher m2 = CHORD_SPLIT_PATTERN.matcher(transposed);
-            if (!m2.matches()) return transposed;
             String cleanKey = normalizeRoot((baseKey != null ? baseKey : "C").replaceAll("m$", ""));
             int kIdx = Math.max(0, NOTES.indexOf(cleanKey));
-            int pIdx = NOTES.indexOf(normalizeRoot(m2.group(1)));
-            String deg = DEGREE_LABELS[(pIdx - kIdx + 12) % 12];
-            return deg + (m2.group(2) != null ? m2.group(2) : "");
+            String deg = DEGREE_LABELS[(idx - kIdx + 12) % 12];
+            if (!transposedBass.isEmpty()) {
+                int tbIdx = NOTES.indexOf(normalizeRoot(transposedBass));
+                String bassDeg = tbIdx >= 0 ? DEGREE_LABELS[(tbIdx - kIdx + 12) % 12] : transposedBass;
+                return deg + suffix + "/" + bassDeg;
+            }
+            return deg + suffix;
         }
-        return transposed;
+        return transposedBass.isEmpty() ? (transposedRoot + suffix) : (transposedRoot + suffix + "/" + transposedBass);
     }
 
     public static ParsedScore parseChordPro(

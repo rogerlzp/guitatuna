@@ -496,8 +496,8 @@
     <string name="profile_signoff_title">导出真机声学与零 XRun 签收报告</string>
     <string name="profile_signoff_sub">本机离线 JSON 快照（机型/Burst/XRun 增量，零网络上传）</string>
     <string name="profile_signoff_saved_toast">真机声学签收报告已保存，可本地分享</string>
-    <string name="profile_buyout_title">核心永久免费 · 一次性买断就绪</string>
-    <string name="profile_buyout_body_fmt">全部核心调音、防断弦护栏、虚拟吉他与离线导谱 100%% 免费、零广告、零自动续费。未来可选高级扩展仅采用一次性终身买断（%1$s，绝非订阅套路）。</string>
+    <string name="profile_buyout_title">当前 v4.4 全功能免费开放 · 无需购买</string>
+    <string name="profile_buyout_body_fmt">全部核心调音、防断弦护栏、虚拟吉他、离线导谱与换机备份当前 100%% 免费开放、零广告、零自动续费。未来可选高级扩展仅采用一次性终身买断（%1$s，绝非订阅套路）。</string>
     <string name="song_auto_capo_banner_fmt">变调夹第 %1$d 品可消灭 %2$d 个大横按</string>
     <string name="song_auto_capo_apply_btn">一键免横按 (Capo %1$d)</string>
     <string name="song_auto_capo_restore_btn">还原原谱</string>
@@ -505,4 +505,10 @@
     <string name="profile_menu_restore_backup">导入 .daishu 离线换机备份</string>
     <string name="profile_restore_ok_fmt">已恢复 %1$d 个文件（%2$d 首导入谱、%3$d 套调弦）</string>
     <string name="profile_restore_failed_fmt">恢复失败：%1$s</string>
+    <string name="profile_signoff_dialog_title">真机声学与零 XRun 实采签收</string>
+    <string name="profile_signoff_start_btn">开始实采</string>
+    <string name="profile_signoff_stop_save_btn">结束并分享</string>
+    <string name="profile_signoff_progress_fmt">实采中 %1$ds / %2$ds · 帧数: %3$d · XRun 增量: %4$d</string>
+    <string name="vg_a11y_fretboard">虚拟吉他指板触控区，点击琴弦与品格即可发声。</string>
+    <string name="vg_a11y_strum_zone">虚拟吉他扫弦区，上下滑动琴弦即可扫弦。</string>
 </resources>

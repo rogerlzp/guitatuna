@@ -54,6 +54,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.guitatuna.app.core.GuitarAudioEngine
+import com.guitatuna.app.core.DaishuOfflineBackupManager
 import com.guitatuna.app.core.OnDeviceTabFileImporter
 import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.data.CatalogBundle
@@ -127,8 +128,9 @@ fun LibraryScreen(
                             if (c.moveToFirst()) c.getString(0) else null
                         }
                     }.getOrNull() ?: (uri.lastPathSegment?.substringAfterLast('/') ?: "score.musicxml")
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: throw IllegalArgumentException("Empty file stream")
+                    val bytes = context.contentResolver.openInputStream(uri)?.use {
+                        DaishuOfflineBackupManager.readBoundedBytes(it, OnDeviceTabFileImporter.MAX_INPUT_BYTES, "TAB_FILE_TOO_LARGE")
+                    } ?: throw IllegalArgumentException("Empty file stream")
                     val imported = OnDeviceTabFileImporter.importFromBytes(bytes, fileName, chords)
                     CatalogRepository.saveImportedSong(context, imported)
                     imported to CatalogRepository.loadCatalog(context)

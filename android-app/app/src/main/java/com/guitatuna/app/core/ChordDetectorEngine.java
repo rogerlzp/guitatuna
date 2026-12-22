@@ -598,15 +598,59 @@ public class ChordDetectorEngine {
         );
     }
 
+    private static final int GOERTZEL_SR_22K = 22050;
+    private static final int GOERTZEL_MIDI_MIN = 39;
+    private static final int GOERTZEL_MIDI_MAX = 76;
+    private static final int GOERTZEL_NUM_BINS = GOERTZEL_MIDI_MAX - GOERTZEL_MIDI_MIN + 1;
+    private static final double[] G22K_COEFF_F1 = new double[GOERTZEL_NUM_BINS];
+    private static final double[] G22K_COS_F1 = new double[GOERTZEL_NUM_BINS];
+    private static final double[] G22K_SIN_F1 = new double[GOERTZEL_NUM_BINS];
+    private static final double[] G22K_COEFF_F2 = new double[GOERTZEL_NUM_BINS];
+    private static final double[] G22K_COS_F2 = new double[GOERTZEL_NUM_BINS];
+    private static final double[] G22K_SIN_F2 = new double[GOERTZEL_NUM_BINS];
+
+    static {
+        for (int i = 0; i < GOERTZEL_NUM_BINS; i++) {
+            int midi = GOERTZEL_MIDI_MIN + i;
+            double f1 = 440.0 * Math.pow(2.0, (midi - 69.0) / 12.0);
+            double w1 = 2.0 * Math.PI * f1 / GOERTZEL_SR_22K;
+            G22K_COS_F1[i] = Math.cos(w1);
+            G22K_SIN_F1[i] = Math.sin(w1);
+            G22K_COEFF_F1[i] = 2.0 * G22K_COS_F1[i];
+
+            double w2 = 2.0 * Math.PI * (f1 * 2.0) / GOERTZEL_SR_22K;
+            G22K_COS_F2[i] = Math.cos(w2);
+            G22K_SIN_F2[i] = Math.sin(w2);
+            G22K_COEFF_F2[i] = 2.0 * G22K_COS_F2[i];
+        }
+    }
+
+    private static double goertzelMagPrecomputed(float[] samples, int n, double coeff, double cosW, double sinW) {
+        double sPrev = 0.0;
+        double sPrev2 = 0.0;
+        for (int i = 0; i < n; i++) {
+            double s = samples[i] + coeff * sPrev - sPrev2;
+            sPrev2 = sPrev;
+            sPrev = s;
+        }
+        double real = sPrev - sPrev2 * cosW;
+        double imag = sPrev2 * sinW;
+        return Math.sqrt(real * real + imag * imag) / Math.max(1, n);
+    }
+
     /** Package-private 38-bin exact-frequency Goertzel salience helper (MIDI 39..76). */
     static double[] computeMidiSalience38(float[] samples, int n, int sampleRate) {
-        final int midiMin = 39;
-        final int midiMax = 76;
-        final int numBins = midiMax - midiMin + 1;
-        double[] sal = new double[numBins];
+        double[] sal = new double[GOERTZEL_NUM_BINS];
+        if (sampleRate == GOERTZEL_SR_22K) {
+            for (int i = 0; i < GOERTZEL_NUM_BINS; i++) {
+                sal[i] = goertzelMagPrecomputed(samples, n, G22K_COEFF_F1[i], G22K_COS_F1[i], G22K_SIN_F1[i])
+                    + 0.45 * goertzelMagPrecomputed(samples, n, G22K_COEFF_F2[i], G22K_COS_F2[i], G22K_SIN_F2[i]);
+            }
+            return sal;
+        }
         float[] slice = (n == samples.length) ? samples : java.util.Arrays.copyOf(samples, n);
-        for (int i = 0; i < numBins; i++) {
-            int midi = midiMin + i;
+        for (int i = 0; i < GOERTZEL_NUM_BINS; i++) {
+            int midi = GOERTZEL_MIDI_MIN + i;
             double freq = 440.0 * Math.pow(2.0, (midi - 69.0) / 12.0);
             sal[i] = goertzelMagExact(slice, freq, sampleRate)
                 + 0.45 * goertzelMagExact(slice, freq * 2.0, sampleRate);
@@ -625,12 +669,21 @@ public class ChordDetectorEngine {
         int sampleRate,
         java.util.Collection<String> candidateChords
     ) {
-        Map<String, Double> out = new java.util.LinkedHashMap<>();
         if (cnn == null || samples == null || length < 512 || candidateChords == null || candidateChords.isEmpty()) {
-            return out;
+            return new java.util.LinkedHashMap<>();
         }
         OnDeviceChordCnnVerifier.Prediction pred = cnn.predictFromFloatSamples(samples, length, sampleRate);
-        if (pred == null || pred.logits == null || pred.logits.length == 0) {
+        return computeCandidateConditionalPosterior(pred, candidateChords);
+    }
+
+    /** Single-pass masked softmax reusing an already-computed GCNN prediction. */
+    public static Map<String, Double> computeCandidateConditionalPosterior(
+        OnDeviceChordCnnVerifier.Prediction pred,
+        java.util.Collection<String> candidateChords
+    ) {
+        Map<String, Double> out = new java.util.LinkedHashMap<>();
+        if (pred == null || pred.logits == null || pred.logits.length == 0
+            || candidateChords == null || candidateChords.isEmpty()) {
             return out;
         }
         float[] logits = pred.logits;
@@ -743,7 +796,9 @@ public class ChordDetectorEngine {
         final int numBins = midiMax - midiMin + 1;
         double[] sal = computeMidiSalience38(samples, n, sampleRate);
         if (sustainMasker != null) {
-            sal = sustainMasker.maskSalience(sal, prevSustainingMidis, currentExpectedMidis, stepElapsedMs);
+            sal = (stepElapsedMs > 1_000_000_000L)
+                ? sustainMasker.maskSalienceAutoDt(sal, prevSustainingMidis, currentExpectedMidis, stepElapsedMs)
+                : sustainMasker.maskSalience(sal, prevSustainingMidis, currentExpectedMidis, stepElapsedMs);
         }
         double[] chroma = new double[12];
         double[] bassChroma = new double[12];
@@ -784,8 +839,11 @@ public class ChordDetectorEngine {
         }
 
         OnDeviceChordCnnVerifier cnn = OnDeviceChordCnnVerifier.getGlobalInstance();
-        Map<String, Double> condPost = (cnn != null && candidateSet.size() >= 1 && candidateSet.size() <= 12)
-            ? computeCandidateConditionalPosterior(cnn, samples, n, sampleRate, candidateSet)
+        OnDeviceChordCnnVerifier.Prediction cnnPred = (cnn != null && n >= 512)
+            ? cnn.predictFromFloatSamples(samples, n, sampleRate)
+            : null;
+        Map<String, Double> condPost = (cnnPred != null && !candidateSet.isEmpty())
+            ? computeCandidateConditionalPosterior(cnnPred, candidateSet)
             : java.util.Collections.emptyMap();
         double pNoise = condPost.containsKey("N") ? condPost.get("N") : 0.0;
         double pExt = condPost.containsKey("EXT") ? condPost.get("EXT") : 0.0;
@@ -810,7 +868,7 @@ public class ChordDetectorEngine {
                 if (pSym != null) {
                     effectiveScore = 0.72 * dspScore + 0.28 * pSym;
                 } else {
-                    effectiveScore = 0.72 * dspScore + 0.28 * Math.max(pExt, dspScore * 0.85);
+                    effectiveScore = 0.72 * dspScore + 0.28 * pExt;
                 }
             }
             if (effectiveScore > bestScore) {
@@ -832,7 +890,7 @@ public class ChordDetectorEngine {
         if (rms < 0.020) conf *= 0.85;
         conf = !condPost.isEmpty()
             ? applyCandidateConditionedCnnAdjustment(condPost, bestChord, targetChord, conf)
-            : applyConservativeCnnCheck(samples, n, sampleRate, bestChord, targetChord, conf);
+            : applyConservativeCnnCheckFromPred(cnnPred, bestChord, targetChord, conf);
 
         int calibratedOffset = rawBeatOffsetMs - calibratedLatencyMs;
         String timingTag = evaluateCalibratedTimingTag(calibratedOffset);
@@ -898,10 +956,38 @@ public class ChordDetectorEngine {
         double prevRms,
         boolean preferEnglish
     ) {
+        return verifyTargetChordWithReferenceAndSustainMask(
+            pcm16, length, sampleRate, refMono, refLength, refSampleRate,
+            allowedChords, chromaTemplates, targetChord, rawBeatOffsetMs,
+            calibratedLatencyMs, prevRms, preferEnglish, null, null, null, 0L
+        );
+    }
+
+    /** Speaker-reference echo cancellation PLUS score-informed sustain masking (single-pass CNN). */
+    public static VerifiedChordResult verifyTargetChordWithReferenceAndSustainMask(
+        short[] pcm16,
+        int length,
+        int sampleRate,
+        float[] refMono,
+        int refLength,
+        int refSampleRate,
+        List<String> allowedChords,
+        Map<String, double[]> chromaTemplates,
+        String targetChord,
+        int rawBeatOffsetMs,
+        int calibratedLatencyMs,
+        double prevRms,
+        boolean preferEnglish,
+        ScoreInformedSustainMasker sustainMasker,
+        int[] prevSustainingMidis,
+        int[] currentExpectedMidis,
+        long nowMs
+    ) {
         if (refMono == null || refLength < 256) {
-            return verifyTargetChord(
+            return verifyTargetChordWithSustainMask(
                 pcm16, length, sampleRate, allowedChords, chromaTemplates,
-                targetChord, rawBeatOffsetMs, calibratedLatencyMs, prevRms, preferEnglish
+                targetChord, rawBeatOffsetMs, calibratedLatencyMs, prevRms, preferEnglish,
+                sustainMasker, prevSustainingMidis, currentExpectedMidis, nowMs
             );
         }
 
@@ -925,17 +1011,35 @@ public class ChordDetectorEngine {
         final int midiMax = 76;
         final int numBins = midiMax - midiMin + 1;
         double[] sal = new double[numBins];
-        for (int i = 0; i < numBins; i++) {
-            int midi = midiMin + i;
-            double freq = 440.0 * Math.pow(2.0, (midi - 69.0) / 12.0);
-            double resSal = goertzelMagExact(cleanSamples, freq, sampleRate)
-                + 0.55 * goertzelMagExact(cleanSamples, freq * 2.0, sampleRate);
-            if (hasRef && cancelRes.correlation < 0.45) {
-                double refSal = goertzelMagExact(refAligned, freq, sampleRate)
-                    + 0.55 * goertzelMagExact(refAligned, freq * 2.0, sampleRate);
-                resSal = Math.max(0.20 * resSal, resSal - 0.12 * cancelRes.alpha * refSal);
+        if (sampleRate == GOERTZEL_SR_22K) {
+            for (int i = 0; i < numBins; i++) {
+                double resSal = goertzelMagPrecomputed(cleanSamples, n, G22K_COEFF_F1[i], G22K_COS_F1[i], G22K_SIN_F1[i])
+                    + 0.55 * goertzelMagPrecomputed(cleanSamples, n, G22K_COEFF_F2[i], G22K_COS_F2[i], G22K_SIN_F2[i]);
+                if (hasRef && cancelRes.correlation < 0.45) {
+                    double refSal = goertzelMagPrecomputed(refAligned, refAligned.length, G22K_COEFF_F1[i], G22K_COS_F1[i], G22K_SIN_F1[i])
+                        + 0.55 * goertzelMagPrecomputed(refAligned, refAligned.length, G22K_COEFF_F2[i], G22K_COS_F2[i], G22K_SIN_F2[i]);
+                    resSal = Math.max(0.20 * resSal, resSal - 0.12 * cancelRes.alpha * refSal);
+                }
+                sal[i] = resSal;
             }
-            sal[i] = resSal;
+        } else {
+            for (int i = 0; i < numBins; i++) {
+                int midi = midiMin + i;
+                double freq = 440.0 * Math.pow(2.0, (midi - 69.0) / 12.0);
+                double resSal = goertzelMagExact(cleanSamples, freq, sampleRate)
+                    + 0.55 * goertzelMagExact(cleanSamples, freq * 2.0, sampleRate);
+                if (hasRef && cancelRes.correlation < 0.45) {
+                    double refSal = goertzelMagExact(refAligned, freq, sampleRate)
+                        + 0.55 * goertzelMagExact(refAligned, freq * 2.0, sampleRate);
+                    resSal = Math.max(0.20 * resSal, resSal - 0.12 * cancelRes.alpha * refSal);
+                }
+                sal[i] = resSal;
+            }
+        }
+        if (sustainMasker != null) {
+            sal = (nowMs > 1_000_000_000L)
+                ? sustainMasker.maskSalienceAutoDt(sal, prevSustainingMidis, currentExpectedMidis, nowMs)
+                : sustainMasker.maskSalience(sal, prevSustainingMidis, currentExpectedMidis, nowMs);
         }
 
         double[] chroma = new double[12];
@@ -993,8 +1097,11 @@ public class ChordDetectorEngine {
         }
 
         OnDeviceChordCnnVerifier cnnRef = OnDeviceChordCnnVerifier.getGlobalInstance();
-        Map<String, Double> condPostRef = (cnnRef != null && candidateSet.size() >= 1 && candidateSet.size() <= 12)
-            ? computeCandidateConditionalPosterior(cnnRef, cleanSamples, n, sampleRate, candidateSet)
+        OnDeviceChordCnnVerifier.Prediction cnnPredRef = (cnnRef != null && n >= 512)
+            ? cnnRef.predictFromFloatSamples(cleanSamples, n, sampleRate)
+            : null;
+        Map<String, Double> condPostRef = (cnnPredRef != null && !candidateSet.isEmpty())
+            ? computeCandidateConditionalPosterior(cnnPredRef, candidateSet)
             : java.util.Collections.emptyMap();
         double pNoiseRef = condPostRef.containsKey("N") ? condPostRef.get("N") : 0.0;
         double pExtRef = condPostRef.containsKey("EXT") ? condPostRef.get("EXT") : 0.0;
@@ -1034,7 +1141,7 @@ public class ChordDetectorEngine {
                 if (pSym != null) {
                     effectiveScore = 0.72 * penalized + 0.28 * pSym;
                 } else {
-                    effectiveScore = 0.72 * penalized + 0.28 * Math.max(pExtRef, penalized * 0.85);
+                    effectiveScore = 0.72 * penalized + 0.28 * pExtRef;
                 }
             }
             if (effectiveScore > bestScore) {
@@ -1056,7 +1163,7 @@ public class ChordDetectorEngine {
         if (cancelRes.residualRms < 0.018) conf *= 0.90;
         conf = !condPostRef.isEmpty()
             ? applyCandidateConditionedCnnAdjustment(condPostRef, bestChord, targetChord, conf)
-            : applyConservativeCnnCheck(cleanSamples, n, sampleRate, bestChord, targetChord, conf);
+            : applyConservativeCnnCheckFromPred(cnnPredRef, bestChord, targetChord, conf);
 
         int calibratedOffset = rawBeatOffsetMs - calibratedLatencyMs;
         String timingTag = evaluateCalibratedTimingTag(calibratedOffset);
@@ -1109,6 +1216,39 @@ public class ChordDetectorEngine {
         Double pTgtObj = targetChord != null ? condPost.get(targetChord) : null;
         if (pNoise >= 0.58 || (pTgtObj != null && pTgtObj < 0.06 && pBest < 0.15)) {
             return baseConf * 0.88;
+        }
+        return baseConf;
+    }
+
+    private static double applyConservativeCnnCheckFromPred(
+        OnDeviceChordCnnVerifier.Prediction pred,
+        String bestChord,
+        String targetChord,
+        double baseConf
+    ) {
+        if (pred == null) return baseConf;
+        if (!OnDeviceChordCnnVerifier.isSupportedCanonicalTriad(bestChord)) return baseConf;
+        if (targetChord != null && !targetChord.isEmpty() && !OnDeviceChordCnnVerifier.isSupportedCanonicalTriad(targetChord)) {
+            return baseConf;
+        }
+        int bestCls = OnDeviceChordCnnVerifier.canonicalClassForSymbol(bestChord);
+        if (bestCls <= 0) return baseConf;
+        int tgtCls = OnDeviceChordCnnVerifier.canonicalClassForSymbol(targetChord);
+        if (pred.probs.length >= OnDeviceChordCnnVerifier.NUM_CLASSES_V2) {
+            if (pred.probs[bestCls] >= 0.24) {
+                return Math.min(0.99, baseConf + 0.06);
+            }
+            if (pred.probs[0] >= 0.55 || pred.probs[25] >= 0.65 ||
+                (tgtCls > 0 && pred.probs[tgtCls] < 0.04 && pred.topProb >= 0.68 && pred.topClass != bestCls)) {
+                return baseConf * 0.90;
+            }
+            return baseConf;
+        }
+        if (pred.probs[bestCls] >= 0.22) {
+            return Math.min(0.99, baseConf + 0.06);
+        }
+        if (pred.probs[0] >= 0.65 || (tgtCls > 0 && pred.probs[tgtCls] < 0.04 && pred.topProb >= 0.72 && pred.topClass != bestCls)) {
+            return baseConf * 0.90;
         }
         return baseConf;
     }

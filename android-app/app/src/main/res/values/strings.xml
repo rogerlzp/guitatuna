@@ -496,8 +496,8 @@
     <string name="profile_signoff_title">Export Real-Device Acoustic Sign-Off</string>
     <string name="profile_signoff_sub">Offline JSON snapshot (device, burst, XRun delta, zero network)</string>
     <string name="profile_signoff_saved_toast">Acoustic sign-off JSON saved &amp; ready to share</string>
-    <string name="profile_buyout_title">Permanent Free Core · One-Time Buyout Ready</string>
-    <string name="profile_buyout_body_fmt">All core tuners, safety guard, virtual guitar, and offline imports are 100%% free with zero ads and zero auto-renewals. Future optional Pro packs use one-time lifetime buyout (%1$s, no subscription trap).</string>
+    <string name="profile_buyout_title">100% Free Unlocked in v4.4 · No Purchase Required</string>
+    <string name="profile_buyout_body_fmt">All core tuners, safety guard, virtual guitar, offline imports, and backups are 100%% free right now with zero ads and zero auto-renewals. Future optional Pro packs will use one-time lifetime buyout (%1$s, no subscription trap).</string>
     <string name="song_auto_capo_banner_fmt">Capo %1$d eliminates %2$d barre chords</string>
     <string name="song_auto_capo_apply_btn">No-Barre (Capo %1$d)</string>
     <string name="song_auto_capo_restore_btn">Restore Original</string>
@@ -505,4 +505,10 @@
     <string name="profile_menu_restore_backup">Restore .daishu Offline Backup</string>
     <string name="profile_restore_ok_fmt">Restored %1$d files (%2$d songs, %3$d tunings)</string>
     <string name="profile_restore_failed_fmt">Restore failed: %1$s</string>
+    <string name="profile_signoff_dialog_title">Real-Device Acoustic Sign-Off</string>
+    <string name="profile_signoff_start_btn">Start Capture</string>
+    <string name="profile_signoff_stop_save_btn">Finalize &amp; Share</string>
+    <string name="profile_signoff_progress_fmt">Capturing %1$ds / %2$ds · Frames: %3$d · XRun Δ: %4$d</string>
+    <string name="vg_a11y_fretboard">Virtual guitar fretboard touch surface. Tap strings and frets to play notes.</string>
+    <string name="vg_a11y_strum_zone">Virtual guitar strum zone. Swipe across strings to strum.</string>
 </resources>

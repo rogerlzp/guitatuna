@@ -1,6 +1,6 @@
-# Daishu Tuner (`com.daishu.tuner`) — Google Play Release Pack (4.3.0-rc1)
+# Daishu Tuner (`com.daishu.tuner`) — Google Play Release Pack (4.4.0-rc1)
 
-- **Target Baseline:** `versionName 4.3.0-rc1` / `versionCode 19` / `targetSdk 36` / `compileSdk 36` / `NDK 28.2.13676358` (16 KB ELF page-size compliant)
+- **Target Baseline:** `versionName 4.4.0-rc1` / `versionCode 20` / `targetSdk 36` / `compileSdk 36` / `NDK 28.2.13676358` (16 KB ELF page-size compliant)
 - **Package Name:** `com.daishu.tuner`
 - **Monetization Model (Launch):** 100% Free, Offline-First, Zero Ads, Zero Play Billing SDK
 - **Privacy Policy Delivery:** Self-contained bundled offline HTML (`android-app/app/src/main/assets/privacy_policy.html`), rendered directly inside the app with zero external URLs or network requests. Standalone mirror: `docs/privacy-policy.html`.
@@ -43,17 +43,17 @@ Notes:
   > **Daishu Tuner** is an ad-free, offline-first instrument tuner and guitar practice studio — helping you tune accurately and play your first songs right away.
   >
   > **Core Features (100% Free, Offline)**
-  > - **Precision Multi-Instrument Tuner:** Acoustic Guitar, Classical Guitar, Ukulele, and 4-String Bass with Auto String, Manual Lock, and Chromatic modes, unified A4 calibration (415–465 Hz), Capo (0–7), and interactive headstock reference tones.
+  > - **Precision Multi-Instrument Tuner:** Acoustic Guitar, Classical Guitar, Ukulele, and 4-String Bass with Auto String, Manual Lock, and Chromatic modes, unified A4 calibration (415–465 Hz), Capo (0–9 in practice / 0–7 tuner), and interactive headstock reference tones.
   > - **String Tension Risk Alerts:** Real-time over-tension, octave-confusion, and rapid-pitch-rise risk warnings to help protect your strings while tuning (advisory signal guard; cannot directly measure aged string fatigue).
   > - **Virtual Guitar Stage:** Play acoustic steel, nylon, or electric guitar directly on your screen with chord strumming, metronome, chord library, and local practice recording playback.
-  > - **64 Curated Short Drills & Public-Domain Pieces:** 16–83s focused fingerstyle, folk, bass groove, seventh-chord, and chord-transition drills with slow tempo, Wait Mode, and section looping, plus unlimited local offline `.gp3/.gp4/.gp5`, `.musicxml`/`.mxl`, and ChordPro private score imports (stored strictly on your device).
+  > - **64 Curated Short Drills & Public-Domain Pieces:** 16–83s focused fingerstyle, folk, bass groove, seventh-chord, and chord-transition drills with slow tempo, Wait Mode, section looping, and `.daishu` offline device-migration backup, plus unlimited local offline `.gp` (GP7/8), `.gp3/.gp4/.gp5`, `.musicxml`/`.mxl`, and ChordPro private score imports (stored strictly on your device).
   > - **Built-in CC0 Sound Bank:** 123 CC0-1.0 acoustic guitar, bass, and drum zones bundled offline — zero splash ads, zero `INTERNET` permission, zero sign-in required.
 
-- **Release Notes (`4.2.0-rc1`):**
-  - Expanded to **14 built-in tunings** (including Open D/E, Double Drop D, Drop C, Nashville, Bass Drop D) plus **Custom Tuning** creation with tension warnings.
-  - Added **on-device offline `.gp3/.gp4/.gp5` & `.musicxml`/`.mxl` import** and **MusicXML export** (hardened against ZipSlip & XXE), plus **4 original Bass groove drills** (with 6 Bass root-fifth shapes) and **2 Seventh-Chord drills** (`64` total verified entries).
-  - Added **Real-Mic WAV Practice Recording + Judgment Timeline Replay**, **Daylight High-Contrast Sheet Mode**, PAVA Isotonic confidence calibration (`chord_calibration_v1.json`), and in-app **Real-Device Acoustic Sign-Off JSON export**.
-  - Added cross-platform **C++17 iOS C-ABI Bridge** (`AudioEngineCBridge` + Swift `AVAudioSourceNode` wrapper) and **One-Time Lifetime Buyout** multi-currency readiness (still 100% free with zero Play Billing SDK in 4.2.0-rc1).
+- **Release Notes (`4.4.0-rc1`):**
+  - **Theory & Practice Closed Loop:** Accurate slash-chord bass transposition & degree conversion (`F/A` → `D/F#`, `G/B` → `5/7`), honest barre-to-open simplification (`Capo 0–9`), chordless fingerstyle `PLUCK` (`S*F*`) blocks on Note Highway, and Wait-Mode 2-bar progressive tempo ramp (`0.7x→1.0x`).
+  - **Acoustic & DSP Refinements:** Wired `ScoreInformedSustainMasker` with real wall-clock `dtMs` onto the speaker-reference echo-cancelled path, single-pass `GCNN2` inference reuse, precomputed `22050 Hz` Goertzel trig tables, and removed the `<= 12` candidate cap.
+  - **Multi-Part Import & MusicXML 3.1 Interop:** Smart guitar TAB `<part>` selector, `ADVISORY` vs `BLOCKING` trust split, multi-voice `maxOf(dur)` duration preservation, ChordPro inline lyrics, and strict `<bass-step>` / `<type>`+`<dot/>` / `<bend>` / `<down-bow/>`/`<up-bow/>` export.
+  - **Live Sign-Off Wizard, Atomic Backup & SwiftPM Bridge:** Interactive in-app `AcousticSignOffCaptureDialog`, bounded stream reads (`readBoundedBytes`), `.stage_tmp` + rollback + orphan mic reconciliation in `.daishu` backup (including `billing/license.dat`), TalkBack semantics in Virtual Guitar, and buildable `ios-bridge/Package.swift` (still 100% free with zero Play Billing SDK in `4.4.0-rc1`).
 
 ### 简体中文 (`zh-CN`)
 
@@ -66,8 +66,8 @@ Notes:
   > - **精准多乐器调音：** 支持自动识弦、手动锁弦、半音阶模式，统一 A4 基准校准（415–465 Hz）、Capo 变调夹（0–7 品）及琴头标准参考音试听；逐弦显示调音进度，全弦调准后可直接续练。
   > - **弦张力风险提醒：** 实时识别音高超限、八度误判与急拉风险并给出回松提示（基于音高信号的辅助风险提醒，无法直接测量老旧琴弦疲劳度）。
   > - **虚拟吉他演奏台：** 在手机屏幕上直接拨弦、扫弦弹奏，支持本地录音回放、节拍器与和弦指法查询。
-  > - **64 首精选短练与公版曲目：** 覆盖民谣吉他、尤克里里与四弦贝斯（含 4 首原创贝斯律动练习与 2 首七和弦分解练习），支持慢速跟弹、等你模式、分段循环与日间浅色高对比谱面；支持无限量本机离线导入 `.gp3/.gp4/.gp5`、`.musicxml`/`.mxl` 与双行词谱/ChordPro（仅存本机，不上传）。
-  > - **内置 123 音区 CC0 原声采样与实琴录音复盘：** 零开屏弹窗广告，支持实琴麦克风 WAV 录音对齐判分时间轴回放分享；14 套内置调弦 + 自定义调弦（含高张力提醒）。
+  > - **64 首精选短练与公版曲目：** 覆盖民谣吉他、尤克里里与四弦贝斯（含 4 首原创贝斯律动练习与 2 首七和弦分解练习），支持慢速跟弹、等你模式 2 小节卡点渐快、分段循环、变调夹 `0–9` 品与日间浅色高对比谱面；支持无限量本机离线导入 `.gp`（GP7/8）、`.gp3/.gp4/.gp5`、`.musicxml`/`.mxl` 与双行词谱/ChordPro（仅存本机，不上传）。
+  > - **内置 123 音区 CC0 原声采样、实琴录音复盘与 `.daishu` 离线换机备份：** 零开屏弹窗广告，支持实琴麦克风 WAV 录音对齐判分时间轴回放分享、原子校验换机恢复；14 套内置调弦 + 自定义调弦（含高张力提醒）。
 
 ---
 
@@ -89,7 +89,7 @@ Notes:
 
 ## 5. Closed Testing & Release Verification Checklist
 
-1. Build and verify the exact frozen candidate AAB (`app-release.aab`, `versionCode 18`, `versionName 4.2.0-rc1`) with 16 KB ELF alignment and `targetSdk 36`.
+1. Build and verify the exact frozen candidate AAB (`app-release.aab`, `versionCode 20`, `versionName 4.4.0-rc1`) with 16 KB ELF alignment and `targetSdk 36`.
 2. Confirm in-app offline `assets/privacy_policy.html` renders cleanly without external requests, and configure the Play Console privacy policy URL + developer contact channel before submission.
 3. Complete real-device audio verification matrix (low/mid/high-end devices, speaker, wired headset, Bluetooth, background/call/denial lifecycle).
 4. If publishing under a new personal Play Console account subject to closed-testing requirements, run **12+ testers opted in continuously for 14 days** on the frozen AAB before applying for production access.

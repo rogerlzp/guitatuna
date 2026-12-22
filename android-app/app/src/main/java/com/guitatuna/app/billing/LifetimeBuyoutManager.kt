@@ -105,7 +105,14 @@ class OfflineFreeGateway : BillingGateway {
 
     private fun receiptFile(baseDir: File): File = File(File(baseDir, "billing"), "license.dat")
 
-    private fun defaultBaseDir(): File = File(System.getProperty("user.home") ?: ".", ".daishu_tuner")
+    private fun defaultBaseDir(): File {
+        val home = System.getProperty("user.home")
+        if (!home.isNullOrBlank() && home != "/" && File(home).canWrite()) {
+            return File(home, ".daishu_tuner")
+        }
+        val tmp = System.getProperty("java.io.tmpdir") ?: "."
+        return File(tmp, ".daishu_tuner")
+    }
 
     private fun sha256Hex(text: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
@@ -165,6 +172,11 @@ class LifetimeBuyoutManager(
             }
             else -> gateway.loadSnapshot()
         }
+    }
+
+    companion object {
+        fun forFilesDir(@Suppress("UNUSED_PARAMETER") filesDir: File): LifetimeBuyoutManager =
+            LifetimeBuyoutManager(OfflineFreeGateway())
     }
 
     /**

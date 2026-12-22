@@ -400,6 +400,7 @@ fun ProfileSubPageScreen(
 
     var showResetConfirm by remember { mutableStateOf(false) }
     var showPrivacyPolicyDialog by remember { mutableStateOf(false) }
+    var showSignOffDialog by remember { mutableStateOf(false) }
     var analyticsOptInState by remember(profile.analyticsOptIn) { mutableStateOf(profile.analyticsOptIn) }
     var reminderEnabledState by remember(profile.reminderEnabled) { mutableStateOf(profile.reminderEnabled) }
     var reminderHourState by remember(profile.reminderHour) { mutableIntStateOf(profile.reminderHour.coerceIn(8, 21)) }
@@ -428,8 +429,9 @@ fun ProfileSubPageScreen(
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: throw IllegalArgumentException("Empty backup stream")
+                    val bytes = context.contentResolver.openInputStream(uri)?.use {
+                        DaishuOfflineBackupManager.readBoundedBytes(it, DaishuOfflineBackupManager.MAX_ARCHIVE_BYTES, "BACKUP_TOO_LARGE")
+                    } ?: throw IllegalArgumentException("Empty backup stream")
                     DaishuOfflineBackupManager.restoreFromBytes(bytes, context.filesDir)
                 }
             }
@@ -448,9 +450,11 @@ fun ProfileSubPageScreen(
                     Toast.LENGTH_LONG
                 ).show()
             }.onFailure { err ->
+                val isEn = context.resources.configuration.locales[0].language != "zh"
+                val reason = DaishuOfflineBackupManager.friendlyErrorReason(err, isEn)
                 Toast.makeText(
                     context,
-                    context.getString(R.string.profile_restore_failed_fmt, err.message ?: "invalid"),
+                    context.getString(R.string.profile_restore_failed_fmt, reason),
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -525,6 +529,13 @@ fun ProfileSubPageScreen(
 
     if (showPrivacyPolicyDialog) {
         PrivacyWebViewDialog(onDismiss = { showPrivacyPolicyDialog = false })
+    }
+
+    if (showSignOffDialog) {
+        AcousticSignOffCaptureDialog(
+            audioEngine = audioEngine,
+            onDismiss = { showSignOffDialog = false }
+        )
     }
 
     if (showResetConfirm) {
@@ -883,20 +894,7 @@ fun ProfileSubPageScreen(
                             title = stringResource(R.string.profile_signoff_title),
                             trailingText = "JSON"
                         ) {
-                            val report = com.guitatuna.app.core.AcousticFieldSignOffEngine.captureInstantDeviceSnapshot(
-                                context = context,
-                                engine = audioEngine
-                            )
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.profile_signoff_saved_toast),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            com.guitatuna.app.core.AcousticFieldSignOffEngine.shareReport(
-                                context = context,
-                                report = report,
-                                engineFallbackToast = context.getString(R.string.profile_signoff_saved_toast)
-                            )
+                            showSignOffDialog = true
                         }
                     }
                     Text(
@@ -1406,4 +1404,148 @@ private fun localizedInstrumentName(instrumentId: String): String {
         "bass" -> stringResource(R.string.inst_bass)
         else -> stringResource(R.string.inst_steel_guitar)
     }
+}
+
+@Composable
+private fun AcousticSignOffCaptureDialog(
+    audioEngine: GuitarAudioEngine,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val isEn = context.resources.configuration.locales[0].language != "zh"
+    var selectedScenario by remember {
+        mutableStateOf(com.guitatuna.app.core.AcousticSignOffScenario.S1_QUIET_NEAR)
+    }
+    var isCapturing by remember { mutableStateOf(false) }
+    var elapsedSec by remember { mutableIntStateOf(0) }
+    var capturedFrames by remember { mutableIntStateOf(0) }
+    var activeCollector by remember {
+        mutableStateOf<com.guitatuna.app.core.AcousticFieldSignOffEngine.SessionCollector?>(null)
+    }
+    val targetSec = if (selectedScenario == com.guitatuna.app.core.AcousticSignOffScenario.OBOE_30MIN_ZERO_XRUN_SOAK) 1800 else 10
+
+    fun finalizeAndExport() {
+        audioEngine.stopMicrophoneStream()
+        isCapturing = false
+        val col = activeCollector
+        activeCollector = null
+        val report = if (col != null) {
+            val diagEnd = audioEngine.readDiagnostics()
+            val raw = col.finalizeReport(xrunEnd = diagEnd.xrunCount)
+            val dir = File(context.filesDir, "recordings/acoustic_signoff")
+            com.guitatuna.app.core.AcousticFieldSignOffEngine.saveReport(dir, raw)
+        } else {
+            com.guitatuna.app.core.AcousticFieldSignOffEngine.captureInstantDeviceSnapshot(
+                context = context,
+                engine = audioEngine,
+                scenario = selectedScenario
+            )
+        }
+        val toastText = context.getString(R.string.profile_signoff_saved_toast)
+        Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
+        com.guitatuna.app.core.AcousticFieldSignOffEngine.shareReport(context, report, toastText)
+        onDismiss()
+    }
+
+    fun beginCapture() {
+        val col = com.guitatuna.app.core.AcousticFieldSignOffEngine.startDeviceSession(selectedScenario, audioEngine)
+        activeCollector = col
+        elapsedSec = 0
+        capturedFrames = 0
+        isCapturing = true
+        val ok = audioEngine.startMicrophoneStream(
+            sr = 22050,
+            enableAec = selectedScenario == com.guitatuna.app.core.AcousticSignOffScenario.S3_SPEAKER_PLAYBACK_DOUBLE_TALK,
+            onError = {
+                isCapturing = false
+            }
+        ) { pcm, len ->
+            val rms = com.guitatuna.app.core.AcousticFieldSignOffEngine.computeRms(pcm, len)
+            col.recordFrame(rms = rms, confidence = if (rms > 0.015) 0.72 else 0.0, echoRejectedFrame = false)
+            capturedFrames += 1
+        }
+        if (!ok && selectedScenario != com.guitatuna.app.core.AcousticSignOffScenario.OBOE_30MIN_ZERO_XRUN_SOAK) {
+            isCapturing = false
+        }
+    }
+
+    val permLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) beginCapture()
+    }
+
+    LaunchedEffect(isCapturing, selectedScenario) {
+        while (isCapturing && elapsedSec < targetSec) {
+            kotlinx.coroutines.delay(1000L)
+            elapsedSec += 1
+        }
+        if (isCapturing && elapsedSec >= targetSec) {
+            finalizeAndExport()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (isCapturing) {
+                audioEngine.stopMicrophoneStream()
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (isCapturing) audioEngine.stopMicrophoneStream()
+            onDismiss()
+        },
+        title = { Text(stringResource(R.string.profile_signoff_dialog_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.guitatuna.app.core.AcousticSignOffScenario.entries.forEach { sc ->
+                    val active = sc == selectedScenario
+                    Text(
+                        text = if (isEn) sc.labelEn else sc.labelZh,
+                        color = if (active) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) Color(0xFF34D399) else Color(0xFF1E293B))
+                            .clickable(enabled = !isCapturing) { selectedScenario = sc }
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+                if (isCapturing) {
+                    val xrunDelta = ((audioEngine.readDiagnostics().xrunCount - (activeCollector?.xrunStart ?: 0L))).coerceAtLeast(0L)
+                    Text(
+                        text = stringResource(R.string.profile_signoff_progress_fmt, elapsedSec, targetSec, capturedFrames, xrunDelta),
+                        color = Color(0xFFFDE68A),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (isCapturing) {
+                    finalizeAndExport()
+                } else {
+                    val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    if (hasPerm) beginCapture() else permLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }) {
+                Text(stringResource(if (isCapturing) R.string.profile_signoff_stop_save_btn else R.string.profile_signoff_start_btn))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                if (isCapturing) audioEngine.stopMicrophoneStream()
+                onDismiss()
+            }) {
+                Text(stringResource(R.string.common_close))
+            }
+        }
+    )
 }

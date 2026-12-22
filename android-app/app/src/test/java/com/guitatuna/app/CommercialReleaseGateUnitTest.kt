@@ -540,8 +540,10 @@ class CommercialReleaseGateUnitTest {
 
     @Test
     fun testFmBarreSimplifiesToMinorFm7AndLocalizedRootSuffix() {
-        assertEquals("Fm7", AdaptiveArrangementEngine.simplifyChordForLevel("Fm", SongPlayLevel.L2_SIMPLE_OPEN_CHORD))
+        // 4.4 honest theory rule: Fm7 (131111) is still a full barre, so Fm is kept intact for Capo search instead of false simplification
+        assertEquals("Fm", AdaptiveArrangementEngine.simplifyChordForLevel("Fm", SongPlayLevel.L2_SIMPLE_OPEN_CHORD))
         assertEquals("Fmaj7", AdaptiveArrangementEngine.simplifyChordForLevel("F", SongPlayLevel.L2_SIMPLE_OPEN_CHORD))
+        assertEquals("Bm7", AdaptiveArrangementEngine.simplifyChordForLevel("Bm", SongPlayLevel.L2_SIMPLE_OPEN_CHORD))
         assertEquals("G (Root)", AdaptiveArrangementEngine.simplifyChordForLevel("C/G", SongPlayLevel.L1_ROOT_PULSE, " (Root)"))
 
         val samples = FloatArray(2048) { i ->

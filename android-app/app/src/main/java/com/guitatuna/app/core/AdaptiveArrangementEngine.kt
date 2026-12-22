@@ -65,29 +65,23 @@ object AdaptiveArrangementEngine {
 
     private val BARRE_TO_OPEN = mapOf(
         "F" to "Fmaj7",
-        "Fm" to "Fm7",
         "Bm" to "Bm7",
-        "B" to "B7",
-        "F#m" to "F#m7",
-        "C#m" to "C#m7",
-        "Bb" to "Bbmaj7",
-        "G#m" to "Emaj7",
-        "Cm" to "Am7"
+        "B" to "B7"
     )
 
     private val OPEN_FRIENDLY_CHORDS = setOf(
         "C", "Cmaj7", "C7", "Cadd9",
         "D", "Dm", "Dm7", "D7", "Dsus2", "Dsus4",
         "E", "Em", "Em7", "E7", "Emaj7",
-        "Fmaj7", "Fm7",
+        "Fmaj7",
         "G", "G7", "Gmaj7", "G6",
         "A", "Am", "Am7", "A7", "Asus2", "Asus4",
         "Bm7", "B7"
     )
 
     private val BARRE_CHORDS = setOf(
-        "F", "Fm", "F#", "F#m", "Bm", "B", "Bb", "Bbm",
-        "C#", "C#m", "Eb", "Ebm", "Cm", "Gm", "G#", "G#m", "Ab"
+        "F", "Fm", "Fm7", "F#", "F#m", "F#m7", "Bm", "B", "Bb", "Bbm", "Bbmaj7",
+        "C#", "C#m", "C#m7", "Eb", "Ebm", "Cm", "Gm", "G#", "G#m", "Ab"
     )
 
     val DEFAULT_BEGINNER_KNOWN_CHORDS = setOf("C", "G", "Am", "Em", "D", "A", "E", "Dm")

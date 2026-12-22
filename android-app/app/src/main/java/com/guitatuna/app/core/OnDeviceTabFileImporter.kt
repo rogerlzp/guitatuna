@@ -700,7 +700,7 @@ object OnDeviceTabFileImporter {
 
     private class XmlNoteDraft(
         val beat: Double,
-        val dur: Double,
+        var dur: Double,
         val notes: ArrayList<TabNote>,
         val midis: ArrayList<Int>,
         var chord: String?,
@@ -730,17 +730,51 @@ object OnDeviceTabFileImporter {
         }
         if (artist.isEmpty()) artist = "MusicXML 导入"
 
+        val partNameById = LinkedHashMap<String, String>()
+        val scoreParts = root.getElementsByTagName("score-part")
+        for (i in 0 until scoreParts.length) {
+            val sp = scoreParts.item(i) as? Element ?: continue
+            val id = sp.getAttribute("id").trim()
+            val name = childText(sp, "part-name").orEmpty()
+            if (id.isNotEmpty()) partNameById[id] = name
+        }
+
         val parts = root.getElementsByTagName("part")
-        val part = if (parts.length > 0) parts.item(0) as Element else root
+        var part: Element = if (parts.length > 0) parts.item(0) as Element else root
+        var instrumentHint = ""
+        if (parts.length > 0) {
+            var bestPartScore = Int.MIN_VALUE
+            for (i in 0 until parts.length) {
+                val pEl = parts.item(i) as? Element ?: continue
+                val pId = pEl.getAttribute("id").trim()
+                val pName = partNameById[pId].orEmpty()
+                val pLower = pName.lowercase(Locale.ROOT)
+                val hasTabString = pEl.getElementsByTagName("string").length > 0
+                val hasTabClef = run {
+                    val signs = pEl.getElementsByTagName("sign")
+                    (0 until signs.length).any { signs.item(it).textContent?.trim().equals("TAB", ignoreCase = true) }
+                }
+                var score = 0
+                if (hasTabString || hasTabClef) score += 100
+                if (Regex("guitar|gtr|acoustic|electric|ukulele|bass|lute|tab").containsMatchIn(pLower)) score += 40
+                if (!hasTabString && !hasTabClef && Regex("vocal|voice|choir|drum|percussion|piano").containsMatchIn(pLower)) score -= 40
+                if (score > bestPartScore) {
+                    bestPartScore = score
+                    part = pEl
+                    instrumentHint = pName
+                }
+            }
+        }
+        if (instrumentHint.isEmpty()) {
+            val partListNames = root.getElementsByTagName("part-name")
+            if (partListNames.length > 0) instrumentHint = partListNames.item(0).textContent?.trim().orEmpty()
+        }
 
         var divisions = 4.0
         var beats = 4
         var beatType = 4
         var bpm = 96
         var capo = 0
-        var instrumentHint = ""
-        val partListNames = root.getElementsByTagName("part-name")
-        if (partListNames.length > 0) instrumentHint = partListNames.item(0).textContent?.trim().orEmpty()
         var tuningMidi = standardTuningMap(PRESET_TUNINGS.getValue("guitar_standard"))
         var keyHint = ""
         val warnings = ArrayList<String>()
@@ -845,7 +879,13 @@ object OnDeviceTabFileImporter {
                         // 无损多声部归并：同拍点不同弦合并，仅在同拍点同弦异品或时间轴损坏时 fail-closed 告警
                         val sameBeatDraft = drafts.firstOrNull { kotlin.math.abs(it.beat - outBeat) < 0.02 }
                         val midi = parseNoteMidi(node)
+                        val bowStroke = when {
+                            descendantElement(node, "down-bow") != null -> "↓"
+                            descendantElement(node, "up-bow") != null -> "↑"
+                            else -> ""
+                        }
                         if (sameBeatDraft != null) {
+                            sameBeatDraft.dur = maxOf(sameBeatDraft.dur, outDur)
                             if (midi != null) {
                                 val tabNote = parseTechnical(node, tuningMidi, detectTuning(tuningMidi, instrumentHint).second)
                                 val hasConflict = sameBeatDraft.notes.any {
@@ -862,6 +902,7 @@ object OnDeviceTabFileImporter {
                                 sameBeatDraft.chord = pendingChord
                                 pendingChord = null
                             }
+                            if (sameBeatDraft.stroke.isEmpty() && bowStroke.isNotEmpty()) sameBeatDraft.stroke = bowStroke
                             val lyric = descendantText(node, "text")
                             if (!lyric.isNullOrEmpty() && sameBeatDraft.lyric.isEmpty()) sameBeatDraft.lyric = lyric
                         } else {
@@ -871,7 +912,7 @@ object OnDeviceTabFileImporter {
                                 notes = ArrayList(),
                                 midis = ArrayList(),
                                 chord = pendingChord,
-                                stroke = "",
+                                stroke = bowStroke,
                                 lyric = ""
                             )
                             if (fresh.chord != null) pendingChord = null
@@ -1004,13 +1045,24 @@ object OnDeviceTabFileImporter {
             alter < 0 -> "b".repeat((-alter).coerceAtMost(2))
             else -> ""
         }
-        val kindEl = childElement(harmony, "kind") ?: return root
+        val bassEl = childElement(harmony, "bass")
+        val bassSuffix = bassEl?.let { be ->
+            val bs = childText(be, "bass-step")?.uppercase(Locale.ROOT) ?: return@let ""
+            if (bs !in STEP_SEMITONE) return@let ""
+            val ba = childText(be, "bass-alter")?.toIntOrNull() ?: 0
+            "/" + bs + when {
+                ba > 0 -> "#".repeat(ba.coerceAtMost(2))
+                ba < 0 -> "b".repeat((-ba).coerceAtMost(2))
+                else -> ""
+            }
+        }.orEmpty()
+        val kindEl = childElement(harmony, "kind") ?: return root + bassSuffix
         val kindTextAttr = kindEl.getAttribute("text").trim()
         if (kindTextAttr.isNotEmpty() && Regex("^[A-G][#b]?").containsMatchIn(kindTextAttr)) {
-            return kindTextAttr
+            return if (kindTextAttr.contains('/') || bassSuffix.isEmpty()) kindTextAttr else "$kindTextAttr$bassSuffix"
         }
         val kind = kindEl.textContent?.trim()?.lowercase(Locale.ROOT) ?: "major"
-        return root + (CHORD_KIND_SUFFIX[kind] ?: "")
+        return root + (CHORD_KIND_SUFFIX[kind] ?: "") + bassSuffix
     }
 
     private fun autoAssignTab(midi: Int, tuningMidi: Map<Int, Int>, instrument: String): TabNote {
@@ -1265,7 +1317,7 @@ object OnDeviceTabFileImporter {
         val mainTrackIdx = tracks.indexOfFirst { !it.isDrums }.let { if (it >= 0) it else 0 }
         val mainTrack = tracks[mainTrackIdx]
         val warnings = ArrayList<String>()
-        if (measureCount > MAX_GP_BARS) warnings.add("GP_TRUNCATED_AT_64_BARS")
+        if (measureCount > MAX_GP_BARS) warnings.add("GP_TRUNCATED_AT_256_BARS")
 
         val measures = ArrayList<TabMeasure>()
         val chordOrder = ArrayList<String>()
@@ -1643,7 +1695,7 @@ object OnDeviceTabFileImporter {
         if (!hasPlayableNotes && "NO_SOURCE_TAB" !in warnings) {
             warnings.add("NO_SOURCE_TAB")
         }
-        val clean = hasPlayableNotes && warnings.isEmpty()
+        val clean = hasPlayableNotes && warnings.none { !ScoreTrustPolicy.isAdvisoryWarning(it) }
         val chordsInMeasures = ArrayList<String>()
         measures.forEach { m ->
             m.events.forEach { ev ->
@@ -1674,7 +1726,7 @@ object OnDeviceTabFileImporter {
         val tags = buildList {
             add("我的导入")
             add("私有导入")
-            add(if (isGp) "GP3/4/5 原谱" else "MusicXML 原谱")
+            add(if (isGp) "GP 原谱" else "MusicXML 原谱")
             add(if (hasPlayableNotes) "SOURCE_TAB_PRESENT" else "NO_SOURCE_TAB")
             if (!clean) add("NEEDS_REVIEW")
         }
@@ -1736,10 +1788,23 @@ object OnDeviceTabFileImporter {
         lines.add("")
         lines.add("{section: ${parsed.sectionLabel}}")
         measures.forEachIndexed { idx, measure ->
-            val barChord = measure.events.firstOrNull { !it.chord.isNullOrEmpty() }?.chord
-                ?: chords.getOrNull(idx % maxOf(1, chords.size)).orEmpty()
-            val label = if (barChord.isEmpty()) "无和弦标记" else barChord
-            lines.add("| [$label] 第 ${idx + 1} 小节原版六线谱 |")
+            val inlineParts = measure.events.mapNotNull { ev ->
+                val ch = ev.chord?.takeIf { it.isNotBlank() }
+                val ly = ev.lyric.takeIf { it.isNotBlank() }
+                when {
+                    ch != null && ly != null -> "[$ch]$ly"
+                    ch != null -> "[$ch]"
+                    ly != null -> ly
+                    else -> null
+                }
+            }
+            if (inlineParts.isNotEmpty()) {
+                lines.add("| ${inlineParts.joinToString(" ")} |")
+            } else {
+                val barChord = chords.getOrNull(idx % maxOf(1, chords.size)).orEmpty()
+                val label = if (barChord.isEmpty()) "无和弦标记" else barChord
+                lines.add("| [$label] 第 ${idx + 1} 小节原版六线谱 |")
+            }
         }
         return lines.joinToString("\n")
     }

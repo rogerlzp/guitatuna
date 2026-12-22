@@ -386,7 +386,7 @@ fun SongDetailScreen(
     var loopAttemptCount by remember { mutableIntStateOf(0) }
     var loopHitCount by remember { mutableIntStateOf(0) }
     var autoTempoState by remember { mutableStateOf(AutoTempoState()) }
-    val highwayBlocks = remember(song.id, loopStartBar, loopEndBar, shapeSemitones, simplify) {
+    val highwayBlocks = remember(song.id, loopStartBar, loopEndBar, shapeSemitones, simplify, playLevel, toDegree, activeCapoShift) {
         NoteHighwayEngine.buildSongHighway(song, loopStartBar, loopEndBar, shapeSemitones, simplify)
     }
     val highwayHitStates = remember { mutableStateMapOf<Int, HighwayHitState>() }
@@ -449,12 +449,32 @@ fun SongDetailScreen(
         syncWaitStepDisplay()
     }
 
+    fun onLoopBoundaryReached() {
+        if (autoTempoState.enabled && loopAttemptCount > 0) {
+            val loopAcc = loopHitCount.toDouble() / loopAttemptCount
+            val nextAuto = SongPracticeController.evaluateProgressiveRampLoop(
+                state = autoTempoState,
+                loopAccuracy = loopAcc,
+                requiredStreak = 3,
+                stepDelta = 0.10
+            )
+            autoTempoState = nextAuto
+            speed = nextAuto.currentSpeed
+            loopAttemptCount = 0
+            loopHitCount = 0
+            highwayHitStates.clear()
+        }
+    }
+
     fun selectSection(secId: String) {
         val sec = sections.find { it.sectionId == secId } ?: return
         selectedSectionId = sec.sectionId
         loopStartBar = sec.barStart
         loopEndBar = sec.barEnd.coerceAtMost(totalBars)
         currentBar = sec.barStart
+        autoTempoState = autoTempoState.copy(enabled = false, cleanLoopsStreak = 0)
+        loopAttemptCount = 0
+        loopHitCount = 0
         scoredEvents.clear()
         lastAttemptResult = null
         scoreFollower = OnlineScoreFollower.buildForSection(
@@ -625,18 +645,7 @@ fun SongDetailScreen(
                 lastBeatTrackBeat = beat
             }
             if (bar == loopStartBar && prevBar > loopStartBar && autoTempoState.enabled && loopAttemptCount > 0) {
-                val loopAcc = loopHitCount.toDouble() / loopAttemptCount
-                val nextAuto = SongPracticeController.evaluateProgressiveRampLoop(
-                    state = autoTempoState,
-                    loopAccuracy = loopAcc,
-                    requiredStreak = 3,
-                    stepDelta = 0.10
-                )
-                autoTempoState = nextAuto
-                speed = nextAuto.currentSpeed
-                loopAttemptCount = 0
-                loopHitCount = 0
-                highwayHitStates.clear()
+                onLoopBoundaryReached()
             }
             currentBar = bar
             currentBeat = beat
@@ -761,7 +770,7 @@ fun SongDetailScreen(
         chordTemporalSmoother.reset()
         sustainMasker.reset()
         showEchoSoftAssist = false
-        var lastJudgedBar = -1
+        var lastJudgedBlockKey = Int.MIN_VALUE
         var prevRms = 0.0
         var lastChordSwitchMs = System.currentTimeMillis()
         var echoRejectStreak = 0
@@ -769,6 +778,9 @@ fun SongDetailScreen(
         val beatMs = (60000.0 / (song.bpm * speed).coerceAtLeast(35.0)).toInt()
         val latencyMs = learnerState.calibration.roundTripLatencyMs
         val refBuf = FloatArray(16384)
+        val curTuningMidis = tunings.find { it.id == song.tuningId }?.strings
+            ?.sortedBy { it.stringNum }?.map { it.midi }
+            ?: listOf(64, 59, 55, 50, 45, 40)
         if (!isHeadsetConnected) {
             val newlyAutoMuted = HashSet<String>(autoMutedStemsByMic)
             for (stemKey in listOf("guitar", "lead")) {
@@ -789,15 +801,16 @@ fun SongDetailScreen(
         )
         sessionStartedAtMs = System.currentTimeMillis()
         lastBeatAnchorMs = sessionStartedAtMs
-        val soundingCandidates = parsedScore.usedChords
-            .map { sym ->
-                val clean = sym.removeSuffix(" (根音)").removeSuffix(localizedRootSuffix).trim()
-                if (activeCapoShift != 0) {
-                    ScoreTheoryEngine.transformChord(clean, activeCapoShift, false, false, soundingKey)
-                } else {
-                    clean
-                }
-            }
+        val origSoundingCandidates = song.chords.map { sym ->
+            val clean = sym.removeSuffix(" (根音)").removeSuffix(localizedRootSuffix).trim()
+            if (transpose != 0) ScoreTheoryEngine.transformChord(clean, transpose, false, false, soundingKey) else clean
+        }
+        val parsedSoundingCandidates = parsedScore.usedChords.map { sym ->
+            val clean = sym.removeSuffix(" (根音)").removeSuffix(localizedRootSuffix).trim()
+            if (activeCapoShift != 0) ScoreTheoryEngine.transformChord(clean, activeCapoShift, false, false, soundingKey) else clean
+        }
+        val soundingCandidates = (origSoundingCandidates + parsedSoundingCandidates)
+            .filter { it.isNotBlank() }
             .distinct()
             .ifEmpty { song.chords }
         val ok = audioEngine.startMicrophoneStream(
@@ -809,7 +822,11 @@ fun SongDetailScreen(
             }
         ) { pcm, len ->
             practiceMicRecorder.onPcmFrame(pcm, len)
-            if (practiceMode != PracticeMode.WAIT && lastJudgedBar == currentBar) return@startMicrophoneStream
+            val absBeatNow = (currentBar - 1) * song.beatsPerBar + (currentBeat - 1).coerceAtLeast(0).toDouble()
+            val activeBlock = highwayBlocks.lastOrNull { it.barIndex == currentBar - 1 && it.startBeat <= absBeatNow + 0.05 }
+                ?: highwayBlocks.firstOrNull { it.barIndex == currentBar - 1 }
+            val blockKey = activeBlock?.id ?: (-currentBar)
+            if (practiceMode != PracticeMode.WAIT && lastJudgedBlockKey == blockKey) return@startMicrophoneStream
             val cleanTargetShape = gameTargetChord.removeSuffix(" (根音)").removeSuffix(localizedRootSuffix).trim()
             val soundingTargetChord = if (activeCapoShift != 0) {
                 ScoreTheoryEngine.transformChord(cleanTargetShape, activeCapoShift, false, false, soundingKey)
@@ -820,33 +837,31 @@ fun SongDetailScreen(
                 chordTemporalSmoother.reset()
                 smootherTargetKey = soundingTargetChord
             }
+            val frameNowMs = System.currentTimeMillis()
             val rawOffsetMs = NoteHighwayEngine.computeBeatPhaseOffsetMs(
-                System.currentTimeMillis(),
+                frameNowMs,
                 lastBeatAnchorMs,
                 beatMs
             )
             val preferEn = context.resources.configuration.locales[0].language != "zh"
+            val prevMidis = if (currentBar > 1) {
+                SongPracticeController.extractBarExpectedMidis(song, currentBar - 1, curTuningMidis, transpose)
+            } else {
+                IntArray(0)
+            }
+            val curMidis = SongPracticeController.extractBarExpectedMidis(song, currentBar, curTuningMidis, transpose)
             val refLen = if (!isHeadsetConnected) audioEngine.readRecentReferencePcm(refBuf, refBuf.size) else 0
             val rawVerified = if (refLen > 0) {
-                ChordDetectorEngine.verifyTargetChordWithReference(
+                ChordDetectorEngine.verifyTargetChordWithReferenceAndSustainMask(
                     pcm, len, 22050, refBuf, refLen, audioEngine.referenceSampleRateHz(),
                     soundingCandidates, chromaLookup, soundingTargetChord, rawOffsetMs, latencyMs, prevRms,
-                    preferEn
+                    preferEn, sustainMasker, prevMidis, curMidis, frameNowMs
                 )
             } else {
-                val curTuningMidis = tunings.find { it.id == song.tuningId }?.strings
-                    ?.sortedBy { it.stringNum }?.map { it.midi }
-                    ?: listOf(64, 59, 55, 50, 45, 40)
-                val prevMidis = if (currentBar > 1) {
-                    SongPracticeController.extractBarExpectedMidis(song, currentBar - 1, curTuningMidis, transpose)
-                } else {
-                    IntArray(0)
-                }
-                val curMidis = SongPracticeController.extractBarExpectedMidis(song, currentBar, curTuningMidis, transpose)
                 ChordDetectorEngine.verifyTargetChordWithSustainMask(
                     pcm, len, 22050, soundingCandidates, chromaLookup,
                     soundingTargetChord, rawOffsetMs, latencyMs, prevRms,
-                    preferEn, sustainMasker, prevMidis, curMidis, beatMs.toLong()
+                    preferEn, sustainMasker, prevMidis, curMidis, frameNowMs
                 )
             }
             if (rawVerified.echoRejected) {
@@ -864,6 +879,11 @@ fun SongDetailScreen(
             prevRms = rawVerified.rms
             if (!verified.silent && verified.confidence >= 0.62) {
                 val now = System.currentTimeMillis()
+                val displayDetected = if (activeCapoShift != 0 && verified.detectedChord.isNotBlank()) {
+                    ScoreTheoryEngine.transformChord(verified.detectedChord, -activeCapoShift, false, false, displayedKey)
+                } else {
+                    verified.detectedChord
+                }
                 if (practiceMode == PracticeMode.WAIT) {
                     val stepBefore = scoreFollower.currentStep()
                     val adv = scoreFollower.onVerifiedChord(verified, now)
@@ -871,7 +891,7 @@ fun SongDetailScreen(
                         practiceMicRecorder.recordMarker(
                             bar = stepBefore?.bar ?: currentBar,
                             targetChord = stepBefore?.expectedChord ?: gameTargetChord,
-                            detectedChord = verified.detectedChord,
+                            detectedChord = displayDetected,
                             matched = true,
                             confidence = verified.confidence,
                             timingTag = verified.timingTag
@@ -894,6 +914,8 @@ fun SongDetailScreen(
                             syncWaitStepDisplay()
                             gameHits += 1
                             gameTotal += 1
+                            loopAttemptCount += 1
+                            loopHitCount += 1
                             gameCombo += 1
                             gameScore += 120 + gameCombo * 15
                             gameTimingBadge = verified.timingTag
@@ -906,19 +928,26 @@ fun SongDetailScreen(
                                 context.getString(R.string.song_wait_next_prompt_fmt, adv.currentTargetChord ?: "")
                             }
                             if (adv.completed) {
-                                finalizeSectionAttempt()
+                                if (autoTempoState.enabled) {
+                                    onLoopBoundaryReached()
+                                    scoreFollower.reset(now)
+                                    syncWaitStepDisplay()
+                                } else {
+                                    finalizeSectionAttempt()
+                                }
                             }
                         }
                     } else if (!verified.targetMatched && verified.hasOnset && stepBefore != null) {
                         practiceMicRecorder.recordMarker(
                             bar = stepBefore.bar,
                             targetChord = stepBefore.expectedChord,
-                            detectedChord = verified.detectedChord,
+                            detectedChord = displayDetected,
                             matched = false,
                             confidence = verified.confidence,
                             timingTag = verified.timingTag
                         )
                         mainHandler.post {
+                            loopAttemptCount += 1
                             val bn = bottleneckTracker.recordTransition(
                                 bar = stepBefore.bar,
                                 fromChord = stepBefore.prevChord,
@@ -930,7 +959,7 @@ fun SongDetailScreen(
                             if (bn != null) recommendedBottleneck = bn
                             gameFeedback = context.getString(
                                 R.string.song_feedback_detected_fmt,
-                                verified.detectedChord.ifBlank { "?" },
+                                displayDetected.ifBlank { "?" },
                                 stepBefore.expectedChord
                             )
                             if (verified.diagnosisTip.isNotBlank()) {
@@ -939,7 +968,7 @@ fun SongDetailScreen(
                         }
                     }
                 } else {
-                    lastJudgedBar = currentBar
+                    lastJudgedBlockKey = blockKey
                     val lat = (now - lastChordSwitchMs).toInt().coerceIn(220, 3500)
                     lastChordSwitchMs = now
                     val confPct = (verified.confidence * 100).roundToInt()
@@ -951,15 +980,23 @@ fun SongDetailScreen(
                     practiceMicRecorder.recordMarker(
                         bar = currentBar,
                         targetChord = gameTargetChord,
-                        detectedChord = verified.detectedChord,
+                        detectedChord = displayDetected,
                         matched = verified.targetMatched,
                         confidence = verified.confidence,
                         timingTag = verified.timingTag
                     )
                     mainHandler.post {
+                        if (activeBlock != null) {
+                            highwayHitStates[activeBlock.id] = when {
+                                !verified.targetMatched -> HighwayHitState.MISSED
+                                verified.timingTag == "EARLY" -> HighwayHitState.HIT_EARLY
+                                verified.timingTag == "LATE" -> HighwayHitState.HIT_LATE
+                                else -> HighwayHitState.HIT_PERFECT
+                            }
+                        }
                         recordJudge(
                             hit = verified.targetMatched,
-                            played = verified.detectedChord,
+                            played = displayDetected,
                             timingTag = verified.timingTag,
                             diag = diagStr,
                             confidence = verified.confidence,
@@ -1326,7 +1363,13 @@ fun SongDetailScreen(
                         loopAttemptCount = 0
                         loopHitCount = 0
                         highwayHitStates.clear()
-                        if (canPlayBacking) isPlaying = true
+                        if (practiceMode == PracticeMode.WAIT) {
+                            isPlaying = false
+                            scoreFollower.reset(System.currentTimeMillis())
+                            syncWaitStepDisplay()
+                        } else if (canPlayBacking) {
+                            isPlaying = true
+                        }
                     }
                 )
             }
@@ -1737,6 +1780,9 @@ fun SongDetailScreen(
                                             .clickable {
                                                 loopStartBar = 1
                                                 loopEndBar = totalBars
+                                                autoTempoState = autoTempoState.copy(enabled = false, cleanLoopsStreak = 0)
+                                                loopAttemptCount = 0
+                                                loopHitCount = 0
                                             }
                                             .padding(horizontal = 8.dp, vertical = 4.dp)
                                     )

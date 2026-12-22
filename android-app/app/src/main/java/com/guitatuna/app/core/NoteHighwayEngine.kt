@@ -20,7 +20,10 @@ data class HighwayNoteBlock(
     val label: String,
     val action: StrokeAction,
     val targetStringNum: Int,
-    val barIndex: Int
+    val barIndex: Int,
+    val targetFret: Int = -1,
+    val tech: String = "",
+    val eventIndex: Int = 0
 )
 
 data class AutoTempoState(
@@ -66,38 +69,83 @@ object NoteHighwayEngine {
         val out = ArrayList<HighwayNoteBlock>()
         var blockId = 0
 
+        var carryChord = ""
+        var hasAnySourceEvent = false
         if (song.tabMeasures.isNotEmpty()) {
             for (barNum in loBar..hiBar) {
                 val measure = song.tabMeasures.getOrNull(barNum - 1) ?: continue
-                val chordEvents = measure.events.filter { !it.chord.isNullOrBlank() }
-                if (chordEvents.isNotEmpty()) {
-                    for (idx in chordEvents.indices) {
-                        val ev = chordEvents[idx]
-                        val rawCh = ev.chord!!
-                        val adaptedCh = adaptChordForDisplay(rawCh, transpose, simplify)
-                        val beatInBar = (ev.beat - 1.0).coerceIn(0.0, beatsPerBar - 0.25)
-                        val nextBeat = chordEvents.getOrNull(idx + 1)?.let { (it.beat - 1.0).coerceAtLeast(beatInBar + 0.5) }
-                            ?: beatsPerBar
+                val playableEvents = measure.events.filter { !it.chord.isNullOrBlank() || it.notes.isNotEmpty() }
+                if (playableEvents.isNotEmpty()) {
+                    hasAnySourceEvent = true
+                    for (idx in playableEvents.indices) {
+                        val ev = playableEvents[idx]
+                        val beatInBar = (ev.beat - 1.0).coerceIn(0.0, beatsPerBar - 0.125)
+                        val nextBeat = playableEvents.getOrNull(idx + 1)?.let {
+                            (it.beat - 1.0).coerceAtLeast(beatInBar + 0.25)
+                        } ?: beatsPerBar
                         val absBeat = (barNum - 1) * beatsPerBar + beatInBar
-                        val action = if (ev.stroke == "↑") StrokeAction.STRUM_UP else StrokeAction.STRUM_DOWN
-                        out.add(
-                            HighwayNoteBlock(
-                                id = blockId++,
-                                startBeat = absBeat,
-                                durationBeats = (nextBeat - beatInBar).coerceIn(0.5, beatsPerBar),
-                                chordSymbol = adaptedCh,
-                                label = if (ev.stroke.isNotBlank()) "${ev.stroke} $adaptedCh" else adaptedCh,
-                                action = action,
-                                targetStringNum = ev.notes.firstOrNull()?.stringNum ?: 5,
-                                barIndex = barNum - 1
+                        val durBeats = (nextBeat - beatInBar).coerceIn(0.25, beatsPerBar)
+                        val leadNote = ev.notes.minByOrNull { it.stringNum } ?: ev.notes.firstOrNull()
+
+                        if (!ev.chord.isNullOrBlank()) {
+                            val adaptedCh = adaptChordForDisplay(ev.chord, transpose, simplify)
+                            carryChord = adaptedCh
+                            val isPluck = ev.stroke.isBlank() && ev.notes.size in 1..2 && leadNote != null
+                            val action = when {
+                                ev.stroke == "↑" -> StrokeAction.STRUM_UP
+                                isPluck -> StrokeAction.PLUCK
+                                else -> StrokeAction.STRUM_DOWN
+                            }
+                            val lbl = when {
+                                isPluck && leadNote != null -> "$adaptedCh S${leadNote.stringNum}F${leadNote.fret}"
+                                ev.stroke.isNotBlank() -> "${ev.stroke} $adaptedCh"
+                                else -> adaptedCh
+                            }
+                            out.add(
+                                HighwayNoteBlock(
+                                    id = blockId++,
+                                    startBeat = absBeat,
+                                    durationBeats = durBeats,
+                                    chordSymbol = adaptedCh,
+                                    label = lbl,
+                                    action = action,
+                                    targetStringNum = leadNote?.stringNum ?: 5,
+                                    barIndex = barNum - 1,
+                                    targetFret = leadNote?.fret ?: -1,
+                                    tech = leadNote?.tech.orEmpty(),
+                                    eventIndex = idx
+                                )
                             )
-                        )
+                        } else if (leadNote != null) {
+                            val noteLabel = if (ev.notes.size == 1) {
+                                "S${leadNote.stringNum}F${leadNote.fret}${leadNote.tech}"
+                            } else {
+                                ev.notes.sortedByDescending { it.stringNum }.take(2).joinToString("+") {
+                                    "S${it.stringNum}F${it.fret}"
+                                }
+                            }
+                            out.add(
+                                HighwayNoteBlock(
+                                    id = blockId++,
+                                    startBeat = absBeat,
+                                    durationBeats = durBeats,
+                                    chordSymbol = carryChord,
+                                    label = noteLabel,
+                                    action = StrokeAction.PLUCK,
+                                    targetStringNum = leadNote.stringNum,
+                                    barIndex = barNum - 1,
+                                    targetFret = leadNote.fret,
+                                    tech = leadNote.tech,
+                                    eventIndex = idx
+                                )
+                            )
+                        }
                     }
                 }
             }
         }
 
-        if (out.isEmpty()) {
+        if (out.isEmpty() && !hasAnySourceEvent) {
             val pool = if (simplify && song.simplifiedChords.isNotEmpty()) song.simplifiedChords else song.chords
             if (pool.isEmpty()) return emptyList()
             for (barNum in loBar..hiBar) {

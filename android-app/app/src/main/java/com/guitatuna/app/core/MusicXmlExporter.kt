@@ -206,7 +206,10 @@ object MusicXmlExporter {
     }
 
     private fun appendHarmony(sb: StringBuilder, symbol: String) {
-        val clean = symbol.trim().substringBefore('/')
+        val trimmed = symbol.trim()
+        val slashIdx = trimmed.indexOf('/')
+        val clean = if (slashIdx >= 0) trimmed.substring(0, slashIdx).trim() else trimmed
+        val bassPart = if (slashIdx in 0 until trimmed.lastIndex) trimmed.substring(slashIdx + 1).trim() else ""
         val match = Regex("^([A-Ga-g])([#b]?)(.*)$").find(clean)
         val step = match?.groupValues?.get(1)?.uppercase() ?: "C"
         val alter = when (match?.groupValues?.get(2)) {
@@ -219,7 +222,7 @@ object MusicXmlExporter {
         val textAttr = if (SUFFIX_TO_KIND[suffix] != null && "$step${match?.groupValues?.get(2).orEmpty()}$suffix" == clean) {
             ""
         } else {
-            " text=\"${escapeXml(symbol)}\""
+            " text=\"${escapeXml(trimmed)}\""
         }
         sb.append("      <harmony>\n")
         sb.append("        <root><root-step>").append(step).append("</root-step>")
@@ -228,10 +231,27 @@ object MusicXmlExporter {
         }
         sb.append("</root>\n")
         sb.append("        <kind").append(textAttr).append(">").append(kind).append("</kind>\n")
+        if (bassPart.isNotEmpty()) {
+            val bm = Regex("^([A-Ga-g])([#b]?)$").find(bassPart)
+            if (bm != null) {
+                val bStep = bm.groupValues[1].uppercase()
+                val bAlter = when (bm.groupValues[2]) {
+                    "#" -> 1
+                    "b" -> -1
+                    else -> 0
+                }
+                sb.append("        <bass><bass-step>").append(bStep).append("</bass-step>")
+                if (bAlter != 0) {
+                    sb.append("<bass-alter>").append(bAlter).append("</bass-alter>")
+                }
+                sb.append("</bass>\n")
+            }
+        }
         sb.append("      </harmony>\n")
     }
 
     private fun appendNotes(sb: StringBuilder, ev: TabEvent, tuning: List<Int>, durDiv: Int) {
+        val (typeName, isDotted) = noteTypeAndDot(durDiv)
         ev.notes.forEachIndexed { idx, note ->
             val open = tuning.getOrNull(note.stringNum - 1) ?: 64
             val (step, alter, octave) = midiToPitch(open + note.fret)
@@ -242,14 +262,23 @@ object MusicXmlExporter {
             sb.append("<octave>").append(octave).append("</octave></pitch>\n")
             sb.append("        <duration>").append(durDiv).append("</duration>\n")
             sb.append("        <voice>1</voice>\n")
-            sb.append("        <type>").append(noteType(durDiv)).append("</type>\n")
-            sb.append("        <notations>\n")
-            if (note.tech == "b") {
-                sb.append("          <bend><bend-change type=\"start\"><offset>0</offset><value>2</value></bend-change></bend>\n")
+            sb.append("        <type>").append(typeName).append("</type>\n")
+            if (isDotted) {
+                sb.append("        <dot/>\n")
             }
+            sb.append("        <notations>\n")
             sb.append("          <technical>\n")
             sb.append("            <string>").append(note.stringNum.coerceIn(1, 8)).append("</string>\n")
             sb.append("            <fret>").append(note.fret.coerceAtLeast(0)).append("</fret>\n")
+            if (note.tech == "b") {
+                sb.append("            <bend><bend-alter>2</bend-alter></bend>\n")
+            }
+            if (idx == 0) {
+                when (ev.stroke) {
+                    "↓" -> sb.append("            <down-bow/>\n")
+                    "↑" -> sb.append("            <up-bow/>\n")
+                }
+            }
             when (note.tech) {
                 "h" -> sb.append("            <hammer-on type=\"start\"/>\n")
                 "p" -> sb.append("            <pull-off type=\"start\"/>\n")
@@ -267,11 +296,15 @@ object MusicXmlExporter {
     }
 
     private fun appendRest(sb: StringBuilder, durDiv: Int) {
+        val (typeName, isDotted) = noteTypeAndDot(durDiv)
         sb.append("      <note>\n")
         sb.append("        <rest/>\n")
         sb.append("        <duration>").append(durDiv).append("</duration>\n")
         sb.append("        <voice>1</voice>\n")
-        sb.append("        <type>").append(noteType(durDiv)).append("</type>\n")
+        sb.append("        <type>").append(typeName).append("</type>\n")
+        if (isDotted) {
+            sb.append("        <dot/>\n")
+        }
         sb.append("      </note>\n")
     }
 
@@ -281,13 +314,16 @@ object MusicXmlExporter {
         return Triple(step, alter, safe / 12 - 1)
     }
 
-    private fun noteType(durDiv: Int): String = when {
-        durDiv >= 14 -> "whole"
-        durDiv >= 7 -> "half"
-        durDiv >= 4 -> "quarter"
-        durDiv >= 2 -> "eighth"
-        durDiv >= 1 -> "16th"
-        else -> "32nd"
+    private fun noteTypeAndDot(durDiv: Int): Pair<String, Boolean> = when {
+        durDiv >= 16 -> "whole" to false
+        durDiv >= 12 -> "half" to true
+        durDiv >= 8 -> "half" to false
+        durDiv >= 6 -> "quarter" to true
+        durDiv >= 4 -> "quarter" to false
+        durDiv >= 3 -> "eighth" to true
+        durDiv >= 2 -> "eighth" to false
+        durDiv >= 1 -> "16th" to false
+        else -> "32nd" to false
     }
 
     private fun parseBeatType(timeSignature: String): Int {

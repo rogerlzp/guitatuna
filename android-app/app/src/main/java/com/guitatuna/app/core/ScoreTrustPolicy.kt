@@ -21,10 +21,27 @@ object ScoreTrustPolicy {
         }
     }
 
+    val ADVISORY_WARNING_CODES: Set<String> = setOf(
+        "GP_COMPLEX_TUPLET_SIMPLIFIED",
+        "GP_TRUNCATED_AT_256_BARS",
+        "GPIF_TRUNCATED_AT_256_BARS",
+        "MUSICXML_TRUNCATED_AT_256_BARS",
+        "ADVISORY_TEMPO_CHANGES_FLATTENED"
+    )
+
+    fun isAdvisoryWarning(warning: String): Boolean {
+        val clean = warning.trim()
+        return clean in ADVISORY_WARNING_CODES
+    }
+
+    fun hasBlockingWarnings(song: SongItem): Boolean {
+        return song.warnings.any { !isAdvisoryWarning(it) }
+    }
+
     fun needsReview(song: SongItem): Boolean {
         return song.reviewState.equals("NEEDS_REVIEW", ignoreCase = true) ||
             song.confidenceStatus.equals("NEEDS_REVIEW", ignoreCase = true) ||
-            song.warnings.isNotEmpty()
+            hasBlockingWarnings(song)
     }
 
     fun hasPlayableStems(song: SongItem): Boolean {
@@ -46,7 +63,8 @@ object ScoreTrustPolicy {
         return !song.isPrivateImport &&
             song.reviewState == "VERIFIED" &&
             hasPlayableSourceTab(song) &&
-            !needsReview(song)
+            !needsReview(song) &&
+            song.warnings.isEmpty()
     }
 
     fun blockReasonForPlayback(song: SongItem): String? {

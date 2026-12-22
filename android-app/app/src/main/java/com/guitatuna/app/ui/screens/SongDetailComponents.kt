@@ -87,11 +87,15 @@ internal fun SongDetailHighwaySection(
         }
         if (!isPlaying) return@LaunchedEffect
         val baseBeat = (currentBar - 1) * beatsPerBar + (currentBeat - 1).coerceAtLeast(0).toDouble()
+        if (kotlin.math.abs(highwayCurrentBeat - baseBeat) > 0.65 || baseBeat < highwayCurrentBeat - 1.0) {
+            highwayCurrentBeat = baseBeat
+        }
         val beatsPerSec = (bpm * speed.coerceAtLeast(0.4)) / 60.0
+        val anchorBeat = highwayCurrentBeat
         val startSliceMs = System.currentTimeMillis()
         while (isPlaying) {
             val elapsedSec = (System.currentTimeMillis() - startSliceMs) / 1000.0
-            highwayCurrentBeat = baseBeat + elapsedSec * beatsPerSec
+            highwayCurrentBeat = anchorBeat + elapsedSec * beatsPerSec
             delay(33L)
         }
     }
@@ -482,7 +486,7 @@ internal fun SongDetailAdvancedDrawer(
                     fontSize = 10.sp,
                     color = Color(0xFF34D399),
                     modifier = Modifier
-                        .clickable { onCapoShiftChange((activeCapoShift - 1).coerceIn(0, 7)) }
+                        .clickable { onCapoShiftChange((activeCapoShift - 1).coerceIn(0, 9)) }
                         .padding(horizontal = 7.dp, vertical = 4.dp)
                 )
                 Text(
@@ -497,7 +501,7 @@ internal fun SongDetailAdvancedDrawer(
                     fontSize = 10.sp,
                     color = Color(0xFF34D399),
                     modifier = Modifier
-                        .clickable { onCapoShiftChange((activeCapoShift + 1).coerceIn(0, 7)) }
+                        .clickable { onCapoShiftChange((activeCapoShift + 1).coerceIn(0, 9)) }
                         .padding(horizontal = 7.dp, vertical = 4.dp)
                 )
             }

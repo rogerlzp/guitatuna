@@ -36,11 +36,32 @@ public final class ScoreInformedSustainMasker {
     }
 
     private final double[] ringingSalience = new double[NUM_BINS];
+    private final boolean[] isPrevScratch = new boolean[NUM_BINS];
+    private final boolean[] isCurScratch = new boolean[NUM_BINS];
+    private long lastUpdateAtMs = -1L;
 
     public synchronized void reset() {
         for (int i = 0; i < NUM_BINS; i++) {
             ringingSalience[i] = 0.0;
         }
+        lastUpdateAtMs = -1L;
+    }
+
+    /**
+     * Suppresses decaying tail energy using true elapsed frame-to-frame wall-clock delta (ms)
+     * rather than a fixed beat duration.
+     */
+    public synchronized double[] maskSalienceAutoDt(
+        double[] rawSalience,
+        int[] prevSustainingMidis,
+        int[] currentExpectedMidis,
+        long nowMs
+    ) {
+        long dtMs = (lastUpdateAtMs > 0L && nowMs >= lastUpdateAtMs)
+            ? Math.max(10L, Math.min(4000L, nowMs - lastUpdateAtMs))
+            : 60L;
+        lastUpdateAtMs = nowMs;
+        return maskSalience(rawSalience, prevSustainingMidis, currentExpectedMidis, dtMs);
     }
 
     /**
@@ -60,26 +81,26 @@ public final class ScoreInformedSustainMasker {
         double[] masked = rawSalience.clone();
         double clampedDt = Math.max(10.0, Math.min(4000.0, dtMs));
 
-        boolean[] isPrev = new boolean[NUM_BINS];
+        java.util.Arrays.fill(isPrevScratch, false);
         if (prevSustainingMidis != null) {
             for (int m : prevSustainingMidis) {
                 int idx = m - MIDI_MIN;
                 if (idx >= 0 && idx < NUM_BINS) {
-                    isPrev[idx] = true;
+                    isPrevScratch[idx] = true;
                 }
                 int octIdx = (m + 12) - MIDI_MIN;
                 if (octIdx >= 0 && octIdx < NUM_BINS) {
-                    isPrev[octIdx] = true;
+                    isPrevScratch[octIdx] = true;
                 }
             }
         }
 
-        boolean[] isCur = new boolean[NUM_BINS];
+        java.util.Arrays.fill(isCurScratch, false);
         if (currentExpectedMidis != null) {
             for (int m : currentExpectedMidis) {
                 int idx = m - MIDI_MIN;
                 if (idx >= 0 && idx < NUM_BINS) {
-                    isCur[idx] = true;
+                    isCurScratch[idx] = true;
                 }
             }
         }
@@ -92,8 +113,8 @@ public final class ScoreInformedSustainMasker {
             boolean freshRepluck = rawSalience[i] > 1.28 * Math.max(1e-6, predictedRing)
                 && predictedRing > 1e-5;
 
-            if (isPrev[i] && !freshRepluck) {
-                double maskWeight = isCur[i] ? 0.45 : 0.80;
+            if (isPrevScratch[i] && !freshRepluck) {
+                double maskWeight = isCurScratch[i] ? 0.45 : 0.80;
                 masked[i] = Math.max(0.15 * rawSalience[i], rawSalience[i] - maskWeight * predictedRing);
             }
             ringingSalience[i] = Math.max(rawSalience[i], predictedRing * 0.92);
