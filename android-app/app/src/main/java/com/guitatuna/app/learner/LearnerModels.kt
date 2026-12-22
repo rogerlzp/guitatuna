@@ -192,10 +192,22 @@ data class DeviceCalibration(
     val audioRoute: String = "speaker",
     val micGainProfile: Double = 1.0,
     val calibratedAtMs: Long = 0L,
-    val isCalibrated: Boolean = false
+    val isCalibrated: Boolean = false,
+    val noiseFloorDbfs: Double = -60.0,
+    val recommendedRmsGate: Double = 0.014,
+    val calibratedDeviceModel: String = ""
 ) {
     val roundTripLatencyMs: Int
         get() = inputLatencyMs + outputLatencyMs
+
+    fun matchesDevice(currentDeviceTag: String): Boolean =
+        isCalibrated && (calibratedDeviceModel.isBlank() || calibratedDeviceModel.equals(currentDeviceTag, ignoreCase = true))
+
+    fun effectiveRmsGateForDevice(currentDeviceTag: String): Double =
+        if (matchesDevice(currentDeviceTag)) recommendedRmsGate.coerceIn(0.008, 0.032) else 0.014
+
+    fun effectiveRoundTripLatencyForDevice(currentDeviceTag: String, fallbackMs: Int = 80): Int =
+        if (matchesDevice(currentDeviceTag)) roundTripLatencyMs.coerceIn(10, 700) else fallbackMs
 }
 
 data class WeeklyReport(

@@ -150,6 +150,14 @@ fun SongDetailScreen(
 ) {
     val context = LocalContext.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val currentDeviceTag = remember {
+        "${Build.MANUFACTURER.orEmpty()}:${Build.MODEL.orEmpty()}".trim(':')
+    }
+    LaunchedEffect(learnerState.calibration, currentDeviceTag) {
+        ChordDetectorEngine.setAdaptiveRmsGate(
+            learnerState.calibration.effectiveRmsGateForDevice(currentDeviceTag)
+        )
+    }
     val localizedRootSuffix = " (${stringResource(R.string.play_level_root_suffix)})"
     val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
     fun detectExternalRoute(): Boolean {
@@ -700,7 +708,7 @@ fun SongDetailScreen(
                 prevChord = prevCh,
                 detectedChord = played,
                 confidence = confidence,
-                rawOffsetMs = offsetMs + learnerState.calibration.roundTripLatencyMs,
+                rawOffsetMs = offsetMs + learnerState.calibration.effectiveRoundTripLatencyForDevice(currentDeviceTag, 80),
                 changeLatencyMs = changeLatencyMs,
                 evidenceSource = evidenceSource
             )
@@ -776,7 +784,7 @@ fun SongDetailScreen(
         var echoRejectStreak = 0
         var smootherTargetKey = ""
         val beatMs = (60000.0 / (song.bpm * speed).coerceAtLeast(35.0)).toInt()
-        val latencyMs = learnerState.calibration.roundTripLatencyMs
+        val latencyMs = learnerState.calibration.effectiveRoundTripLatencyForDevice(currentDeviceTag, 80)
         val refBuf = FloatArray(16384)
         val curTuningMidis = tunings.find { it.id == song.tuningId }?.strings
             ?.sortedBy { it.stringNum }?.map { it.midi }

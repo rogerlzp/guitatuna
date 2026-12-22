@@ -1,6 +1,6 @@
-# 袋鼠调音（DaishuTuner `4.4.0-rc1`）功能规格文档
+# 袋鼠调音（DaishuTuner `4.4.1-rc1`）功能规格文档
 
-**包名：** `com.daishu.tuner` · **版本：** `4.4.0-rc1`（`versionCode 20`）  
+**包名：** `com.daishu.tuner` · **版本：** `4.4.1-rc1`（`versionCode 21`）  
 **更新日期：** 2026-12-22  
 **承接基线：** [`DAISHU-TUNER-4.3-FUNCTIONAL-SPEC.md`](./DAISHU-TUNER-4.3-FUNCTIONAL-SPEC.md)  
 **产品定位：** 无广告、零网络权限、离线优先——围绕「乐理准确、指弹可跟、声学可信、换机稳妥、跨端可测」完成 `4.4` 质量闭环。
@@ -46,8 +46,12 @@
 
 ### 4. 真机声学采集团队向导、原子对账换机备份、买断透明与跨端桥接
 
-- **真机声学现场采集向导（`AcousticSignOffCaptureDialog`）**：
-  - 「我的」页升级导出流程，提供交互式实时麦克风采集向导，将真实帧写入签收收集器并生成签收 JSON（当前环境未连接真机，不预填伪造结果）。
+- **16 秒引导式真机声学标定与本机声学画像（`4.4.1-rc1` / `schema_version = 2`）**：
+  - 「我的 → 导出真机声学与零 XRun 签收报告」中的 `AcousticSignOffCaptureDialog` 升级为两阶段引导流程：
+    - **阶段 0（0–2 秒）**：安静底噪采样 + 双脉冲声学往返延迟探测（外放模式下自动发射 2 次鼓点脉冲）；
+    - **阶段 1–4（2–16 秒）**：屏幕依次提示弹奏 `C → G → Am → F`（每和弦 3.5 秒），实时调用 `ChordDetectorEngine` 显示识别和弦与置信度；在 **`S3` 外放伴奏双讲场景** 下自动播放吉他+鼓点参考伴奏并接入 `SpeakerReferenceCanceller` 记录真实回声抑制分贝（P50/P95 dB）。
+  - 采集完成后自动保存 `signoff_*.json`（含 `per_chord_stats` 与 `calibration_samples`），同时在**本机写入绑定机型的声学画像**（`noiseFloorDbfs`、`recommendedRmsGate`、`measuredRoundTripLatencyMs`、`calibratedDeviceModel`），立即适配该手机的静音门限与延迟补偿；通过 `.daishu` 迁移至其他机型时自动回退默认值避免误配。
+  - 配套离线重校准脚本 `tools/recalibrate_from_device_signoff.py`（纯 NumPy），可将真机导出的 `signoff_*.json` 通过经验贝叶斯加权 PAVA 等渗回归融合进 `chord_calibration_v1.json`。
 - **防 OOM 有界流读取与 `.daishu` 原子对账备份**：
   - `DaishuOfflineBackupManager.readBoundedBytes` 限制读取上限（`32 MB`），防止超大文件引发 OOM，并提供本地化错误原因文案 `friendlyErrorReason`；
   - 恢复过程采用 `.stage_tmp` 暂存 + 回滚快照机制，支持 `billing/license.dat` 持久化迁移，并在落盘后自动清理 `recordings/practice_mic/` 中的孤儿元数据文件。

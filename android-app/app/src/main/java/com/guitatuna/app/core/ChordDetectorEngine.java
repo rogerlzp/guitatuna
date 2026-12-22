@@ -501,6 +501,25 @@ public class ChordDetectorEngine {
     /**
      * 知道谱子的和弦校验结果（仅在目标谱面候选和弦范围内判定，含置信度边际与延迟补偿后节奏偏差）
      */
+    public static final double DEFAULT_RMS_GATE = 0.014;
+    private static volatile double activeRmsGate = DEFAULT_RMS_GATE;
+
+    public static void setAdaptiveRmsGate(double gate) {
+        if (Double.isNaN(gate) || Double.isInfinite(gate) || gate <= 0.0) {
+            activeRmsGate = DEFAULT_RMS_GATE;
+        } else {
+            activeRmsGate = Math.max(0.008, Math.min(0.032, gate));
+        }
+    }
+
+    public static double getAdaptiveRmsGate() {
+        return activeRmsGate;
+    }
+
+    public static void resetAdaptiveRmsGate() {
+        activeRmsGate = DEFAULT_RMS_GATE;
+    }
+
     public static class VerifiedChordResult {
         public final boolean silent;
         public final boolean hasOnset;
@@ -784,7 +803,7 @@ public class ChordDetectorEngine {
             sq += v * v;
         }
         double rms = Math.sqrt(sq / n);
-        if (rms < 0.014) {
+        if (rms < activeRmsGate) {
             return new VerifiedChordResult(true, false, "", false, 0.0, 0.0, "PERFECT", 0, rms);
         }
 
@@ -994,7 +1013,7 @@ public class ChordDetectorEngine {
         SpeakerReferenceCanceller.CancelResult cancelRes = SpeakerReferenceCanceller.cancel(
             pcm16, length, sampleRate, refMono, refLength, refSampleRate, calibratedLatencyMs
         );
-        if (cancelRes.echoDominated || cancelRes.residualRms < 0.012 || cancelRes.length < 512) {
+        if (cancelRes.echoDominated || cancelRes.residualRms < Math.max(0.007, activeRmsGate * 0.86) || cancelRes.length < 512) {
             return new VerifiedChordResult(
                 true, false, "", false, 0.0, 0.0, "PERFECT", 0,
                 cancelRes.residualRms, "", cancelRes.echoDominated

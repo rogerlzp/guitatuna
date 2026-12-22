@@ -509,6 +509,12 @@
     <string name="profile_signoff_start_btn">开始实采</string>
     <string name="profile_signoff_stop_save_btn">结束并分享</string>
     <string name="profile_signoff_progress_fmt">实采中 %1$ds / %2$ds · 帧数: %3$d · XRun 增量: %4$d</string>
+    <string name="profile_signoff_profile_active_fmt">本机声学画像：%1$.1f dBFS · 门限 %2$.3f · 延迟 %3$dms</string>
+    <string name="profile_signoff_phase_ambient">阶段 0 (0–2秒)：保持安静，自动测定底噪与声学延迟</string>
+    <string name="profile_signoff_phase_chord_fmt">请弹奏并保持和弦：%1$s</string>
+    <string name="profile_signoff_phase_s3_hint">正在外放参考伴奏，同步实测双讲抗串音与抑噪分贝</string>
+    <string name="profile_signoff_live_match_fmt">实时识别：%1$s (%2$d%%)</string>
+    <string name="profile_signoff_saved_profile_toast_fmt">签收报告已保存并应用本机画像（门限 %1$.3f · %2$dms）</string>
     <string name="vg_a11y_fretboard">虚拟吉他指板触控区，点击琴弦与品格即可发声。</string>
     <string name="vg_a11y_strum_zone">虚拟吉他扫弦区，上下滑动琴弦即可扫弦。</string>
 </resources>

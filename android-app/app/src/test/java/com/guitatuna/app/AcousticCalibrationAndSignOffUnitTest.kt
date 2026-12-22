@@ -4,6 +4,10 @@ import com.guitatuna.app.core.AcousticFieldSignOffEngine
 import com.guitatuna.app.core.AcousticSignOffScenario
 import com.guitatuna.app.core.ChordConfidenceCalibrator
 import com.guitatuna.app.core.ChordDetectorEngine
+import com.guitatuna.app.learner.DeviceCalibration
+import com.guitatuna.app.learner.LearnerProfile
+import com.guitatuna.app.learner.LearnerSerializer
+import com.guitatuna.app.learner.LearnerState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -97,5 +101,100 @@ class AcousticCalibrationAndSignOffUnitTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun guided16sCalibrationSessionComputesPerChordStatsAdaptiveGateAndSchemaV2() {
+        val dir = Files.createTempDirectory("daishu_guided_cal_test").toFile()
+        try {
+            val col = AcousticFieldSignOffEngine.SessionCollector(
+                scenario = AcousticSignOffScenario.S3_SPEAKER_PLAYBACK_DOUBLE_TALK,
+                source = "JVM_TEST",
+                deviceManufacturer = "Xiaomi",
+                deviceModel = "2304FPN6DC",
+                androidSdkInt = 35,
+                engineBackend = "JVM_MOCK",
+                sampleRateHz = 22050,
+                framesPerBurst = 192,
+                xrunStart = 0L,
+                startedAtMs = 10_000L
+            )
+            // Phase 0: quiet ambient + pulse latency samples
+            repeat(8) { col.recordAmbientFrame(0.006) }
+            col.recordLatencySample(78)
+            col.recordLatencySample(82)
+            assertEquals(null, AcousticFieldSignOffEngine.guidedTargetForElapsedMs(500L))
+            assertEquals("C", AcousticFieldSignOffEngine.guidedTargetForElapsedMs(2500L))
+            assertEquals("G", AcousticFieldSignOffEngine.guidedTargetForElapsedMs(6000L))
+            assertEquals("Am", AcousticFieldSignOffEngine.guidedTargetForElapsedMs(10000L))
+            assertEquals("F", AcousticFieldSignOffEngine.guidedTargetForElapsedMs(13500L))
+
+            // Phases 1..4: C, G, Am, F guided frames with AEC suppression
+            col.recordGuidedChordFrame("C", "C", true, 0.84, 0.08, false, 9.5)
+            col.recordGuidedChordFrame("G", "G", true, 0.79, 0.09, false, 11.2)
+            col.recordGuidedChordFrame("Am", "C", false, 0.61, 0.07, false, 8.8)
+            col.recordGuidedChordFrame("F", "F", true, 0.73, 0.08, false, 10.4)
+            col.recordGuidedChordFrame("F", "", false, 0.0, 0.03, true, 16.0)
+
+            val report = col.finalizeReport(xrunEnd = 0L, endedAtMs = 26_000L)
+            assertTrue(report.signOffPassed)
+            assertEquals(80, report.measuredRoundTripLatencyMs)
+            assertTrue("Adaptive gate out of bounds: ${report.recommendedRmsGate}", report.recommendedRmsGate in 0.008..0.032)
+            assertEquals(4, report.guidedEvaluatedFrames)
+            assertEquals(3, report.guidedHitFrames)
+            assertEquals(0.75, report.guidedChordAccuracy, 1e-6)
+            assertEquals(2, report.perChordStats["F"]?.frames)
+            assertEquals(1, report.perChordStats["F"]?.echoRejectedFrames)
+            assertEquals(5, report.calibrationSamples.size)
+
+            val json = AcousticFieldSignOffEngine.serializeReportJson(report)
+            assertTrue(json.contains("\"schema_version\": 2"))
+            assertTrue(json.contains("\"measured_round_trip_latency_ms\": 80"))
+            assertTrue(json.contains("\"recommended_rms_gate\""))
+            assertTrue(json.contains("\"per_chord_stats\""))
+            assertTrue(json.contains("\"calibration_samples\""))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun deviceBoundAcousticCalibrationSerializesAndSafelyFallsBackAcrossDeviceMigration() {
+        val original = LearnerState(
+            profile = LearnerProfile(learnerId = "ds_cal_test"),
+            calibration = DeviceCalibration(
+                inputLatencyMs = 46,
+                outputLatencyMs = 38,
+                audioRoute = "speaker",
+                micGainProfile = 1.0,
+                calibratedAtMs = 1_700_000_000_000L,
+                isCalibrated = true,
+                noiseFloorDbfs = -44.2,
+                recommendedRmsGate = 0.021,
+                calibratedDeviceModel = "Xiaomi:2304FPN6DC"
+            )
+        )
+        val restored = LearnerSerializer.fromJson(LearnerSerializer.toJson(original))
+        assertEquals(-44.2, restored.calibration.noiseFloorDbfs, 1e-6)
+        assertEquals(0.021, restored.calibration.recommendedRmsGate, 1e-6)
+        assertEquals("Xiaomi:2304FPN6DC", restored.calibration.calibratedDeviceModel)
+
+        assertEquals(0.021, restored.calibration.effectiveRmsGateForDevice("Xiaomi:2304FPN6DC"), 1e-6)
+        assertEquals(84, restored.calibration.effectiveRoundTripLatencyForDevice("Xiaomi:2304FPN6DC", 80))
+        // Different phone after .daishu migration safely falls back to defaults
+        assertEquals(0.014, restored.calibration.effectiveRmsGateForDevice("Google:Pixel 8"), 1e-6)
+        assertEquals(80, restored.calibration.effectiveRoundTripLatencyForDevice("Google:Pixel 8", 80))
+
+        try {
+            ChordDetectorEngine.setAdaptiveRmsGate(0.022)
+            assertEquals(0.022, ChordDetectorEngine.getAdaptiveRmsGate(), 1e-9)
+            ChordDetectorEngine.setAdaptiveRmsGate(0.99)
+            assertEquals(0.032, ChordDetectorEngine.getAdaptiveRmsGate(), 1e-9)
+            ChordDetectorEngine.setAdaptiveRmsGate(0.001)
+            assertEquals(0.008, ChordDetectorEngine.getAdaptiveRmsGate(), 1e-9)
+        } finally {
+            ChordDetectorEngine.resetAdaptiveRmsGate()
+        }
+        assertEquals(ChordDetectorEngine.DEFAULT_RMS_GATE, ChordDetectorEngine.getAdaptiveRmsGate(), 1e-9)
     }
 }

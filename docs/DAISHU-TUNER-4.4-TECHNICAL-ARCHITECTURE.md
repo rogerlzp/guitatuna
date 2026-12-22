@@ -1,7 +1,7 @@
-# 袋鼠调音（DaishuTuner `4.4.0-rc1`）技术架构与验证文档
+# 袋鼠调音（DaishuTuner `4.4.1-rc1`）技术架构与验证文档
 
 **更新日期：** 2026-12-22  
-**代码基线：** `com.daishu.tuner` · `versionCode 20` · `versionName 4.4.0-rc1`  
+**代码基线：** `com.daishu.tuner` · `versionCode 21` · `versionName 4.4.1-rc1`  
 **平台合规：** `compileSdk 36` / `targetSdk 36` / `minSdk 24` / `NDK 28.2.13676358`（16 KB ELF 页对齐）/ Release **零 `android.permission.INTERNET`**、**零 `com.android.vending.BILLING`**  
 **承接文档：** [`DAISHU-TUNER-4.3-TECHNICAL-ARCHITECTURE.md`](./DAISHU-TUNER-4.3-TECHNICAL-ARCHITECTURE.md)
 
@@ -79,16 +79,30 @@ flowchart TB
 
 ---
 
-## 四、`4.4.0-rc1` 验证矩阵与签名构建产物
+## 四、`4.4.1-rc1` 新增：16 秒引导式真机声学标定与离线重校准闭环
+
+- **机型绑定自适应门限与延迟（`LearnerModels.kt` / `LearnerSerializer.kt` / `LearnerRepository.kt` / `ChordDetectorEngine.java` / `SongDetailScreen.kt`）**：
+  - `DeviceCalibration` 向后兼容新增 `noiseFloorDbfs`、`recommendedRmsGate`、`calibratedDeviceModel`，提供 `matchesDevice`、`effectiveRmsGateForDevice` 与 `effectiveRoundTripLatencyForDevice`；
+  - `ChordDetectorEngine` 新增线程安全 `activeRmsGate`（限定 `[0.008, 0.032]`，默认 `0.014`），在普通路径与外放参考抵消残差路径同步生效；跨机恢复 `.daishu` 备份时若机型标签不匹配自动回退默认门限与延迟。
+- **`schema_version = 2` 签收报告（`AcousticFieldSignOffEngine.kt`）**：
+  - 新增 `GUIDED_CHORD_SEQUENCE = ["C", "G", "Am", "F"]`、`guidedTargetForElapsedMs`、`recordAmbientFrame`、`recordLatencySample`（偶数样本取均值中位数）、`recordGuidedChordFrame`；
+  - 保留全部 `v1` 字段并新增 `measured_round_trip_latency_ms`、`recommended_rms_gate`、`guided_evaluated_frames`、`guided_hit_frames`、`guided_chord_accuracy`、`per_chord_stats` 与 `calibration_samples`（最多 512 帧）。
+- **离线经验贝叶斯 PAVA 重校准脚本（`tools/recalibrate_from_device_signoff.py`）**：
+  - 纯 stdlib + NumPy；`--self-test` 在临时目录合成域偏移样本验证单调性与误差下降（`ECE 0.2752 → 0.0508`，`Brier 0.2560 → 0.1776`），不触碰资产文件且合成数据不会清除 `requires_field_recalibration`。
+
+---
+
+## 五、`4.4.1-rc1` 验证矩阵与签名构建产物
 
 | 检查项 | 实测结果 |
 |---|---|
-| Android `testDebugUnitTest` | **`167 / 167`** 通过（31 个测试类，0 失败 / 0 错误 / 0 跳过） |
-| Android `testReleaseUnitTest` | **`167 / 167`** 通过（31 个测试类，0 失败 / 0 错误 / 0 跳过） |
+| Android `testDebugUnitTest` | **`169 / 169`** 通过（31 个测试类，0 失败 / 0 错误 / 0 跳过） |
+| Android `testReleaseUnitTest` | **`169 / 169`** 通过（31 个测试类，0 失败 / 0 错误 / 0 跳过） |
 | Android `lintRelease` | **`0 errors, 0 warnings`**（`No issues found.`） |
-| C++17 宿主机测试（`ctest`） | **`11 / 11`** 通过 |
-| macOS/iOS SwiftPM 桥接测试（Xcode `swift test`） | **`2 / 2`** 通过（含非 48 kHz 采样率离线渲染 & 并发控制/渲染无死锁） |
-| 签名 APK（`app-release.apk`） | **`10,892,196`** 字节；SHA-256 `1e3b8263f89c3b5cc476da51f25326ec2715f10b0db065e58db451272d3b3852`；`zipalign -c -P 16 4` `Verification successful`；`apksigner` v2 **`true`**（`versionCode=20`, `versionName=4.4.0-rc1`, `minSdkVersion=24`, `targetSdkVersion=36`） |
-| 签名 AAB（`app-release.aab`） | **`11,108,768`** 字节；SHA-256 `1df45d75cfa991b5863ae20ed96eb274ae8c5c8e7f7eddbb3ada7c565e443672`；`jarsigner -verify` **`jar 已验证。`** |
-| 权限与关键资产合规 | **零 `android.permission.INTERNET`**、**零 `com.android.vending.BILLING`**；包含 `chord_verifier_v1.gcnn`（`112,096` B）、`chord_verifier_v2.gcnn`（`141,944` B）、`chord_calibration_v1.json`（`2,320` B）、`privacy_policy.html`（`7,549` B）、三架构 `libguitar_engine.so` |
+| 离线重校准脚本 `--self-test` | **`PASS`**（`ECE 0.2752 → 0.0508`，`Brier 0.2560 → 0.1776`，未修改基线资产） |
+| C++17 宿主机测试（`ctest`） | **`11 / 11`** 通过（`4.4.0-rc1` 基线） |
+| macOS/iOS SwiftPM 桥接测试（Xcode `swift test`） | **`2 / 2`** 通过（`4.4.0-rc1` 基线） |
+| 签名 APK（`app-release.apk`） | **`10,895,424`** 字节；SHA-256 `5b8f9aea9814fee57203e35b4e8d200c7176abf53c79145dcf266a38d95c0ef7`；`zipalign -c -P 16 4` `Verification successful`；`apksigner` v2 **`true`**（`versionCode=21`, `versionName=4.4.1-rc1`, `minSdkVersion=24`, `targetSdkVersion=36`） |
+| 签名 AAB（`app-release.aab`） | **`11,129,432`** 字节；SHA-256 `19c3707fc393b5d6b0636f771183005c5ffc17a846e74fbaa506c0797545c96f`；`jarsigner -verify` **`jar 已验证。`** |
+| 权限与关键资产合规 | **零 `android.permission.INTERNET`**、**零 `com.android.vending.BILLING`**；包含 `chord_verifier_v1.gcnn`、`chord_verifier_v2.gcnn`、`chord_calibration_v1.json`、`privacy_policy.html`、三架构 `libguitar_engine.so` |
 | 64 位 ELF 16 KB 对齐 | 全部 8 个 64 位 `.so`（`arm64-v8a` / `x86_64`：`libc++_shared.so`、`libguitar_engine.so`、`libguitatuna_dsp.so`、`liboboe.so`）均满足 `PT_LOAD p_align=0x4000` **PASS** |

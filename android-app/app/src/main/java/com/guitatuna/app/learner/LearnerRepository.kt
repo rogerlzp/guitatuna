@@ -155,16 +155,53 @@ class LearnerRepository(context: Context) {
     ): LearnerState {
         synchronized(lock) {
             val cur = load()
-            val cal = DeviceCalibration(
+            val deviceTag = currentDeviceTag()
+            val cal = cur.calibration.copy(
                 inputLatencyMs = inputLatencyMs.coerceIn(5, 350),
                 outputLatencyMs = outputLatencyMs.coerceIn(5, 350),
                 audioRoute = audioRoute,
                 micGainProfile = micGainProfile,
                 calibratedAtMs = System.currentTimeMillis(),
-                isCalibrated = true
+                isCalibrated = true,
+                calibratedDeviceModel = deviceTag.ifBlank { cur.calibration.calibratedDeviceModel }
             )
             return saveLocked(cur.copy(calibration = cal))
         }
+    }
+
+    fun saveAcousticCalibration(
+        inputLatencyMs: Int,
+        outputLatencyMs: Int,
+        audioRoute: String,
+        noiseFloorDbfs: Double,
+        recommendedRmsGate: Double,
+        calibratedDeviceModel: String = currentDeviceTag(),
+        micGainProfile: Double = 1.0
+    ): LearnerState {
+        synchronized(lock) {
+            val cur = load()
+            val measuredRt = inputLatencyMs + outputLatencyMs
+            val inLat = if (measuredRt > 0) inputLatencyMs.coerceIn(5, 350) else cur.calibration.inputLatencyMs
+            val outLat = if (measuredRt > 0) outputLatencyMs.coerceIn(5, 350) else cur.calibration.outputLatencyMs
+            val cal = DeviceCalibration(
+                inputLatencyMs = inLat,
+                outputLatencyMs = outLat,
+                audioRoute = audioRoute,
+                micGainProfile = micGainProfile,
+                calibratedAtMs = System.currentTimeMillis(),
+                isCalibrated = true,
+                noiseFloorDbfs = noiseFloorDbfs.coerceIn(-96.0, 0.0),
+                recommendedRmsGate = recommendedRmsGate.coerceIn(0.008, 0.032),
+                calibratedDeviceModel = calibratedDeviceModel
+            )
+            return saveLocked(cur.copy(calibration = cal))
+        }
+    }
+
+    private fun currentDeviceTag(): String {
+        val m = runCatching { android.os.Build.MANUFACTURER }.getOrNull().orEmpty()
+        val d = runCatching { android.os.Build.MODEL }.getOrNull().orEmpty()
+        return "$m:$d".trim(':')
     }
 
     fun recordPracticeAttempt(

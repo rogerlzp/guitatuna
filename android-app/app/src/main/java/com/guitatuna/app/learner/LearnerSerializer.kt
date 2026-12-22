@@ -103,7 +103,10 @@ object LearnerSerializer {
         appendKv(sb, "audioRoute", c.audioRoute); sb.append(',')
         appendKv(sb, "micGainProfile", c.micGainProfile); sb.append(',')
         appendKv(sb, "calibratedAtMs", c.calibratedAtMs); sb.append(',')
-        appendKv(sb, "isCalibrated", c.isCalibrated)
+        appendKv(sb, "isCalibrated", c.isCalibrated); sb.append(',')
+        appendKv(sb, "noiseFloorDbfs", c.noiseFloorDbfs); sb.append(',')
+        appendKv(sb, "recommendedRmsGate", c.recommendedRmsGate); sb.append(',')
+        appendKv(sb, "calibratedDeviceModel", c.calibratedDeviceModel)
         sb.append('}')
     }
 
@@ -306,7 +309,10 @@ object LearnerSerializer {
             audioRoute = m["audioRoute"] as? String ?: "speaker",
             micGainProfile = asDouble(m["micGainProfile"], 1.0),
             calibratedAtMs = asLong(m["calibratedAtMs"], 0L),
-            isCalibrated = m["isCalibrated"] as? Boolean ?: false
+            isCalibrated = m["isCalibrated"] as? Boolean ?: false,
+            noiseFloorDbfs = asDouble(m["noiseFloorDbfs"], -60.0),
+            recommendedRmsGate = asDouble(m["recommendedRmsGate"], 0.014).coerceIn(0.008, 0.032),
+            calibratedDeviceModel = m["calibratedDeviceModel"] as? String ?: ""
         )
     }
 

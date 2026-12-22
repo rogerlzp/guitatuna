@@ -1,6 +1,6 @@
-# Daishu Tuner (`com.daishu.tuner`) — Google Play Release Pack (4.4.0-rc1)
+# Daishu Tuner (`com.daishu.tuner`) — Google Play Release Pack (4.4.1-rc1)
 
-- **Target Baseline:** `versionName 4.4.0-rc1` / `versionCode 20` / `targetSdk 36` / `compileSdk 36` / `NDK 28.2.13676358` (16 KB ELF page-size compliant)
+- **Target Baseline:** `versionName 4.4.1-rc1` / `versionCode 21` / `targetSdk 36` / `compileSdk 36` / `NDK 28.2.13676358` (16 KB ELF page-size compliant)
 - **Package Name:** `com.daishu.tuner`
 - **Monetization Model (Launch):** 100% Free, Offline-First, Zero Ads, Zero Play Billing SDK
 - **Privacy Policy Delivery:** Self-contained bundled offline HTML (`android-app/app/src/main/assets/privacy_policy.html`), rendered directly inside the app with zero external URLs or network requests. Standalone mirror: `docs/privacy-policy.html`.
@@ -49,11 +49,11 @@ Notes:
   > - **64 Curated Short Drills & Public-Domain Pieces:** 16–83s focused fingerstyle, folk, bass groove, seventh-chord, and chord-transition drills with slow tempo, Wait Mode, section looping, and `.daishu` offline device-migration backup, plus unlimited local offline `.gp` (GP7/8), `.gp3/.gp4/.gp5`, `.musicxml`/`.mxl`, and ChordPro private score imports (stored strictly on your device).
   > - **Built-in CC0 Sound Bank:** 123 CC0-1.0 acoustic guitar, bass, and drum zones bundled offline — zero splash ads, zero `INTERNET` permission, zero sign-in required.
 
-- **Release Notes (`4.4.0-rc1`):**
-  - **Theory & Practice Closed Loop:** Accurate slash-chord bass transposition & degree conversion (`F/A` → `D/F#`, `G/B` → `5/7`), honest barre-to-open simplification (`Capo 0–9`), chordless fingerstyle `PLUCK` (`S*F*`) blocks on Note Highway, and Wait-Mode 2-bar progressive tempo ramp (`0.7x→1.0x`).
-  - **Acoustic & DSP Refinements:** Wired `ScoreInformedSustainMasker` with real wall-clock `dtMs` onto the speaker-reference echo-cancelled path, single-pass `GCNN2` inference reuse, precomputed `22050 Hz` Goertzel trig tables, and removed the `<= 12` candidate cap.
-  - **Multi-Part Import & MusicXML 3.1 Interop:** Smart guitar TAB `<part>` selector, `ADVISORY` vs `BLOCKING` trust split, multi-voice `maxOf(dur)` duration preservation, ChordPro inline lyrics, and strict `<bass-step>` / `<type>`+`<dot/>` / `<bend>` / `<down-bow/>`/`<up-bow/>` export.
-  - **Live Sign-Off Wizard, Atomic Backup & SwiftPM Bridge:** Interactive in-app `AcousticSignOffCaptureDialog`, bounded stream reads (`readBoundedBytes`), `.stage_tmp` + rollback + orphan mic reconciliation in `.daishu` backup (including `billing/license.dat`), TalkBack semantics in Virtual Guitar, and buildable `ios-bridge/Package.swift` (still 100% free with zero Play Billing SDK in `4.4.0-rc1`).
+- **Release Notes (`4.4.1-rc1`):**
+  - **16s Guided Real-Device Acoustic Calibrator (`schema_version = 2`):** Upgraded `AcousticSignOffCaptureDialog` with Phase 0 quiet ambient + dual pulse latency probe followed by guided `C → G → Am → F` chord capture (`S3` adds live guitar+drum speaker backing with real `SpeakerReferenceCanceller` & `ChordDetectorEngine` double-talk evaluation).
+  - **Device-Bound On-Device Acoustic Profile:** Saves `noiseFloorDbfs`, `recommendedRmsGate`, and `calibratedDeviceModel` into `DeviceCalibration`, immediately adapting `ChordDetectorEngine`'s silence gate and round-trip latency on the measured phone while safely falling back across `.daishu` migrations to other phones.
+  - **Offline PAVA Recalibration CLI:** Added `tools/recalibrate_from_device_signoff.py` to blend exported real-device `signoff_*.json` observations into `chord_calibration_v1.json`.
+  - **Builds on `4.4.0-rc1`:** Slash-chord bass transposition, honest `Capo 0–9`, fingerstyle `PLUCK` (`S*F*`) highway blocks, Wait-Mode 2-bar ramp, single-pass `GCNN2` + `22050 Hz` Goertzel trig tables, smart multi-`<part>` import, MusicXML 3.1 interop, atomic `.daishu` backup, TalkBack semantics, and buildable `ios-bridge/Package.swift` (still 100% free with zero Play Billing SDK).
 
 ### 简体中文 (`zh-CN`)
 
@@ -89,7 +89,7 @@ Notes:
 
 ## 5. Closed Testing & Release Verification Checklist
 
-1. Build and verify the exact frozen candidate AAB (`app-release.aab`, `versionCode 20`, `versionName 4.4.0-rc1`) with 16 KB ELF alignment and `targetSdk 36`.
+1. Build and verify the exact frozen candidate AAB (`app-release.aab`, `versionCode 21`, `versionName 4.4.1-rc1`) with 16 KB ELF alignment and `targetSdk 36`.
 2. Confirm in-app offline `assets/privacy_policy.html` renders cleanly without external requests, and configure the Play Console privacy policy URL + developer contact channel before submission.
 3. Complete real-device audio verification matrix (low/mid/high-end devices, speaker, wired headset, Bluetooth, background/call/denial lifecycle).
 4. If publishing under a new personal Play Console account subject to closed-testing requirements, run **12+ testers opted in continuously for 14 days** on the frozen AAB before applying for production access.

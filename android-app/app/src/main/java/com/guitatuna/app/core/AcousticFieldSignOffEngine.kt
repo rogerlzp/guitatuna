@@ -24,6 +24,23 @@ enum class AcousticSignOffScenario(val labelZh: String, val labelEn: String) {
     OBOE_30MIN_ZERO_XRUN_SOAK("30 分钟 Oboe 零 XRun 长稳", "30-Min Oboe Zero-XRun Soak")
 }
 
+data class GuidedChordStat(
+    val chord: String,
+    val frames: Int,
+    val hits: Int,
+    val meanConfidence: Double,
+    val echoRejectedFrames: Int
+)
+
+data class CalibrationFrameSample(
+    val targetChord: String,
+    val detectedChord: String,
+    val matched: Boolean,
+    val confidence: Double,
+    val rms: Double,
+    val aecSuppressionDb: Double
+)
+
 data class AcousticSignOffReport(
     val reportId: String,
     val scenario: AcousticSignOffScenario,
@@ -47,7 +64,14 @@ data class AcousticSignOffReport(
     val confidenceHistogramBins: List<Int>,
     val signOffPassed: Boolean,
     val failureReasons: List<String>,
-    val reportPath: String = ""
+    val reportPath: String = "",
+    val measuredRoundTripLatencyMs: Int = 0,
+    val recommendedRmsGate: Double = ChordDetectorEngine.DEFAULT_RMS_GATE,
+    val guidedEvaluatedFrames: Int = 0,
+    val guidedHitFrames: Int = 0,
+    val guidedChordAccuracy: Double = 0.0,
+    val perChordStats: Map<String, GuidedChordStat> = emptyMap(),
+    val calibrationSamples: List<CalibrationFrameSample> = emptyList()
 )
 
 /**
@@ -63,6 +87,24 @@ object AcousticFieldSignOffEngine {
     private const val SUBDIR = "recordings/acoustic_signoff"
     private const val SOAK_REQUIRED_DURATION_SEC = 1800L
     private const val MAX_REPORTS_KEPT = 20
+    private const val MAX_CALIBRATION_SAMPLES = 512
+
+    val GUIDED_CHORD_SEQUENCE = listOf("C", "G", "Am", "F")
+
+    fun guidedTargetForElapsedMs(elapsedMs: Long): String? = when {
+        elapsedMs < 2000L -> null
+        elapsedMs < 5500L -> "C"
+        elapsedMs < 9000L -> "G"
+        elapsedMs < 12500L -> "Am"
+        else -> "F"
+    }
+
+    private class MutableChordAcc {
+        var frames = 0
+        var hits = 0
+        var confSum = 0.0
+        var echoRejected = 0
+    }
 
     class SessionCollector(
         val scenario: AcousticSignOffScenario,
@@ -77,10 +119,69 @@ object AcousticFieldSignOffEngine {
         val startedAtMs: Long = System.currentTimeMillis()
     ) {
         private val noiseSamplesDbfs = ArrayList<Double>(256)
+        private val ambientRmsSamples = ArrayList<Double>(128)
+        private val latencySamplesMs = ArrayList<Int>(16)
         private val aecSuppressionsDb = ArrayList<Double>(256)
+        private val chordAccs = LinkedHashMap<String, MutableChordAcc>()
+        private val calibrationSamples = ArrayList<CalibrationFrameSample>(MAX_CALIBRATION_SAMPLES)
         private val confBins = IntArray(10)
         private var frameCount = 0
         private var echoRejected = 0
+        private var guidedEvaluated = 0
+        private var guidedHits = 0
+
+        @Synchronized
+        fun recordAmbientFrame(rms: Double) {
+            if (rms > 0.0 && rms.isFinite() && ambientRmsSamples.size < 1024) {
+                ambientRmsSamples.add(rms)
+            }
+            if (rms > 0.0 && rms.isFinite() && noiseSamplesDbfs.size < 4096) {
+                noiseSamplesDbfs.add((20.0 * log10(max(1e-6, rms))).coerceIn(-96.0, 0.0))
+            }
+            frameCount++
+        }
+
+        @Synchronized
+        fun recordLatencySample(roundTripMs: Int) {
+            if (roundTripMs in 18..420 && latencySamplesMs.size < 64) {
+                latencySamplesMs.add(roundTripMs)
+            }
+        }
+
+        @Synchronized
+        fun recordGuidedChordFrame(
+            targetChord: String,
+            detectedChord: String,
+            matched: Boolean,
+            confidence: Double,
+            rms: Double,
+            echoRejectedFrame: Boolean,
+            aecSuppressionDb: Double? = null
+        ) {
+            recordFrame(rms, confidence, echoRejectedFrame, aecSuppressionDb)
+            val acc = chordAccs.getOrPut(targetChord) { MutableChordAcc() }
+            acc.frames++
+            if (echoRejectedFrame) {
+                acc.echoRejected++
+            } else {
+                acc.confSum += confidence.coerceIn(0.0, 1.0)
+                if (matched) acc.hits++
+                guidedEvaluated++
+                if (matched) guidedHits++
+            }
+            if ((rms >= 0.008 || echoRejectedFrame) && calibrationSamples.size < MAX_CALIBRATION_SAMPLES) {
+                calibrationSamples.add(
+                    CalibrationFrameSample(
+                        targetChord = targetChord,
+                        detectedChord = detectedChord,
+                        matched = matched,
+                        confidence = round3(confidence.coerceIn(0.0, 1.0)),
+                        rms = round4(rms.coerceAtLeast(0.0)),
+                        aecSuppressionDb = round1(aecSuppressionDb ?: 0.0)
+                    )
+                )
+            }
+        }
 
         @Synchronized
         fun recordFrame(
@@ -113,13 +214,48 @@ object AcousticFieldSignOffEngine {
         fun finalizeReport(xrunEnd: Long, endedAtMs: Long = System.currentTimeMillis()): AcousticSignOffReport {
             val durSec = max(0L, (endedAtMs - startedAtMs) / 1000L)
             val xrunDelta = max(0L, xrunEnd - xrunStart)
-            val noiseFloor = if (noiseSamplesDbfs.isNotEmpty()) {
-                percentile(noiseSamplesDbfs, 20.0)
+            val noiseFloor = when {
+                ambientRmsSamples.isNotEmpty() -> {
+                    val ambDbfs = ambientRmsSamples.map { (20.0 * log10(max(1e-6, it))).coerceIn(-96.0, 0.0) }
+                    percentile(ambDbfs, 20.0)
+                }
+                noiseSamplesDbfs.isNotEmpty() -> percentile(noiseSamplesDbfs, 20.0)
+                else -> -96.0
+            }
+            val recommendedGate = when {
+                ambientRmsSamples.isNotEmpty() ->
+                    (percentile(ambientRmsSamples, 90.0) * 2.8).coerceIn(0.008, 0.032)
+                noiseSamplesDbfs.isNotEmpty() -> {
+                    val estRms = Math.pow(10.0, noiseFloor / 20.0)
+                    (estRms * 2.8).coerceIn(0.008, 0.032)
+                }
+                else -> ChordDetectorEngine.DEFAULT_RMS_GATE
+            }
+            val measuredRtMs = if (latencySamplesMs.isNotEmpty()) {
+                val sorted = latencySamplesMs.sorted()
+                val mid = sorted.size / 2
+                if (sorted.size % 2 == 0) {
+                    ((sorted[mid - 1] + sorted[mid]) / 2.0).roundToInt()
+                } else {
+                    sorted[mid]
+                }
             } else {
-                -96.0
+                0
             }
             val aecP50 = if (aecSuppressionsDb.isNotEmpty()) percentile(aecSuppressionsDb, 50.0) else 0.0
             val aecP95 = if (aecSuppressionsDb.isNotEmpty()) percentile(aecSuppressionsDb, 95.0) else 0.0
+            val perChord = LinkedHashMap<String, GuidedChordStat>()
+            for ((chord, acc) in chordAccs) {
+                val evalCount = (acc.frames - acc.echoRejected).coerceAtLeast(0)
+                perChord[chord] = GuidedChordStat(
+                    chord = chord,
+                    frames = acc.frames,
+                    hits = acc.hits,
+                    meanConfidence = if (evalCount > 0) round3(acc.confSum / evalCount) else 0.0,
+                    echoRejectedFrames = acc.echoRejected
+                )
+            }
+            val guidedAcc = if (guidedEvaluated > 0) round3(guidedHits.toDouble() / guidedEvaluated) else 0.0
 
             val reasons = ArrayList<String>()
             if (xrunDelta > 0L) {
@@ -163,7 +299,14 @@ object AcousticFieldSignOffEngine {
                 echoRejectedFrames = echoRejected,
                 confidenceHistogramBins = confBins.toList(),
                 signOffPassed = reasons.isEmpty(),
-                failureReasons = reasons
+                failureReasons = reasons,
+                measuredRoundTripLatencyMs = measuredRtMs,
+                recommendedRmsGate = round4(recommendedGate),
+                guidedEvaluatedFrames = guidedEvaluated,
+                guidedHitFrames = guidedHits,
+                guidedChordAccuracy = guidedAcc,
+                perChordStats = perChord,
+                calibrationSamples = calibrationSamples.toList()
             )
         }
     }
@@ -211,8 +354,33 @@ object AcousticFieldSignOffEngine {
     }
 
     fun serializeReportJson(report: AcousticSignOffReport): String {
+        val perChordObj = JSONObject()
+        for ((chord, st) in report.perChordStats) {
+            perChordObj.put(
+                chord,
+                JSONObject().apply {
+                    put("frames", st.frames)
+                    put("hits", st.hits)
+                    put("mean_confidence", st.meanConfidence)
+                    put("echo_rejected_frames", st.echoRejectedFrames)
+                }
+            )
+        }
+        val samplesArr = JSONArray()
+        for (s in report.calibrationSamples) {
+            samplesArr.put(
+                JSONObject().apply {
+                    put("target", s.targetChord)
+                    put("detected", s.detectedChord)
+                    put("matched", s.matched)
+                    put("conf", s.confidence)
+                    put("rms", s.rms)
+                    put("supp_db", s.aecSuppressionDb)
+                }
+            )
+        }
         return JSONObject().apply {
-            put("schema_version", 1)
+            put("schema_version", 2)
             put("report_id", report.reportId)
             put("scenario", report.scenario.name)
             put("source", report.source)
@@ -230,8 +398,15 @@ object AcousticFieldSignOffEngine {
             put("noise_floor_dbfs", report.noiseFloorDbfs)
             put("aec_suppression_p50_db", report.aecSuppressionP50Db)
             put("aec_suppression_p95_db", report.aecSuppressionP95Db)
+            put("measured_round_trip_latency_ms", report.measuredRoundTripLatencyMs)
+            put("recommended_rms_gate", report.recommendedRmsGate)
             put("sample_frame_count", report.sampleFrameCount)
             put("echo_rejected_frames", report.echoRejectedFrames)
+            put("guided_evaluated_frames", report.guidedEvaluatedFrames)
+            put("guided_hit_frames", report.guidedHitFrames)
+            put("guided_chord_accuracy", report.guidedChordAccuracy)
+            put("per_chord_stats", perChordObj)
+            put("calibration_samples", samplesArr)
             put("confidence_histogram_bins", JSONArray(report.confidenceHistogramBins))
             put("sign_off_passed", report.signOffPassed)
             put("failure_reasons", JSONArray(report.failureReasons))
@@ -288,4 +463,6 @@ object AcousticFieldSignOffEngine {
     }
 
     private fun round1(v: Double): Double = (v * 10.0).roundToInt() / 10.0
+    private fun round3(v: Double): Double = (v * 1000.0).roundToInt() / 1000.0
+    private fun round4(v: Double): Double = (v * 10000.0).roundToInt() / 10000.0
 }
