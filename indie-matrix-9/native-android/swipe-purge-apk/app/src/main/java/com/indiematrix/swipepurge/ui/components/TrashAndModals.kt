@@ -81,8 +81,10 @@ import com.indiematrix.swipepurge.engine.OnDeviceEmbeddingEngine
 import com.indiematrix.swipepurge.engine.PreferenceLearner
 import com.indiematrix.swipepurge.engine.VideoCompressResult
 import com.indiematrix.swipepurge.engine.VideoCompressor
-import com.indiematrix.swipepurge.model.GalleryAccessLevel
+import com.indiematrix.swipepurge.model.GalleryAccessMode
+import com.indiematrix.swipepurge.model.GalleryPermissionState
 import com.indiematrix.swipepurge.model.MediaType
+import com.indiematrix.swipepurge.model.OcrShieldState
 import com.indiematrix.swipepurge.model.PhotoItem
 import com.indiematrix.swipepurge.model.PhotoStatus
 import com.indiematrix.swipepurge.model.PurgeBattleReport
@@ -902,6 +904,7 @@ fun PhotoInspectDialog(
     photo: PhotoItem,
     onCompressVideo: ((PhotoItem) -> Unit)? = null,
     onFindSimilar: ((PhotoItem) -> Unit)? = null,
+    onToggleManualProtect: ((PhotoItem, Int) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1276,8 +1279,41 @@ fun PhotoInspectDialog(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    if (photo.isScreenshot) {
+                                        val lockTxt = when {
+                                            photo.userProtectionOverride > 0 -> "手动锁定保护"
+                                            photo.userProtectionOverride < 0 -> "手动解除保护"
+                                            else -> "自动"
+                                        }
+                                        Text(
+                                            text = "护盾状态: ${photo.ocrShieldState.name} · 覆盖: $lockTxt",
+                                            color = NeonPalette.TextSecondary,
+                                            fontSize = 9.5.sp
+                                        )
+                                    }
                                 }
                             }
+                        }
+                    }
+
+                    if (onToggleManualProtect != null) {
+                        val isLocked = photo.isEffectivelyProtected
+                        val nextOverride = if (isLocked) -1 else 1
+                        OutlinedButton(
+                            onClick = {
+                                onToggleManualProtect(photo, nextOverride)
+                                onDismiss()
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, if (isLocked) NeonPalette.CardBorder else NeonPalette.KeepEmerald),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (isLocked) "🔓 解除保护锁定（允许后续清理）" else "🛡️ 手动锁定保护（防算法误删）",
+                                color = if (isLocked) NeonPalette.TextSecondary else NeonPalette.KeepEmerald,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
 
@@ -1710,7 +1746,7 @@ fun VideoCompressDialog(
  */
 @Composable
 fun AboutAndSupportDialog(
-    accessLevel: GalleryAccessLevel,
+    permissionState: GalleryPermissionState,
     onRequestMorePhotos: () -> Unit,
     onTriggerDeepIndex: (() -> Unit)? = null,
     onDismiss: () -> Unit
@@ -1780,7 +1816,7 @@ fun AboutAndSupportDialog(
                     }
                 }
 
-                if (accessLevel == GalleryAccessLevel.PARTIAL) {
+                if (permissionState.mode != GalleryAccessMode.FULL_ALL) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = NeonPalette.DeepSurface,
@@ -1792,13 +1828,18 @@ fun AboutAndSupportDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "当前为 Android 14「仅选定部分照片」模式",
+                                text = "当前权限状态：${permissionState.summaryLabel}",
                                 color = NeonPalette.CyberCyan,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "如需整理其他月份或大视频，可随时添加更多授权。",
+                                text = when (permissionState.mode) {
+                                    GalleryAccessMode.IMAGES_ONLY -> "当前未授予视频权限，视频瘦身与重复视频检测暂不可用。"
+                                    GalleryAccessMode.VIDEOS_ONLY -> "当前未授予图片权限，照片连拍与截屏护盾暂不可用。"
+                                    GalleryAccessMode.PARTIAL_USER_SELECTED -> "当前仅可访问你勾选的部分照片/视频，可随时添加更多授权。"
+                                    else -> "授予媒体读取权限即可开始整理本机相册与视频。"
+                                },
                                 color = NeonPalette.TextMuted,
                                 fontSize = 11.sp
                             )
@@ -1810,7 +1851,7 @@ fun AboutAndSupportDialog(
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, NeonPalette.CyberCyan)
                             ) {
-                                Text("添加更多照片/视频权限", color = NeonPalette.CyberCyan, fontSize = 11.5.sp)
+                                Text("管理/补充照片与视频权限", color = NeonPalette.CyberCyan, fontSize = 11.5.sp)
                             }
                         }
                     }
@@ -1885,8 +1926,8 @@ fun OfflineSearchDialog(
             photos.asSequence()
                 .filter { item ->
                     when (activeTag) {
-                        "PROTECTED" -> item.isProtectedDoc
-                        "EXPIRED" -> item.isDisposableExpired && !item.isProtectedDoc
+                        "PROTECTED" -> item.isEffectivelyProtected
+                        "EXPIRED" -> item.ocrShieldState == OcrShieldState.DISPOSABLE_EXPIRED && !item.isBatchCleanBlockedByOcr
                         "VIDEO_ISSUE" -> item.mediaType == MediaType.VIDEO && (item.isAccidentalClip || item.videoDupGroupId != null)
                         "BEST" -> item.isBestInGroup
                         else -> true
@@ -1909,7 +1950,7 @@ fun OfflineSearchDialog(
     }
 
     val cleanableResults = remember(results) {
-        results.map { it.first }.filter { it.status == PhotoStatus.PENDING && !it.isProtectedDoc }
+        results.map { it.first }.filter { it.status == PhotoStatus.PENDING && !it.isBatchCleanBlockedByOcr }
     }
 
     Dialog(

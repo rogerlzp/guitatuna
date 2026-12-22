@@ -1,0 +1,37 @@
+{
+  "contract_version": "1.0.0",
+  "target_app": "com.indiematrix.swipepurge",
+  "target_version": "3.2.0",
+  "data_governance": {
+    "allow_private_photos_in_repo": false,
+    "allow_pii_filenames": false,
+    "require_manifest_sha256": true,
+    "splits": ["tune", "test"],
+    "note": "Thresholds MUST be calibrated on 'tune' split only and reported against frozen 'test' split."
+  },
+  "model_contract": {
+    "asset_path": "app/src/main/assets/mobilenet_v3_small.tflite",
+    "sha256": "bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40",
+    "input_shape": [1, 224, 224, 3],
+    "input_type": "FLOAT32",
+    "output_shape": [1, 1024],
+    "output_type": "FLOAT32",
+    "projection": "sparse_jl_1024_to_128_k8_int8",
+    "embedding_ver": 2
+  },
+  "release_thresholds": {
+    "burst_grouping_precision_min": 0.90,
+    "video_dup_confirmed_fpr_max": 0.01,
+    "screenshot_shield_sensitive_recall_min": 0.95,
+    "screenshot_unknown_rate_max": 0.35,
+    "embedding_top5_recall_min": 0.85,
+    "false_delete_auto_suggestion_rate_max": 0.01
+  },
+  "minimum_real_dataset_samples": {
+    "image_pairs_exact_and_burst": 300,
+    "image_pairs_hard_negative": 200,
+    "video_pairs_reencode_and_distinct": 120,
+    "screenshots_sensitive_docs": 100,
+    "screenshots_disposable_codes": 100
+  }
+}

@@ -69,29 +69,102 @@ object MediaStoreScanner {
         }
     }
 
+    data class MediaPageResult(
+        val items: List<PhotoItem>,
+        val nextCursorDateAddedSec: Long?,
+        val nextCursorMediaId: Long?,
+        val hasMore: Boolean,
+        val queryFailed: Boolean = false
+    )
+
+    data class GalleryScanResult(
+        val items: List<PhotoItem>,
+        val hasMoreImages: Boolean,
+        val hasMoreVideos: Boolean,
+        val imageQueryFailed: Boolean = false,
+        val videoQueryFailed: Boolean = false
+    )
+
     /**
-     * 真机 MediaStore 系统级全盘相册 + 视频扫描引擎：
-     * 1. 同时扫描 Images 与 Video（含时长、体积、分辨率、DATE_MODIFIED）
-     * 2. API 30+ 自动过滤系统回收站内项目 (IS_TRASHED = 0)
-     * 3. 合并按拍摄时间倒序返回，上限提升至 5000 项以覆盖多年旧相册
+     * 真机 MediaStore 系统级全盘相册 + 视频扫描引擎（SP-04 + SP-08）：
+     * - 图片与视频独立配额扫描（绝不让图片数量挤占视频覆盖）
+     * - 返回精确的 `hasMoreImages` / `hasMoreVideos` / queryFailed，用于严格门控 stale 清理
      */
+    suspend fun scanSystemGalleryWithMeta(
+        context: Context,
+        scanImages: Boolean = true,
+        scanVideos: Boolean = true,
+        maxImages: Int = 4000,
+        maxVideos: Int = 1000
+    ): GalleryScanResult = withContext(Dispatchers.IO) {
+        val imgPage = if (scanImages && maxImages > 0) {
+            queryMediaCollectionPage(context.contentResolver, isVideo = false, pageSize = maxImages)
+        } else {
+            MediaPageResult(emptyList(), null, null, hasMore = false, queryFailed = false)
+        }
+        val vidPage = if (scanVideos && maxVideos > 0) {
+            queryMediaCollectionPage(context.contentResolver, isVideo = true, pageSize = maxVideos)
+        } else {
+            MediaPageResult(emptyList(), null, null, hasMore = false, queryFailed = false)
+        }
+        val combined = (imgPage.items + vidPage.items).sortedByDescending { it.dateTimestampMs }
+        GalleryScanResult(
+            items = combined,
+            hasMoreImages = imgPage.hasMore,
+            hasMoreVideos = vidPage.hasMore,
+            imageQueryFailed = imgPage.queryFailed,
+            videoQueryFailed = vidPage.queryFailed
+        )
+    }
+
     suspend fun scanSystemGallery(
         context: Context,
         maxScanCount: Int = 5000
-    ): List<PhotoItem> = withContext(Dispatchers.IO) {
-        val resolver = context.contentResolver
-        val images = queryMediaCollection(resolver, isVideo = false, maxCount = maxScanCount)
-        val remaining = (maxScanCount - images.size).coerceAtLeast(500)
-        val videos = queryMediaCollection(resolver, isVideo = true, maxCount = remaining)
-        (images + videos).sortedByDescending { it.dateTimestampMs }.take(maxScanCount)
+    ): List<PhotoItem> {
+        val imgCap = (maxScanCount * 4) / 5
+        val vidCap = (maxScanCount - imgCap).coerceAtLeast(500)
+        return scanSystemGalleryWithMeta(
+            context = context,
+            scanImages = true,
+            scanVideos = true,
+            maxImages = imgCap.coerceAtLeast(1),
+            maxVideos = vidCap
+        ).items
     }
 
-    private fun queryMediaCollection(
+    /**
+     * SP-04 稳定 keyset 分页查询（`DATE_ADDED DESC, _ID DESC`）：
+     * - 供 `MediaDeepIndexWorker` 分页推进大型相册（>5000 项）且不触发 stale 删除
+     */
+    suspend fun scanCollectionPage(
+        context: Context,
+        isVideo: Boolean,
+        cursorDateAddedSec: Long? = null,
+        cursorMediaId: Long? = null,
+        pageSize: Int = 200
+    ): MediaPageResult = withContext(Dispatchers.IO) {
+        queryMediaCollectionPage(
+            resolver = context.contentResolver,
+            isVideo = isVideo,
+            cursorDateAddedSec = cursorDateAddedSec,
+            cursorMediaId = cursorMediaId,
+            pageSize = pageSize
+        )
+    }
+
+    private fun queryMediaCollectionPage(
         resolver: android.content.ContentResolver,
         isVideo: Boolean,
-        maxCount: Int
-    ): List<PhotoItem> {
-        val result = ArrayList<PhotoItem>()
+        cursorDateAddedSec: Long? = null,
+        cursorMediaId: Long? = null,
+        pageSize: Int
+    ): MediaPageResult {
+        val safePageSize = pageSize.coerceAtLeast(1)
+        val result = ArrayList<PhotoItem>(safePageSize)
+        var lastAddedSec: Long? = null
+        var lastMediaId: Long? = null
+        var hasMore = false
+
         val collection: Uri = if (isVideo) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -127,7 +200,7 @@ object MediaStoreScanner {
             projectionList.add(MediaStore.MediaColumns.DATA)
         }
 
-        val sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+        val sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC, ${MediaStore.MediaColumns._ID} DESC"
         val projection = projectionList.toTypedArray()
         val ymFmt = SimpleDateFormat("yyyy-MM", Locale.US)
         val monthLabelFmt = SimpleDateFormat("yyyy年MM月", Locale.CHINA)
@@ -138,23 +211,43 @@ object MediaStoreScanner {
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         }
 
-        val selectionPrimary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            "${MediaStore.MediaColumns.IS_TRASHED} = 0"
-        } else {
-            null
+        val hasCursor = cursorDateAddedSec != null && cursorMediaId != null &&
+            cursorDateAddedSec < Long.MAX_VALUE && cursorMediaId < Long.MAX_VALUE
+        val clauses = ArrayList<String>(2)
+        val argsList = ArrayList<String>(3)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            clauses.add("${MediaStore.MediaColumns.IS_TRASHED} = 0")
         }
+        if (hasCursor) {
+            clauses.add("(${MediaStore.MediaColumns.DATE_ADDED} < ? OR (${MediaStore.MediaColumns.DATE_ADDED} = ? AND ${MediaStore.MediaColumns._ID} < ?))")
+            argsList.add(cursorDateAddedSec.toString())
+            argsList.add(cursorDateAddedSec.toString())
+            argsList.add(cursorMediaId.toString())
+        }
+        val selectionPrimary = clauses.takeIf { it.isNotEmpty() }?.joinToString(" AND ")
+        val argsPrimary = argsList.takeIf { it.isNotEmpty() }?.toTypedArray()
 
-        fun runQuery(selection: String?): android.database.Cursor? {
-            return resolver.query(collection, projection, selection, null, sortOrder)
+        val fallbackClause = if (hasCursor) {
+            "(${MediaStore.MediaColumns.DATE_ADDED} < ? OR (${MediaStore.MediaColumns.DATE_ADDED} = ? AND ${MediaStore.MediaColumns._ID} < ?))"
+        } else null
+        val fallbackArgs = if (hasCursor) {
+            arrayOf(cursorDateAddedSec.toString(), cursorDateAddedSec.toString(), cursorMediaId.toString())
+        } else null
+
+        fun runQuery(sel: String?, selArgs: Array<String>?): android.database.Cursor? {
+            return resolver.query(collection, projection, sel, selArgs, sortOrder)
         }
 
         try {
             val cursor = try {
-                runQuery(selectionPrimary)
+                runQuery(selectionPrimary, argsPrimary)
             } catch (_: IllegalArgumentException) {
-                runQuery(null)
+                runQuery(fallbackClause, fallbackArgs)
             }
-            cursor?.use { c ->
+            if (cursor == null) {
+                return MediaPageResult(emptyList(), null, null, hasMore = false, queryFailed = true)
+            }
+            cursor.use { c ->
                 val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
                 val nameCol = c.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
                 val dateTakenCol = c.getColumnIndex(MediaStore.MediaColumns.DATE_TAKEN)
@@ -172,7 +265,11 @@ object MediaStoreScanner {
                     c.getColumnIndex(MediaStore.MediaColumns.DATA)
                 }
 
-                while (c.moveToNext() && result.size < maxCount) {
+                while (c.moveToNext()) {
+                    if (result.size >= safePageSize) {
+                        hasMore = true
+                        break
+                    }
                     val mediaId = c.getLong(idCol)
                     val contentUri = ContentUris.withAppendedId(baseExternalUri, mediaId)
                     val defaultExt = if (isVideo) "VID_$mediaId.mp4" else "IMG_$mediaId.jpg"
@@ -237,15 +334,23 @@ object MediaStoreScanner {
                             dateModifiedSec = modSec
                         )
                     )
+                    lastAddedSec = addedSec
+                    lastMediaId = mediaId
                 }
             }
         } catch (_: SecurityException) {
-            return emptyList()
+            return MediaPageResult(emptyList(), null, null, hasMore = false, queryFailed = true)
         } catch (_: Throwable) {
-            return result
+            return MediaPageResult(result, lastAddedSec, lastMediaId, hasMore = false, queryFailed = true)
         }
 
-        return result
+        return MediaPageResult(
+            items = result,
+            nextCursorDateAddedSec = lastAddedSec,
+            nextCursorMediaId = lastMediaId,
+            hasMore = hasMore,
+            queryFailed = false
+        )
     }
 
     /**

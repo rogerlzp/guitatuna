@@ -14,6 +14,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.indiematrix.swipepurge.model.Int8Embedding
+import com.indiematrix.swipepurge.model.OcrShieldState
 import com.indiematrix.swipepurge.model.PhotoItem
 import com.indiematrix.swipepurge.model.PhotoStatus
 import kotlinx.coroutines.Dispatchers
@@ -62,14 +63,100 @@ data class MediaIndexEntity(
     @ColumnInfo(typeAffinity = ColumnInfo.BLOB)
     val embeddingBlob: ByteArray? = null,
     val embeddingVer: Int = 0,
-    // SP-04: Resumable deep index queue state & SP-03 diagnostics
+    // SP-04: Resumable deep index queue state & SP-03 diagnostics (Room v5)
     val deepIndexStatus: String = "PENDING",
     val deepIndexFailCount: Int = 0,
     val deepIndexRetryAfterMs: Long = 0L,
     val lastModelFailure: String = "",
+    // SP-07: 3-state OCR shield & manual user lock (Room v6)
+    val ocrShieldState: String = "UNKNOWN_UNCERTAIN",
+    val userProtectionOverride: Int = 0,
     val status: String,
     val updatedAtMs: Long
 )
+
+@Entity(tableName = "deep_index_cursor")
+data class DeepIndexCursorEntity(
+    @PrimaryKey val mediaType: String, // "IMAGE" or "VIDEO"
+    val cursorDateAddedSec: Long = Long.MAX_VALUE,
+    val cursorMediaId: Long = Long.MAX_VALUE,
+    val passCompleted: Boolean = false,
+    val scannedInCurrentPass: Int = 0,
+    val lastScanAtMs: Long = 0L
+)
+
+/**
+ * SP-06 Single source of truth for all Room migration SQL statements.
+ * Tested directly in real SQLite (v1 -> v2 -> v3 -> v4 -> v5 -> v6) by CI without destructive fallbacks.
+ */
+object MediaIndexMigrations {
+    val MIGRATION_1_2_SQL = listOf(
+        "ALTER TABLE media_index ADD COLUMN faceCount INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE media_index ADD COLUMN eyesOpenProb REAL NOT NULL DEFAULT -1.0",
+        "ALTER TABLE media_index ADD COLUMN smileProb REAL NOT NULL DEFAULT -1.0",
+        "ALTER TABLE media_index ADD COLUMN faceScore REAL NOT NULL DEFAULT 0.0",
+        "ALTER TABLE media_index ADD COLUMN faceAnalyzed INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE media_index ADD COLUMN isProtectedDoc INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE media_index ADD COLUMN protectedReason TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE media_index ADD COLUMN ocrAnalyzed INTEGER NOT NULL DEFAULT 0"
+    )
+
+    val MIGRATION_2_3_SQL = listOf(
+        "ALTER TABLE media_index ADD COLUMN headHashHex TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE media_index ADD COLUMN fullHashHex TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE media_index ADD COLUMN compressedOutputUri TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE media_index ADD COLUMN compressedSizeBytes INTEGER NOT NULL DEFAULT 0",
+        "CREATE INDEX IF NOT EXISTS idx_media_size_head ON media_index(sizeBytes, headHashHex)"
+    )
+
+    val MIGRATION_3_4_SQL = listOf(
+        "ALTER TABLE media_index ADD COLUMN aestheticScore REAL NOT NULL DEFAULT -1.0",
+        "ALTER TABLE media_index ADD COLUMN ocrText TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE media_index ADD COLUMN isDisposableExpired INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE media_index ADD COLUMN disposableReason TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE media_index ADD COLUMN videoHash0 INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE media_index ADD COLUMN videoHash1 INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE media_index ADD COLUMN videoHash2 INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE media_index ADD COLUMN isAccidentalClip INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE media_index ADD COLUMN accidentalReason TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE media_index ADD COLUMN videoAnalyzed INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE media_index ADD COLUMN embeddingBlob BLOB DEFAULT NULL",
+        "ALTER TABLE media_index ADD COLUMN embeddingVer INTEGER NOT NULL DEFAULT 0",
+        "CREATE INDEX IF NOT EXISTS idx_media_emb_ver ON media_index(analyzed, embeddingVer)"
+    )
+
+    val MIGRATION_4_5_SQL = listOf(
+        "ALTER TABLE media_index ADD COLUMN validFrameMask INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE media_index ADD COLUMN videoFrameError TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE media_index ADD COLUMN deepIndexStatus TEXT NOT NULL DEFAULT 'PENDING'",
+        "ALTER TABLE media_index ADD COLUMN deepIndexFailCount INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE media_index ADD COLUMN deepIndexRetryAfterMs INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE media_index ADD COLUMN lastModelFailure TEXT NOT NULL DEFAULT ''",
+        "UPDATE media_index SET embeddingVer = 0, embeddingBlob = NULL, deepIndexStatus = 'PENDING' WHERE embeddingVer = 1",
+        "UPDATE media_index SET videoAnalyzed = 0, validFrameMask = 0, deepIndexStatus = 'PENDING' WHERE mediaType = 'VIDEO' AND videoAnalyzed = 1 AND videoHash0 = 0 AND videoHash1 = 0 AND videoHash2 = 0",
+        "UPDATE media_index SET validFrameMask = 7, deepIndexStatus = 'DONE' WHERE mediaType = 'VIDEO' AND videoAnalyzed = 1 AND (videoHash0 != 0 OR videoHash1 != 0 OR videoHash2 != 0)",
+        "CREATE INDEX IF NOT EXISTS idx_media_deep_queue ON media_index(isSandbox, mediaType, deepIndexStatus, deepIndexRetryAfterMs)"
+    )
+
+    val MIGRATION_5_6_SQL = listOf(
+        "ALTER TABLE media_index ADD COLUMN ocrShieldState TEXT NOT NULL DEFAULT 'UNKNOWN_UNCERTAIN'",
+        "ALTER TABLE media_index ADD COLUMN userProtectionOverride INTEGER NOT NULL DEFAULT 0",
+        "UPDATE media_index SET ocrShieldState = 'PROTECTED' WHERE isProtectedDoc = 1",
+        "UPDATE media_index SET ocrShieldState = 'DISPOSABLE_EXPIRED' WHERE isProtectedDoc = 0 AND isDisposableExpired = 1",
+        "CREATE TABLE IF NOT EXISTS deep_index_cursor (mediaType TEXT NOT NULL, cursorDateAddedSec INTEGER NOT NULL, cursorMediaId INTEGER NOT NULL, passCompleted INTEGER NOT NULL, scannedInCurrentPass INTEGER NOT NULL, lastScanAtMs INTEGER NOT NULL, PRIMARY KEY(mediaType))"
+    )
+
+    /**
+     * SP-04 P1 Pure-Kotlin stale pruning guard:
+     * Only allow deleting missing Room rows when the caller holds full permission for that media type,
+     * the scan was NOT truncated (`!hasMore`), and the query completed without error (`!queryFailed`).
+     */
+    fun shouldPruneCollection(
+        isFullPermission: Boolean,
+        hasMore: Boolean,
+        queryFailed: Boolean
+    ): Boolean = isFullPermission && !hasMore && !queryFailed
+}
 
 @Dao
 interface MediaIndexDao {
@@ -82,8 +169,8 @@ interface MediaIndexDao {
     @Query("UPDATE media_index SET status = :status, updatedAtMs = :updatedAtMs WHERE id = :id")
     suspend fun updateStatus(id: String, status: String, updatedAtMs: Long)
 
-    @Query("UPDATE media_index SET status = :status, updatedAtMs = :updatedAtMs WHERE id IN (:ids)")
-    suspend fun updateStatuses(ids: List<String>, status: String, updatedAtMs: Long)
+    @Query("UPDATE media_index SET userProtectionOverride = :overrideVal, updatedAtMs = :updatedAtMs WHERE id = :id")
+    suspend fun updateUserProtectionOverride(id: String, overrideVal: Int, updatedAtMs: Long)
 
     @Query("DELETE FROM media_index WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<String>)
@@ -135,22 +222,41 @@ interface MediaIndexDao {
     @Query("SELECT COUNT(*) FROM media_index WHERE isSandbox = 0 AND deepIndexStatus = :status")
     suspend fun countDeepByStatus(status: String): Int
 
-    @Query("SELECT COUNT(*) FROM media_index WHERE isSandbox = 0 AND deepIndexStatus = 'PENDING' AND deepIndexFailCount > 0 AND deepIndexFailCount < :maxFails AND deepIndexRetryAfterMs > :nowMs")
+    @Query(
+        "SELECT COUNT(*) FROM media_index WHERE isSandbox = 0 AND deepIndexStatus = 'PENDING' AND " +
+            "deepIndexFailCount > 0 AND deepIndexFailCount < :maxFails AND deepIndexRetryAfterMs > :nowMs"
+    )
     suspend fun countPendingBackoff(nowMs: Long, maxFails: Int): Int
+
+    @Query(
+        "SELECT MIN(deepIndexRetryAfterMs) FROM media_index WHERE isSandbox = 0 AND deepIndexStatus = 'PENDING' AND " +
+            "deepIndexFailCount > 0 AND deepIndexFailCount < :maxFails AND deepIndexRetryAfterMs > :nowMs"
+    )
+    suspend fun earliestBackoffRetryAfterMs(nowMs: Long, maxFails: Int): Long?
+
+    @Query("SELECT * FROM deep_index_cursor WHERE mediaType = :mediaType LIMIT 1")
+    suspend fun getCursor(mediaType: String): DeepIndexCursorEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCursor(cursor: DeepIndexCursorEntity)
+
+    @Query("DELETE FROM deep_index_cursor")
+    suspend fun clearCursors()
 }
 
 data class DeepIndexStats(
     val readyCount: Int,
     val backoffCount: Int,
+    val earliestRetryAfterMs: Long?,
     val doneCount: Int,
     val failedCount: Int,
     val skippedCount: Int
 )
 
 @Database(
-    entities = [MediaIndexEntity::class],
-    version = 5,
-    exportSchema = false
+    entities = [MediaIndexEntity::class, DeepIndexCursorEntity::class],
+    version = 6,
+    exportSchema = true
 )
 abstract class MediaIndexDatabase : RoomDatabase() {
     abstract fun mediaIndexDao(): MediaIndexDao
@@ -161,71 +267,38 @@ abstract class MediaIndexDatabase : RoomDatabase() {
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE media_index ADD COLUMN faceCount INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN eyesOpenProb REAL NOT NULL DEFAULT -1.0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN smileProb REAL NOT NULL DEFAULT -1.0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN faceScore REAL NOT NULL DEFAULT 0.0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN faceAnalyzed INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN isProtectedDoc INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN protectedReason TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN ocrAnalyzed INTEGER NOT NULL DEFAULT 0")
+                MediaIndexMigrations.MIGRATION_1_2_SQL.forEach { db.execSQL(it) }
             }
         }
 
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE media_index ADD COLUMN headHashHex TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN fullHashHex TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN compressedOutputUri TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN compressedSizeBytes INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("CREATE INDEX IF NOT EXISTS idx_media_size_head ON media_index(sizeBytes, headHashHex)")
+                MediaIndexMigrations.MIGRATION_2_3_SQL.forEach { db.execSQL(it) }
             }
         }
 
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE media_index ADD COLUMN aestheticScore REAL NOT NULL DEFAULT -1.0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN ocrText TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN isDisposableExpired INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN disposableReason TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN videoHash0 INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN videoHash1 INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN videoHash2 INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN isAccidentalClip INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN accidentalReason TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN videoAnalyzed INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN embeddingBlob BLOB DEFAULT NULL")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN embeddingVer INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("CREATE INDEX IF NOT EXISTS idx_media_emb_ver ON media_index(analyzed, embeddingVer)")
+                MediaIndexMigrations.MIGRATION_3_4_SQL.forEach { db.execSQL(it) }
             }
         }
 
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE media_index ADD COLUMN validFrameMask INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN videoFrameError TEXT NOT NULL DEFAULT ''")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN deepIndexStatus TEXT NOT NULL DEFAULT 'PENDING'")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN deepIndexFailCount INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN deepIndexRetryAfterMs INTEGER NOT NULL DEFAULT 0")
-                db.execSQL("ALTER TABLE media_index ADD COLUMN lastModelFailure TEXT NOT NULL DEFAULT ''")
-                // Invalidate legacy block-averaged v1 embeddings so they get re-indexed with SP-03 1024->JL128 (v2)
-                db.execSQL("UPDATE media_index SET embeddingVer = 0, embeddingBlob = NULL, deepIndexStatus = 'PENDING' WHERE embeddingVer = 1")
-                // Invalidate legacy all-zero video hashes so SP-02 re-extracts with explicit validFrameMask
-                db.execSQL(
-                    "UPDATE media_index SET videoAnalyzed = 0, validFrameMask = 0, deepIndexStatus = 'PENDING' " +
-                        "WHERE mediaType = 'VIDEO' AND videoAnalyzed = 1 AND videoHash0 = 0 AND videoHash1 = 0 AND videoHash2 = 0"
-                )
-                // Backfill validFrameMask = 7 for legacy non-zero analyzed videos
-                db.execSQL(
-                    "UPDATE media_index SET validFrameMask = 7, deepIndexStatus = 'DONE' " +
-                        "WHERE mediaType = 'VIDEO' AND videoAnalyzed = 1 AND (videoHash0 != 0 OR videoHash1 != 0 OR videoHash2 != 0)"
-                )
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS idx_media_deep_queue ON media_index(isSandbox, mediaType, deepIndexStatus, deepIndexRetryAfterMs)"
-                )
+                MediaIndexMigrations.MIGRATION_4_5_SQL.forEach { db.execSQL(it) }
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MediaIndexMigrations.MIGRATION_5_6_SQL.forEach { db.execSQL(it) }
+            }
+        }
+
+        /**
+         * SP-06: NO unconditional fallbackToDestructiveMigration(). All schema changes must carry
+         * explicit lossless migrations so user KEEP/FAVORITE/TRASHED/manual-lock decisions survive.
+         */
         fun getInstance(context: Context): MediaIndexDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -233,8 +306,13 @@ abstract class MediaIndexDatabase : RoomDatabase() {
                     MediaIndexDatabase::class.java,
                     "swipepurge_media_index.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6
+                    )
                     .build()
                     .also { INSTANCE = it }
             }
@@ -245,17 +323,26 @@ abstract class MediaIndexDatabase : RoomDatabase() {
 class MediaIndexRepository(context: Context) {
     private val dao: MediaIndexDao = MediaIndexDatabase.getInstance(context).mediaIndexDao()
 
+    /**
+     * SP-04 P1 Safe Cache Merge:
+     * Stale pruning defaults to FALSE for both images and videos. Only callers proving full permission,
+     * un-truncated scan, and zero query errors may opt into pruning that specific media type.
+     */
     suspend fun mergeWithCache(
         rawItems: List<PhotoItem>,
-        isSandbox: Boolean
+        isSandbox: Boolean,
+        allowPruneImages: Boolean = false,
+        allowPruneVideos: Boolean = false
     ): List<PhotoItem> = withContext(Dispatchers.IO) {
         val cachedList = dao.getBySandbox(isSandbox)
         val cachedMap = cachedList.associateBy { it.id }
-        val activeIds = rawItems.map { it.id }.toHashSet()
 
-        if (!isSandbox && cachedList.isNotEmpty()) {
+        if (!isSandbox && cachedList.isNotEmpty() && (allowPruneImages || allowPruneVideos)) {
+            val activeIds = rawItems.map { it.id }.toHashSet()
             val staleIds = cachedList.mapNotNull { entry ->
-                if (!activeIds.contains(entry.id)) entry.id else null
+                val canPruneType = (entry.mediaType == "IMAGE" && allowPruneImages) ||
+                    (entry.mediaType == "VIDEO" && allowPruneVideos)
+                if (canPruneType && !activeIds.contains(entry.id)) entry.id else null
             }
             staleIds.chunked(400).forEach { chunk ->
                 dao.deleteByIds(chunk)
@@ -266,6 +353,8 @@ class MediaIndexRepository(context: Context) {
             val cached = cachedMap[item.id] ?: return@map item
             val restoredStatus = runCatching { PhotoStatus.valueOf(cached.status) }
                 .getOrDefault(PhotoStatus.PENDING)
+            val restoredOcrState = runCatching { OcrShieldState.valueOf(cached.ocrShieldState) }
+                .getOrDefault(OcrShieldState.UNKNOWN_UNCERTAIN)
             val unchangedMeta = cached.dateModifiedSec == item.dateModifiedSec &&
                 cached.sizeBytes == item.sizeBytes
             val unchangedAnalyzed = unchangedMeta && cached.analyzed
@@ -289,6 +378,8 @@ class MediaIndexRepository(context: Context) {
                         ocrText = cached.ocrText,
                         isDisposableExpired = cached.isDisposableExpired,
                         disposableReason = cached.disposableReason,
+                        ocrShieldState = restoredOcrState,
+                        userProtectionOverride = cached.userProtectionOverride,
                         ocrAnalyzed = cached.ocrAnalyzed,
                         headHashHex = cached.headHashHex,
                         fullHashHex = cached.fullHashHex,
@@ -322,6 +413,8 @@ class MediaIndexRepository(context: Context) {
                         ocrText = cached.ocrText,
                         isDisposableExpired = cached.isDisposableExpired,
                         disposableReason = cached.disposableReason,
+                        ocrShieldState = restoredOcrState,
+                        userProtectionOverride = cached.userProtectionOverride,
                         videoHash0 = cached.videoHash0,
                         videoHash1 = cached.videoHash1,
                         videoHash2 = cached.videoHash2,
@@ -340,7 +433,11 @@ class MediaIndexRepository(context: Context) {
                     )
                 }
                 else -> {
-                    item.copy(status = restoredStatus)
+                    // Metadata changed: invalidate derived features so they re-run, but preserve user decisions & manual lock!
+                    item.copy(
+                        status = restoredStatus,
+                        userProtectionOverride = cached.userProtectionOverride
+                    )
                 }
             }
         }
@@ -371,6 +468,11 @@ class MediaIndexRepository(context: Context) {
             }
     }
 
+    suspend fun updateUserProtection(item: PhotoItem, overrideValue: Int) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        dao.upsertAll(listOf(item.copy(userProtectionOverride = overrideValue).toEntity(now)))
+    }
+
     suspend fun removePurged(ids: Collection<String>) = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext
         ids.toList().chunked(400).forEach { chunk ->
@@ -380,6 +482,18 @@ class MediaIndexRepository(context: Context) {
 
     suspend fun resetSandbox() = withContext(Dispatchers.IO) {
         dao.clearSandbox()
+    }
+
+    suspend fun getCursor(mediaType: String): DeepIndexCursorEntity = withContext(Dispatchers.IO) {
+        dao.getCursor(mediaType) ?: DeepIndexCursorEntity(mediaType = mediaType)
+    }
+
+    suspend fun upsertCursor(cursor: DeepIndexCursorEntity) = withContext(Dispatchers.IO) {
+        dao.upsertCursor(cursor)
+    }
+
+    suspend fun resetCursors() = withContext(Dispatchers.IO) {
+        dao.clearCursors()
     }
 
     suspend fun getPendingDeepImages(
@@ -407,6 +521,7 @@ class MediaIndexRepository(context: Context) {
         DeepIndexStats(
             readyCount = dao.countRemainingReadyWork(nowMs, maxFails, targetEmbVer),
             backoffCount = dao.countPendingBackoff(nowMs, maxFails),
+            earliestRetryAfterMs = dao.earliestBackoffRetryAfterMs(nowMs, maxFails),
             doneCount = dao.countDeepByStatus("DONE"),
             failedCount = dao.countDeepByStatus("FAILED"),
             skippedCount = dao.countDeepByStatus("SKIPPED")
@@ -468,6 +583,8 @@ class MediaIndexRepository(context: Context) {
             deepIndexFailCount = deepIndexFailCount,
             deepIndexRetryAfterMs = deepIndexRetryAfterMs,
             lastModelFailure = lastModelFailure.take(200),
+            ocrShieldState = ocrShieldState.name,
+            userProtectionOverride = userProtectionOverride,
             status = status.name,
             updatedAtMs = nowMs
         )

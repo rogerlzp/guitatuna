@@ -8,10 +8,84 @@ enum class MediaType {
     VIDEO
 }
 
-enum class GalleryAccessLevel {
+enum class GalleryAccessMode {
     NONE,
-    PARTIAL,
-    FULL
+    PARTIAL_USER_SELECTED,
+    IMAGES_ONLY,
+    VIDEOS_ONLY,
+    FULL_ALL
+}
+
+data class GalleryPermissionState(
+    val hasFullImages: Boolean,
+    val hasFullVideos: Boolean,
+    val hasPartialVisual: Boolean
+) {
+    val mode: GalleryAccessMode
+        get() = when {
+            hasFullImages && hasFullVideos -> GalleryAccessMode.FULL_ALL
+            hasFullImages -> GalleryAccessMode.IMAGES_ONLY
+            hasFullVideos -> GalleryAccessMode.VIDEOS_ONLY
+            hasPartialVisual -> GalleryAccessMode.PARTIAL_USER_SELECTED
+            else -> GalleryAccessMode.NONE
+        }
+
+    val canReadImages: Boolean
+        get() = hasFullImages || hasPartialVisual
+
+    val canReadVideos: Boolean
+        get() = hasFullVideos || hasPartialVisual
+
+    val hasAnyAccess: Boolean
+        get() = hasFullImages || hasFullVideos || hasPartialVisual
+
+    val summaryLabel: String
+        get() = when (mode) {
+            GalleryAccessMode.FULL_ALL -> "完整媒体授权"
+            GalleryAccessMode.IMAGES_ONLY -> "仅图片授权 · 点此补充视频"
+            GalleryAccessMode.VIDEOS_ONLY -> "仅视频授权 · 点此补充图片"
+            GalleryAccessMode.PARTIAL_USER_SELECTED -> "仅已选部分媒体 · 添加更多"
+            GalleryAccessMode.NONE -> "未授权媒体读取"
+        }
+}
+
+/**
+ * Pure-Kotlin Android 7–14+ media permission state evaluator (SP-08).
+ * Never collapses IMAGES_ONLY or VIDEOS_ONLY into FULL_ALL on API 33+.
+ */
+fun evaluateGalleryPermissionState(
+    sdkInt: Int,
+    imgGranted: Boolean,
+    vidGranted: Boolean,
+    partialGranted: Boolean,
+    legacyStorageGranted: Boolean
+): GalleryPermissionState {
+    return when {
+        sdkInt >= 34 -> GalleryPermissionState(
+            hasFullImages = imgGranted,
+            hasFullVideos = vidGranted,
+            hasPartialVisual = partialGranted && !(imgGranted && vidGranted)
+        )
+        sdkInt >= 33 -> GalleryPermissionState(
+            hasFullImages = imgGranted,
+            hasFullVideos = vidGranted,
+            hasPartialVisual = false
+        )
+        else -> GalleryPermissionState(
+            hasFullImages = legacyStorageGranted,
+            hasFullVideos = legacyStorageGranted,
+            hasPartialVisual = false
+        )
+    }
+}
+
+enum class OcrShieldState {
+    PROTECTED,
+    DISPOSABLE_EXPIRED,
+    DISPOSABLE_ACTIVE,
+    CLEAR_NORMAL,
+    UNKNOWN_UNCERTAIN,
+    OCR_FAILED
 }
 
 enum class VideoCompressPreset(val label: String, val shortSidePx: Int, val desc: String) {
@@ -90,12 +164,14 @@ data class PhotoItem(
     val faceSharpness: Float = -1f,
     val facePosePenalty: Float = 0f,
     val faceAnalyzed: Boolean = false,
-    // Offline ML Kit Chinese OCR screenshot shield & disposable expiry radar
+    // Offline ML Kit Chinese OCR screenshot shield & disposable expiry radar (SP-07 3-state + manual lock)
     val isProtectedDoc: Boolean = false,
     val protectedReason: String = "",
     val ocrText: String = "",
     val isDisposableExpired: Boolean = false,
     val disposableReason: String = "",
+    val ocrShieldState: OcrShieldState = OcrShieldState.UNKNOWN_UNCERTAIN,
+    val userProtectionOverride: Int = 0, // 0 = AUTO, 1 = USER_PROTECTED, -1 = USER_UNPROTECTED
     val ocrAnalyzed: Boolean = false,
     // Wave A: Video 3-frame intelligence (SP-01 anti-chaining + SP-02 per-frame validity)
     val videoHash0: Long = 0L,
@@ -139,7 +215,25 @@ data class PhotoItem(
     // Interactive review state
     val status: PhotoStatus = PhotoStatus.PENDING,
     val checkedInTrash: Boolean = true
-)
+) {
+    /** User manual lock strictly outranks algorithmic classification (SP-07). */
+    val isEffectivelyProtected: Boolean
+        get() = when {
+            userProtectionOverride > 0 -> true
+            userProtectionOverride < 0 -> false
+            else -> isProtectedDoc || (isScreenshot && ocrShieldState == OcrShieldState.PROTECTED)
+        }
+
+    /** Screenshots with protected, unknown/low-info, or failed OCR are excluded from batch clean. */
+    val isBatchCleanBlockedByOcr: Boolean
+        get() = isEffectivelyProtected || (
+            userProtectionOverride == 0 &&
+                isScreenshot &&
+                (!ocrAnalyzed ||
+                    ocrShieldState == OcrShieldState.UNKNOWN_UNCERTAIN ||
+                    ocrShieldState == OcrShieldState.OCR_FAILED)
+            )
+}
 
 data class MonthBucket(
     val yearMonth: String,

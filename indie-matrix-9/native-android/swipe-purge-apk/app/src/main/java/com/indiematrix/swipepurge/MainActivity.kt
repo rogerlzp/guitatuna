@@ -48,6 +48,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,6 +66,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
+import com.indiematrix.swipepurge.data.MediaIndexMigrations
 import com.indiematrix.swipepurge.data.MediaIndexRepository
 import com.indiematrix.swipepurge.engine.ExactDuplicateDetector
 import com.indiematrix.swipepurge.engine.ImageAnalyzer
@@ -81,8 +86,10 @@ import com.indiematrix.swipepurge.engine.PreferenceLearner
 import com.indiematrix.swipepurge.engine.VideoCompressResult
 import com.indiematrix.swipepurge.engine.VideoIntelligenceEngine
 import com.indiematrix.swipepurge.model.FilterMode
-import com.indiematrix.swipepurge.model.GalleryAccessLevel
+import com.indiematrix.swipepurge.model.GalleryAccessMode
+import com.indiematrix.swipepurge.model.GalleryPermissionState
 import com.indiematrix.swipepurge.model.MediaType
+import com.indiematrix.swipepurge.model.OcrShieldState
 import com.indiematrix.swipepurge.model.PhotoItem
 import com.indiematrix.swipepurge.model.PhotoStatus
 import com.indiematrix.swipepurge.model.PurgeBattleReport
@@ -90,6 +97,7 @@ import com.indiematrix.swipepurge.model.PurgeMode
 import com.indiematrix.swipepurge.model.StorageFormatter
 import com.indiematrix.swipepurge.model.SwipeActionType
 import com.indiematrix.swipepurge.model.SwipeHistoryRecord
+import com.indiematrix.swipepurge.model.evaluateGalleryPermissionState
 import com.indiematrix.swipepurge.reminder.DeepIndexScheduler
 import com.indiematrix.swipepurge.reminder.OnThisDayReminderWorker
 import com.indiematrix.swipepurge.reminder.ReminderScheduler
@@ -157,50 +165,28 @@ private fun hasNotificationPermission(context: Context): Boolean {
     }
 }
 
-private fun getGalleryAccessLevel(context: Context): GalleryAccessLevel {
-    return when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
-            val imgOk = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_MEDIA_IMAGES
-            ) == PackageManager.PERMISSION_GRANTED
-            val vidOk = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_MEDIA_VIDEO
-            ) == PackageManager.PERMISSION_GRANTED
-            val partialOk = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-            ) == PackageManager.PERMISSION_GRANTED
-            when {
-                imgOk || vidOk -> GalleryAccessLevel.FULL
-                partialOk -> GalleryAccessLevel.PARTIAL
-                else -> GalleryAccessLevel.NONE
-            }
-        }
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
-            val imgOk = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_MEDIA_IMAGES
-            ) == PackageManager.PERMISSION_GRANTED
-            val vidOk = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_MEDIA_VIDEO
-            ) == PackageManager.PERMISSION_GRANTED
-            if (imgOk || vidOk) GalleryAccessLevel.FULL else GalleryAccessLevel.NONE
-        }
-        else -> {
-            val legacyOk = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED
-            if (legacyOk) GalleryAccessLevel.FULL else GalleryAccessLevel.NONE
-        }
-    }
+private fun getGalleryPermissionState(context: Context): GalleryPermissionState {
+    val imgOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
+    } else false
+    val vidOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED
+    } else false
+    val partialOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+    } else false
+    val legacyOk = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+    return evaluateGalleryPermissionState(
+        sdkInt = Build.VERSION.SDK_INT,
+        imgGranted = imgOk,
+        vidGranted = vidOk,
+        partialGranted = partialOk,
+        legacyStorageGranted = legacyOk
+    )
 }
 
 private fun hasGalleryReadPermission(context: Context): Boolean {
-    return getGalleryAccessLevel(context) != GalleryAccessLevel.NONE
+    return getGalleryPermissionState(context).hasAnyAccess
 }
 
 private fun requiredGalleryPermissions(): Array<String> {
@@ -243,8 +229,21 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
     var showOnboarding by remember {
         mutableStateOf(!prefs.getBoolean(KEY_ONBOARDING_DONE, false))
     }
-    var accessLevel by remember {
-        mutableStateOf(getGalleryAccessLevel(context))
+    var permissionState by remember {
+        mutableStateOf(getGalleryPermissionState(context))
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val latest = getGalleryPermissionState(context)
+                if (latest != permissionState) {
+                    permissionState = latest
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     var cumulativeFreedBytes by remember {
         mutableLongStateOf(prefs.getLong(KEY_CUMULATIVE_FREED, 0L))
@@ -391,7 +390,13 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
     fun launchRealGalleryScan() {
         activeScanJob?.cancel()
         activeScanJob = scope.launch {
-            accessLevel = getGalleryAccessLevel(context)
+            val perm = getGalleryPermissionState(context)
+            permissionState = perm
+            if (!perm.hasAnyAccess) {
+                isScanning = false
+                launchSandbox24Analysis("⚠️ 未授予媒体读取权限，已进入沙盒演示模式（可随时在顶部重新授权）")
+                return@launch
+            }
             isScanning = true
             isIndexingInBackground = false
             isSandboxMode = false
@@ -401,14 +406,48 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
             selectedYearMonth = null
             filterOnThisDayOnly = false
 
-            val rawList = MediaStoreScanner.scanSystemGallery(context, maxScanCount = 5000)
-            if (rawList.isEmpty()) {
+            val scanRes = MediaStoreScanner.scanSystemGalleryWithMeta(
+                context = context,
+                scanImages = perm.canReadImages,
+                scanVideos = perm.canReadVideos,
+                maxImages = 4000,
+                maxVideos = 1000
+            )
+            if (scanRes.items.isEmpty()) {
                 isScanning = false
-                launchSandbox24Analysis("📱 系统相册当前为空，已自动切换至 30 项沙盒演示模式！")
+                val emptyMsg = when {
+                    scanRes.imageQueryFailed || scanRes.videoQueryFailed ->
+                        "⚠️ 媒体库读取失败（请检查系统权限），已暂切至沙盒演示"
+                    perm.mode == GalleryAccessMode.PARTIAL_USER_SELECTED ->
+                        "当前已选部分媒体为空，可点顶部添加更多或先体验沙盒"
+                    perm.mode == GalleryAccessMode.IMAGES_ONLY ->
+                        "当前仅授权图片且未读到照片，可补充视频权限或体验沙盒"
+                    perm.mode == GalleryAccessMode.VIDEOS_ONLY ->
+                        "当前仅授权视频且未读到视频，可补充图片权限或体验沙盒"
+                    else ->
+                        "📱 系统相册当前为空，已自动切换至沙盒演示模式！"
+                }
+                launchSandbox24Analysis(emptyMsg)
                 return@launch
             }
 
-            val merged = indexRepo.mergeWithCache(rawList, isSandbox = false)
+            // SP-04 P1: ONLY prune stale Room rows when FULL permission + un-truncated scan + no query error
+            val allowPruneImages = MediaIndexMigrations.shouldPruneCollection(
+                isFullPermission = perm.hasFullImages,
+                hasMore = scanRes.hasMoreImages,
+                queryFailed = scanRes.imageQueryFailed
+            )
+            val allowPruneVideos = MediaIndexMigrations.shouldPruneCollection(
+                isFullPermission = perm.hasFullVideos,
+                hasMore = scanRes.hasMoreVideos,
+                queryFailed = scanRes.videoQueryFailed
+            )
+            val merged = indexRepo.mergeWithCache(
+                rawItems = scanRes.items,
+                isSandbox = false,
+                allowPruneImages = allowPruneImages,
+                allowPruneVideos = allowPruneVideos
+            )
             val initialPrepared = withContext(Dispatchers.Default) {
                 VideoIntelligenceEngine.groupVisualDuplicateVideos(
                     ImageAnalyzer.clusterSimilarBursts(ExactDuplicateDetector.groupExactDuplicates(merged))
@@ -433,11 +472,15 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
 
             val unanalyzedCount = initialPrepared.count { !it.analyzed && it.mediaType == MediaType.IMAGE }
             val restoredDone = initialPrepared.count { it.status != PhotoStatus.PENDING }
-            val partialPrefix = if (accessLevel == GalleryAccessLevel.PARTIAL) "（仅已选部分照片）" else ""
+            val scopePrefix = when (perm.mode) {
+                GalleryAccessMode.FULL_ALL -> ""
+                else -> "（${perm.summaryLabel.substringBefore(" ·")}）"
+            }
+            val truncSuffix = if (scanRes.hasMoreImages || scanRes.hasMoreVideos) " · 其余由后台分页续扫" else ""
             bannerHint = if (unanalyzedCount == 0) {
-                "✅ 秒开缓存命中 ${initialPrepared.size} 项$partialPrefix（已恢复 $restoredDone 项决策）"
+                "✅ 秒开缓存命中 ${initialPrepared.size} 项$scopePrefix（恢复 $restoredDone 项决策）$truncSuffix"
             } else {
-                "⚡ 已秒出首屏 ${initialPrepared.size} 项$partialPrefix · 后台校验重复与指纹..."
+                "⚡ 已秒出首屏 ${initialPrepared.size} 项$scopePrefix · 后台校验重复与指纹$truncSuffix"
             }
 
             // Stage 0-2 exact byte duplicate SHA-256 check in background
@@ -481,14 +524,14 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
-        val updatedLevel = getGalleryAccessLevel(context)
-        accessLevel = updatedLevel
+        val updatedState = getGalleryPermissionState(context)
+        permissionState = updatedState
         prefs.edit().putBoolean(KEY_ONBOARDING_DONE, true).apply()
         showOnboarding = false
-        when (updatedLevel) {
-            GalleryAccessLevel.FULL -> launchRealGalleryScan()
-            GalleryAccessLevel.PARTIAL -> launchRealGalleryScan()
-            GalleryAccessLevel.NONE -> launchSandbox24Analysis("⚠️ 未授予相册读取权限，已开启沙盒演示模式（顶部可随时重新授权）")
+        if (updatedState.hasAnyAccess) {
+            launchRealGalleryScan()
+        } else {
+            launchSandbox24Analysis("⚠️ 未授予相册读取权限，已开启沙盒演示模式（顶部可随时重新授权）")
         }
     }
 
@@ -988,13 +1031,13 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
                             fontSize = 11.sp
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        val isPartialReal = !isSandboxMode && accessLevel == GalleryAccessLevel.PARTIAL
+                        val isLimitedReal = !isSandboxMode && permissionState.mode != GalleryAccessMode.FULL_ALL
                         Text(
-                            text = if (isPartialReal) "仅已选照片 · 点此添加更多" else "♾️ 全部免费不限次",
-                            color = if (isPartialReal) NeonPalette.CyberCyan else NeonPalette.TextSecondary,
+                            text = if (isLimitedReal) permissionState.summaryLabel else "♾️ 全部免费不限次",
+                            color = if (isLimitedReal) NeonPalette.CyberCyan else NeonPalette.TextSecondary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = if (isPartialReal) {
+                            modifier = if (isLimitedReal) {
                                 Modifier.clickable { permissionLauncher.launch(requiredGalleryPermissions()) }
                             } else {
                                 Modifier
@@ -1272,22 +1315,25 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
 
                 FilterMode.SCREENSHOT -> {
                     if (filteredDeck.isNotEmpty()) {
-                        val expiredShortLived = filteredDeck.filter { it.isDisposableExpired && !it.isProtectedDoc }
-                        val deletableScreenshots = filteredDeck.filter { !it.isProtectedDoc }
-                        val protectedCount = filteredDeck.count { it.isProtectedDoc }
-                        val labelText = when {
-                            expiredShortLived.isNotEmpty() ->
-                                "⏳ 识别 ${expiredShortLived.size} 张已过期短命码/券（🛡️保护 $protectedCount 张）"
-                            protectedCount > 0 ->
-                                "📱 可清 ${deletableScreenshots.size} 张截屏（🛡️已保护 $protectedCount 张重要凭证）"
-                            else ->
-                                "📱 定位到 ${deletableScreenshots.size} 张截屏 (${StorageFormatter.formatSize(deletableScreenshots.sumOf { it.sizeBytes })})"
+                        val expiredSafe = filteredDeck.filter {
+                            !it.isBatchCleanBlockedByOcr && it.ocrShieldState == OcrShieldState.DISPOSABLE_EXPIRED
                         }
-                        val targetBatch = if (expiredShortLived.isNotEmpty()) expiredShortLived else deletableScreenshots
+                        val clearSafe = filteredDeck.filter { !it.isBatchCleanBlockedByOcr }
+                        val protectedCount = filteredDeck.count { it.isEffectivelyProtected }
+                        val unknownCount = filteredDeck.count { !it.isEffectivelyProtected && it.isBatchCleanBlockedByOcr }
+                        val targetBatch = if (expiredSafe.isNotEmpty()) expiredSafe else clearSafe
+                        val labelText = when {
+                            expiredSafe.isNotEmpty() ->
+                                "⏳ 可清 ${expiredSafe.size} 张过期码/券 · 🛡️ 保护 $protectedCount · ❓ 待人工 $unknownCount"
+                            clearSafe.isNotEmpty() ->
+                                "📱 可清 ${clearSafe.size} 张 · 🛡️ 保护 $protectedCount · ❓ 待人工 $unknownCount"
+                            else ->
+                                "🛡️ 保护 $protectedCount 张 · ❓ OCR 未明 $unknownCount 张（批量已拦截）"
+                        }
                         val btnLabel = when {
-                            expiredShortLived.isNotEmpty() -> "清过期码"
-                            deletableScreenshots.isNotEmpty() -> "清截屏"
-                            else -> "🛡️ 全受保护"
+                            expiredSafe.isNotEmpty() -> "清过期码"
+                            clearSafe.isNotEmpty() -> "清截屏"
+                            else -> "人工逐张看"
                         }
                         SmartBatchActionBar(
                             label = labelText,
@@ -1296,10 +1342,10 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
                                 if (targetBatch.isNotEmpty()) {
                                     batchMoveCandidatesToTrash(
                                         targetBatch,
-                                        if (expiredShortLived.isNotEmpty()) "已过期短命截屏" else "过期截屏（已跳过重要凭证）"
+                                        if (expiredSafe.isNotEmpty()) "已过期短命截屏" else "普通截屏（已跳过保护与不确定项）"
                                     )
                                 } else {
-                                    bannerHint = "🛡️ 当前截屏均命中离线 OCR 保护（发票/回执/密码等），已拦截批量清理"
+                                    bannerHint = "🛡️ 已保护敏感凭证及 OCR 不确定截屏，请人工逐张滑动确认或手动锁定"
                                 }
                             }
                         )
@@ -1542,6 +1588,16 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
                 searchAnchorPhoto = anchor
                 showSearchDialog = true
             },
+            onToggleManualProtect = { target, nextOverride ->
+                val updated = target.copy(userProtectionOverride = nextOverride)
+                photos = photos.map { if (it.id == target.id) updated else it }
+                scope.launch { indexRepo.updateUserProtection(target, nextOverride) }
+                bannerHint = if (nextOverride > 0) {
+                    "🛡️ 已手动锁定保护，重新扫描与 AI 建议均不会覆盖"
+                } else {
+                    "🔓 已解除保护锁定"
+                }
+            },
             onDismiss = { inspectedPhoto = null }
         )
     }
@@ -1596,7 +1652,7 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
 
     if (showAboutDialog) {
         AboutAndSupportDialog(
-            accessLevel = accessLevel,
+            permissionState = permissionState,
             onRequestMorePhotos = { permissionLauncher.launch(requiredGalleryPermissions()) },
             onTriggerDeepIndex = {
                 if (isSandboxMode) {

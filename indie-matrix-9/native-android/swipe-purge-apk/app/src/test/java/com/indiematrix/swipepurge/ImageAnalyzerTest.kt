@@ -1,5 +1,6 @@
 package com.indiematrix.swipepurge
 
+import com.indiematrix.swipepurge.data.MediaIndexMigrations
 import com.indiematrix.swipepurge.engine.ExactDuplicateDetector
 import com.indiematrix.swipepurge.engine.ImageAnalyzer
 import com.indiematrix.swipepurge.engine.MediaStoreScanner
@@ -8,7 +9,10 @@ import com.indiematrix.swipepurge.engine.PreferenceLearner
 import com.indiematrix.swipepurge.engine.ScreenshotShieldClassifier
 import com.indiematrix.swipepurge.engine.VideoCompressor
 import com.indiematrix.swipepurge.engine.VideoIntelligenceEngine
+import com.indiematrix.swipepurge.model.GalleryAccessMode
 import com.indiematrix.swipepurge.model.Int8Embedding
+import com.indiematrix.swipepurge.model.OcrShieldState
+import com.indiematrix.swipepurge.model.evaluateGalleryPermissionState
 import com.indiematrix.swipepurge.reminder.DeepIndexSchedulerPolicy
 import com.indiematrix.swipepurge.model.MediaType
 import com.indiematrix.swipepurge.model.PhotoItem
@@ -641,6 +645,138 @@ class ImageAnalyzerTest {
         val (selI3, selV3) = DeepIndexSchedulerPolicy.selectFairBatch(listOf(1, 2, 3), vids, totalBudget = 24, minVideoShare = 8)
         assertEquals(3, selI3.size)
         assertEquals(20, selV3.size)
+    }
+
+    @Test
+    fun deepIndexSchedulerPolicy_schedulesBackoffWakeupAndContinuesOnPendingCursors() {
+        val now = 1_000_000_000L
+        val (retryOnCursor, _) = DeepIndexSchedulerPolicy.decideNextAction(
+            thermalOrMemPaused = false,
+            readyCount = 0,
+            cursorsPending = true,
+            backoffCount = 0,
+            earliestRetryAfterMs = null,
+            nowMs = now
+        )
+        assertEquals(DeepIndexSchedulerPolicy.WorkerOutcome.RETRY_IMMEDIATE, retryOnCursor)
+
+        val (wakeup, delayMs) = DeepIndexSchedulerPolicy.decideNextAction(
+            thermalOrMemPaused = false,
+            readyCount = 0,
+            cursorsPending = false,
+            backoffCount = 2,
+            earliestRetryAfterMs = now + 15L * 60_000L,
+            nowMs = now
+        )
+        assertEquals(DeepIndexSchedulerPolicy.WorkerOutcome.SCHEDULE_BACKOFF_WAKEUP, wakeup)
+        assertEquals(15L * 60_000L, delayMs)
+
+        val (complete, _) = DeepIndexSchedulerPolicy.decideNextAction(
+            thermalOrMemPaused = false,
+            readyCount = 0,
+            cursorsPending = false,
+            backoffCount = 0,
+            earliestRetryAfterMs = null,
+            nowMs = now
+        )
+        assertEquals(DeepIndexSchedulerPolicy.WorkerOutcome.COMPLETE, complete)
+    }
+
+    @Test
+    fun stalePruningGuard_blocksPruningOnTruncatedOrPartialPermissionScan() {
+        assertTrue(MediaIndexMigrations.shouldPruneCollection(isFullPermission = true, hasMore = false, queryFailed = false))
+        assertFalse(MediaIndexMigrations.shouldPruneCollection(isFullPermission = true, hasMore = true, queryFailed = false))
+        assertFalse(MediaIndexMigrations.shouldPruneCollection(isFullPermission = false, hasMore = false, queryFailed = false))
+        assertFalse(MediaIndexMigrations.shouldPruneCollection(isFullPermission = true, hasMore = false, queryFailed = true))
+    }
+
+    @Test
+    fun mediaIndexMigrations_sqlScriptsCoverV1ToV6WithoutDestructiveOps() {
+        val allSql = MediaIndexMigrations.MIGRATION_1_2_SQL +
+            MediaIndexMigrations.MIGRATION_2_3_SQL +
+            MediaIndexMigrations.MIGRATION_3_4_SQL +
+            MediaIndexMigrations.MIGRATION_4_5_SQL +
+            MediaIndexMigrations.MIGRATION_5_6_SQL
+        assertTrue(allSql.size >= 25)
+        assertTrue(allSql.none { it.contains("DROP TABLE", ignoreCase = true) })
+        assertTrue(MediaIndexMigrations.MIGRATION_5_6_SQL.any { it.contains("deep_index_cursor") })
+        assertTrue(MediaIndexMigrations.MIGRATION_5_6_SQL.any { it.contains("ocrShieldState") })
+        assertTrue(MediaIndexMigrations.MIGRATION_5_6_SQL.any { it.contains("userProtectionOverride") })
+    }
+
+    @Test
+    fun ocrShield_marksEmptyAndFailedOcrAsUncertainAndBlocksBatchClean() {
+        val emptyEval = ScreenshotShieldClassifier.evaluateScreenshot(ocrText = "   ", ocrSucceeded = true)
+        assertEquals(OcrShieldState.UNKNOWN_UNCERTAIN, emptyEval.state)
+        assertFalse(emptyEval.isDisposableExpired)
+
+        val failEval = ScreenshotShieldClassifier.evaluateScreenshot(ocrText = "", ocrSucceeded = false)
+        assertEquals(OcrShieldState.OCR_FAILED, failEval.state)
+
+        val uncertainItem = makeTestItem("sc_unknown", 1_765_000_000_000L).copy(
+            isScreenshot = true,
+            ocrAnalyzed = true,
+            ocrShieldState = OcrShieldState.UNKNOWN_UNCERTAIN
+        )
+        assertTrue(uncertainItem.isBatchCleanBlockedByOcr)
+
+        val failedItem = uncertainItem.copy(id = "sc_fail", ocrAnalyzed = false, ocrShieldState = OcrShieldState.OCR_FAILED)
+        assertTrue(failedItem.isBatchCleanBlockedByOcr)
+
+        val clearItem = uncertainItem.copy(id = "sc_clear", ocrShieldState = OcrShieldState.CLEAR_NORMAL)
+        assertFalse(clearItem.isBatchCleanBlockedByOcr)
+    }
+
+    @Test
+    fun ocrShield_manualUserProtectionOverridesAlgorithmAndPreferenceLearner() {
+        val baseTs = 1_765_000_000_000L
+        val lockedNormal = makeTestItem("sc_locked", baseTs).copy(
+            isScreenshot = true,
+            ocrAnalyzed = true,
+            ocrShieldState = OcrShieldState.DISPOSABLE_EXPIRED,
+            isDisposableExpired = true,
+            userProtectionOverride = 1,
+            embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(28),
+            embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK
+        )
+        assertTrue(lockedNormal.isEffectivelyProtected)
+        assertTrue(lockedNormal.isBatchCleanBlockedByOcr)
+
+        val trashed = (0 until 3).map { idx ->
+            makeTestItem("t_$idx", baseTs - idx * 7_200_000L, status = PhotoStatus.TRASHED).copy(
+                embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(4 + idx),
+                embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK
+            )
+        }
+        val normalJunk1 = makeTestItem("j1", baseTs - 30_000_000L).copy(
+            embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(28),
+            embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK
+        )
+        val normalJunk2 = makeTestItem("j2", baseTs - 35_000_000L).copy(
+            embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(29),
+            embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK
+        )
+        val rec = PreferenceLearner.recommendSimilarJunk(trashed + lockedNormal + normalJunk1 + normalJunk2)
+        assertNotNull(rec)
+        val recIds = rec!!.candidates.map { it.id }.toSet()
+        assertFalse("Manually locked item must never be recommended by PreferenceLearner", recIds.contains("sc_locked"))
+        assertTrue(recIds.contains("j1"))
+    }
+
+    @Test
+    fun galleryPermissionState_modelsAllAndroid13And14CombinationsAccurately() {
+        assertEquals(GalleryAccessMode.FULL_ALL, evaluateGalleryPermissionState(34, true, true, false, false).mode)
+        assertEquals(GalleryAccessMode.IMAGES_ONLY, evaluateGalleryPermissionState(34, true, false, true, false).mode)
+        assertEquals(GalleryAccessMode.VIDEOS_ONLY, evaluateGalleryPermissionState(34, false, true, true, false).mode)
+        assertEquals(GalleryAccessMode.PARTIAL_USER_SELECTED, evaluateGalleryPermissionState(34, false, false, true, false).mode)
+        assertEquals(GalleryAccessMode.NONE, evaluateGalleryPermissionState(34, false, false, false, false).mode)
+
+        assertEquals(GalleryAccessMode.IMAGES_ONLY, evaluateGalleryPermissionState(33, true, false, false, false).mode)
+        assertEquals(GalleryAccessMode.VIDEOS_ONLY, evaluateGalleryPermissionState(33, false, true, false, false).mode)
+        assertEquals(GalleryAccessMode.FULL_ALL, evaluateGalleryPermissionState(33, true, true, false, false).mode)
+
+        assertEquals(GalleryAccessMode.FULL_ALL, evaluateGalleryPermissionState(32, false, false, false, true).mode)
+        assertEquals(GalleryAccessMode.NONE, evaluateGalleryPermissionState(32, false, false, false, false).mode)
     }
 
     @Test

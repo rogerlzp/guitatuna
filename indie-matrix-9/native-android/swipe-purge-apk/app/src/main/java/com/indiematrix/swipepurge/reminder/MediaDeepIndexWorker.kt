@@ -1,9 +1,12 @@
 package com.indiematrix.swipepurge.reminder
 
+import android.Manifest
 import android.app.ActivityManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -13,19 +16,22 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.indiematrix.swipepurge.data.DeepIndexCursorEntity
 import com.indiematrix.swipepurge.data.MediaIndexRepository
 import com.indiematrix.swipepurge.engine.ImageAnalyzer
 import com.indiematrix.swipepurge.engine.MediaStoreScanner
 import com.indiematrix.swipepurge.engine.OnDeviceEmbeddingEngine
 import com.indiematrix.swipepurge.engine.VideoIntelligenceEngine
 import com.indiematrix.swipepurge.model.PhotoItem
+import com.indiematrix.swipepurge.model.evaluateGalleryPermissionState
 import java.util.concurrent.TimeUnit
 
 /**
- * SP-04 纯 Kotlin 公平调度与指数退避策略（零 Android 依赖，可 JVM 单测）：
+ * SP-04 纯 Kotlin 公平调度、指数退避与续跑决策策略（零 Android 依赖，可 JVM 单测）：
  * - 单项失败最多重试 `MAX_RETRY_ATTEMPTS` 次，超过后置 `FAILED` 隔离，绝不阻塞/饿死后续队列
  * - 退避时长 `15min * 2^(failCount-1)`，上限 24 小时
  * - 公平分片保证图片与视频配额平衡，任一队列空闲时将剩余预算让渡给另一队列
+ * - 仅处于退避窗口时精准预约 `SCHEDULE_BACKOFF_WAKEUP`，不再受 24 小时周期任务拖延
  */
 object DeepIndexSchedulerPolicy {
     const val STATUS_PENDING = "PENDING"
@@ -36,6 +42,13 @@ object DeepIndexSchedulerPolicy {
     const val MAX_RETRY_ATTEMPTS = 3
     const val BASE_BACKOFF_MS = 15L * 60L * 1000L
     const val MAX_BACKOFF_MS = 24L * 60L * 60L * 1000L
+    const val MIN_WAKEUP_DELAY_MS = 60_000L
+
+    enum class WorkerOutcome {
+        RETRY_IMMEDIATE,
+        SCHEDULE_BACKOFF_WAKEUP,
+        COMPLETE
+    }
 
     fun computeRetryAfterMs(failCount: Int, nowMs: Long): Long {
         if (failCount <= 0) return nowMs
@@ -46,6 +59,25 @@ object DeepIndexSchedulerPolicy {
 
     fun nextStatusAfterFailure(newFailCount: Int): String {
         return if (newFailCount >= MAX_RETRY_ATTEMPTS) STATUS_FAILED else STATUS_PENDING
+    }
+
+    fun decideNextAction(
+        thermalOrMemPaused: Boolean,
+        readyCount: Int,
+        cursorsPending: Boolean,
+        backoffCount: Int,
+        earliestRetryAfterMs: Long?,
+        nowMs: Long
+    ): Pair<WorkerOutcome, Long> {
+        return when {
+            thermalOrMemPaused || readyCount > 0 || cursorsPending ->
+                WorkerOutcome.RETRY_IMMEDIATE to 0L
+            backoffCount > 0 && earliestRetryAfterMs != null ->
+                WorkerOutcome.SCHEDULE_BACKOFF_WAKEUP to
+                    (earliestRetryAfterMs - nowMs).coerceIn(MIN_WAKEUP_DELAY_MS, MAX_BACKOFF_MS)
+            else ->
+                WorkerOutcome.COMPLETE to 0L
+        }
     }
 
     fun <T> selectFairBatch(
@@ -66,11 +98,11 @@ object DeepIndexSchedulerPolicy {
 }
 
 /**
- * 充电空闲后台深度索引器（Wave B · SP-04 加固）：
+ * 充电空闲后台深度索引器（Wave B · SP-04 P1/P2 完全整改）：
  * - 强制 `NetworkType.NOT_REQUIRED`（绝对零联网）
- * - 先注册新增媒体占位行（绝不覆盖历史决策与失败计数），再从 Room 按退避到期时间公平抽取图片/视频批
- * - 温控过热 / 内存不足返回 `Result.retry()` 且不增加失败计数；尚有到期任务时返回 `Result.retry()` 续跑，
- *   绝不把单批成功或温控中断误标为“全库已完成”
+ * - 使用 Room `deep_index_cursor` 按 `DATE_ADDED DESC, _ID DESC` keyset 分页独立推进图片/视频
+ * - **永不**对部分/分页扫描结果执行 stale 删除，彻底根除 >5000 媒体丢失历史决策风险
+ * - 退避到期后通过 `scheduleBackoffWakeup` 精准唤醒，不依赖 24 小时周期任务兜底
  */
 class MediaDeepIndexWorker(
     appContext: Context,
@@ -80,27 +112,131 @@ class MediaDeepIndexWorker(
     override suspend fun doWork(): Result {
         if (!hasSafeMemory() || isDeviceWarm()) return Result.retry()
 
+        val perm = evaluateGalleryPermissionState(
+            sdkInt = Build.VERSION.SDK_INT,
+            imgGranted = ContextCompat.checkSelfPermission(
+                applicationContext,
+                Manifest.permission.READ_MEDIA_IMAGES
+            ) == PackageManager.PERMISSION_GRANTED,
+            vidGranted = ContextCompat.checkSelfPermission(
+                applicationContext,
+                Manifest.permission.READ_MEDIA_VIDEO
+            ) == PackageManager.PERMISSION_GRANTED,
+            partialGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ContextCompat.checkSelfPermission(
+                    applicationContext,
+                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                ) == PackageManager.PERMISSION_GRANTED
+            } else false,
+            legacyStorageGranted = ContextCompat.checkSelfPermission(
+                applicationContext,
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+        )
+        if (!perm.hasAnyAccess) return Result.success()
+
         val repo = MediaIndexRepository(applicationContext)
         return try {
-            val allRaw = MediaStoreScanner.scanSystemGallery(applicationContext, maxScanCount = 5000)
-            if (allRaw.isEmpty()) return Result.success()
+            val nowMs = System.currentTimeMillis()
+            val discovered = ArrayList<PhotoItem>()
+            var imgCursorPending = false
+            var vidCursorPending = false
 
-            val merged = repo.mergeWithCache(allRaw, isSandbox = false)
+            // 1. Small head scan catches newly captured media without starving historical cursor
+            if (perm.canReadImages) {
+                val headImgs = MediaStoreScanner.scanCollectionPage(
+                    applicationContext, isVideo = false, pageSize = 40
+                )
+                discovered.addAll(headImgs.items)
+                val imgCursor = repo.getCursor("IMAGE")
+                if (!imgCursor.passCompleted) {
+                    val page = MediaStoreScanner.scanCollectionPage(
+                        context = applicationContext,
+                        isVideo = false,
+                        cursorDateAddedSec = imgCursor.cursorDateAddedSec.takeIf { it < Long.MAX_VALUE },
+                        cursorMediaId = imgCursor.cursorMediaId.takeIf { it < Long.MAX_VALUE },
+                        pageSize = 200
+                    )
+                    discovered.addAll(page.items)
+                    if (!page.queryFailed) {
+                        repo.upsertCursor(
+                            DeepIndexCursorEntity(
+                                mediaType = "IMAGE",
+                                cursorDateAddedSec = page.nextCursorDateAddedSec ?: imgCursor.cursorDateAddedSec,
+                                cursorMediaId = page.nextCursorMediaId ?: imgCursor.cursorMediaId,
+                                passCompleted = !page.hasMore,
+                                scannedInCurrentPass = imgCursor.scannedInCurrentPass + page.items.size,
+                                lastScanAtMs = nowMs
+                            )
+                        )
+                        imgCursorPending = page.hasMore
+                    } else {
+                        imgCursorPending = true
+                    }
+                }
+            }
+
+            if (perm.canReadVideos) {
+                val headVids = MediaStoreScanner.scanCollectionPage(
+                    applicationContext, isVideo = true, pageSize = 20
+                )
+                discovered.addAll(headVids.items)
+                val vidCursor = repo.getCursor("VIDEO")
+                if (!vidCursor.passCompleted) {
+                    val page = MediaStoreScanner.scanCollectionPage(
+                        context = applicationContext,
+                        isVideo = true,
+                        cursorDateAddedSec = vidCursor.cursorDateAddedSec.takeIf { it < Long.MAX_VALUE },
+                        cursorMediaId = vidCursor.cursorMediaId.takeIf { it < Long.MAX_VALUE },
+                        pageSize = 100
+                    )
+                    discovered.addAll(page.items)
+                    if (!page.queryFailed) {
+                        repo.upsertCursor(
+                            DeepIndexCursorEntity(
+                                mediaType = "VIDEO",
+                                cursorDateAddedSec = page.nextCursorDateAddedSec ?: vidCursor.cursorDateAddedSec,
+                                cursorMediaId = page.nextCursorMediaId ?: vidCursor.cursorMediaId,
+                                passCompleted = !page.hasMore,
+                                scannedInCurrentPass = vidCursor.scannedInCurrentPass + page.items.size,
+                                lastScanAtMs = nowMs
+                            )
+                        )
+                        vidCursorPending = page.hasMore
+                    } else {
+                        vidCursorPending = true
+                    }
+                }
+            }
+
+            val dedupedDiscovered = discovered.distinctBy { it.id }
+            // STRICT SP-04 P1: NEVER prune stale rows from partial/paginated worker scans!
+            val merged = repo.mergeWithCache(
+                rawItems = dedupedDiscovered,
+                isSandbox = false,
+                allowPruneImages = false,
+                allowPruneVideos = false
+            )
             repo.registerNewInventoryStubs(merged)
             val byId = merged.associateBy { it.id }
 
-            val nowMs = System.currentTimeMillis()
-            val pendingImgRows = repo.getPendingDeepImages(
-                nowMs = nowMs,
-                maxFails = DeepIndexSchedulerPolicy.MAX_RETRY_ATTEMPTS,
-                targetEmbVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT,
-                limit = 24
-            )
-            val pendingVidRows = repo.getPendingDeepVideos(
-                nowMs = nowMs,
-                maxFails = DeepIndexSchedulerPolicy.MAX_RETRY_ATTEMPTS,
-                limit = 16
-            )
+            // 2. Fairly pull pending work from Room (independent of current scan page)
+            val pendingImgRows = if (perm.canReadImages) {
+                repo.getPendingDeepImages(
+                    nowMs = nowMs,
+                    maxFails = DeepIndexSchedulerPolicy.MAX_RETRY_ATTEMPTS,
+                    targetEmbVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT,
+                    limit = 24
+                )
+            } else emptyList()
+
+            val pendingVidRows = if (perm.canReadVideos) {
+                repo.getPendingDeepVideos(
+                    nowMs = nowMs,
+                    maxFails = DeepIndexSchedulerPolicy.MAX_RETRY_ATTEMPTS,
+                    limit = 16
+                )
+            } else emptyList()
 
             val (imgBatchRows, vidBatchRows) = DeepIndexSchedulerPolicy.selectFairBatch(
                 images = pendingImgRows,
@@ -108,10 +244,6 @@ class MediaDeepIndexWorker(
                 totalBudget = 24,
                 minVideoShare = 8
             )
-
-            if (imgBatchRows.isEmpty() && vidBatchRows.isEmpty()) {
-                return Result.success()
-            }
 
             val updatedDelta = ArrayList<PhotoItem>(imgBatchRows.size + vidBatchRows.size)
             var thermalPaused = false
@@ -217,12 +349,28 @@ class MediaDeepIndexWorker(
                 repo.persistAnalysis(updatedDelta)
             }
 
+            val endNow = System.currentTimeMillis()
             val stats = repo.getDeepIndexStats(
-                nowMs = System.currentTimeMillis(),
+                nowMs = endNow,
                 maxFails = DeepIndexSchedulerPolicy.MAX_RETRY_ATTEMPTS,
                 targetEmbVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT
             )
-            if (thermalPaused || stats.readyCount > 0) Result.retry() else Result.success()
+            val (outcome, wakeupDelayMs) = DeepIndexSchedulerPolicy.decideNextAction(
+                thermalOrMemPaused = thermalPaused,
+                readyCount = stats.readyCount,
+                cursorsPending = imgCursorPending || vidCursorPending,
+                backoffCount = stats.backoffCount,
+                earliestRetryAfterMs = stats.earliestRetryAfterMs,
+                nowMs = endNow
+            )
+            when (outcome) {
+                DeepIndexSchedulerPolicy.WorkerOutcome.RETRY_IMMEDIATE -> Result.retry()
+                DeepIndexSchedulerPolicy.WorkerOutcome.SCHEDULE_BACKOFF_WAKEUP -> {
+                    DeepIndexScheduler.scheduleBackoffWakeup(applicationContext, wakeupDelayMs)
+                    Result.success()
+                }
+                DeepIndexSchedulerPolicy.WorkerOutcome.COMPLETE -> Result.success()
+            }
         } catch (_: Throwable) {
             Result.retry()
         } finally {
@@ -252,6 +400,7 @@ class MediaDeepIndexWorker(
 object DeepIndexScheduler {
     private const val PERIODIC_WORK_NAME = "swipepurge_deep_index_periodic"
     private const val ONE_TIME_WORK_NAME = "swipepurge_deep_index_manual"
+    private const val BACKOFF_WAKEUP_WORK_NAME = "swipepurge_deep_index_backoff_wakeup"
 
     fun scheduleChargingIdleIndex(context: Context) {
         val constraints = Constraints.Builder()
@@ -267,6 +416,28 @@ object DeepIndexScheduler {
         WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
             PERIODIC_WORK_NAME,
             ExistingPeriodicWorkPolicy.KEEP,
+            request
+        )
+    }
+
+    fun scheduleBackoffWakeup(context: Context, delayMs: Long) {
+        val safeDelay = delayMs.coerceIn(
+            DeepIndexSchedulerPolicy.MIN_WAKEUP_DELAY_MS,
+            DeepIndexSchedulerPolicy.MAX_BACKOFF_MS
+        )
+        val constraints = Constraints.Builder()
+            .setRequiresBatteryNotLow(true)
+            .setRequiredNetworkType(NetworkType.NOT_REQUIRED)
+            .build()
+
+        val request = OneTimeWorkRequestBuilder<MediaDeepIndexWorker>()
+            .setInitialDelay(safeDelay, TimeUnit.MILLISECONDS)
+            .setConstraints(constraints)
+            .build()
+
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            BACKOFF_WAKEUP_WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
             request
         )
     }

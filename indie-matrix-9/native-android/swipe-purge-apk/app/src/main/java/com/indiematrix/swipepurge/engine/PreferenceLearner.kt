@@ -32,14 +32,17 @@ object PreferenceLearner {
         dismissedIds: Set<String> = emptySet()
     ): PreferenceRecommendation? {
         val seedVersion = photos.firstOrNull {
-            it.status == PhotoStatus.TRASHED && !it.isProtectedDoc &&
+            it.status == PhotoStatus.TRASHED &&
+                !it.isEffectivelyProtected &&
+                !it.isBatchCleanBlockedByOcr &&
                 (it.embeddingVer == OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT ||
                     it.embeddingVer == OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK) &&
                 it.embeddingInt8?.bytes?.size == OnDeviceEmbeddingEngine.EMBEDDING_DIM
         }?.embeddingVer ?: return null
         val trashed = photos.filter {
             it.status == PhotoStatus.TRASHED &&
-                !it.isProtectedDoc &&
+                !it.isEffectivelyProtected &&
+                !it.isBatchCleanBlockedByOcr &&
                 it.embeddingVer == seedVersion &&
                 it.embeddingInt8?.bytes?.size == OnDeviceEmbeddingEngine.EMBEDDING_DIM
         }
@@ -76,7 +79,7 @@ object PreferenceLearner {
         val scored = ArrayList<Pair<PhotoItem, Float>>()
         for (cand in photos) {
             if (cand.status != PhotoStatus.PENDING) continue
-            if (cand.isProtectedDoc || cand.isBestInGroup) continue
+            if (cand.isEffectivelyProtected || cand.isBatchCleanBlockedByOcr || cand.isBestInGroup) continue
             if (dismissedIds.contains(cand.id)) continue
             if (cand.embeddingVer != seedVersion) continue
             val emb = cand.embeddingInt8?.bytes ?: continue

@@ -163,25 +163,31 @@ object ImageAnalyzer {
             val ocrDelta = ArrayList<PhotoItem>(screenshotTargets.size)
             for (idx in screenshotTargets) {
                 val item = working[idx]
-                val ocrText = if (item.isSandbox) {
-                    sandboxMockOcrText(item.sandboxSceneIndex)
+                val rawOcr = if (item.isSandbox) {
+                    OnDeviceVisionKit.OcrRawResult(true, sandboxMockOcrText(item.sandboxSceneIndex))
                 } else {
                     val bmp = MediaStoreScanner.loadBitmapForPhoto(context, item, targetMaxSide = 800)
-                    if (bmp != null && !bmp.isRecycled) OnDeviceVisionKit.recognizeScreenshotText(bmp) else ""
+                    if (bmp != null && !bmp.isRecycled) {
+                        OnDeviceVisionKit.recognizeScreenshotTextDetailed(bmp)
+                    } else {
+                        OnDeviceVisionKit.OcrRawResult(false, "", "BITMAP_UNAVAILABLE")
+                    }
                 }
-                val shield = ScreenshotShieldClassifier.classify(ocrText, item.displayName)
-                val radar = ScreenshotShieldClassifier.classifyDisposable(
-                    ocrText = ocrText,
+                val eval = ScreenshotShieldClassifier.evaluateScreenshot(
+                    ocrText = rawOcr.text,
+                    ocrSucceeded = rawOcr.succeeded,
                     displayName = item.displayName,
                     photoTimestampMs = item.dateTimestampMs
                 )
                 val updatedItem = item.copy(
-                    isProtectedDoc = shield.isProtected,
-                    protectedReason = if (shield.isProtected) "${shield.category}·${shield.matchedKeyword}" else "",
-                    ocrText = ocrText.take(4096),
-                    isDisposableExpired = radar.isExpired,
-                    disposableReason = if (radar.isDisposable) radar.reason else "",
-                    ocrAnalyzed = true
+                    isProtectedDoc = eval.isProtected,
+                    protectedReason = if (eval.isProtected) eval.reason else "",
+                    ocrText = rawOcr.text.take(4096),
+                    isDisposableExpired = eval.isDisposableExpired,
+                    disposableReason = if (eval.isProtected) "" else eval.reason,
+                    ocrShieldState = eval.state,
+                    userProtectionOverride = item.userProtectionOverride,
+                    ocrAnalyzed = rawOcr.succeeded
                 )
                 working[idx] = updatedItem
                 ocrDelta.add(updatedItem)

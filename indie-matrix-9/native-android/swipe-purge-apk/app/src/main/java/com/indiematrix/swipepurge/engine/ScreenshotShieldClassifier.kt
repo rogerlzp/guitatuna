@@ -1,5 +1,6 @@
 package com.indiematrix.swipepurge.engine
 
+import com.indiematrix.swipepurge.model.OcrShieldState
 import java.util.Calendar
 import java.util.Locale
 
@@ -7,6 +8,14 @@ data class ShieldResult(
     val isProtected: Boolean,
     val category: String = "",
     val matchedKeyword: String = ""
+)
+
+data class OcrEvaluation(
+    val state: OcrShieldState,
+    val isProtected: Boolean,
+    val isDisposableExpired: Boolean,
+    val category: String = "",
+    val reason: String = ""
 )
 
 data class DisposableRadarResult(
@@ -193,5 +202,70 @@ object ScreenshotShieldClassifier {
             if (latest == null || ts > latest) latest = ts
         }
         return latest
+    }
+
+    /**
+     * SP-07 三态保护性降级 OCR 分类器（纯 Kotlin，可单测）：
+     * - 区分 PROTECTED / DISPOSABLE_EXPIRED / DISPOSABLE_ACTIVE / CLEAR_NORMAL / UNKNOWN_UNCERTAIN / OCR_FAILED
+     * - OCR 失败、空文本或过短无法判断的截屏一律进入不确定态，批量清理默认跳过，绝不冒充“无价值截屏”。
+     */
+    fun evaluateScreenshot(
+        ocrText: String?,
+        ocrSucceeded: Boolean,
+        displayName: String = "",
+        photoTimestampMs: Long = 0L,
+        nowMs: Long = System.currentTimeMillis()
+    ): OcrEvaluation {
+        if (!ocrSucceeded) {
+            return OcrEvaluation(
+                state = OcrShieldState.OCR_FAILED,
+                isProtected = false,
+                isDisposableExpired = false,
+                reason = "OCR 识别失败，批量清理已保护跳过"
+            )
+        }
+        val text = ocrText.orEmpty()
+        val shield = classify(text, displayName)
+        if (shield.isProtected) {
+            return OcrEvaluation(
+                state = OcrShieldState.PROTECTED,
+                isProtected = true,
+                isDisposableExpired = false,
+                category = shield.category,
+                reason = "${shield.category}·${shield.matchedKeyword}"
+            )
+        }
+        val radar = classifyDisposable(text, displayName, photoTimestampMs, nowMs)
+        if (radar.isExpired) {
+            return OcrEvaluation(
+                state = OcrShieldState.DISPOSABLE_EXPIRED,
+                isProtected = false,
+                isDisposableExpired = true,
+                category = radar.category,
+                reason = radar.reason
+            )
+        }
+        if (radar.isDisposable) {
+            return OcrEvaluation(
+                state = OcrShieldState.DISPOSABLE_ACTIVE,
+                isProtected = false,
+                isDisposableExpired = false,
+                category = radar.category,
+                reason = radar.reason
+            )
+        }
+        if (text.trim().length < 6) {
+            return OcrEvaluation(
+                state = OcrShieldState.UNKNOWN_UNCERTAIN,
+                isProtected = false,
+                isDisposableExpired = false,
+                reason = "文本过少或无法辨认，批量清理默认跳过"
+            )
+        }
+        return OcrEvaluation(
+            state = OcrShieldState.CLEAR_NORMAL,
+            isProtected = false,
+            isDisposableExpired = false
+        )
     }
 }

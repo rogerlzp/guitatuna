@@ -192,6 +192,91 @@ jobs:
               print(f"packaged_model_bytes={info.file_size}")
           PY
 
+      - name: Verify exported Room v6 schema, real SQLite v1->v6 migrations, and SP-09 eval self-check
+        working-directory: ${{ env.SWIPE_PURGE_DIR }}
+        run: |
+          python3 - <<'PY'
+          import json, re, sqlite3
+          from pathlib import Path
+
+          schema_path = Path("app/schemas/com.indiematrix.swipepurge.data.MediaIndexDatabase/6.json")
+          if not schema_path.is_file():
+              raise SystemExit(f"Missing exported Room schema: {schema_path}")
+          schema = json.loads(schema_path.read_text(encoding="utf-8"))
+          db_def = schema["database"]
+          assert db_def["version"] == 6, f"Expected Room v6, got {db_def['version']}"
+          entities = {e["tableName"]: {f["columnName"] for f in e["fields"]} for e in db_def["entities"]}
+          assert "media_index" in entities and "deep_index_cursor" in entities
+
+          # Parse exact SQL statements from MediaIndexMigrations in Kotlin source
+          kt = Path("app/src/main/java/com/indiematrix/swipepurge/data/MediaIndexDatabase.kt").read_text(encoding="utf-8")
+          kt_no_comments = re.sub(r"/\*.*?\*/", "", kt, flags=re.S)
+          kt_no_comments = re.sub(r"//.*", "", kt_no_comments)
+          if "fallbackToDestructiveMigration" in kt_no_comments:
+              raise SystemExit("SP-06 violation: fallbackToDestructiveMigration() must not be present in code!")
+
+          def extract_sql_list(name: str):
+              m = re.search(rf"val\s+{name}\s*=\s*listOf\((.*?)\n\s*\)", kt, re.S)
+              if not m:
+                  raise SystemExit(f"Could not find {name} in MediaIndexDatabase.kt")
+              body = m.group(1)
+              stmts = []
+              for line in body.splitlines():
+                  s = line.strip().rstrip(",")
+                  parts = re.findall(r'"([^"]*)"', s)
+                  if parts:
+                      stmts.append("".join(parts))
+              return stmts
+
+          conn = sqlite3.connect(":memory:")
+          conn.execute("""
+              CREATE TABLE media_index (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  mediaStoreId INTEGER,
+                  mediaType TEXT NOT NULL,
+                  isSandbox INTEGER NOT NULL,
+                  dateModifiedSec INTEGER NOT NULL,
+                  sizeBytes INTEGER NOT NULL,
+                  durationMs INTEGER NOT NULL,
+                  dHash INTEGER NOT NULL,
+                  dHashHex TEXT NOT NULL,
+                  sharpnessScore REAL NOT NULL,
+                  qualityScore REAL NOT NULL,
+                  isBlurry INTEGER NOT NULL,
+                  analyzed INTEGER NOT NULL,
+                  status TEXT NOT NULL,
+                  updatedAtMs INTEGER NOT NULL
+              )
+          """)
+          # Seed v1 user decisions
+          conn.execute("INSERT INTO media_index VALUES ('img_keep', 1, 'IMAGE', 0, 100, 1000, 0, 1, '01', 50, 50, 0, 1, 'KEPT', 1000)")
+          conn.execute("INSERT INTO media_index VALUES ('img_fav', 2, 'IMAGE', 0, 100, 2000, 0, 2, '02', 60, 60, 0, 1, 'FAVORITE', 1000)")
+          conn.execute("INSERT INTO media_index VALUES ('vid_trash', 3, 'VIDEO', 0, 100, 3000, 5000, 0, '00', 0, 0, 0, 0, 'TRASHED', 1000)")
+
+          for name in ("MIGRATION_1_2_SQL", "MIGRATION_2_3_SQL", "MIGRATION_3_4_SQL", "MIGRATION_4_5_SQL", "MIGRATION_5_6_SQL"):
+              sqls = extract_sql_list(name)
+              for sql in sqls:
+                  conn.execute(sql)
+                  if name == "MIGRATION_3_4_SQL" and "idx_media_emb_ver" in sql:
+                      # Simulate legacy v4 state before v4->v5 runs
+                      conn.execute("UPDATE media_index SET embeddingVer = 1, embeddingBlob = X'0102' WHERE id = 'img_keep'")
+                      conn.execute("UPDATE media_index SET videoAnalyzed = 1, videoHash0 = 0, videoHash1 = 0, videoHash2 = 0 WHERE id = 'vid_trash'")
+
+          rows = {r[0]: r for r in conn.execute("SELECT id, status, embeddingVer, videoAnalyzed, ocrShieldState, userProtectionOverride FROM media_index")}
+          assert rows["img_keep"][1] == "KEPT" and rows["img_keep"][2] == 0, rows["img_keep"]
+          assert rows["img_fav"][1] == "FAVORITE", rows["img_fav"]
+          assert rows["vid_trash"][1] == "TRASHED" and rows["vid_trash"][3] == 0, rows["vid_trash"]
+
+          for tbl, expected_cols in entities.items():
+              actual_cols = {r[1] for r in conn.execute(f"PRAGMA table_info({tbl})")}
+              missing = expected_cols - actual_cols
+              extra = actual_cols - expected_cols
+              if missing or extra:
+                  raise SystemExit(f"Schema drift on {tbl}: missing={missing}, extra={extra}")
+          print("Room v6 schema export and SQLite v1->v6 lossless migration verified!")
+          PY
+          python3 eval/run_eval.py --self-check
+
       - name: Upload APK and test reports
         if: always()
         uses: actions/upload-artifact@v4
