@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.indiematrix.swipepurge.engine.MediaStoreScanner
+import com.indiematrix.swipepurge.model.MediaType
 import com.indiematrix.swipepurge.model.PhotoItem
 import com.indiematrix.swipepurge.model.StorageFormatter
 import com.indiematrix.swipepurge.model.SwipeActionType
@@ -72,14 +73,23 @@ import kotlin.math.roundToInt
 fun SwipeCardDeck(
     topPhoto: PhotoItem,
     nextPhoto: PhotoItem?,
+    upcomingPhotos: List<PhotoItem> = emptyList(),
     programmaticTrigger: Pair<Long, SwipeActionType>?,
     onSwipeCommitted: (PhotoItem, SwipeActionType) -> Unit,
     onInspectPhoto: (PhotoItem) -> Unit,
+    onCompressVideo: ((PhotoItem) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val offsetAnim = remember(topPhoto.id) {
         Animatable(Offset.Zero, Offset.VectorConverter)
+    }
+
+    LaunchedEffect(topPhoto.id) {
+        if (upcomingPhotos.isNotEmpty()) {
+            MediaStoreScanner.preloadBitmaps(context, upcomingPhotos.take(3), targetMaxSide = 800)
+        }
     }
 
     val horizontalThreshold = 230f
@@ -113,6 +123,7 @@ fun SwipeCardDeck(
                 photo = nextPhoto,
                 dragOffset = Offset.Zero,
                 onInspectClick = {},
+                onCompressVideo = null,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 6.dp, vertical = 4.dp)
@@ -130,6 +141,7 @@ fun SwipeCardDeck(
             photo = topPhoto,
             dragOffset = offsetAnim.value,
             onInspectClick = { onInspectPhoto(topPhoto) },
+            onCompressVideo = onCompressVideo?.let { cb -> { cb(topPhoto) } },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 4.dp, vertical = 2.dp)
@@ -209,6 +221,7 @@ private fun PhotoCardContent(
     photo: PhotoItem,
     dragOffset: Offset,
     onInspectClick: () -> Unit,
+    onCompressVideo: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -353,7 +366,13 @@ private fun PhotoCardContent(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (photo.similarGroupId != null) {
+                    if (photo.mediaType == MediaType.VIDEO) {
+                        HudChip(
+                            text = "🎬 视频 · ${StorageFormatter.formatDuration(photo.durationMs)}",
+                            bgColor = Color(0xE6881337),
+                            borderColor = NeonPalette.StarAmber
+                        )
+                    } else if (photo.similarGroupId != null) {
                         if (photo.isBestInGroup) {
                             HudChip(
                                 text = "👑 连拍组 #${photo.similarGroupId} AI最佳推荐保留",
@@ -383,6 +402,91 @@ private fun PhotoCardContent(
                             bgColor = Color(0xD90E7490),
                             borderColor = NeonPalette.CyberCyan
                         )
+                    }
+
+                    if (photo.isProtectedDoc) {
+                        HudChip(
+                            text = "🛡️ 重要保护 · ${photo.protectedReason.ifBlank { "重要文档" }}",
+                            bgColor = Color(0xE6065F46),
+                            borderColor = NeonPalette.KeepEmerald
+                        )
+                    } else if (photo.isDisposableExpired) {
+                        HudChip(
+                            text = "⏳ ${photo.disposableReason.ifBlank { "已过期短命截屏" }}",
+                            bgColor = Color(0xE67C2D12),
+                            borderColor = NeonPalette.StarAmber
+                        )
+                    }
+
+                    if (photo.mediaType == MediaType.VIDEO && photo.isAccidentalClip) {
+                        HudChip(
+                            text = "📹 ${photo.accidentalReason.ifBlank { "疑似误录视频" }}",
+                            bgColor = Color(0xE6881337),
+                            borderColor = NeonPalette.PurgeRose
+                        )
+                    } else if (photo.mediaType == MediaType.VIDEO && photo.videoDupGroupId != null) {
+                        HudChip(
+                            text = "📹 视觉重复视频组 #${photo.videoDupGroupId}",
+                            bgColor = Color(0xD94C1D95),
+                            borderColor = NeonPalette.NeonPurple
+                        )
+                    }
+
+                    if (photo.faceCount > 0 && photo.mediaType == MediaType.IMAGE) {
+                        if (photo.eyesOpenProb in 0f..0.499f) {
+                            HudChip(
+                                text = "😑 人像疑似闭眼 (${(photo.eyesOpenProb * 100).toInt()}%)",
+                                bgColor = Color(0xE6881337),
+                                borderColor = NeonPalette.PurgeRose
+                            )
+                        } else if (photo.smileProb >= 0.5f) {
+                            HudChip(
+                                text = "😊 微笑睁眼 · 笑 ${(photo.smileProb * 100).toInt()}%",
+                                bgColor = Color(0xD9065F46),
+                                borderColor = NeonPalette.KeepEmerald
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (photo.mediaType == MediaType.VIDEO) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xB8090714))
+                            .border(1.4.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                            .clickable(onClick = onInspectClick)
+                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "▶ 预览视频 (${StorageFormatter.formatDuration(photo.durationMs)})",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    if (onCompressVideo != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(NeonPalette.KeepEmerald.copy(alpha = 0.88f))
+                                .clickable(onClick = onCompressVideo)
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = "🗜️ 保留回忆 · 离线瘦身",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -436,32 +540,22 @@ private fun PhotoCardContent(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                    if (photo.duplicateGroupId != null) {
+                        HudChip(
+                            text = if (photo.isCanonicalInDup) "📋 重复组原件" else "📋 100%完全重复副本",
+                            bgColor = if (photo.isCanonicalInDup) Color(0xD9065F46) else Color(0xD9881337),
+                            borderColor = if (photo.isCanonicalInDup) NeonPalette.KeepEmerald else NeonPalette.PurgeRose
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(1.dp))
                     Text(
-                        text = "${photo.dateFormatted} · ${photo.width}×${photo.height} · ${photo.relativePath}",
+                        text = "${photo.dateFormatted} · ${photo.width}×${photo.height}",
                         color = NeonPalette.TextMuted,
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(5.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "dHash: ${photo.dHashHex.take(10)}…",
-                            color = NeonPalette.TextSecondary,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Text(
-                            text = String.format(Locale.US, "清晰度: %.1f", photo.sharpnessScore),
-                            color = if (photo.isBlurry) NeonPalette.PurgeRose else NeonPalette.KeepEmerald,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
                 }
 
                 Spacer(modifier = Modifier.width(10.dp))
@@ -475,10 +569,10 @@ private fun PhotoCardContent(
                         .padding(horizontal = 12.dp, vertical = 7.dp)
                 ) {
                     Text(
-                        text = "🔬 AI诊断",
+                        text = if (photo.mediaType == MediaType.VIDEO) "▶ 播放" else "🔍 放大",
                         color = NeonPalette.TextSecondary,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }

@@ -1,12 +1,16 @@
 package com.indiematrix.swipepurge.ui.components
 
 import android.graphics.Bitmap
+import android.widget.VideoView
+import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -29,16 +34,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +61,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -57,13 +72,26 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.media3.common.util.UnstableApi
 import com.indiematrix.swipepurge.engine.MediaStoreScanner
+import com.indiematrix.swipepurge.engine.OnDeviceEmbeddingEngine
+import com.indiematrix.swipepurge.engine.PreferenceLearner
+import com.indiematrix.swipepurge.engine.VideoCompressResult
+import com.indiematrix.swipepurge.engine.VideoCompressor
+import com.indiematrix.swipepurge.model.GalleryAccessLevel
+import com.indiematrix.swipepurge.model.MediaType
 import com.indiematrix.swipepurge.model.PhotoItem
+import com.indiematrix.swipepurge.model.PhotoStatus
 import com.indiematrix.swipepurge.model.PurgeBattleReport
+import com.indiematrix.swipepurge.model.PurgeMode
 import com.indiematrix.swipepurge.model.StorageFormatter
+import com.indiematrix.swipepurge.model.VideoCompressPreset
 import com.indiematrix.swipepurge.ui.theme.NeonPalette
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
@@ -73,6 +101,9 @@ import java.util.Locale
 @Composable
 fun TrashBinScreen(
     trashedPhotos: List<PhotoItem>,
+    purgeMode: PurgeMode,
+    onPurgeModeChange: (PurgeMode) -> Unit,
+    supportsSafeTrash: Boolean,
     onToggleCheck: (String) -> Unit,
     onSelectAllToggle: () -> Unit,
     onRestorePhoto: (String) -> Unit,
@@ -106,9 +137,13 @@ fun TrashBinScreen(
                 )
                 Text(
                     text = if (hasRealMedia) {
-                        "点击底部按钮将拉起 Android 系统级物理删除确认框"
+                        if (supportsSafeTrash && purgeMode == PurgeMode.SAFE_TRASH_30D) {
+                            "默认移入 Android 系统 30 天回收站，反悔随时可恢复"
+                        } else {
+                            "点击底部按钮将拉起 Android 系统级永久删除确认框"
+                        }
                     } else {
-                        "勾选确认要清理的照片，误滑照片点「恢复」即刻归位"
+                        "勾选确认要清理的照片/视频，误滑项点「恢复」即刻归位"
                     },
                     color = NeonPalette.TextMuted,
                     fontSize = 11.sp
@@ -212,20 +247,71 @@ fun TrashBinScreen(
                         )
                     }
 
+                    if (supportsSafeTrash) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val isSafe = purgeMode == PurgeMode.SAFE_TRASH_30D
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isSafe) NeonPalette.KeepEmerald.copy(alpha = 0.22f) else NeonPalette.CardSurface)
+                                    .border(1.2.dp, if (isSafe) NeonPalette.KeepEmerald else NeonPalette.CardBorder, RoundedCornerShape(12.dp))
+                                    .clickable { onPurgeModeChange(PurgeMode.SAFE_TRASH_30D) }
+                                    .padding(vertical = 8.dp, horizontal = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "🛡️ 系统30天回收站",
+                                    color = if (isSafe) NeonPalette.KeepEmerald else NeonPalette.TextMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (!isSafe) NeonPalette.PurgeRose.copy(alpha = 0.22f) else NeonPalette.CardSurface)
+                                    .border(1.2.dp, if (!isSafe) NeonPalette.PurgeRose else NeonPalette.CardBorder, RoundedCornerShape(12.dp))
+                                    .clickable { onPurgeModeChange(PurgeMode.PERMANENT_DELETE) }
+                                    .padding(vertical = 8.dp, horizontal = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "🔥 永久彻底粉碎",
+                                    color = if (!isSafe) NeonPalette.PurgeRose else NeonPalette.TextMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    val isSafeBtn = supportsSafeTrash && purgeMode == PurgeMode.SAFE_TRASH_30D
                     Button(
                         onClick = onConfirmPhysicalPurge,
                         enabled = checkedPhotos.isNotEmpty(),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = NeonPalette.PurgeRose,
+                            containerColor = if (isSafeBtn) NeonPalette.KeepEmerald else NeonPalette.PurgeRose,
                             disabledContainerColor = NeonPalette.CardElevated
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(54.dp)
                     ) {
+                        val actionLabel = if (isSafeBtn) {
+                            "🛡️ 移入系统30天回收站释放 (${StorageFormatter.formatSize(checkedBytes)})"
+                        } else {
+                            "🔥 从系统相册永久粉碎释放 (${StorageFormatter.formatSize(checkedBytes)})"
+                        }
                         Text(
-                            text = "🔥 从系统相册彻底删除释放空间 (${StorageFormatter.formatSize(checkedBytes)})",
+                            text = actionLabel,
                             color = Color.White,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp,
@@ -347,6 +433,8 @@ private fun TrashGridCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     val tag = when {
+                        photo.isProtectedDoc -> "🛡️ ${photo.protectedReason.ifBlank { "重要保护" }}"
+                        photo.mediaType == MediaType.VIDEO -> "🎬 ${StorageFormatter.formatDuration(photo.durationMs)}"
                         photo.isBlurry -> "🌫️ 模糊照"
                         photo.similarGroupId != null -> "👯 连拍相似"
                         photo.isScreenshot -> "📱 截屏"
@@ -415,7 +503,11 @@ fun PurgeBattleReportDialog(
                 ) {
                     Text(
                         text = if (report.isSystemPhysicalPurge) {
-                            "🏆 真机闪存物理删除成功 · 清理战报"
+                            if (report.purgeMode == PurgeMode.SAFE_TRASH_30D) {
+                                "🛡️ 已安全移入系统 30 天回收站（随时可反悔）"
+                            } else {
+                                "🏆 真机闪存物理粉碎成功 · 清理战报"
+                            }
                         } else {
                             "🧪 沙盒演练空间清理战报"
                         },
@@ -427,10 +519,10 @@ fun PurgeBattleReportDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "相册焕然一新！",
+                    text = "整理完成",
                     color = Color.White,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = "${report.timestampLabel} · 100% 端侧隐私引擎",
@@ -478,8 +570,17 @@ fun PurgeBattleReportDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    StatMiniBox("本次粉碎", "${report.purgedCount} 张", Modifier.weight(1f))
-                    StatMiniBox("累计审阅", "${report.reviewedCount} 张", Modifier.weight(1f))
+                    val countText = if (report.videoCount > 0) {
+                        "${report.purgedCount}项(含${report.videoCount}视频)"
+                    } else {
+                        "${report.purgedCount} 张"
+                    }
+                    StatMiniBox(
+                        label = if (report.purgeMode == PurgeMode.SAFE_TRASH_30D && report.isSystemPhysicalPurge) "移入回收站" else "本次粉碎",
+                        value = countText,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatMiniBox("累计审阅", "${report.reviewedCount} 项", Modifier.weight(1f))
                     StatMiniBox("历史累计释放", StorageFormatter.formatSize(report.cumulativeFreedBytes), Modifier.weight(1f))
                 }
 
@@ -494,9 +595,9 @@ fun PurgeBattleReportDialog(
                         .height(50.dp)
                 ) {
                     Text(
-                        text = "⚡ 太爽了 · 继续畅快清理",
+                        text = "继续整理",
                         color = Color.White,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 15.sp
                     )
                 }
@@ -794,13 +895,435 @@ private fun PlanOptionCard(
 }
 
 /**
- * 端侧视觉算子透视弹窗：展示 64-bit dHash 8×8 比特矩阵与拉普拉斯清晰度详情
+ * 全屏双指缩放灯箱 & 视频预览/瘦身入口（技术详情默认折叠，让照片本身成为主角）
  */
 @Composable
 fun PhotoInspectDialog(
     photo: PhotoItem,
+    onCompressVideo: ((PhotoItem) -> Unit)? = null,
+    onFindSimilar: ((PhotoItem) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    var showTechDetails by remember(photo.id) { mutableStateOf(false) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = Color(0xF507060F),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Top bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = photo.displayName,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${photo.dateFormatted} · ${StorageFormatter.formatSize(photo.sizeBytes)} · ${photo.width}×${photo.height}",
+                            color = NeonPalette.TextMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("✕", color = Color.White, fontSize = 15.sp)
+                    }
+                }
+
+                // Center viewport: VideoView OR Pinch-to-Zoom Image
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (photo.mediaType == MediaType.VIDEO) {
+                        val videoUri = photo.contentUri
+                        if (videoUri != null && !photo.isSandbox) {
+                            var isPlaying by remember(photo.id) { mutableStateOf(true) }
+                            var videoViewRef by remember(photo.id) { mutableStateOf<VideoView?>(null) }
+
+                            DisposableEffect(photo.id) {
+                                onDispose { runCatching { videoViewRef?.stopPlayback() } }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable {
+                                        val vv = videoViewRef ?: return@clickable
+                                        if (vv.isPlaying) {
+                                            vv.pause()
+                                            isPlaying = false
+                                        } else {
+                                            vv.start()
+                                            isPlaying = true
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AndroidView(
+                                    factory = { ctx ->
+                                        VideoView(ctx).apply {
+                                            setVideoURI(videoUri)
+                                            setOnPreparedListener { mp ->
+                                                mp.isLooping = true
+                                                mp.setVolume(0f, 0f)
+                                                start()
+                                            }
+                                            videoViewRef = this
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(12.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.65f))
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = if (isPlaying) "静音循环 · 点击暂停" else "已暂停 · 点击播放",
+                                        color = Color.White,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        } else {
+                            var sandboxThumb by remember(photo.id) { mutableStateOf<Bitmap?>(null) }
+                            LaunchedEffect(photo.id) {
+                                sandboxThumb = MediaStoreScanner.loadBitmapForPhoto(context, photo, targetMaxSide = 800)
+                            }
+                            sandboxThumb?.let { bmp ->
+                                if (!bmp.isRecycled) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = photo.displayName,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.Black.copy(alpha = 0.68f))
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "示例视频 (${StorageFormatter.formatDuration(photo.durationMs)})\n真机相册可在此静音循环播放",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    } else {
+                        var zoomBmp by remember(photo.id) { mutableStateOf<Bitmap?>(null) }
+                        var scale by remember(photo.id) { mutableFloatStateOf(1f) }
+                        var offset by remember(photo.id) { mutableStateOf(Offset.Zero) }
+
+                        LaunchedEffect(photo.id) {
+                            zoomBmp = MediaStoreScanner.loadBitmapForPhoto(context, photo, targetMaxSide = 1280)
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(photo.id) {
+                                    detectTapGestures(
+                                        onDoubleTap = {
+                                            if (scale > 1.2f) {
+                                                scale = 1f
+                                                offset = Offset.Zero
+                                            } else {
+                                                scale = 2.6f
+                                            }
+                                        }
+                                    )
+                                }
+                                .pointerInput(photo.id) {
+                                    detectTransformGestures { _, pan, zoom, _ ->
+                                        val nextScale = (scale * zoom).coerceIn(1f, 5f)
+                                        scale = nextScale
+                                        offset = if (nextScale > 1.01f) {
+                                            offset + pan
+                                        } else {
+                                            Offset.Zero
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            zoomBmp?.let { bmp ->
+                                if (!bmp.isRecycled) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = photo.displayName,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer(
+                                                scaleX = scale,
+                                                scaleY = scale,
+                                                translationX = offset.x,
+                                                translationY = offset.y
+                                            )
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(10.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.55f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = if (scale > 1.05f) String.format(Locale.US, "放大 %.1fx · 双击复位", scale) else "双指捏合或双击放大查看对焦细节",
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontSize = 10.5.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Bottom actions + collapsible technical details
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (photo.isProtectedDoc) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = NeonPalette.KeepEmerald.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, NeonPalette.KeepEmerald),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "🛡️ 已识别重要凭证（${photo.protectedReason}），批量清理截屏时自动跳过",
+                                color = NeonPalette.KeepEmerald,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+
+                    if (photo.faceCount > 0) {
+                        val eyesTxt = if (photo.eyesOpenProb >= 0f) "${(photo.eyesOpenProb * 100).toInt()}%" else "未知"
+                        val smileTxt = if (photo.smileProb >= 0f) "${(photo.smileProb * 100).toInt()}%" else "未知"
+                        Text(
+                            text = "👤 检出 ${photo.faceCount} 人 · 睁眼 $eyesTxt · 微笑 $smileTxt · 人像评分 ${String.format(Locale.US, "%.1f", photo.faceScore)}",
+                            color = NeonPalette.TextSecondary,
+                            fontSize = 11.5.sp
+                        )
+                    }
+
+                    if (showTechDetails) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = NeonPalette.DeepSurface,
+                            border = BorderStroke(1.dp, NeonPalette.CardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                if (photo.mediaType == MediaType.IMAGE) {
+                                    Canvas(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                    ) {
+                                        val cw = size.width / 8f
+                                        val ch = size.height / 8f
+                                        for (r in 0 until 8) {
+                                            for (c in 0 until 8) {
+                                                val bitOn = ((photo.dHash ushr (r * 8 + c)) and 1L) == 1L
+                                                drawRect(
+                                                    color = if (bitOn) NeonPalette.CyberCyan else Color(0xFF100C24),
+                                                    topLeft = Offset(c * cw, r * ch),
+                                                    size = Size(cw, ch)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "路径: ${photo.relativePath}",
+                                        color = NeonPalette.TextMuted,
+                                        fontSize = 10.5.sp
+                                    )
+                                    if (photo.mediaType == MediaType.IMAGE) {
+                                        Text(
+                                            text = "dHash: 0x${photo.dHashHex.uppercase(Locale.US)} · 锐度 ${String.format(Locale.US, "%.1f", photo.sharpnessScore)}",
+                                            color = NeonPalette.TextSecondary,
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                    if (photo.fullHashHex.isNotBlank()) {
+                                        Text(
+                                            text = "SHA-256: ${photo.fullHashHex.take(16)}…",
+                                            color = NeonPalette.KeepEmerald,
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                    if (photo.aestheticScore >= 0f || photo.embeddingVer != 0) {
+                                        val embLabel = when (photo.embeddingVer) {
+                                            OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT -> "LiteRT MobileNetV3 (128d Int8)"
+                                            OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK -> "视觉HSV+梯度 (128d Int8)"
+                                            else -> "待充电索引"
+                                        }
+                                        val aesTxt = if (photo.aestheticScore >= 0f) String.format(Locale.US, "构图 %.1f · ", photo.aestheticScore) else ""
+                                        Text(
+                                            text = "${aesTxt}向量: $embLabel",
+                                            color = NeonPalette.CyberCyan,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    if (photo.faceCount > 0 && photo.faceSharpness >= 0f) {
+                                        Text(
+                                            text = String.format(
+                                                Locale.US,
+                                                "脸域锐度 %.1f · 姿态扣分 %.1f",
+                                                photo.faceSharpness,
+                                                photo.facePosePenalty
+                                            ),
+                                            color = NeonPalette.TextSecondary,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    if (photo.isDisposableExpired && photo.disposableReason.isNotBlank()) {
+                                        Text(
+                                            text = "短命雷达: ${photo.disposableReason}",
+                                            color = NeonPalette.StarAmber,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    if (photo.isAccidentalClip && photo.accidentalReason.isNotBlank()) {
+                                        Text(
+                                            text = "视频诊断: ${photo.accidentalReason}",
+                                            color = NeonPalette.PurgeRose,
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                    if (photo.ocrText.isNotBlank()) {
+                                        Text(
+                                            text = "OCR: ${photo.ocrText.replace('\n', ' ').take(80)}",
+                                            color = NeonPalette.TextMuted,
+                                            fontSize = 9.5.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (photo.mediaType == MediaType.VIDEO && onCompressVideo != null) {
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    onCompressVideo(photo)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = NeonPalette.KeepEmerald),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("🗜️ 离线瘦身", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            }
+                        } else if (photo.mediaType == MediaType.IMAGE && photo.embeddingInt8 != null && onFindSimilar != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    onDismiss()
+                                    onFindSimilar(photo)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, NeonPalette.CyberCyan),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("🔍 找相似图", color = NeonPalette.CyberCyan, fontSize = 12.sp)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { showTechDetails = !showTechDetails },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, NeonPalette.CardBorder)
+                        ) {
+                            Text(if (showTechDetails) "收起详情" else "技术详情", color = NeonPalette.TextSecondary, fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonPalette.CardElevated)
+                        ) {
+                            Text("关闭", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 「历史上的今天」每日轻量本地提醒设置弹窗（WorkManager，纯离线零联网）
+ */
+@Composable
+fun ReminderSettingsDialog(
+    enabled: Boolean,
+    hour: Int,
+    minute: Int,
+    onToggleEnabled: (Boolean) -> Unit,
+    onSelectTime: (Int, Int) -> Unit,
+    onSendTestNotification: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val presets = listOf(
+        Triple(12, 30, "12:30 午休"),
+        Triple(20, 30, "20:30 推荐"),
+        Triple(22, 0, "22:00 睡前")
+    )
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -808,14 +1331,17 @@ fun PhotoInspectDialog(
             border = BorderStroke(1.5.dp, NeonPalette.CyberCyan),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "🔬 端侧计算机视觉诊断报告",
+                        text = "🔔 历史上的今天 · 每日提醒",
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 16.sp
@@ -828,72 +1354,83 @@ fun PhotoInspectDialog(
                 }
 
                 Text(
-                    text = photo.displayName,
-                    color = NeonPalette.TextSecondary,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = "每天用 2 分钟翻看往年今日照片，顺手留下高光、删掉废片。全程由 WorkManager 纯离线本地调度，不联网、不上传。",
+                    color = NeonPalette.TextMuted,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp
                 )
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(NeonPalette.DeepSurface)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Render live 8x8 64-bit dHash fingerprint grid!
-                    Canvas(
-                        modifier = Modifier
-                            .size(88.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, NeonPalette.CardBorder, RoundedCornerShape(10.dp))
+                    Column {
+                        Text(
+                            text = "开启每日轻量本地通知",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (enabled) String.format(Locale.US, "已设定每天 %02d:%02d 扫描提醒", hour, minute) else "当前已关闭",
+                            color = if (enabled) NeonPalette.KeepEmerald else NeonPalette.TextMuted,
+                            fontSize = 10.5.sp
+                        )
+                    }
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = onToggleEnabled,
+                        colors = SwitchDefaults.colors(checkedTrackColor = NeonPalette.KeepEmerald)
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "提醒时间段",
+                        color = NeonPalette.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val cellW = size.width / 8f
-                        val cellH = size.height / 8f
-                        for (r in 0 until 8) {
-                            for (c in 0 until 8) {
-                                val bitOn = ((photo.dHash ushr (r * 8 + c)) and 1L) == 1L
-                                drawRect(
-                                    color = if (bitOn) NeonPalette.CyberCyan else Color(0xFF100C24),
-                                    topLeft = Offset(c * cellW, r * cellH),
-                                    size = Size(cellW, cellH)
+                        presets.forEach { (h, m, label) ->
+                            val selected = h == hour && m == minute
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) NeonPalette.ElectricViolet.copy(alpha = 0.28f) else NeonPalette.DeepSurface)
+                                    .border(1.2.dp, if (selected) NeonPalette.CyberCyan else NeonPalette.CardBorder, RoundedCornerShape(10.dp))
+                                    .clickable { onSelectTime(h, m) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) NeonPalette.CyberCyan else NeonPalette.TextMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
                     }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "64-bit dHash 指纹 (9×8 梯度):",
-                            color = NeonPalette.TextMuted,
-                            fontSize = 11.sp
-                        )
-                        Text(
-                            text = "0x${photo.dHashHex.uppercase(Locale.US)}",
-                            color = NeonPalette.CyberCyan,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
-                        Text(
-                            text = String.format(Locale.US, "拉普拉斯边缘清晰度: %.2f / 100", photo.sharpnessScore),
-                            color = if (photo.isBlurry) NeonPalette.PurgeRose else NeonPalette.KeepEmerald,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "体积: ${StorageFormatter.formatSize(photo.sizeBytes)} (${photo.width}×${photo.height})",
-                            color = Color.White,
-                            fontSize = 11.sp
-                        )
-                    }
                 }
 
-                Text(
-                    text = "存储路径: ${photo.relativePath}\nURI: ${photo.contentUri?.toString() ?: "sandbox://canvas/synthesized/${photo.sandboxSceneIndex}"}",
-                    color = NeonPalette.TextMuted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
+                OutlinedButton(
+                    onClick = onSendTestNotification,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, NeonPalette.CyberCyan),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("🔔 立即发送一条测试通知", color = NeonPalette.CyberCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
 
                 Button(
                     onClick = onDismiss,
@@ -901,7 +1438,666 @@ fun PhotoInspectDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = NeonPalette.ElectricViolet),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("关闭诊断面板", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("完成", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 离线视频瘦身压缩弹窗（Media3 Transformer，先出副本并校验，原片始终完好不动）
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun VideoCompressDialog(
+    video: PhotoItem,
+    onCompressedSaved: (PhotoItem, VideoCompressResult) -> Unit,
+    onMoveOriginalToSafeTrash: (PhotoItem, VideoCompressResult) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var selectedPreset by remember(video.id) { mutableStateOf(VideoCompressPreset.BALANCED_1080P) }
+    var isRunning by remember(video.id) { mutableStateOf(false) }
+    var progress by remember(video.id) { mutableFloatStateOf(0f) }
+    var result by remember(video.id) { mutableStateOf<VideoCompressResult?>(null) }
+    var job by remember(video.id) { mutableStateOf<Job?>(null) }
+
+    DisposableEffect(video.id) {
+        onDispose { job?.cancel() }
+    }
+
+    Dialog(
+        onDismissRequest = {
+            if (!isRunning) onDismiss()
+        },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = NeonPalette.CardSurface,
+            border = BorderStroke(1.2.dp, NeonPalette.KeepEmerald.copy(alpha = 0.65f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "🗜️ 离线视频瘦身（不删回忆）",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                    if (!isRunning) {
+                        Text(
+                            text = "✕",
+                            color = NeonPalette.TextMuted,
+                            modifier = Modifier.clickable(onClick = onDismiss)
+                        )
+                    }
+                }
+
+                Text(
+                    text = "${video.displayName}\n原体积 ${StorageFormatter.formatSize(video.sizeBytes)} · 时长 ${StorageFormatter.formatDuration(video.durationMs)} · ${video.width}×${video.height}",
+                    color = NeonPalette.TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+
+                val doneResult = result
+                when {
+                    isRunning -> {
+                        Text(
+                            text = "正在本机离线编码（请保持屏幕常亮，原视频完好未动）… ${(progress * 100).toInt()}%",
+                            color = NeonPalette.CyberCyan,
+                            fontSize = 12.sp
+                        )
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            color = NeonPalette.KeepEmerald,
+                            trackColor = NeonPalette.DeepSurface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(CircleShape)
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                job?.cancel()
+                                isRunning = false
+                                progress = 0f
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, NeonPalette.CardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("取消压缩", color = NeonPalette.TextSecondary)
+                        }
+                    }
+
+                    doneResult != null -> {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = NeonPalette.DeepSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (doneResult.success) NeonPalette.KeepEmerald else NeonPalette.CardBorder
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = doneResult.message,
+                                    color = if (doneResult.success) NeonPalette.KeepEmerald else NeonPalette.TextSecondary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (doneResult.success) {
+                                    Text(
+                                        text = "${StorageFormatter.formatSize(doneResult.originalBytes)} → ${StorageFormatter.formatSize(doneResult.compressedBytes)}（净省 ${StorageFormatter.formatSize(doneResult.savedBytes)}）",
+                                        color = Color.White,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        if (doneResult.success) {
+                            Button(
+                                onClick = {
+                                    onMoveOriginalToSafeTrash(video, doneResult)
+                                    onDismiss()
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = NeonPalette.KeepEmerald),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Text("🛡️ 将原大视频移入 30 天回收站", color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = onDismiss,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, NeonPalette.CardBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("两个版本都保留，稍后决定", color = NeonPalette.TextSecondary, fontSize = 12.5.sp)
+                            }
+                        } else {
+                            Button(
+                                onClick = onDismiss,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = NeonPalette.CardElevated),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("知道了", color = Color.White)
+                            }
+                        }
+                    }
+
+                    else -> {
+                        VideoCompressPreset.entries.forEach { preset ->
+                            val selected = preset == selectedPreset
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) NeonPalette.KeepEmerald.copy(alpha = 0.16f) else NeonPalette.DeepSurface,
+                                border = BorderStroke(
+                                    1.2.dp,
+                                    if (selected) NeonPalette.KeepEmerald else NeonPalette.CardBorder
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { selectedPreset = preset }
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = preset.label,
+                                        color = if (selected) NeonPalette.KeepEmerald else Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp
+                                    )
+                                    Text(
+                                        text = preset.desc,
+                                        color = NeonPalette.TextMuted,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "安全承诺：会先生成新视频并保留拍摄日期，确认体积更小后再由你决定是否将原片移入系统 30 天回收站。",
+                            color = NeonPalette.TextMuted,
+                            fontSize = 10.5.sp,
+                            lineHeight = 15.sp
+                        )
+
+                        Button(
+                            onClick = {
+                                isRunning = true
+                                progress = 0f
+                                job = scope.launch {
+                                    val r = VideoCompressor.compressVideoSafely(
+                                        context = context,
+                                        item = video,
+                                        preset = selectedPreset,
+                                        onProgress = { p -> progress = p }
+                                    )
+                                    result = r
+                                    isRunning = false
+                                    if (r.success) {
+                                        onCompressedSaved(video, r)
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = NeonPalette.KeepEmerald),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Text("开始离线压缩", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 关于与自愿支持弹窗（替代一切硬付费墙：核心清理永久免费、无弹窗打扰、无价格锚定）
+ */
+@Composable
+fun AboutAndSupportDialog(
+    accessLevel: GalleryAccessLevel,
+    onRequestMorePhotos: () -> Unit,
+    onTriggerDeepIndex: (() -> Unit)? = null,
+    onDismiss: () -> Unit
+) {
+    var thanked by remember { mutableStateOf(false) }
+    var deepIndexTriggered by remember { mutableStateOf(false) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = NeonPalette.CardSurface,
+            border = BorderStroke(1.dp, NeonPalette.CardBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "滑滑清相册 v3.2",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp
+                        )
+                        Text(
+                            text = "端侧 AI 纯净版 · 零联网 · 零广告 · 不限张数",
+                            color = NeonPalette.KeepEmerald,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Text(
+                        text = "✕",
+                        color = NeonPalette.TextMuted,
+                        modifier = Modifier.clickable(onClick = onDismiss)
+                    )
+                }
+
+                Text(
+                    text = "内置 LiteRT MobileNetV3-Small（128 维 Int8 向量）、ML Kit 人脸检测与中文 OCR、SHA-256 精确去重及 Media3 视频瘦身，全部在本机离线运行，APK 不含 INTERNET 权限。",
+                    color = NeonPalette.TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+
+                if (onTriggerDeepIndex != null) {
+                    OutlinedButton(
+                        onClick = {
+                            deepIndexTriggered = true
+                            onTriggerDeepIndex()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, NeonPalette.CardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (deepIndexTriggered) "✅ 已加入后台深度索引队列（受温控保护）" else "⚡ 立即后台深度索引（默认充电时自动运行）",
+                            color = if (deepIndexTriggered) NeonPalette.KeepEmerald else NeonPalette.CyberCyan,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                }
+
+                if (accessLevel == GalleryAccessLevel.PARTIAL) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = NeonPalette.DeepSurface,
+                        border = BorderStroke(1.dp, NeonPalette.CyberCyan.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "当前为 Android 14「仅选定部分照片」模式",
+                                color = NeonPalette.CyberCyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "如需整理其他月份或大视频，可随时添加更多授权。",
+                                color = NeonPalette.TextMuted,
+                                fontSize = 11.sp
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    onDismiss()
+                                    onRequestMorePhotos()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, NeonPalette.CyberCyan)
+                            ) {
+                                Text("添加更多照片/视频权限", color = NeonPalette.CyberCyan, fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = NeonPalette.DeepSurface,
+                    border = BorderStroke(1.dp, NeonPalette.CardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "☕ 自愿支持独立开发",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "全部核心清理功能永久免费且无次数限制。如果这款工具帮你省下了宝贵空间，未来上架商店版本后欢迎随心支持一杯咖啡。",
+                            color = NeonPalette.TextMuted,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                        TextButton(onClick = { thanked = true }) {
+                            Text(
+                                text = if (thanked) "💚 谢谢你的鼓励，祝整理愉快！" else "给作者点个赞鼓励一下",
+                                color = NeonPalette.KeepEmerald,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonPalette.CardElevated),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("返回整理", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 离线语义/OCR 搜图弹窗（零联网）：支持文本关键词、快捷胶囊筛选、以及「以图搜图」余弦相似度检索
+ */
+@Composable
+fun OfflineSearchDialog(
+    photos: List<PhotoItem>,
+    initialAnchor: PhotoItem? = null,
+    onInspectPhoto: (PhotoItem) -> Unit,
+    onBatchMoveToTrash: (List<PhotoItem>, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var activeTag by remember(initialAnchor?.id) { mutableStateOf(if (initialAnchor != null) "SIMILAR" else "ALL") }
+    var anchor by remember(initialAnchor?.id) { mutableStateOf(initialAnchor) }
+
+    val results = remember(photos, query, activeTag, anchor) {
+        if (activeTag == "SIMILAR" && anchor != null) {
+            PreferenceLearner.findVisuallySimilar(anchor!!, photos, topK = 24, minCosine = 0.72f)
+        } else {
+            val q = query.trim().lowercase(Locale.ROOT)
+            photos.asSequence()
+                .filter { item ->
+                    when (activeTag) {
+                        "PROTECTED" -> item.isProtectedDoc
+                        "EXPIRED" -> item.isDisposableExpired && !item.isProtectedDoc
+                        "VIDEO_ISSUE" -> item.mediaType == MediaType.VIDEO && (item.isAccidentalClip || item.videoDupGroupId != null)
+                        "BEST" -> item.isBestInGroup
+                        else -> true
+                    }
+                }
+                .filter { item ->
+                    if (q.isEmpty()) true else {
+                        item.displayName.lowercase(Locale.ROOT).contains(q) ||
+                            item.ocrText.lowercase(Locale.ROOT).contains(q) ||
+                            item.protectedReason.lowercase(Locale.ROOT).contains(q) ||
+                            item.disposableReason.lowercase(Locale.ROOT).contains(q) ||
+                            item.accidentalReason.lowercase(Locale.ROOT).contains(q) ||
+                            item.relativePath.lowercase(Locale.ROOT).contains(q)
+                    }
+                }
+                .take(40)
+                .map { it to -1f }
+                .toList()
+        }
+    }
+
+    val cleanableResults = remember(results) {
+        results.map { it.first }.filter { it.status == PhotoStatus.PENDING && !it.isProtectedDoc }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = NeonPalette.ObsidianBg,
+            border = BorderStroke(1.dp, NeonPalette.CardBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxSize(0.9f)
+                .padding(horizontal = 12.dp, vertical = 16.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (activeTag == "SIMILAR" && anchor != null) "🔍 以图搜相似" else "🔍 本地离线搜图",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+                    Text(
+                        text = "✕",
+                        color = NeonPalette.TextMuted,
+                        fontSize = 16.sp,
+                        modifier = Modifier.clickable(onClick = onDismiss)
+                    )
+                }
+
+                if (activeTag != "SIMILAR") {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        placeholder = {
+                            Text("搜 OCR 文字（如 发票 / 取件码 / 密码）或文件名", fontSize = 12.sp, color = NeonPalette.TextMuted)
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = NeonPalette.CyberCyan,
+                            unfocusedBorderColor = NeonPalette.CardBorder,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else if (anchor != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(NeonPalette.DeepSurface)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "参照: ${anchor!!.displayName}",
+                            color = NeonPalette.CyberCyan,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "切回文字搜",
+                            color = NeonPalette.TextSecondary,
+                            fontSize = 11.sp,
+                            modifier = Modifier.clickable {
+                                anchor = null
+                                activeTag = "ALL"
+                            }
+                        )
+                    }
+                }
+
+                val chips = listOf(
+                    "ALL" to "全部",
+                    "EXPIRED" to "⏳ 过期码/券",
+                    "PROTECTED" to "🛡️ 发票/证件",
+                    "VIDEO_ISSUE" to "📹 误录/重复视频",
+                    "BEST" to "👑 连拍最佳"
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    chips.forEach { (key, label) ->
+                        val selected = activeTag == key
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (selected) NeonPalette.ElectricViolet else NeonPalette.CardSurface)
+                                .border(1.dp, if (selected) NeonPalette.CyberCyan else NeonPalette.CardBorder, CircleShape)
+                                .clickable {
+                                    anchor = null
+                                    activeTag = key
+                                }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) Color.White else NeonPalette.TextMuted,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "找到 ${results.size} 项（纯本地检索，数据不出设备）",
+                    color = NeonPalette.TextMuted,
+                    fontSize = 11.sp
+                )
+
+                if (results.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("未命中相关记录，换个关键词试试", color = NeonPalette.TextMuted, fontSize = 13.sp)
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(results, key = { it.first.id }) { (item, sim) ->
+                            val context = LocalContext.current
+                            var bmp by remember(item.id) { mutableStateOf<Bitmap?>(null) }
+                            LaunchedEffect(item.id) {
+                                bmp = MediaStoreScanner.loadBitmapForPhoto(context, item, targetMaxSide = 256)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = NeonPalette.CardSurface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (item.isProtectedDoc) NeonPalette.KeepEmerald else NeonPalette.CardBorder
+                                ),
+                                modifier = Modifier
+                                    .aspectRatio(0.85f)
+                                    .clickable { onInspectPhoto(item) }
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    val b = bmp
+                                    if (b != null && !b.isRecycled) {
+                                        Image(
+                                            bitmap = b.asImageBitmap(),
+                                            contentDescription = item.displayName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .align(Alignment.BottomCenter)
+                                            .background(Color.Black.copy(alpha = 0.68f))
+                                            .padding(horizontal = 4.dp, vertical = 3.dp)
+                                    ) {
+                                        val caption = if (sim >= 0f) {
+                                            "相似 ${(sim * 100).toInt()}%"
+                                        } else {
+                                            item.displayName
+                                        }
+                                        Text(
+                                            text = caption,
+                                            color = Color.White,
+                                            fontSize = 9.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (cleanableResults.isNotEmpty() && activeTag != "PROTECTED") {
+                    Button(
+                        onClick = {
+                            onBatchMoveToTrash(cleanableResults, "离线搜索筛选结果（已跳过保护文档）")
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonPalette.PurgeRose),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "移入待删回收站 (${cleanableResults.size} 项)",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp
+                        )
+                    }
                 }
             }
         }

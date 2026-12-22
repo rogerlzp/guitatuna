@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.RecoverableSecurityException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -69,25 +70,44 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
+import androidx.media3.common.util.UnstableApi
+import com.indiematrix.swipepurge.data.MediaIndexRepository
+import com.indiematrix.swipepurge.engine.ExactDuplicateDetector
 import com.indiematrix.swipepurge.engine.ImageAnalyzer
 import com.indiematrix.swipepurge.engine.MediaStoreScanner
+import com.indiematrix.swipepurge.engine.PreferenceLearner
+import com.indiematrix.swipepurge.engine.VideoCompressResult
+import com.indiematrix.swipepurge.engine.VideoIntelligenceEngine
 import com.indiematrix.swipepurge.model.FilterMode
+import com.indiematrix.swipepurge.model.GalleryAccessLevel
+import com.indiematrix.swipepurge.model.MediaType
 import com.indiematrix.swipepurge.model.PhotoItem
 import com.indiematrix.swipepurge.model.PhotoStatus
 import com.indiematrix.swipepurge.model.PurgeBattleReport
+import com.indiematrix.swipepurge.model.PurgeMode
 import com.indiematrix.swipepurge.model.StorageFormatter
 import com.indiematrix.swipepurge.model.SwipeActionType
 import com.indiematrix.swipepurge.model.SwipeHistoryRecord
+import com.indiematrix.swipepurge.reminder.DeepIndexScheduler
+import com.indiematrix.swipepurge.reminder.OnThisDayReminderWorker
+import com.indiematrix.swipepurge.reminder.ReminderScheduler
+import com.indiematrix.swipepurge.ui.components.AboutAndSupportDialog
+import com.indiematrix.swipepurge.ui.components.BurstCompareWorkspace
+import com.indiematrix.swipepurge.ui.components.ExactDuplicateWorkspace
+import com.indiematrix.swipepurge.ui.components.OfflineSearchDialog
 import com.indiematrix.swipepurge.ui.components.OnboardingScreen
 import com.indiematrix.swipepurge.ui.components.PhotoInspectDialog
-import com.indiematrix.swipepurge.ui.components.ProPaywallDialog
 import com.indiematrix.swipepurge.ui.components.PurgeBattleReportDialog
+import com.indiematrix.swipepurge.ui.components.ReminderSettingsDialog
 import com.indiematrix.swipepurge.ui.components.SwipeCardDeck
 import com.indiematrix.swipepurge.ui.components.TrashBinScreen
+import com.indiematrix.swipepurge.ui.components.VideoCompressDialog
 import com.indiematrix.swipepurge.ui.theme.NeonPalette
 import com.indiematrix.swipepurge.ui.theme.SwipePurgeTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -95,41 +115,108 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private val openOnThisDaySignal = mutableLongStateOf(0L)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra(OnThisDayReminderWorker.EXTRA_OPEN_ON_THIS_DAY, false) == true) {
+            openOnThisDaySignal.longValue = System.nanoTime()
+        }
         enableEdgeToEdge()
         setContent {
             SwipePurgeTheme {
-                SwipePurgeRootApp()
+                SwipePurgeRootApp(openOnThisDaySignal = openOnThisDaySignal.longValue)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(OnThisDayReminderWorker.EXTRA_OPEN_ON_THIS_DAY, false)) {
+            openOnThisDaySignal.longValue = System.nanoTime()
         }
     }
 }
 
 private const val PREFS_NAME = "swipe_purge_native_prefs"
 private const val KEY_ONBOARDING_DONE = "onboarding_done"
-private const val KEY_IS_PRO = "is_pro_unlocked"
-private const val KEY_FREE_QUOTA = "free_swipe_quota"
 private const val KEY_CUMULATIVE_FREED = "cumulative_freed_bytes"
+private const val KEY_REMINDER_ENABLED = "on_this_day_reminder_enabled"
+private const val KEY_REMINDER_HOUR = "on_this_day_reminder_hour"
+private const val KEY_REMINDER_MINUTE = "on_this_day_reminder_minute"
 
-private fun hasGalleryReadPermission(context: Context): Boolean {
+private fun hasNotificationPermission(context: Context): Boolean {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         ContextCompat.checkSelfPermission(
             context,
-            Manifest.permission.READ_MEDIA_IMAGES
+            Manifest.permission.POST_NOTIFICATIONS
         ) == PackageManager.PERMISSION_GRANTED
     } else {
-        ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        ) == PackageManager.PERMISSION_GRANTED
+        true
     }
+}
+
+private fun getGalleryAccessLevel(context: Context): GalleryAccessLevel {
+    return when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
+            val imgOk = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_MEDIA_IMAGES
+            ) == PackageManager.PERMISSION_GRANTED
+            val vidOk = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_MEDIA_VIDEO
+            ) == PackageManager.PERMISSION_GRANTED
+            val partialOk = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            ) == PackageManager.PERMISSION_GRANTED
+            when {
+                imgOk || vidOk -> GalleryAccessLevel.FULL
+                partialOk -> GalleryAccessLevel.PARTIAL
+                else -> GalleryAccessLevel.NONE
+            }
+        }
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+            val imgOk = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_MEDIA_IMAGES
+            ) == PackageManager.PERMISSION_GRANTED
+            val vidOk = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_MEDIA_VIDEO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (imgOk || vidOk) GalleryAccessLevel.FULL else GalleryAccessLevel.NONE
+        }
+        else -> {
+            val legacyOk = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+            if (legacyOk) GalleryAccessLevel.FULL else GalleryAccessLevel.NONE
+        }
+    }
+}
+
+private fun hasGalleryReadPermission(context: Context): Boolean {
+    return getGalleryAccessLevel(context) != GalleryAccessLevel.NONE
 }
 
 private fun requiredGalleryPermissions(): Array<String> {
     return when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
+            arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            )
+        }
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
-            arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+            arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO
+            )
         }
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
             arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
@@ -143,21 +230,21 @@ private fun requiredGalleryPermissions(): Array<String> {
     }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
-fun SwipePurgeRootApp() {
+fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    val indexRepo = remember { MediaIndexRepository(context.applicationContext) }
+    val supportsSafeTrash = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
     var showOnboarding by remember {
         mutableStateOf(!prefs.getBoolean(KEY_ONBOARDING_DONE, false))
     }
-    var isProUnlocked by remember {
-        mutableStateOf(prefs.getBoolean(KEY_IS_PRO, false))
-    }
-    var remainingFreeSwipes by remember {
-        mutableIntStateOf(prefs.getInt(KEY_FREE_QUOTA, 25))
+    var accessLevel by remember {
+        mutableStateOf(getGalleryAccessLevel(context))
     }
     var cumulativeFreedBytes by remember {
         mutableLongStateOf(prefs.getLong(KEY_CUMULATIVE_FREED, 0L))
@@ -166,94 +253,242 @@ fun SwipePurgeRootApp() {
     var deviceStorage by remember { mutableStateOf(MediaStoreScanner.queryDeviceStorage()) }
     var isSandboxMode by remember { mutableStateOf(false) }
     var isScanning by remember { mutableStateOf(false) }
+    var isIndexingInBackground by remember { mutableStateOf(false) }
     var scanProgress by remember { mutableFloatStateOf(0f) }
-    var scanStatusText by remember { mutableStateOf("准备扫描相册...") }
+    var indexProgress by remember { mutableFloatStateOf(0f) }
+    var indexStatusText by remember { mutableStateOf("") }
+    var scanStatusText by remember { mutableStateOf("准备扫描相册与视频...") }
     var bannerHint by remember { mutableStateOf<String?>(null) }
+    var activeScanJob by remember { mutableStateOf<Job?>(null) }
 
     var photos by remember { mutableStateOf<List<PhotoItem>>(emptyList()) }
-    val historyStack = remember { mutableStateListOf<SwipeHistoryRecord>() }
+    val historyStack = remember { mutableStateListOf<List<SwipeHistoryRecord>>() }
 
-    var activeFilter by remember { mutableStateOf(FilterMode.MONTH) }
+    var activeFilter by remember { mutableStateOf(FilterMode.LARGE_VIDEO) }
     var selectedYearMonth by remember { mutableStateOf<String?>(null) } // null = 全部月份
+    var filterOnThisDayOnly by remember { mutableStateOf(false) }
     var showTrashScreen by remember { mutableStateOf(false) }
+    var purgeMode by remember { mutableStateOf(PurgeMode.SAFE_TRASH_30D) }
+    var lastLaunchedPurgeMode by remember { mutableStateOf(PurgeMode.SAFE_TRASH_30D) }
 
     var programmaticSwipe by remember { mutableStateOf<Pair<Long, SwipeActionType>?>(null) }
     var inspectedPhoto by remember { mutableStateOf<PhotoItem?>(null) }
-    var paywallReason by remember { mutableStateOf<String?>(null) }
-    var showPaywall by remember { mutableStateOf(false) }
+    var compressTargetVideo by remember { mutableStateOf<PhotoItem?>(null) }
+    var showAboutDialog by remember { mutableStateOf(false) }
+    var showSearchDialog by remember { mutableStateOf(false) }
+    var searchAnchorPhoto by remember { mutableStateOf<PhotoItem?>(null) }
+    var dismissedPrefIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var battleReport by remember { mutableStateOf<PurgeBattleReport?>(null) }
+    var showReminderDialog by remember { mutableStateOf(false) }
+    var reminderEnabled by remember {
+        mutableStateOf(prefs.getBoolean(KEY_REMINDER_ENABLED, false))
+    }
+    var reminderHour by remember {
+        mutableIntStateOf(prefs.getInt(KEY_REMINDER_HOUR, 20))
+    }
+    var reminderMinute by remember {
+        mutableIntStateOf(prefs.getInt(KEY_REMINDER_MINUTE, 30))
+    }
+    var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
-    // Holds IDs awaiting Android OS MediaStore.createDeleteRequest confirmation
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingNotificationAction
+        pendingNotificationAction = null
+        if (granted) {
+            action?.invoke()
+        } else {
+            bannerHint = "⚠️ 未授予通知权限，无法弹出「历史上的今天」每日本地提醒"
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(openOnThisDaySignal) {
+        if (openOnThisDaySignal > 0L) {
+            showTrashScreen = false
+            activeFilter = FilterMode.MONTH
+            selectedYearMonth = null
+            filterOnThisDayOnly = true
+            bannerHint = "✨ 已直达「历史上的今天」回忆时光机"
+        }
+    }
+
+    // Holds IDs awaiting Android OS createTrashRequest / createDeleteRequest confirmation
     var pendingDeletePhotoIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    fun launchSandbox24Analysis(customNotice: String? = null) {
-        scope.launch {
+    fun mergeAnalyzedBatchPreservingUserDecisions(clusteredBatch: List<PhotoItem>) {
+        val currentMap = photos.associateBy { it.id }
+        photos = clusteredBatch.map { item ->
+            val live = currentMap[item.id]
+            if (live != null) {
+                item.copy(status = live.status, checkedInTrash = live.checkedInTrash)
+            } else {
+                item
+            }
+        }
+    }
+
+    fun launchSandbox24Analysis(customNotice: String? = null, forceReset: Boolean = false) {
+        activeScanJob?.cancel()
+        activeScanJob = scope.launch {
             isScanning = true
+            isIndexingInBackground = false
             isSandboxMode = true
-            scanProgress = 0.05f
-            scanStatusText = "正在用 Canvas 合成 24 张真实像素演示相册..."
+            scanProgress = 0.1f
+            scanStatusText = "正在加载 30 项沙盒演示（含完全重复副本与大视频）..."
             historyStack.clear()
             selectedYearMonth = null
+            filterOnThisDayOnly = false
+
+            if (forceReset) {
+                indexRepo.resetSandbox()
+            }
 
             val rawSandbox = withContext(Dispatchers.Default) {
                 MediaStoreScanner.generateSandbox24Photos()
             }
-            val analyzed = ImageAnalyzer.analyzePhotos(
-                context = context,
-                rawPhotos = rawSandbox,
-                onProgress = { cur, total ->
-                    scanProgress = cur.toFloat() / total.coerceAtLeast(1).toFloat()
-                    scanStatusText = "端侧 9×8 dHash 与拉普拉斯分析中 ($cur/$total)..."
-                }
-            )
-            photos = analyzed
+            val merged = indexRepo.mergeWithCache(rawSandbox, isSandbox = true)
+            val (dupGrouped, dupDelta) = ExactDuplicateDetector.detectExactDuplicates(context, merged)
+            if (dupDelta.isNotEmpty()) {
+                indexRepo.persistAnalysis(dupDelta)
+            }
+            photos = VideoIntelligenceEngine.groupVisualDuplicateVideos(ImageAnalyzer.clusterSimilarBursts(dupGrouped))
+            dismissedPrefIds = emptySet()
+            val hasExactDups = photos.any { it.status == PhotoStatus.PENDING && it.duplicateGroupId != null }
+            activeFilter = if (hasExactDups) FilterMode.EXACT_DUP else FilterMode.LARGE_VIDEO
             isScanning = false
-            bannerHint = customNotice ?: "🧪 已开启 24 张沙盒像素模式（含连拍组/手抖模糊/截屏真算子识别）"
+
+            val unanalyzedCount = photos.count { !it.analyzed && it.mediaType == MediaType.IMAGE }
+            if (unanalyzedCount > 0) {
+                isIndexingInBackground = true
+                indexProgress = 0f
+                indexStatusText = "后台增量计算指纹 (0/$unanalyzedCount)..."
+            }
+
+            ImageAnalyzer.analyzeIncremental(
+                context = context,
+                items = photos,
+                batchSize = 12
+            ) { updatedAll, analyzedDelta, done, total ->
+                if (analyzedDelta.isNotEmpty()) {
+                    indexRepo.persistAnalysis(analyzedDelta)
+                }
+                mergeAnalyzedBatchPreservingUserDecisions(updatedAll)
+                if (total > 0) {
+                    indexProgress = done.toFloat() / total.toFloat()
+                    indexStatusText = "端侧增量指纹 ($done/$total)"
+                }
+            }
+
+            isIndexingInBackground = false
+            val dupCount = photos.count { it.status == PhotoStatus.PENDING && it.duplicateGroupId != null }
+            val simCount = photos.count { it.status == PhotoStatus.PENDING && it.similarGroupId != null }
+            val vidCount = photos.count { it.status == PhotoStatus.PENDING && it.mediaType == MediaType.VIDEO }
+            bannerHint = customNotice ?: "🧪 沙盒已就绪：$dupCount 项完全重复 · $vidCount 条视频 · $simCount 张连拍相似"
         }
     }
 
     fun launchRealGalleryScan() {
-        scope.launch {
+        activeScanJob?.cancel()
+        activeScanJob = scope.launch {
+            accessLevel = getGalleryAccessLevel(context)
             isScanning = true
+            isIndexingInBackground = false
             isSandboxMode = false
-            scanProgress = 0.02f
-            scanStatusText = "正在高速扫描 Android MediaStore 系统相册..."
+            scanProgress = 0.05f
+            scanStatusText = "正在高速索引系统相册与视频元数据..."
             historyStack.clear()
             selectedYearMonth = null
+            filterOnThisDayOnly = false
 
-            val rawList = MediaStoreScanner.scanSystemGallery(context, maxScanCount = 360)
+            val rawList = MediaStoreScanner.scanSystemGallery(context, maxScanCount = 5000)
             if (rawList.isEmpty()) {
                 isScanning = false
-                launchSandbox24Analysis("📱 系统相册当前为空，已自动切换至 24 张沙盒像素演练模式！")
+                launchSandbox24Analysis("📱 系统相册当前为空，已自动切换至 30 项沙盒演示模式！")
                 return@launch
             }
 
-            val analyzed = ImageAnalyzer.analyzePhotos(
-                context = context,
-                rawPhotos = rawList,
-                onProgress = { cur, total ->
-                    scanProgress = cur.toFloat() / total.coerceAtLeast(1).toFloat()
-                    scanStatusText = "端侧计算 64-bit dHash 与清晰度 ($cur/$total)..."
-                }
-            )
-            photos = analyzed
+            val merged = indexRepo.mergeWithCache(rawList, isSandbox = false)
+            val initialPrepared = withContext(Dispatchers.Default) {
+                VideoIntelligenceEngine.groupVisualDuplicateVideos(
+                    ImageAnalyzer.clusterSimilarBursts(ExactDuplicateDetector.groupExactDuplicates(merged))
+                )
+            }
+            photos = initialPrepared
+            dismissedPrefIds = emptySet()
+            DeepIndexScheduler.scheduleChargingIdleIndex(context)
+            val hasExactDupsCached = initialPrepared.any {
+                it.status == PhotoStatus.PENDING && it.duplicateGroupId != null
+            }
+            val hasLargeOrVideo = initialPrepared.any {
+                it.status == PhotoStatus.PENDING &&
+                    (it.mediaType == MediaType.VIDEO || it.sizeBytes >= ImageAnalyzer.LARGE_FILE_THRESHOLD_BYTES)
+            }
+            activeFilter = when {
+                hasExactDupsCached -> FilterMode.EXACT_DUP
+                hasLargeOrVideo -> FilterMode.LARGE_VIDEO
+                else -> FilterMode.MONTH
+            }
             isScanning = false
-            val simCount = analyzed.count { it.similarGroupId != null }
-            val blurCount = analyzed.count { it.isBlurry }
-            bannerHint = "✅ 已扫描真机 ${analyzed.size} 张照片 · 揪出 $simCount 张连拍相似、$blurCount 张疑似模糊"
+
+            val unanalyzedCount = initialPrepared.count { !it.analyzed && it.mediaType == MediaType.IMAGE }
+            val restoredDone = initialPrepared.count { it.status != PhotoStatus.PENDING }
+            val partialPrefix = if (accessLevel == GalleryAccessLevel.PARTIAL) "（仅已选部分照片）" else ""
+            bannerHint = if (unanalyzedCount == 0) {
+                "✅ 秒开缓存命中 ${initialPrepared.size} 项$partialPrefix（已恢复 $restoredDone 项决策）"
+            } else {
+                "⚡ 已秒出首屏 ${initialPrepared.size} 项$partialPrefix · 后台校验重复与指纹..."
+            }
+
+            // Stage 0-2 exact byte duplicate SHA-256 check in background
+            val (dupUpdated, dupDelta) = ExactDuplicateDetector.detectExactDuplicates(context, initialPrepared)
+            if (dupDelta.isNotEmpty()) {
+                indexRepo.persistAnalysis(dupDelta)
+                mergeAnalyzedBatchPreservingUserDecisions(dupUpdated)
+            }
+
+            val baseForVision = photos
+            if (unanalyzedCount > 0) {
+                isIndexingInBackground = true
+                indexProgress = 0f
+                indexStatusText = "后台增量计算指纹 (0/$unanalyzedCount)..."
+            }
+
+            ImageAnalyzer.analyzeIncremental(
+                context = context,
+                items = baseForVision,
+                batchSize = 24
+            ) { updatedAll, analyzedDelta, done, total ->
+                if (analyzedDelta.isNotEmpty()) {
+                    indexRepo.persistAnalysis(analyzedDelta)
+                }
+                mergeAnalyzedBatchPreservingUserDecisions(updatedAll)
+                if (total > 0) {
+                    indexProgress = done.toFloat() / total.toFloat()
+                    indexStatusText = "后台增量指纹 ($done/$total)"
+                }
+            }
+
+            isIndexingInBackground = false
+            val dupCount = photos.count { it.status == PhotoStatus.PENDING && it.duplicateGroupId != null }
+            val simCount = photos.count { it.status == PhotoStatus.PENDING && it.similarGroupId != null }
+            val vidCount = photos.count { it.status == PhotoStatus.PENDING && it.mediaType == MediaType.VIDEO }
+            val blurCount = photos.count { it.status == PhotoStatus.PENDING && it.isBlurry }
+            bannerHint = "✅ 扫描完成：${photos.size} 项 · $dupCount 重复 · $vidCount 视频 · $simCount 连拍 · $blurCount 模糊"
         }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { grantMap ->
-        val granted = grantMap.values.any { it } || hasGalleryReadPermission(context)
+    ) { _ ->
+        val updatedLevel = getGalleryAccessLevel(context)
+        accessLevel = updatedLevel
         prefs.edit().putBoolean(KEY_ONBOARDING_DONE, true).apply()
         showOnboarding = false
-        if (granted) {
-            launchRealGalleryScan()
-        } else {
-            launchSandbox24Analysis("⚠️ 未授予相册读取权限，已为您开启 24 张沙盒演练模式（顶部可随时重新授权）")
+        when (updatedLevel) {
+            GalleryAccessLevel.FULL -> launchRealGalleryScan()
+            GalleryAccessLevel.PARTIAL -> launchRealGalleryScan()
+            GalleryAccessLevel.NONE -> launchSandbox24Analysis("⚠️ 未授予相册读取权限，已开启沙盒演示模式（顶部可随时重新授权）")
         }
     }
 
@@ -261,6 +496,7 @@ fun SwipePurgeRootApp() {
         if (deletedIds.isEmpty()) return
         val purgedItems = photos.filter { deletedIds.contains(it.id) }
         val freedNow = purgedItems.sumOf { it.sizeBytes }
+        val purgedVideoCount = purgedItems.count { it.mediaType == MediaType.VIDEO }
         val newCumulative = cumulativeFreedBytes + freedNow
         cumulativeFreedBytes = newCumulative
         prefs.edit().putLong(KEY_CUMULATIVE_FREED, newCumulative).apply()
@@ -269,9 +505,10 @@ fun SwipePurgeRootApp() {
         val favCount = photos.count { it.status == PhotoStatus.FAVORITE && !deletedIds.contains(it.id) }
 
         photos = photos.filterNot { deletedIds.contains(it.id) }
-        historyStack.removeAll { deletedIds.contains(it.photoId) }
+        historyStack.clear()
         pendingDeletePhotoIds = emptySet()
         deviceStorage = MediaStoreScanner.queryDeviceStorage()
+        scope.launch { indexRepo.removePurged(deletedIds) }
 
         if (photos.none { it.status == PhotoStatus.TRASHED }) {
             showTrashScreen = false
@@ -286,7 +523,9 @@ fun SwipePurgeRootApp() {
             reviewedCount = maxOf(reviewedTotal, purgedItems.size),
             favoriteCount = favCount,
             isSystemPhysicalPurge = isSystemPhysical,
-            timestampLabel = nowStr
+            timestampLabel = nowStr,
+            purgeMode = lastLaunchedPurgeMode,
+            videoCount = purgedVideoCount
         )
     }
 
@@ -355,36 +594,51 @@ fun SwipePurgeRootApp() {
         MediaStoreScanner.groupPhotosByMonth(photos)
     }
 
-    val filteredDeck = remember(photos, activeFilter, selectedYearMonth) {
-        photos.filter { item ->
-            when (activeFilter) {
-                FilterMode.MONTH -> {
-                    item.status == PhotoStatus.PENDING &&
-                        (selectedYearMonth == null || item.yearMonth == selectedYearMonth)
+    val onThisDayItems = remember(photos) {
+        MediaStoreScanner.filterOnThisDay(photos)
+    }
+
+    val preferenceRec = remember(photos, dismissedPrefIds) {
+        PreferenceLearner.recommendSimilarJunk(photos, dismissedPrefIds)
+    }
+
+    val filteredDeck = remember(photos, activeFilter, selectedYearMonth, filterOnThisDayOnly) {
+        when (activeFilter) {
+            FilterMode.EXACT_DUP -> {
+                photos.filter { it.status == PhotoStatus.PENDING && it.duplicateGroupId != null }
+            }
+            FilterMode.LARGE_VIDEO -> {
+                photos.filter {
+                    it.status == PhotoStatus.PENDING &&
+                        (it.mediaType == MediaType.VIDEO || it.sizeBytes >= ImageAnalyzer.LARGE_FILE_THRESHOLD_BYTES)
+                }.sortedByDescending { it.sizeBytes }
+            }
+            FilterMode.MONTH -> {
+                if (filterOnThisDayOnly) {
+                    onThisDayItems
+                } else {
+                    photos.filter {
+                        it.status == PhotoStatus.PENDING &&
+                            (selectedYearMonth == null || it.yearMonth == selectedYearMonth)
+                    }
                 }
-                FilterMode.SIMILAR -> {
-                    item.status == PhotoStatus.PENDING && item.similarGroupId != null
-                }
-                FilterMode.BLURRY -> {
-                    item.status == PhotoStatus.PENDING && item.isBlurry
-                }
-                FilterMode.SCREENSHOT -> {
-                    item.status == PhotoStatus.PENDING && item.isScreenshot
-                }
-                FilterMode.FAVORITE -> {
-                    item.status == PhotoStatus.FAVORITE
-                }
+            }
+            FilterMode.SIMILAR -> {
+                photos.filter { it.status == PhotoStatus.PENDING && it.similarGroupId != null }
+            }
+            FilterMode.BLURRY -> {
+                photos.filter { it.status == PhotoStatus.PENDING && it.isBlurry }
+            }
+            FilterMode.SCREENSHOT -> {
+                photos.filter { it.status == PhotoStatus.PENDING && it.isScreenshot }
+            }
+            FilterMode.FAVORITE -> {
+                photos.filter { it.status == PhotoStatus.FAVORITE }
             }
         }
     }
 
     fun applySwipeDecision(photo: PhotoItem, action: SwipeActionType) {
-        if (!isProUnlocked && remainingFreeSwipes <= 0) {
-            paywallReason = "今日免费极速审阅额度已用完，解锁终身版或免费领取体验额度即可继续！"
-            showPaywall = true
-            return
-        }
-
         val targetStatus = when (action) {
             SwipeActionType.DELETE_LEFT -> PhotoStatus.TRASHED
             SwipeActionType.KEEP_RIGHT -> PhotoStatus.KEPT
@@ -393,77 +647,123 @@ fun SwipePurgeRootApp() {
 
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         historyStack.add(
-            SwipeHistoryRecord(
-                photoId = photo.id,
-                previousStatus = photo.status,
-                newStatus = targetStatus
+            listOf(
+                SwipeHistoryRecord(
+                    photoId = photo.id,
+                    previousStatus = photo.status,
+                    newStatus = targetStatus
+                )
             )
         )
         photos = photos.map {
             if (it.id == photo.id) it.copy(status = targetStatus, checkedInTrash = true) else it
         }
+        scope.launch { indexRepo.persistDecision(photo, targetStatus) }
 
-        if (!isProUnlocked) {
-            remainingFreeSwipes = (remainingFreeSwipes - 1).coerceAtLeast(0)
-            prefs.edit().putInt(KEY_FREE_QUOTA, remainingFreeSwipes).apply()
+        if (action == SwipeActionType.DELETE_LEFT && photo.isProtectedDoc) {
+            bannerHint = "🛡️ 注意：该截屏含重要文档（${photo.protectedReason}），已在回收站标记护盾，随时可恢复"
         }
     }
 
     fun undoLastSwipe() {
         if (historyStack.isEmpty()) return
-        val last = historyStack.removeAt(historyStack.lastIndex)
+        val lastBatch = historyStack.removeAt(historyStack.lastIndex)
+        val restoreMap = lastBatch.associate { it.photoId to it.previousStatus }
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        photos = photos.map {
-            if (it.id == last.photoId) it.copy(status = last.previousStatus) else it
+        val changedItems = ArrayList<PhotoItem>(lastBatch.size)
+        photos = photos.map { item ->
+            val prev = restoreMap[item.id]
+            if (prev != null) {
+                val restored = item.copy(status = prev)
+                changedItems.add(restored)
+                restored
+            } else {
+                item
+            }
+        }
+        scope.launch {
+            changedItems.forEach { indexRepo.persistDecision(it, it.status) }
+        }
+    }
+
+    fun resolveBurstGroup(keepItems: List<PhotoItem>, trashItems: List<PhotoItem>) {
+        if (keepItems.isEmpty() && trashItems.isEmpty()) return
+        val keepIds = keepItems.map { it.id }.toSet()
+        val trashIds = trashItems.map { it.id }.toSet()
+        val records = ArrayList<SwipeHistoryRecord>(keepItems.size + trashItems.size)
+        keepItems.forEach { records.add(SwipeHistoryRecord(it.id, it.status, PhotoStatus.KEPT)) }
+        trashItems.forEach { records.add(SwipeHistoryRecord(it.id, it.status, PhotoStatus.TRASHED)) }
+        historyStack.add(records)
+
+        photos = photos.map { item ->
+            when {
+                keepIds.contains(item.id) -> item.copy(status = PhotoStatus.KEPT)
+                trashIds.contains(item.id) -> item.copy(status = PhotoStatus.TRASHED, checkedInTrash = true)
+                else -> item
+            }
+        }
+        scope.launch {
+            indexRepo.persistBatchDecisions(keepItems, PhotoStatus.KEPT)
+            indexRepo.persistBatchDecisions(trashItems, PhotoStatus.TRASHED)
+        }
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        val reclaimBytes = trashItems.sumOf { it.sizeBytes }
+        bannerHint = if (trashItems.isNotEmpty()) {
+            "⚡ 已保留 ${keepItems.size} 张最佳照，清理 ${trashItems.size} 张冗余 (${StorageFormatter.formatSize(reclaimBytes)})"
+        } else {
+            "💚 已保留全部 ${keepItems.size} 张连拍照片"
         }
     }
 
     fun batchMoveCandidatesToTrash(candidates: List<PhotoItem>, label: String) {
         if (candidates.isEmpty()) return
-        if (!isProUnlocked && candidates.size > remainingFreeSwipes) {
-            paywallReason = "一键批量智清 ${candidates.size} 张废片属于 Pro 高阶效率特权，买断或免费试用即可秒清！"
-            showPaywall = true
-            return
-        }
         val ids = candidates.map { it.id }.toSet()
-        candidates.forEach { c ->
-            historyStack.add(SwipeHistoryRecord(c.id, c.status, PhotoStatus.TRASHED))
-        }
+        historyStack.add(candidates.map { SwipeHistoryRecord(it.id, it.status, PhotoStatus.TRASHED) })
         photos = photos.map {
             if (ids.contains(it.id)) it.copy(status = PhotoStatus.TRASHED, checkedInTrash = true) else it
         }
+        scope.launch { indexRepo.persistBatchDecisions(candidates, PhotoStatus.TRASHED) }
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        bannerHint = "⚡ 已将 ${candidates.size} 张${label}一键移入待删回收站！"
+        bannerHint = "⚡ 已将 ${candidates.size} 项${label}一键移入待删回收站！"
     }
 
-    fun executePhysicalPurgeFromTrash() {
-        val checked = trashedPhotos.filter { it.checkedInTrash }
+    fun executePhysicalPurgeFromTrash(mode: PurgeMode, overrideTargets: List<PhotoItem>? = null) {
+        val checked = overrideTargets ?: trashedPhotos.filter { it.checkedInTrash }
         if (checked.isEmpty()) return
 
+        lastLaunchedPurgeMode = mode
         val checkedIds = checked.map { it.id }.toSet()
         val realMediaUris: List<Uri> = checked.mapNotNull { item ->
             if (!item.isSandbox) item.contentUri else null
         }
 
-        // Pure sandbox mode: simulate instant flash block reclaim + show report
+        // Pure sandbox mode: simulate instant reclaim + show report
         if (realMediaUris.isEmpty()) {
             finalizePurgedItems(checkedIds, isSystemPhysical = false)
             return
         }
 
-        // Android 11+ (API 30+): Official system-level MediaStore.createDeleteRequest dialog!
+        // Android 11+ (API 30+): Default SAFE_TRASH_30D uses createTrashRequest (reversible 30 days!)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                val pendingIntent = android.provider.MediaStore.createDeleteRequest(
-                    context.contentResolver,
-                    realMediaUris
-                )
+                val pendingIntent = if (mode == PurgeMode.SAFE_TRASH_30D) {
+                    android.provider.MediaStore.createTrashRequest(
+                        context.contentResolver,
+                        realMediaUris,
+                        true
+                    )
+                } else {
+                    android.provider.MediaStore.createDeleteRequest(
+                        context.contentResolver,
+                        realMediaUris
+                    )
+                }
                 pendingDeletePhotoIds = checkedIds
                 deleteIntentSenderLauncher.launch(
                     IntentSenderRequest.Builder(pendingIntent.intentSender).build()
                 )
             } catch (e: Throwable) {
-                bannerHint = "拉起系统删除授权失败：${e.localizedMessage ?: "请检查相册权限"}"
+                bannerHint = "拉起系统删除/回收站授权失败：${e.localizedMessage ?: "请检查相册权限"}"
             }
         } else {
             // Android 7.0 ~ 10 (API 24 ~ 29): ContentResolver.delete fallback with API 29 RecoverableSecurityException support
@@ -529,8 +829,7 @@ fun SwipePurgeRootApp() {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.clickable {
-                    // Allow revisiting 3-step diagnostic onboarding on brand tap if desired
-                    showOnboarding = true
+                    showAboutDialog = true
                 }
             ) {
                 Box(
@@ -571,7 +870,7 @@ fun SwipePurgeRootApp() {
                         }
                     }
                     Text(
-                        text = "SwipePurge Native v2.0",
+                        text = "SwipePurge v3.2 · 端侧 AI 纯净版",
                         color = NeonPalette.TextMuted,
                         fontSize = 10.sp
                     )
@@ -579,6 +878,26 @@ fun SwipePurgeRootApp() {
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Daily "On This Day" WorkManager Reminder Settings Button
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(NeonPalette.CardElevated)
+                        .border(
+                            1.dp,
+                            if (reminderEnabled) NeonPalette.KeepEmerald else NeonPalette.CardBorder,
+                            CircleShape
+                        )
+                        .clickable { showReminderDialog = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (reminderEnabled) "🔔" else "🔕",
+                        fontSize = 13.sp
+                    )
+                }
+
                 // One-tap toggle between Real System Gallery & 24-Photo Sandbox
                 Box(
                     modifier = Modifier
@@ -603,33 +922,45 @@ fun SwipePurgeRootApp() {
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = if (isSandboxMode) "📱 切真机相册" else "🧪 24张沙盒",
+                        text = if (isSandboxMode) "📱 切真机相册" else "🧪 沙盒演示",
                         color = if (isSandboxMode) NeonPalette.CyberCyan else NeonPalette.KeepEmerald,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
-                // Pro Crown Button
+                // Calm Offline Search Button (OCR + Visual Similarity)
                 Box(
                     modifier = Modifier
+                        .size(30.dp)
                         .clip(CircleShape)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(NeonPalette.ElectricViolet, NeonPalette.NeonMagenta)
-                            )
-                        )
+                        .background(NeonPalette.CardElevated)
+                        .border(1.dp, NeonPalette.CardBorder, CircleShape)
                         .clickable {
-                            paywallReason = null
-                            showPaywall = true
-                        }
-                        .padding(horizontal = 11.dp, vertical = 6.dp)
+                            searchAnchorPhoto = null
+                            showSearchDialog = true
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (isProUnlocked) "👑 PRO会员" else "👑 终身¥28",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        text = "🔍",
+                        fontSize = 12.sp
+                    )
+                }
+
+                // Calm About & Support Button (core cleanup 100% free forever)
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(NeonPalette.CardElevated)
+                        .border(1.dp, NeonPalette.CardBorder, CircleShape)
+                        .clickable { showAboutDialog = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "ℹ️",
+                        fontSize = 13.sp
                     )
                 }
             }
@@ -657,14 +988,16 @@ fun SwipePurgeRootApp() {
                             fontSize = 11.sp
                         )
                         Spacer(modifier = Modifier.width(8.dp))
+                        val isPartialReal = !isSandboxMode && accessLevel == GalleryAccessLevel.PARTIAL
                         Text(
-                            text = if (isProUnlocked) "♾️ 无限畅滑已激活" else "⚡ 今日免费剩余 $remainingFreeSwipes 张",
-                            color = NeonPalette.TextSecondary,
+                            text = if (isPartialReal) "仅已选照片 · 点此添加更多" else "♾️ 全部免费不限次",
+                            color = if (isPartialReal) NeonPalette.CyberCyan else NeonPalette.TextSecondary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clickable {
-                                paywallReason = null
-                                showPaywall = true
+                            modifier = if (isPartialReal) {
+                                Modifier.clickable { permissionLauncher.launch(requiredGalleryPermissions()) }
+                            } else {
+                                Modifier
                             }
                         )
                     }
@@ -739,10 +1072,40 @@ fun SwipePurgeRootApp() {
             }
         }
 
+        // Slim non-blocking background Room indexing progress bar
+        if (isIndexingInBackground) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LinearProgressIndicator(
+                    progress = { indexProgress },
+                    color = NeonPalette.CyberCyan,
+                    trackColor = NeonPalette.CardElevated,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                )
+                Text(
+                    text = indexStatusText,
+                    color = NeonPalette.CyberCyan,
+                    fontSize = 9.5.sp,
+                    maxLines = 1
+                )
+            }
+        }
+
         // 3. Main Body: Either Trash Secondary Confirmation Screen OR Swipe Workspace
         if (showTrashScreen) {
             TrashBinScreen(
                 trashedPhotos = trashedPhotos,
+                purgeMode = purgeMode,
+                onPurgeModeChange = { purgeMode = it },
+                supportsSafeTrash = supportsSafeTrash,
                 onToggleCheck = { id ->
                     photos = photos.map {
                         if (it.id == id) it.copy(checkedInTrash = !it.checkedInTrash) else it
@@ -755,12 +1118,16 @@ fun SwipePurgeRootApp() {
                     }
                 },
                 onRestorePhoto = { id ->
+                    val target = photos.find { it.id == id }
                     photos = photos.map {
                         if (it.id == id) it.copy(status = PhotoStatus.PENDING) else it
                     }
+                    if (target != null) {
+                        scope.launch { indexRepo.persistDecision(target, PhotoStatus.PENDING) }
+                    }
                 },
                 onCloseBackToSwipe = { showTrashScreen = false },
-                onConfirmPhysicalPurge = { executePhysicalPurgeFromTrash() },
+                onConfirmPhysicalPurge = { executePhysicalPurgeFromTrash(purgeMode) },
                 modifier = Modifier.weight(1f)
             )
         } else {
@@ -774,6 +1141,11 @@ fun SwipePurgeRootApp() {
             ) {
                 FilterMode.entries.forEach { mode ->
                     val count = when (mode) {
+                        FilterMode.EXACT_DUP -> photos.count { it.status == PhotoStatus.PENDING && it.duplicateGroupId != null }
+                        FilterMode.LARGE_VIDEO -> photos.count {
+                            it.status == PhotoStatus.PENDING &&
+                                (it.mediaType == MediaType.VIDEO || it.sizeBytes >= ImageAnalyzer.LARGE_FILE_THRESHOLD_BYTES)
+                        }
                         FilterMode.MONTH -> photos.count { it.status == PhotoStatus.PENDING }
                         FilterMode.SIMILAR -> photos.count { it.status == PhotoStatus.PENDING && it.similarGroupId != null }
                         FilterMode.BLURRY -> photos.count { it.status == PhotoStatus.PENDING && it.isBlurry }
@@ -807,6 +1179,35 @@ fun SwipePurgeRootApp() {
 
             // Contextual Sub-Toolbar (Month Selector OR AI One-Tap Batch Purge)
             when (activeFilter) {
+                FilterMode.EXACT_DUP -> Unit
+
+                FilterMode.LARGE_VIDEO -> {
+                    val totalLargeBytes = filteredDeck.sumOf { it.sizeBytes }
+                    val suspectVideos = filteredDeck.filter {
+                        it.mediaType == MediaType.VIDEO && (it.isAccidentalClip || it.videoDupGroupId != null)
+                    }
+                    if (suspectVideos.isNotEmpty()) {
+                        SmartBatchActionBar(
+                            label = "📹 检出 ${suspectVideos.size} 条疑似误录/视觉重复视频",
+                            btnText = "移入回收站",
+                            onClick = { batchMoveCandidatesToTrash(suspectVideos, "疑似误录/重复视频") }
+                        )
+                    } else if (filteredDeck.isNotEmpty()) {
+                        SmartBatchActionBar(
+                            label = "🎬 视频/大文件优先瘦身 · 共 ${filteredDeck.size} 项占 ${StorageFormatter.formatSize(totalLargeBytes)}",
+                            btnText = "离线压缩瘦身",
+                            onClick = {
+                                val firstVideo = filteredDeck.firstOrNull { it.mediaType == MediaType.VIDEO }
+                                if (firstVideo != null) {
+                                    compressTargetVideo = firstVideo
+                                } else {
+                                    bannerHint = "💡 点击视频卡片上的「离线瘦身」按钮可保留回忆并大幅减小体积"
+                                }
+                            }
+                        )
+                    }
+                }
+
                 FilterMode.MONTH -> {
                     if (monthBuckets.isNotEmpty()) {
                         Row(
@@ -816,32 +1217,40 @@ fun SwipePurgeRootApp() {
                                 .padding(horizontal = 14.dp, vertical = 2.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            if (onThisDayItems.isNotEmpty()) {
+                                MonthChip(
+                                    text = "✨ 历史上的今天 (${onThisDayItems.size})",
+                                    selected = filterOnThisDayOnly,
+                                    onClick = {
+                                        filterOnThisDayOnly = true
+                                        selectedYearMonth = null
+                                    }
+                                )
+                            }
                             MonthChip(
                                 text = "全部月份 (${photos.count { it.status == PhotoStatus.PENDING }})",
-                                selected = selectedYearMonth == null,
-                                onClick = { selectedYearMonth = null }
+                                selected = !filterOnThisDayOnly && selectedYearMonth == null,
+                                onClick = {
+                                    filterOnThisDayOnly = false
+                                    selectedYearMonth = null
+                                }
                             )
                             monthBuckets.forEach { bucket ->
+                                val doneMark = if (bucket.pendingCount == 0) "✅ " else ""
                                 MonthChip(
-                                    text = "${bucket.monthLabel} (${bucket.pendingCount}/${bucket.totalCount})",
-                                    selected = selectedYearMonth == bucket.yearMonth,
-                                    onClick = { selectedYearMonth = bucket.yearMonth }
+                                    text = "$doneMark${bucket.monthLabel} (${bucket.pendingCount}/${bucket.totalCount})",
+                                    selected = !filterOnThisDayOnly && selectedYearMonth == bucket.yearMonth,
+                                    onClick = {
+                                        filterOnThisDayOnly = false
+                                        selectedYearMonth = bucket.yearMonth
+                                    }
                                 )
                             }
                         }
                     }
                 }
 
-                FilterMode.SIMILAR -> {
-                    val redundantBurst = filteredDeck.filter { !it.isBestInGroup }
-                    if (redundantBurst.isNotEmpty()) {
-                        SmartBatchActionBar(
-                            label = "👯 发现 ${redundantBurst.size} 张连拍冗余照（自动为您保留每组最清晰最佳照）",
-                            btnText = "⚡ 一键移入待删",
-                            onClick = { batchMoveCandidatesToTrash(redundantBurst, "连拍冗余照") }
-                        )
-                    }
-                }
+                FilterMode.SIMILAR -> Unit
 
                 FilterMode.BLURRY -> {
                     if (filteredDeck.isNotEmpty()) {
@@ -855,15 +1264,88 @@ fun SwipePurgeRootApp() {
 
                 FilterMode.SCREENSHOT -> {
                     if (filteredDeck.isNotEmpty()) {
+                        val expiredShortLived = filteredDeck.filter { it.isDisposableExpired && !it.isProtectedDoc }
+                        val deletableScreenshots = filteredDeck.filter { !it.isProtectedDoc }
+                        val protectedCount = filteredDeck.count { it.isProtectedDoc }
+                        val labelText = when {
+                            expiredShortLived.isNotEmpty() ->
+                                "⏳ 识别 ${expiredShortLived.size} 张已过期短命码/券（🛡️保护 $protectedCount 张）"
+                            protectedCount > 0 ->
+                                "📱 可清 ${deletableScreenshots.size} 张截屏（🛡️已保护 $protectedCount 张重要凭证）"
+                            else ->
+                                "📱 定位到 ${deletableScreenshots.size} 张截屏 (${StorageFormatter.formatSize(deletableScreenshots.sumOf { it.sizeBytes })})"
+                        }
+                        val targetBatch = if (expiredShortLived.isNotEmpty()) expiredShortLived else deletableScreenshots
+                        val btnLabel = when {
+                            expiredShortLived.isNotEmpty() -> "清过期码"
+                            deletableScreenshots.isNotEmpty() -> "清截屏"
+                            else -> "🛡️ 全受保护"
+                        }
                         SmartBatchActionBar(
-                            label = "📱 定位到 ${filteredDeck.size} 张 Screenshots 截屏 (${StorageFormatter.formatSize(filteredDeck.sumOf { it.sizeBytes })})",
-                            btnText = "⚡ 全部移入待删",
-                            onClick = { batchMoveCandidatesToTrash(filteredDeck, "过期截屏") }
+                            label = labelText,
+                            btnText = btnLabel,
+                            onClick = {
+                                if (targetBatch.isNotEmpty()) {
+                                    batchMoveCandidatesToTrash(
+                                        targetBatch,
+                                        if (expiredShortLived.isNotEmpty()) "已过期短命截屏" else "过期截屏（已跳过重要凭证）"
+                                    )
+                                } else {
+                                    bannerHint = "🛡️ 当前截屏均命中离线 OCR 保护（发票/回执/密码等），已拦截批量清理"
+                                }
+                            }
                         )
                     }
                 }
 
                 FilterMode.FAVORITE -> Unit
+            }
+
+            // Calm On-Device Preference Learner Bar (appears after ≥3 diverse deletions)
+            if (!isScanning && activeFilter != FilterMode.EXACT_DUP && preferenceRec != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(NeonPalette.DeepSurface)
+                        .border(1.dp, NeonPalette.KeepEmerald.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "🧠 找到 ${preferenceRec.candidates.size} 张与刚清理高度相似（${(preferenceRec.avgSimilarity * 100).toInt()}%）",
+                        color = NeonPalette.KeepEmerald,
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "忽略",
+                        color = NeonPalette.TextMuted,
+                        fontSize = 10.5.sp,
+                        modifier = Modifier
+                            .clickable {
+                                dismissedPrefIds = dismissedPrefIds + preferenceRec.candidates.map { it.id }
+                            }
+                            .padding(horizontal = 4.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(NeonPalette.KeepEmerald)
+                            .clickable {
+                                batchMoveCandidatesToTrash(preferenceRec.candidates, "AI 偏好相似项")
+                            }
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                    ) {
+                        Text("移入待删", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
 
             // Center Interactive Card Stage
@@ -921,8 +1403,35 @@ fun SwipePurgeRootApp() {
                             onResetFilter = {
                                 activeFilter = FilterMode.MONTH
                                 selectedYearMonth = null
+                                filterOnThisDayOnly = false
                             },
-                            onReloadSandbox = { launchSandbox24Analysis() }
+                            onReloadSandbox = { launchSandbox24Analysis(forceReset = true) }
+                        )
+                    }
+
+                    activeFilter == FilterMode.EXACT_DUP -> {
+                        ExactDuplicateWorkspace(
+                            dupPhotos = filteredDeck,
+                            onResolveDupGroup = { keepList, trashList ->
+                                resolveBurstGroup(keepList, trashList)
+                            },
+                            onResolveAllDups = { keepAll, trashAll ->
+                                resolveBurstGroup(keepAll, trashAll)
+                            },
+                            onInspectPhoto = { inspectedPhoto = it }
+                        )
+                    }
+
+                    activeFilter == FilterMode.SIMILAR -> {
+                        BurstCompareWorkspace(
+                            burstPhotos = filteredDeck,
+                            onResolveBurstGroup = { keepList, trashList ->
+                                resolveBurstGroup(keepList, trashList)
+                            },
+                            onResolveAllBest = { keepAll, trashAll ->
+                                resolveBurstGroup(keepAll, trashAll)
+                            },
+                            onInspectPhoto = { inspectedPhoto = it }
                         )
                     }
 
@@ -930,12 +1439,14 @@ fun SwipePurgeRootApp() {
                         SwipeCardDeck(
                             topPhoto = filteredDeck.first(),
                             nextPhoto = filteredDeck.getOrNull(1),
+                            upcomingPhotos = filteredDeck.drop(1).take(3),
                             programmaticTrigger = programmaticSwipe,
                             onSwipeCommitted = { swipedPhoto, act ->
                                 programmaticSwipe = null
                                 applySwipeDecision(swipedPhoto, act)
                             },
-                            onInspectPhoto = { inspectedPhoto = it }
+                            onInspectPhoto = { inspectedPhoto = it },
+                            onCompressVideo = { compressTargetVideo = it }
                         )
                     }
                 }
@@ -966,11 +1477,15 @@ fun SwipePurgeRootApp() {
                         enabled = historyStack.isNotEmpty(),
                         onClick = { undoLastSwipe() }
                     )
+                    val deckSwipeEnabled = activeFilter != FilterMode.SIMILAR &&
+                        activeFilter != FilterMode.EXACT_DUP &&
+                        filteredDeck.isNotEmpty() &&
+                        !isScanning
                     DockCircleButton(
                         symbol = "✕",
                         label = "左滑删",
                         tint = NeonPalette.PurgeRose,
-                        enabled = filteredDeck.isNotEmpty() && !isScanning,
+                        enabled = deckSwipeEnabled,
                         isLarge = true,
                         onClick = {
                             if (filteredDeck.isNotEmpty()) {
@@ -982,7 +1497,7 @@ fun SwipePurgeRootApp() {
                         symbol = "⭐",
                         label = "收藏",
                         tint = NeonPalette.StarAmber,
-                        enabled = filteredDeck.isNotEmpty() && !isScanning,
+                        enabled = deckSwipeEnabled,
                         onClick = {
                             if (filteredDeck.isNotEmpty()) {
                                 programmaticSwipe = System.nanoTime() to SwipeActionType.FAVORITE_UP
@@ -993,7 +1508,7 @@ fun SwipePurgeRootApp() {
                         symbol = "♥",
                         label = "右滑留",
                         tint = NeonPalette.KeepEmerald,
-                        enabled = filteredDeck.isNotEmpty() && !isScanning,
+                        enabled = deckSwipeEnabled,
                         isLarge = true,
                         onClick = {
                             if (filteredDeck.isNotEmpty()) {
@@ -1010,33 +1525,80 @@ fun SwipePurgeRootApp() {
     inspectedPhoto?.let { photo ->
         PhotoInspectDialog(
             photo = photo,
+            onCompressVideo = { target ->
+                inspectedPhoto = null
+                compressTargetVideo = target
+            },
+            onFindSimilar = { anchor ->
+                inspectedPhoto = null
+                searchAnchorPhoto = anchor
+                showSearchDialog = true
+            },
             onDismiss = { inspectedPhoto = null }
         )
     }
 
-    if (showPaywall) {
-        ProPaywallDialog(
-            isProUnlocked = isProUnlocked,
-            reasonBanner = paywallReason,
-            onUnlockProLifetime = {
-                isProUnlocked = true
-                prefs.edit().putBoolean(KEY_IS_PRO, true).apply()
-                showPaywall = false
-                bannerHint = "👑 已成功激活 SwipePurge Pro 终身买断版！无限畅滑与一键智清已全开"
+    if (showSearchDialog) {
+        OfflineSearchDialog(
+            photos = photos,
+            initialAnchor = searchAnchorPhoto,
+            onInspectPhoto = { target ->
+                showSearchDialog = false
+                inspectedPhoto = target
             },
-            onStartFreeTrial = {
-                isProUnlocked = true
-                prefs.edit().putBoolean(KEY_IS_PRO, true).apply()
-                showPaywall = false
-                bannerHint = "🎁 已开启 7 天 Pro 免费试用！全部 AI 批量清理特权已激活"
+            onBatchMoveToTrash = { items, reason ->
+                batchMoveCandidatesToTrash(items, reason)
             },
-            onClaimBonusQuota = {
-                remainingFreeSwipes += 20
-                prefs.edit().putInt(KEY_FREE_QUOTA, remainingFreeSwipes).apply()
-                showPaywall = false
-                bannerHint = "⚡ 已免费领取 +20 张今日畅滑体验额度！"
+            onDismiss = {
+                showSearchDialog = false
+                searchAnchorPhoto = null
+            }
+        )
+    }
+
+    compressTargetVideo?.let { video ->
+        VideoCompressDialog(
+            video = video,
+            onCompressedSaved = { target: PhotoItem, res: VideoCompressResult ->
+                val outUriStr = res.outputUri?.toString().orEmpty()
+                val updated = target.copy(
+                    compressedOutputUri = outUriStr,
+                    compressedSizeBytes = res.compressedBytes
+                )
+                photos = photos.map { if (it.id == target.id) updated else it }
+                scope.launch { indexRepo.persistAnalysis(listOf(updated)) }
+                bannerHint = "🗜️ 瘦身副本已保存（节省 ${StorageFormatter.formatSize(res.savedBytes)}），原视频完好保留"
             },
-            onDismiss = { showPaywall = false }
+            onMoveOriginalToSafeTrash = { target: PhotoItem, res: VideoCompressResult ->
+                val outUriStr = res.outputUri?.toString().orEmpty()
+                val updated = target.copy(
+                    compressedOutputUri = outUriStr,
+                    compressedSizeBytes = res.compressedBytes,
+                    status = PhotoStatus.TRASHED,
+                    checkedInTrash = true
+                )
+                historyStack.add(listOf(SwipeHistoryRecord(target.id, target.status, PhotoStatus.TRASHED)))
+                photos = photos.map { if (it.id == target.id) updated else it }
+                scope.launch { indexRepo.persistAnalysis(listOf(updated)) }
+                executePhysicalPurgeFromTrash(PurgeMode.SAFE_TRASH_30D, overrideTargets = listOf(updated))
+            },
+            onDismiss = { compressTargetVideo = null }
+        )
+    }
+
+    if (showAboutDialog) {
+        AboutAndSupportDialog(
+            accessLevel = accessLevel,
+            onRequestMorePhotos = { permissionLauncher.launch(requiredGalleryPermissions()) },
+            onTriggerDeepIndex = {
+                if (isSandboxMode) {
+                    bannerHint = "🧪 沙盒模式已完成合成特征索引，切回真机相册后将在充电空闲时运行 LiteRT 深度索引"
+                } else {
+                    DeepIndexScheduler.triggerOneTimeDeepIndex(context)
+                    bannerHint = "⚡ 已发起后台深度索引（受温控与内存保护）"
+                }
+            },
+            onDismiss = { showAboutDialog = false }
         )
     }
 
@@ -1044,6 +1606,64 @@ fun SwipePurgeRootApp() {
         PurgeBattleReportDialog(
             report = report,
             onDismiss = { battleReport = null }
+        )
+    }
+
+    if (showReminderDialog) {
+        ReminderSettingsDialog(
+            enabled = reminderEnabled,
+            hour = reminderHour,
+            minute = reminderMinute,
+            onToggleEnabled = { wantEnable ->
+                if (wantEnable) {
+                    val enableAction = {
+                        reminderEnabled = true
+                        prefs.edit()
+                            .putBoolean(KEY_REMINDER_ENABLED, true)
+                            .putInt(KEY_REMINDER_HOUR, reminderHour)
+                            .putInt(KEY_REMINDER_MINUTE, reminderMinute)
+                            .apply()
+                        ReminderScheduler.scheduleDaily(context, reminderHour, reminderMinute)
+                        bannerHint = String.format(Locale.US, "🔔 已开启每天 %02d:%02d「历史上的今天」纯离线提醒", reminderHour, reminderMinute)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission(context)) {
+                        pendingNotificationAction = enableAction
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        enableAction()
+                    }
+                } else {
+                    reminderEnabled = false
+                    prefs.edit().putBoolean(KEY_REMINDER_ENABLED, false).apply()
+                    ReminderScheduler.cancelDaily(context)
+                    bannerHint = "🔕 已关闭「历史上的今天」每日提醒"
+                }
+            },
+            onSelectTime = { h, m ->
+                reminderHour = h
+                reminderMinute = m
+                prefs.edit()
+                    .putInt(KEY_REMINDER_HOUR, h)
+                    .putInt(KEY_REMINDER_MINUTE, m)
+                    .apply()
+                if (reminderEnabled) {
+                    ReminderScheduler.scheduleDaily(context, h, m)
+                    bannerHint = String.format(Locale.US, "⏰ 已更新每日提醒时间为 %02d:%02d", h, m)
+                }
+            },
+            onSendTestNotification = {
+                val sendTest = {
+                    ReminderScheduler.triggerTestNow(context)
+                    bannerHint = "🔔 已触发本地测试通知（请留意状态栏）"
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission(context)) {
+                    pendingNotificationAction = sendTest
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    sendTest()
+                }
+            },
+            onDismiss = { showReminderDialog = false }
         )
     }
 }
@@ -1198,7 +1818,7 @@ private fun EmptyDeckCardState(
                 text = if (trashedCount > 0) {
                     "回收站中已有 $trashedCount 张待删废片（可释放 ${StorageFormatter.formatSize(trashedBytes)}），立即前往二次确认物理删除吧！"
                 } else {
-                    "干得漂亮！可切换其他分拣专区或重新生成 24 张沙盒照片继续体验。"
+                    "干得漂亮！可切换其他整理专区或重新生成沙盒演示数据继续体验。"
                 },
                 color = NeonPalette.TextMuted,
                 fontSize = 13.sp,
@@ -1237,7 +1857,7 @@ private fun EmptyDeckCardState(
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, NeonPalette.CyberCyan)
                 ) {
-                    Text("🧪 重置24张沙盒演示", color = NeonPalette.CyberCyan, fontSize = 12.sp)
+                    Text("🧪 重置沙盒演示", color = NeonPalette.CyberCyan, fontSize = 12.sp)
                 }
             }
         }
