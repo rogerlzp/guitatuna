@@ -1,0 +1,408 @@
+name: SwipePurge Android CI
+
+on:
+  push:
+    branches: [main, "audit/**"]
+    paths:
+      - "indie-matrix-9/native-android/swipe-purge-apk/**"
+      - ".github/workflows/swipe-purge-android-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "indie-matrix-9/native-android/swipe-purge-apk/**"
+      - ".github/workflows/swipe-purge-android-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swipe-purge-android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SWIPE_PURGE_DIR: indie-matrix-9/native-android/swipe-purge-apk
+
+jobs:
+  android:
+    name: SwipePurge Debug Build, Unit Tests, Release Lint & Asset/Manifest Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: ${{ env.SWIPE_PURGE_DIR }}/**/*.gradle*
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install pinned Android SDK components
+        run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Verify required model asset integrity and FlatBuffer tensor contract
+        working-directory: ${{ env.SWIPE_PURGE_DIR }}
+        run: |
+          test -s app/src/main/assets/mobilenet_v3_small.tflite
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, struct
+
+          EXPECTED_SHA256 = "bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40"
+          asset = Path("app/src/main/assets/mobilenet_v3_small.tflite")
+          buf = asset.read_bytes()
+          if len(buf) < 1024 * 1024:
+              raise SystemExit(f"Model asset unexpectedly small: {len(buf)} bytes")
+          if buf[4:8] != b"TFL3":
+              raise SystemExit(f"Invalid TFLite FlatBuffer magic: {buf[4:8]!r}")
+          sha = hashlib.sha256(buf).hexdigest()
+          print(f"model_asset_bytes={len(buf)}")
+          print(f"model_asset_sha256={sha}")
+          if sha != EXPECTED_SHA256:
+              raise SystemExit(f"Model SHA-256 mismatch: expected {EXPECTED_SHA256}, got {sha}")
+
+          # Minimal FlatBuffer reader verifying exact tensor contract [1,224,224,3] -> [1,1024] FLOAT32
+          def u32(off): return struct.unpack_from("<I", buf, off)[0]
+          def i32(off): return struct.unpack_from("<i", buf, off)[0]
+          def u16(off): return struct.unpack_from("<H", buf, off)[0]
+          def field_off(table, idx):
+              vt = table - i32(table)
+              vl = u16(vt)
+              p = 4 + idx * 2
+              if p >= vl: return 0
+              o = u16(vt + p)
+              return table + o if o else 0
+          def vec(table, idx):
+              fo = field_off(table, idx)
+              if not fo: return []
+              v = fo + u32(fo)
+              n = u32(v)
+              return [v + 4 + i * 4 for i in range(n)]
+          def i32_vec(fo):
+              if not fo: return []
+              v = fo + u32(fo)
+              n = u32(v)
+              return [i32(v + 4 + i * 4) for i in range(n)]
+
+          root = u32(0)
+          sgs = vec(root, 2)
+          if not sgs:
+              raise SystemExit("TFLite model has no subgraphs")
+          sg = sgs[0] + u32(sgs[0])
+          tensors = vec(sg, 0)
+          in_idxs = i32_vec(field_off(sg, 1))
+          out_idxs = i32_vec(field_off(sg, 2))
+          if len(in_idxs) != 1 or len(out_idxs) != 1:
+              raise SystemExit(f"Expected 1 input and 1 output tensor, got {len(in_idxs)}/{len(out_idxs)}")
+
+          def inspect(idx):
+              t = tensors[idx] + u32(tensors[idx])
+              shape = i32_vec(field_off(t, 0))
+              t_fo = field_off(t, 1)
+              ttype = buf[t_fo] if t_fo else 0
+              q_fo = field_off(t, 4)
+              has_quant = False
+              if q_fo:
+                  qt = q_fo + u32(q_fo)
+                  has_quant = bool(i32_vec(field_off(qt, 2)) or i32_vec(field_off(qt, 3)))
+              return ttype, shape, has_quant
+
+          in_t, in_s, in_q = inspect(in_idxs[0])
+          out_t, out_s, out_q = inspect(out_idxs[0])
+          print(f"input_tensor: type={in_t} shape={in_s} quant={in_q}")
+          print(f"output_tensor: type={out_t} shape={out_s} quant={out_q}")
+          if in_t != 0 or in_s != [1, 224, 224, 3] or in_q:
+              raise SystemExit(f"Unexpected input contract: type={in_t}, shape={in_s}, quant={in_q}")
+          if out_t != 0 or out_s != [1, 1024] or out_q:
+              raise SystemExit(f"Unexpected output contract: type={out_t}, shape={out_s}, quant={out_q}")
+          print("TFLite FlatBuffer tensor contract verified: [1,224,224,3] FLOAT32 -> [1,1024] FLOAT32")
+          PY
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x "${{ env.SWIPE_PURGE_DIR }}/gradlew"
+
+      - name: Build Debug APK, run unit tests, and run Release Lint
+        run: |
+          "${{ env.SWIPE_PURGE_DIR }}/gradlew" \
+            -p "${{ env.SWIPE_PURGE_DIR }}" \
+            --no-daemon --stacktrace \
+            assembleDebug testDebugUnitTest lintRelease
+
+      - name: Audit merged Debug Manifest permissions
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          manifest = Path("indie-matrix-9/native-android/swipe-purge-apk/app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml")
+          if not manifest.exists():
+              candidates = list(Path("indie-matrix-9/native-android/swipe-purge-apk/app/build/intermediates").glob("**/AndroidManifest.xml"))
+              candidates = [p for p in candidates if "merged" in str(p) and "debug" in str(p).lower()]
+              if not candidates:
+                  raise SystemExit("Merged Debug Manifest not found")
+              manifest = candidates[0]
+          root = ET.parse(manifest).getroot()
+          android = "{http://schemas.android.com/apk/res/android}"
+          tools = "{http://schemas.android.com/tools}"
+          permissions = {
+              node.attrib.get(android + "name")
+              for node in root.findall("uses-permission")
+          }
+          required = {
+              "android.permission.READ_MEDIA_IMAGES",
+              "android.permission.READ_MEDIA_VIDEO",
+              "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+          }
+          missing = required - permissions
+          if missing:
+              raise SystemExit(f"Missing expected media permissions: {sorted(missing)}")
+          forbidden = {
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
+          }
+          present = forbidden & permissions
+          if present:
+              raise SystemExit(f"Offline app unexpectedly requests network permissions: {sorted(present)}")
+          print("Merged manifest media permissions verified; no network permissions present.")
+          PY
+
+      - name: Verify packaged model asset is uncompressed and present
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          apk = Path("indie-matrix-9/native-android/swipe-purge-apk/app/build/outputs/apk/debug/app-debug.apk")
+          if not apk.is_file():
+              raise SystemExit("Debug APK missing")
+          with zipfile.ZipFile(apk) as zf:
+              matches = [i for i in zf.infolist() if i.filename == "assets/mobilenet_v3_small.tflite"]
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected exactly one packaged model asset, found {len(matches)}")
+              info = matches[0]
+              if info.file_size < 1024 * 1024:
+                  raise SystemExit(f"Packaged model unexpectedly small: {info.file_size}")
+              if info.compress_type != zipfile.ZIP_STORED:
+                  raise SystemExit("TFLite model must remain uncompressed for mapped loading")
+              print(f"apk_bytes={apk.stat().st_size}")
+              print(f"packaged_model_bytes={info.file_size}")
+          PY
+
+      - name: Verify exported Room v7 schema, full SQLite TableInfo migration equivalence, and SP-09 eval self-check
+        working-directory: ${{ env.SWIPE_PURGE_DIR }}
+        run: |
+          python3 - <<'PY'
+          import json, re, sqlite3
+          from pathlib import Path
+
+          schema6_path = Path("app/schemas/com.indiematrix.swipepurge.data.MediaIndexDatabase/6.json")
+          schema7_path = Path("app/schemas/com.indiematrix.swipepurge.data.MediaIndexDatabase/7.json")
+          for p in (schema6_path, schema7_path):
+              if not p.is_file():
+                  raise SystemExit(f"Missing exported Room schema: {p}")
+
+          schema6 = json.loads(schema6_path.read_text(encoding="utf-8"))
+          schema7 = json.loads(schema7_path.read_text(encoding="utf-8"))
+          db7 = schema7["database"]
+          assert schema6["database"]["version"] == 6
+          assert db7["version"] == 7, f"Expected Room v7, got {db7['version']}"
+          expected_tables = {e["tableName"]: e for e in db7["entities"]}
+          assert "media_index" in expected_tables and "deep_index_cursor" in expected_tables
+
+          # Check comment-stripped Kotlin code forbids fallbackToDestructiveMigration
+          kt = Path("app/src/main/java/com/indiematrix/swipepurge/data/MediaIndexDatabase.kt").read_text(encoding="utf-8")
+          kt_no_comments = re.sub(r"/\*.*?\*/", "", kt, flags=re.S)
+          kt_no_comments = re.sub(r"//.*", "", kt_no_comments)
+          if "fallbackToDestructiveMigration" in kt_no_comments:
+              raise SystemExit("SP-06 violation: fallbackToDestructiveMigration() must not be present in code!")
+
+          def extract_sql_list(name: str):
+              m = re.search(rf"val\s+{name}\s*=\s*listOf\((.*?)\n\s*\)", kt, re.S)
+              if not m:
+                  raise SystemExit(f"Could not find {name} in MediaIndexDatabase.kt")
+              body = m.group(1)
+              stmts = []
+              for line in body.splitlines():
+                  s = line.strip().rstrip(",")
+                  parts = re.findall(r'"([^"]*)"', s)
+                  if parts:
+                      stmts.append("".join(parts))
+              return stmts
+
+          def extract_indices(conn: sqlite3.Connection, table: str):
+              out = set()
+              for row in conn.execute(f"PRAGMA index_list({table})").fetchall():
+                  idx_name, unique_flag = row[1], int(row[2])
+                  if idx_name.startswith("sqlite_autoindex_"):
+                      continue
+                  cols = tuple(
+                      c[2]
+                      for c in sorted(
+                          conn.execute(f"PRAGMA index_info({idx_name})").fetchall(),
+                          key=lambda x: x[0],
+                      )
+                  )
+                  out.add((idx_name, unique_flag, cols))
+              return out
+
+          def extract_table_sig(conn: sqlite3.Connection, table: str):
+              cols = {}
+              pk = []
+              for cid, name, col_type, notnull, dflt, pk_pos in conn.execute(f"PRAGMA table_info({table})").fetchall():
+                  cols[name] = (col_type.upper(), int(notnull))
+                  if pk_pos > 0:
+                      pk.append((pk_pos, name))
+              pk_ordered = tuple(n for _, n in sorted(pk))
+              return cols, pk_ordered, extract_indices(conn, table)
+
+          # Build reference fresh DB from exported 7.json createSql + indices + setupQueries
+          ref = sqlite3.connect(":memory:")
+          for e in db7["entities"]:
+              tbl = e["tableName"]
+              ref.execute(e["createSql"].replace("${TABLE_NAME}", tbl))
+              for idx in e.get("indices", []):
+                  ref.execute(idx["createSql"].replace("${TABLE_NAME}", tbl))
+          for q in db7.get("setupQueries", []):
+              ref.execute(q)
+
+          def assert_matches_room_schema(conn: sqlite3.Connection, label: str):
+              for tbl, entity in expected_tables.items():
+                  exp_cols = {f["columnName"]: (f["affinity"].upper(), 1 if f["notNull"] else 0) for f in entity["fields"]}
+                  exp_pk = tuple(entity["primaryKey"]["columnNames"])
+                  exp_idx = {
+                      (idx["name"], 1 if idx.get("unique") else 0, tuple(idx["columnNames"]))
+                      for idx in entity.get("indices", [])
+                  }
+                  act_cols, act_pk, act_idx = extract_table_sig(conn, tbl)
+                  if act_cols != exp_cols:
+                      raise SystemExit(f"[{label}] {tbl} column/affinity/notNull drift:\n  exp={exp_cols}\n  act={act_cols}")
+                  if act_pk != exp_pk:
+                      raise SystemExit(f"[{label}] {tbl} primaryKey drift: exp={exp_pk} act={act_pk}")
+                  if act_idx != exp_idx:
+                      raise SystemExit(f"[{label}] {tbl} index drift:\n  exp={exp_idx}\n  act={act_idx}")
+                  ref_sig = extract_table_sig(ref, tbl)
+                  if (act_cols, act_pk, act_idx) != ref_sig:
+                      raise SystemExit(f"[{label}] {tbl} drifted from reference 7.json DB")
+              ref_hash = ref.execute("SELECT identity_hash FROM room_master_table WHERE id = 42").fetchone()[0]
+              assert ref_hash == db7["identityHash"]
+
+          # Path 1: v1 -> v2 -> v3 -> v4 -> v5 -> v6 -> v7
+          c1 = sqlite3.connect(":memory:")
+          c1.execute("""
+              CREATE TABLE media_index (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  mediaStoreId INTEGER,
+                  mediaType TEXT NOT NULL,
+                  isSandbox INTEGER NOT NULL,
+                  dateModifiedSec INTEGER NOT NULL,
+                  sizeBytes INTEGER NOT NULL,
+                  durationMs INTEGER NOT NULL,
+                  dHash INTEGER NOT NULL,
+                  dHashHex TEXT NOT NULL,
+                  sharpnessScore REAL NOT NULL,
+                  qualityScore REAL NOT NULL,
+                  isBlurry INTEGER NOT NULL,
+                  analyzed INTEGER NOT NULL,
+                  status TEXT NOT NULL,
+                  updatedAtMs INTEGER NOT NULL
+              )
+          """)
+          c1.execute("INSERT INTO media_index VALUES ('img_keep', 1, 'IMAGE', 0, 100, 1000, 0, 1, '01', 50, 50, 0, 1, 'KEPT', 1000)")
+          c1.execute("INSERT INTO media_index VALUES ('img_fav', 2, 'IMAGE', 0, 100, 2000, 0, 2, '02', 60, 60, 0, 1, 'FAVORITE', 1000)")
+          c1.execute("INSERT INTO media_index VALUES ('vid_trash', 3, 'VIDEO', 0, 100, 3000, 5000, 0, '00', 0, 0, 0, 0, 'TRASHED', 1000)")
+          for name in ("MIGRATION_1_2_SQL", "MIGRATION_2_3_SQL", "MIGRATION_3_4_SQL", "MIGRATION_4_5_SQL", "MIGRATION_5_6_SQL", "MIGRATION_6_7_SQL"):
+              for sql in extract_sql_list(name):
+                  c1.execute(sql)
+                  if name == "MIGRATION_3_4_SQL" and "idx_media_emb_ver" in sql:
+                      c1.execute("UPDATE media_index SET embeddingVer = 1, embeddingBlob = X'0102' WHERE id = 'img_keep'")
+                      c1.execute("UPDATE media_index SET videoAnalyzed = 1, videoHash0 = 0, videoHash1 = 0, videoHash2 = 0 WHERE id = 'vid_trash'")
+          rows1 = {r[0]: r for r in c1.execute("SELECT id, status, embeddingVer, videoAnalyzed, ocrShieldState, userProtectionOverride FROM media_index")}
+          assert rows1["img_keep"][1] == "KEPT" and rows1["img_keep"][2] == 0
+          assert rows1["img_fav"][1] == "FAVORITE"
+          assert rows1["vid_trash"][1] == "TRASHED" and rows1["vid_trash"][3] == 0
+          assert_matches_room_schema(c1, "v1->v7")
+
+          # Path 2: main baseline v4 (no pre-existing indices!) -> v5 -> v6 -> v7
+          c4 = sqlite3.connect(":memory:")
+          c4.execute("""
+              CREATE TABLE media_index (
+                  id TEXT NOT NULL PRIMARY KEY,
+                  mediaStoreId INTEGER,
+                  mediaType TEXT NOT NULL,
+                  isSandbox INTEGER NOT NULL,
+                  dateModifiedSec INTEGER NOT NULL,
+                  sizeBytes INTEGER NOT NULL,
+                  durationMs INTEGER NOT NULL,
+                  dHash INTEGER NOT NULL,
+                  dHashHex TEXT NOT NULL,
+                  sharpnessScore REAL NOT NULL,
+                  qualityScore REAL NOT NULL,
+                  isBlurry INTEGER NOT NULL,
+                  analyzed INTEGER NOT NULL,
+                  faceCount INTEGER NOT NULL,
+                  eyesOpenProb REAL NOT NULL,
+                  smileProb REAL NOT NULL,
+                  faceScore REAL NOT NULL,
+                  faceAnalyzed INTEGER NOT NULL,
+                  isProtectedDoc INTEGER NOT NULL,
+                  protectedReason TEXT NOT NULL,
+                  ocrAnalyzed INTEGER NOT NULL,
+                  headHashHex TEXT NOT NULL,
+                  fullHashHex TEXT NOT NULL,
+                  compressedOutputUri TEXT NOT NULL,
+                  compressedSizeBytes INTEGER NOT NULL,
+                  aestheticScore REAL NOT NULL,
+                  ocrText TEXT NOT NULL,
+                  isDisposableExpired INTEGER NOT NULL,
+                  disposableReason TEXT NOT NULL,
+                  videoHash0 INTEGER NOT NULL,
+                  videoHash1 INTEGER NOT NULL,
+                  videoHash2 INTEGER NOT NULL,
+                  isAccidentalClip INTEGER NOT NULL,
+                  accidentalReason TEXT NOT NULL,
+                  videoAnalyzed INTEGER NOT NULL,
+                  embeddingBlob BLOB,
+                  embeddingVer INTEGER NOT NULL,
+                  status TEXT NOT NULL,
+                  updatedAtMs INTEGER NOT NULL
+              )
+          """)
+          c4.execute("INSERT INTO media_index (id, mediaType, isSandbox, dateModifiedSec, sizeBytes, durationMs, dHash, dHashHex, sharpnessScore, qualityScore, isBlurry, analyzed, faceCount, eyesOpenProb, smileProb, faceScore, faceAnalyzed, isProtectedDoc, protectedReason, ocrAnalyzed, headHashHex, fullHashHex, compressedOutputUri, compressedSizeBytes, aestheticScore, ocrText, isDisposableExpired, disposableReason, videoHash0, videoHash1, videoHash2, isAccidentalClip, accidentalReason, videoAnalyzed, embeddingBlob, embeddingVer, status, updatedAtMs) VALUES ('legacy_doc', 'IMAGE', 0, 10, 100, 0, 1, '01', 10, 10, 0, 1, 0, -1, -1, 0, 0, 1, '发票', 1, '', '', '', 0, -1, '发票', 0, '', 0, 0, 0, 0, '', 0, X'01', 1, 'KEPT', 100)")
+          for name in ("MIGRATION_4_5_SQL", "MIGRATION_5_6_SQL", "MIGRATION_6_7_SQL"):
+              for sql in extract_sql_list(name):
+                  c4.execute(sql)
+          r4 = c4.execute("SELECT status, embeddingVer, ocrShieldState FROM media_index WHERE id = 'legacy_doc'").fetchone()
+          assert r4 == ("KEPT", 0, "PROTECTED"), r4
+          assert_matches_room_schema(c4, "v4->v7")
+
+          # Path 3: exported 6.json -> v7 (verifies cursor reset on scope NONE + index creation)
+          c6 = sqlite3.connect(":memory:")
+          for e in schema6["database"]["entities"]:
+              c6.execute(e["createSql"].replace("${TABLE_NAME}", e["tableName"]))
+          c6.execute("INSERT INTO deep_index_cursor VALUES ('IMAGE', 12345, 99, 1, 500, 99999)")
+          for sql in extract_sql_list("MIGRATION_6_7_SQL"):
+              c6.execute(sql)
+          cur6 = c6.execute("SELECT permissionScope, passCompleted, cursorDateAddedSec, cursorMediaId FROM deep_index_cursor WHERE mediaType = 'IMAGE'").fetchone()
+          assert cur6 == ("NONE", 0, 9223372036854775807, 9223372036854775807), cur6
+          assert_matches_room_schema(c6, "v6->v7")
+
+          print("Room v7 schema export and full SQLite TableInfo equivalence verified across v1->v7, v4->v7, and v6->v7!")
+          PY
+          python3 eval/run_eval.py --self-check
+          python3 eval/build_manifest.py --self-check
+          bash -n eval/device_validation.sh
+
+      - name: Upload APK and test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: swipe-purge-debug-and-test-reports
+          if-no-files-found: warn
+          path: |
+            indie-matrix-9/native-android/swipe-purge-apk/app/build/outputs/apk/debug/*.apk
+            indie-matrix-9/native-android/swipe-purge-apk/app/build/reports/tests/testDebugUnitTest/**
+            indie-matrix-9/native-android/swipe-purge-apk/app/build/reports/lint-results-release.*

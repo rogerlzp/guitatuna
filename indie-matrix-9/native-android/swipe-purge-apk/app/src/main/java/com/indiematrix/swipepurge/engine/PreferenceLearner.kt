@@ -31,11 +31,20 @@ object PreferenceLearner {
         photos: List<PhotoItem>,
         dismissedIds: Set<String> = emptySet()
     ): PreferenceRecommendation? {
+        val seedVersion = photos.firstOrNull {
+            it.status == PhotoStatus.TRASHED &&
+                !it.isEffectivelyProtected &&
+                !it.isBatchCleanBlockedByOcr &&
+                (it.embeddingVer == OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT ||
+                    it.embeddingVer == OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK) &&
+                it.embeddingInt8?.bytes?.size == OnDeviceEmbeddingEngine.EMBEDDING_DIM
+        }?.embeddingVer ?: return null
         val trashed = photos.filter {
             it.status == PhotoStatus.TRASHED &&
-                !it.isProtectedDoc &&
-                it.embeddingInt8 != null &&
-                it.embeddingInt8.bytes.isNotEmpty()
+                !it.isEffectivelyProtected &&
+                !it.isBatchCleanBlockedByOcr &&
+                it.embeddingVer == seedVersion &&
+                it.embeddingInt8?.bytes?.size == OnDeviceEmbeddingEngine.EMBEDDING_DIM
         }
         if (trashed.size < MIN_TRASHED_TRIGGERS) return null
 
@@ -56,19 +65,23 @@ object PreferenceLearner {
                 centroid[i] += vec[i].toFloat()
             }
         }
-        val centroidBytes = OnDeviceEmbeddingEngine.quantizeL2ToInt8(centroid, dim)
+        val centroidBytes = runCatching {
+            OnDeviceEmbeddingEngine.quantizeL2ToInt8(centroid, dim)
+        }.getOrNull() ?: return null
 
         val keepVectors = photos.mapNotNull {
             if ((it.status == PhotoStatus.KEPT || it.status == PhotoStatus.FAVORITE) &&
-                it.embeddingInt8 != null && it.embeddingInt8.bytes.size == dim
+                it.embeddingVer == seedVersion &&
+                    it.embeddingInt8?.bytes?.size == dim
             ) it.embeddingInt8.bytes else null
         }
 
         val scored = ArrayList<Pair<PhotoItem, Float>>()
         for (cand in photos) {
             if (cand.status != PhotoStatus.PENDING) continue
-            if (cand.isProtectedDoc || cand.isBestInGroup) continue
+            if (cand.isEffectivelyProtected || cand.isBatchCleanBlockedByOcr || cand.isBestInGroup) continue
             if (dismissedIds.contains(cand.id)) continue
+            if (cand.embeddingVer != seedVersion) continue
             val emb = cand.embeddingInt8?.bytes ?: continue
             if (emb.size != dim) continue
 
@@ -107,9 +120,15 @@ object PreferenceLearner {
         minCosine: Float = 0.72f
     ): List<Pair<PhotoItem, Float>> {
         val anchorBytes = anchor.embeddingInt8?.bytes ?: return emptyList()
-        if (anchorBytes.isEmpty()) return emptyList()
+        val anchorValidVer = anchor.embeddingVer == OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT ||
+            anchor.embeddingVer == OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK
+        if (!anchorValidVer || anchorBytes.size != OnDeviceEmbeddingEngine.EMBEDDING_DIM) return emptyList()
         return photos.asSequence()
-            .filter { it.id != anchor.id && it.embeddingInt8 != null && it.embeddingInt8.bytes.size == anchorBytes.size }
+            .filter {
+                it.id != anchor.id &&
+                    it.embeddingVer == anchor.embeddingVer &&
+                    it.embeddingInt8?.bytes?.size == anchorBytes.size
+            }
             .map { it to OnDeviceEmbeddingEngine.cosineSimilarityInt8(anchorBytes, it.embeddingInt8!!.bytes) }
             .filter { it.second >= minCosine }
             .sortedByDescending { it.second }

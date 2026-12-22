@@ -89,8 +89,17 @@ class OnThisDayReminderWorker(
             .setContentIntent(pendingIntent)
             .build()
 
-        runCatching {
-            NotificationManagerCompat.from(applicationContext).notify(NOTIFICATION_ID, notification)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(
+                applicationContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            try {
+                NotificationManagerCompat.from(applicationContext).notify(NOTIFICATION_ID, notification)
+            } catch (_: SecurityException) {
+                // Permission revoked concurrently
+            }
         }
         return Result.success()
     }

@@ -130,13 +130,31 @@ object OnDeviceVisionKit {
         }.getOrDefault(FaceEvalResult(0, -1f, -1f, 0f))
     }
 
-    suspend fun recognizeScreenshotText(bitmap: Bitmap): String {
-        if (bitmap.isRecycled) return ""
-        return runCatching {
+    data class OcrRawResult(
+        val succeeded: Boolean,
+        val text: String,
+        val error: String = ""
+    )
+
+    suspend fun recognizeScreenshotTextDetailed(bitmap: Bitmap): OcrRawResult {
+        if (bitmap.isRecycled) {
+            return OcrRawResult(succeeded = false, text = "", error = "BITMAP_RECYCLED")
+        }
+        return try {
             val image = InputImage.fromBitmap(bitmap, 0)
             val visionText = chineseRecognizer.process(image).awaitResult()
-            visionText.text
-        }.getOrDefault("")
+            OcrRawResult(succeeded = true, text = visionText.text)
+        } catch (err: Throwable) {
+            OcrRawResult(
+                succeeded = false,
+                text = "",
+                error = err::class.java.simpleName
+            )
+        }
+    }
+
+    suspend fun recognizeScreenshotText(bitmap: Bitmap): String {
+        return recognizeScreenshotTextDetailed(bitmap).text
     }
 
     private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { cont ->
