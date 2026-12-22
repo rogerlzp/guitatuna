@@ -1,0 +1,141 @@
+name: SwipePurge Android CI
+
+on:
+  push:
+    branches: [main, "audit/**"]
+    paths:
+      - "indie-matrix-9/native-android/swipe-purge-apk/**"
+      - ".github/workflows/swipe-purge-android-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "indie-matrix-9/native-android/swipe-purge-apk/**"
+      - ".github/workflows/swipe-purge-android-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swipe-purge-android-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SWIPE_PURGE_DIR: indie-matrix-9/native-android/swipe-purge-apk
+
+jobs:
+  android:
+    name: SwipePurge Debug Build, Unit Tests, Release Lint & Asset/Manifest Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: ${{ env.SWIPE_PURGE_DIR }}/**/*.gradle*
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install pinned Android SDK components
+        run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Verify required model asset is present and non-empty
+        working-directory: ${{ env.SWIPE_PURGE_DIR }}
+        run: |
+          test -s app/src/main/assets/mobilenet_v3_small.tflite
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          asset = Path("app/src/main/assets/mobilenet_v3_small.tflite")
+          data = asset.read_bytes()
+          if len(data) < 1024 * 1024:
+              raise SystemExit(f"Model asset unexpectedly small: {len(data)} bytes")
+          print(f"model_asset_bytes={len(data)}")
+          print(f"model_asset_sha256={hashlib.sha256(data).hexdigest()}")
+          PY
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x "${{ env.SWIPE_PURGE_DIR }}/gradlew"
+
+      - name: Build Debug APK, run unit tests, and run Release Lint
+        run: |
+          "${{ env.SWIPE_PURGE_DIR }}/gradlew" \
+            -p "${{ env.SWIPE_PURGE_DIR }}" \
+            --no-daemon --stacktrace \
+            assembleDebug testDebugUnitTest lintRelease
+
+      - name: Audit merged Debug Manifest permissions
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          manifest = Path("indie-matrix-9/native-android/swipe-purge-apk/app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml")
+          if not manifest.exists():
+              candidates = list(Path("indie-matrix-9/native-android/swipe-purge-apk/app/build/intermediates").glob("**/AndroidManifest.xml"))
+              candidates = [p for p in candidates if "merged" in str(p) and "debug" in str(p).lower()]
+              if not candidates:
+                  raise SystemExit("Merged Debug Manifest not found")
+              manifest = candidates[0]
+          root = ET.parse(manifest).getroot()
+          android = "{http://schemas.android.com/apk/res/android}"
+          tools = "{http://schemas.android.com/tools}"
+          permissions = {
+              node.attrib.get(android + "name")
+              for node in root.findall("uses-permission")
+          }
+          required = {
+              "android.permission.READ_MEDIA_IMAGES",
+              "android.permission.READ_MEDIA_VIDEO",
+              "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+          }
+          missing = required - permissions
+          if missing:
+              raise SystemExit(f"Missing expected media permissions: {sorted(missing)}")
+          forbidden = {
+              "android.permission.INTERNET",
+              "android.permission.ACCESS_NETWORK_STATE",
+          }
+          present = forbidden & permissions
+          if present:
+              raise SystemExit(f"Offline app unexpectedly requests network permissions: {sorted(present)}")
+          print("Merged manifest media permissions verified; no network permissions present.")
+          PY
+
+      - name: Verify packaged model asset is uncompressed and present
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          apk = Path("indie-matrix-9/native-android/swipe-purge-apk/app/build/outputs/apk/debug/app-debug.apk")
+          if not apk.is_file():
+              raise SystemExit("Debug APK missing")
+          with zipfile.ZipFile(apk) as zf:
+              matches = [i for i in zf.infolist() if i.filename == "assets/mobilenet_v3_small.tflite"]
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected exactly one packaged model asset, found {len(matches)}")
+              info = matches[0]
+              if info.file_size < 1024 * 1024:
+                  raise SystemExit(f"Packaged model unexpectedly small: {info.file_size}")
+              if info.compress_type != zipfile.ZIP_STORED:
+                  raise SystemExit("TFLite model must remain uncompressed for mapped loading")
+              print(f"apk_bytes={apk.stat().st_size}")
+              print(f"packaged_model_bytes={info.file_size}")
+          PY
+
+      - name: Upload APK and test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: swipe-purge-debug-and-test-reports
+          if-no-files-found: warn
+          path: |
+            indie-matrix-9/native-android/swipe-purge-apk/app/build/outputs/apk/debug/*.apk
+            indie-matrix-9/native-android/swipe-purge-apk/app/build/reports/tests/testDebugUnitTest/**
+            indie-matrix-9/native-android/swipe-purge-apk/app/build/reports/lint-results-release.*
