@@ -270,7 +270,7 @@ object OnDeviceEmbeddingEngine {
     }
 
     /**
-     * 纯 Kotlin：将任意维度浮点特征确定性压缩至 targetDim，L2 归一化后量化为 Int8 [-127, 127]。
+     * 纯 Kotlin：要求输入严格为 targetDim 维有效向量，执行 L2 归一化并量化为 Int8 [-127, 127]。
      */
     fun quantizeL2ToInt8(raw: FloatArray, targetDim: Int = EMBEDDING_DIM): ByteArray {
         require(targetDim > 0) { "Embedding dimension must be positive" }
