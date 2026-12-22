@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SP-09 offline real-dataset evaluation harness (frozen contract, integrity & commit provenance).
+"""SP-09 offline real-dataset evaluation harness (frozen contract, integrity, content-audit & commit provenance).
 
 Usage:
   python3 eval/run_eval.py --self-check
@@ -15,13 +15,14 @@ import re
 import sys
 import tempfile
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 CONTRACT_PATH = Path(__file__).resolve().parent / "eval_contract.json"
 PII_TOKENS = ("身份证", "passport", "idcard", "invoice", "发票", "密码", "password", "bank")
 VALID_SPLITS = {"tune", "test"}
 GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 def sha256_file(path: Path) -> str:
@@ -36,6 +37,70 @@ def _fail(msg: str, quiet: bool = False) -> int:
     if not quiet:
         print(f"ERROR: {msg}", file=sys.stderr)
     return 1
+
+
+def _validate_content_deidentification(manifest: dict) -> str | None:
+    cd = manifest.get("content_deidentification")
+    if not isinstance(cd, dict):
+        return "manifest missing required 'content_deidentification' attestation object"
+    if cd.get("status") != "VERIFIED_NO_PII":
+        return f"manifest content_deidentification is not verified (status={cd.get('status')!r})"
+    for flag in ("exif_gps_stripped", "media_metadata_stripped", "visual_and_audio_pii_reviewed"):
+        if cd.get(flag) is not True:
+            return f"manifest content_deidentification.{flag} must be strictly true"
+    for field in ("reviewer", "audit_date", "method"):
+        if not str(cd.get(field, "")).strip():
+            return f"manifest content_deidentification.{field} must be non-empty"
+    return None
+
+
+def _validate_safe_sample_file(
+    dataset_dir: Path,
+    dataset_root: Path,
+    rel_path_raw: str,
+    expected_sha: str,
+    seen_rel_paths: set[str],
+    sample_id: str,
+) -> str | None:
+    if not rel_path_raw:
+        return f"sample_id={sample_id} missing rel_path"
+    if "\\" in rel_path_raw or rel_path_raw.startswith("/"):
+        return f"sample_id={sample_id} has unsafe rel_path: {rel_path_raw}"
+    pure = PurePosixPath(rel_path_raw)
+    if pure.is_absolute() or any(part in ("..", "") for part in pure.parts):
+        return f"sample_id={sample_id} rel_path escapes dataset root: {rel_path_raw}"
+    norm_rel = pure.as_posix()
+    if norm_rel in seen_rel_paths:
+        return f"duplicate rel_path mapping in manifest: {norm_rel}"
+    seen_rel_paths.add(norm_rel)
+
+    if not SHA256_RE.match(expected_sha):
+        return f"sample_id={sample_id} missing or invalid sha256 digest: {expected_sha!r}"
+
+    # Check every path prefix for symlinks to block symlink escapes cleanly
+    cur = dataset_dir
+    for part in pure.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            return f"sample_id={sample_id} path component is a symlink (disallowed): {norm_rel}"
+
+    sample_path = dataset_dir / Path(*pure.parts)
+    try:
+        resolved = sample_path.resolve(strict=False)
+    except OSError as exc:
+        return f"sample_id={sample_id} failed to resolve path {norm_rel}: {exc}"
+    if dataset_root not in resolved.parents:
+        return f"sample_id={sample_id} resolved path escapes dataset root: {norm_rel}"
+    if not sample_path.is_file():
+        return f"sample_id={sample_id} missing sample file: {norm_rel}"
+
+    actual_sha = sha256_file(sample_path)
+    if actual_sha.lower() != expected_sha.lower():
+        return (
+            f"sample_id={sample_id} file SHA-256 mismatch for {norm_rel}: "
+            f"expected={expected_sha} actual={actual_sha}"
+        )
+    return None
 
 
 def evaluate_dataset(
@@ -69,7 +134,12 @@ def evaluate_dataset(
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
-    # Strict R-06 P2 git_commit provenance binding
+    # R-07: require auditable content de-identification attestation
+    cd_err = _validate_content_deidentification(manifest)
+    if cd_err:
+        return _fail(cd_err, quiet=quiet)
+
+    # Strict R-06 git_commit provenance binding
     cli_commit = expected_git_commit.strip() if expected_git_commit else None
     manifest_commit = str(manifest.get("expected_git_commit", "")).strip() or None
     if cli_commit and not GIT_SHA_RE.match(cli_commit):
@@ -92,7 +162,9 @@ def evaluate_dataset(
     if not isinstance(samples, list) or not samples:
         return _fail("dataset manifest contains no samples", quiet=quiet)
 
+    dataset_root = dataset_dir.resolve()
     seen_ids: set[str] = set()
+    seen_rel_paths: set[str] = set()
     split_counts: Counter[str] = Counter()
     test_sample_ids: set[str] = set()
     test_category_counts: Counter[str] = Counter()
@@ -107,9 +179,22 @@ def evaluate_dataset(
             return _fail(f"duplicate sample_id in manifest: {sample_id}", quiet=quiet)
         seen_ids.add(sample_id)
 
-        name = str(s.get("rel_path", "")).lower()
-        if any(tok in name for tok in PII_TOKENS):
-            return _fail(f"potential PII filename detected in dataset manifest: {name}", quiet=quiet)
+        rel_path_raw = str(s.get("rel_path", "")).strip()
+        if any(tok in rel_path_raw.lower() for tok in PII_TOKENS):
+            return _fail(f"potential PII filename detected in dataset manifest: {rel_path_raw}", quiet=quiet)
+
+        # R-08: validate existence, path safety, no symlink escape, unique rel_path, and SHA-256
+        expected_sample_sha = str(s.get("sha256", "")).strip()
+        file_err = _validate_safe_sample_file(
+            dataset_dir=dataset_dir,
+            dataset_root=dataset_root,
+            rel_path_raw=rel_path_raw,
+            expected_sha=expected_sample_sha,
+            seen_rel_paths=seen_rel_paths,
+            sample_id=sample_id,
+        )
+        if file_err:
+            return _fail(file_err, quiet=quiet)
 
         split = str(s.get("split", "")).strip()
         if split not in VALID_SPLITS:
@@ -147,6 +232,7 @@ def evaluate_dataset(
                         "manifest_sha256": actual_manifest_sha,
                         "expected_git_commit": effective_expected_commit.lower(),
                         "sample_count": len(samples),
+                        "verified_sample_files": len(samples),
                     },
                     ensure_ascii=False,
                     indent=2,
@@ -221,12 +307,14 @@ def evaluate_dataset(
         "status": "EVALUATED",
         "contract_version": contract["contract_version"],
         "manifest_sha256": actual_manifest_sha,
+        "content_deidentification_status": "VERIFIED_NO_PII",
         "expected_git_commit": effective_expected_commit.lower(),
         "git_commit": git_commit.lower(),
         "git_commit_verified": True,
         "model_sha256": pred_model_sha,
         "embedding_ver": pred_emb_ver,
         "sample_count": len(samples),
+        "verified_sample_files": len(samples),
         "split_counts": dict(split_counts),
         "test_category_counts": dict(test_category_counts),
         "metrics": preds.get("metrics", {}),
@@ -256,6 +344,15 @@ def _run_negative_self_tests(contract: dict) -> list[str]:
     mc = contract["model_contract"]
     min_counts = contract["minimum_real_dataset_samples"]
     valid_sha = "a" * 40
+    valid_content_audit = {
+        "status": "VERIFIED_NO_PII",
+        "exif_gps_stripped": True,
+        "media_metadata_stripped": True,
+        "visual_and_audio_pii_reviewed": True,
+        "reviewer": "self-check-reviewer",
+        "audit_date": "2026-12-22",
+        "method": "synthetic-fixture-no-real-media",
+    }
 
     def build_valid_samples():
         samples = [
@@ -283,10 +380,29 @@ def _run_negative_self_tests(contract: dict) -> list[str]:
         samples: list[dict],
         preds_override: dict | None = None,
         manifest_expected_commit: str | None = valid_sha,
+        content_audit: dict | None = valid_content_audit,
+        materialize_files: bool = True,
     ) -> str:
-        manifest_obj: dict = {"samples": samples}
+        enriched: list[dict] = []
+        for s in samples:
+            entry = dict(s)
+            rel_raw = str(entry.get("rel_path", ""))
+            if materialize_files and rel_raw and not rel_raw.startswith("/") and ".." not in rel_raw:
+                fp = d / Path(*PurePosixPath(rel_raw).parts)
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                content = f"bytes:{entry['sample_id']}:{rel_raw}".encode("utf-8")
+                if not fp.exists():
+                    fp.write_bytes(content)
+                entry["sha256"] = sha256_file(fp)
+            else:
+                entry.setdefault("sha256", "1" * 64)
+            enriched.append(entry)
+
+        manifest_obj: dict = {"samples": enriched}
         if manifest_expected_commit is not None:
             manifest_obj["expected_git_commit"] = manifest_expected_commit
+        if content_audit is not None:
+            manifest_obj["content_deidentification"] = content_audit
         manifest_path = d / "manifest.json"
         manifest_path.write_text(json.dumps(manifest_obj), encoding="utf-8")
         m_sha = sha256_file(manifest_path)
@@ -298,7 +414,7 @@ def _run_negative_self_tests(contract: dict) -> list[str]:
             "contract_version": contract["contract_version"],
             "sample_predictions": [
                 {"sample_id": s["sample_id"], "score": 0.95}
-                for s in samples
+                for s in enriched
                 if s["split"] == "test"
             ],
             "metrics": {
@@ -318,7 +434,7 @@ def _run_negative_self_tests(contract: dict) -> list[str]:
     passed_checks: list[str] = []
 
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
+        root = Path(tmp).resolve()
 
         # Baseline valid synthetic pack must pass
         d_ok = root / "ok"
@@ -400,6 +516,67 @@ def _run_negative_self_tests(contract: dict) -> list[str]:
         write_pack(d9, build_valid_samples(), manifest_expected_commit=None)
         assert evaluate_dataset(d9, expected_git_commit=None, quiet=True) == 1
         passed_checks.append("rejects_unbound_git_commit")
+
+        # 10. R-07: Unverified content de-identification attestation
+        d10 = root / "unverified_pii"
+        d10.mkdir()
+        bad_audit = dict(valid_content_audit, exif_gps_stripped=False)
+        write_pack(d10, build_valid_samples(), content_audit=bad_audit)
+        assert evaluate_dataset(d10, expected_git_commit=valid_sha, quiet=True) == 1
+        passed_checks.append("rejects_unverified_content_deidentification")
+
+        # 11. R-08: Modified sample file after manifest generation
+        d11 = root / "modified_file"
+        d11.mkdir()
+        write_pack(d11, build_valid_samples())
+        (d11 / "tune" / "img_0.jpg").write_bytes(b"TAMPERED_CONTENT")
+        assert evaluate_dataset(d11, expected_git_commit=valid_sha, quiet=True) == 1
+        passed_checks.append("rejects_modified_sample_file")
+
+        # 12. R-08: Missing/deleted sample file after manifest generation
+        d12 = root / "missing_file"
+        d12.mkdir()
+        write_pack(d12, build_valid_samples())
+        (d12 / "tune" / "img_0.jpg").unlink()
+        assert evaluate_dataset(d12, expected_git_commit=valid_sha, quiet=True) == 1
+        passed_checks.append("rejects_missing_sample_file")
+
+        # 13. R-08: Symlink escape pointing outside dataset_dir
+        outside_file = root / "outside_secret.jpg"
+        outside_file.write_bytes(b"bytes:tune_0:tune/img_0.jpg")
+        d13 = root / "symlink_escape"
+        d13.mkdir()
+        write_pack(d13, build_valid_samples())
+        target_fp = d13 / "tune" / "img_0.jpg"
+        target_fp.unlink()
+        target_fp.symlink_to(outside_file)
+        assert evaluate_dataset(d13, expected_git_commit=valid_sha, quiet=True) == 1
+        passed_checks.append("rejects_symlink_escape_sample_file")
+
+        # 14. R-08: Path traversal rel_path ("../outside.jpg")
+        d14 = root / "path_traversal"
+        d14.mkdir()
+        s_trav = build_valid_samples()
+        s_trav[0]["rel_path"] = "../outside_secret.jpg"
+        write_pack(d14, s_trav, materialize_files=False)
+        assert evaluate_dataset(d14, expected_git_commit=valid_sha, quiet=True) == 1
+        passed_checks.append("rejects_path_traversal_rel_path")
+
+        # 15. R-08: Duplicate rel_path mapping across distinct sample_ids
+        d15 = root / "dup_rel_path"
+        d15.mkdir()
+        s_drel = build_valid_samples()
+        s_drel.append(
+            {
+                "sample_id": "tune_dup_path",
+                "rel_path": s_drel[0]["rel_path"],
+                "split": "tune",
+                "category": "image_pairs_exact_and_burst",
+            }
+        )
+        write_pack(d15, s_drel)
+        assert evaluate_dataset(d15, expected_git_commit=valid_sha, quiet=True) == 1
+        passed_checks.append("rejects_duplicate_rel_path")
 
     return passed_checks
 

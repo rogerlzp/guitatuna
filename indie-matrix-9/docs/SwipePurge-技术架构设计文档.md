@@ -114,8 +114,8 @@ flowchart TD
 - **SP-08 Android 7–14+ 七态媒体权限模型**：
   - `evaluateGalleryPermissionState` 精确建模 7 态（新增 `FULL_IMAGES_PARTIAL_VIDEOS` / `FULL_VIDEOS_PARTIAL_IMAGES`），显式分离 `imageScope` / `videoScope` 读取能力；`decideResumePermissionAction` 在 `ON_RESUME` 从后台返回时，即使授权布尔值未变，只要处于 `hasPartialVisual` 状态仍主动重置游标并刷新可见媒体集合（R-05 P2），撤销全部权限时安全切回沙盒演示。
 - **SP-09 冻结评测契约与真机/数据集验收工具链**：
-  - [`eval/eval_contract.json`](../native-android/swipe-purge-apk/eval/eval_contract.json) 与 [`eval/run_eval.py`](../native-android/swipe-purge-apk/eval/run_eval.py) 冻结模型契约、零 PII 治理规则、`manifest_sha256` 绑定、`expected_git_commit` 强校验（R-06 P2）、`tune/test` 分割、分类样本量下限、`sample_id` 一一对应及溯源字段；CI 执行含 9 项负例自检的 `--self-check`。
-  - [`eval/build_manifest.py`](../native-android/swipe-purge-apk/eval/build_manifest.py) 提供仓库外脱敏复制与 `manifest.json` / `predictions.template.json` 生成；[`eval/device_validation.sh`](../native-android/swipe-purge-apk/eval/device_validation.sh) 与 [`eval/DEVICE_VALIDATION_CHECKLIST.md`](../native-android/swipe-purge-apk/eval/DEVICE_VALIDATION_CHECKLIST.md) 提供真机预检、权限审计、Room v7 检查与性能/温控快照采集。
+  - [`eval/eval_contract.json`](../native-android/swipe-purge-apk/eval/eval_contract.json) 与 [`eval/run_eval.py`](../native-android/swipe-purge-apk/eval/run_eval.py) 冻结模型契约、零 PII 治理规则、`content_deidentification` 独立审计门禁（R-07）、逐样本文件存在性/路径安全/符号链接拦截与 SHA-256 校验（R-08）、`manifest_sha256` 绑定、`expected_git_commit` 强校验（R-06）、`tune/test` 分割、分类样本量下限、`sample_id` 一一对应及溯源字段；CI 执行含 16 项自检（1 正例 + 15 负例）的 `--self-check`。
+  - [`eval/build_manifest.py`](../native-android/swipe-purge-apk/eval/build_manifest.py) 明确区分 `--sanitize-filenames-from`（仅文件名匿名化，不脱敏媒体内容）与 `--content-audit-file`（独立内容脱敏验收证明），默认置 `PENDING_MANUAL_CONTENT_AUDIT`；[`eval/device_validation.sh`](../native-android/swipe-purge-apk/eval/device_validation.sh) 与 [`eval/DEVICE_VALIDATION_CHECKLIST.md`](../native-android/swipe-purge-apk/eval/DEVICE_VALIDATION_CHECKLIST.md) 提供真机预检、权限审计、Room v7 检查与性能/温控快照采集。
 
 ## 七、待完成验证项（诚实边界）
 

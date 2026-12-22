@@ -1,11 +1,20 @@
 #!/usr/bin/env python3
-"""SP-09 de-identified dataset & manifest builder (strictly external to Git repo).
+"""SP-09 dataset manifest builder (strictly external to Git repo).
+
+IMPORTANT PRIVACY BOUNDARY (R-07):
+  `--sanitize-filenames-from` / `sanitize_filename_copy()` ONLY renames files to numbered
+  identifiers and copies raw bytes without filesystem metadata (`shutil.copyfile`).
+  It does NOT redact EXIF/GPS/video metadata, faces, IDs, screen text, names, phone numbers,
+  or audio. Real datasets MUST pass an independent, auditable content de-identification review
+  supplied via `--content-audit-file` before `eval/run_eval.py` will accept them.
 
 Usage:
   python3 eval/build_manifest.py --self-check
-  python3 eval/build_manifest.py --dataset-dir /ext/pack --expected-git-commit <sha> --init-predictions-template
-  python3 eval/build_manifest.py --anonymize-from /ext/raw --dataset-dir /ext/clean-pack \
-      --expected-git-commit <sha> --init-predictions-template
+  python3 eval/build_manifest.py --dataset-dir /ext/pack --expected-git-commit <sha> \
+      [--content-audit-file /ext/content_audit.json] [--init-predictions-template]
+  python3 eval/build_manifest.py --sanitize-filenames-from /ext/raw --dataset-dir /ext/staged-pack \
+      --expected-git-commit <sha> [--content-audit-file /ext/content_audit.json] \
+      [--init-predictions-template]
 """
 from __future__ import annotations
 
@@ -28,6 +37,20 @@ PII_TOKENS = ("身份证", "passport", "idcard", "invoice", "发票", "密码", 
 VALID_SPLITS = ("tune", "test")
 GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
 IGNORED_FILES = {"manifest.json", "predictions.json", "predictions.template.json", ".ds_store"}
+
+DEFAULT_CONTENT_DEIDENTIFICATION = {
+    "status": "PENDING_MANUAL_CONTENT_AUDIT",
+    "exif_gps_stripped": False,
+    "media_metadata_stripped": False,
+    "visual_and_audio_pii_reviewed": False,
+    "reviewer": "",
+    "audit_date": "",
+    "method": "",
+    "note": (
+        "Filename sanitization does NOT redact media content or metadata; "
+        "complete an independent auditable content de-identification review before evaluation."
+    ),
+}
 
 
 def sha256_file(path: Path) -> str:
@@ -60,9 +83,41 @@ def _check_pii(name: str) -> None:
         raise ValueError(f"Potential PII filename rejected: {name}")
 
 
-def anonymize_copy(raw_dir: Path, dst_dir: Path) -> int:
-    if is_inside_repo(dst_dir):
-        raise ValueError(f"Privacy redline: dataset-dir must be outside Git repo ({REPO_ROOT}): {dst_dir}")
+def load_verified_content_audit(audit_path: Path, repo_root: Path = REPO_ROOT) -> dict:
+    if is_inside_repo(audit_path, repo_root=repo_root):
+        raise ValueError(f"Privacy redline: content-audit-file must be outside Git repo ({repo_root}): {audit_path}")
+    if not audit_path.is_file():
+        raise ValueError(f"content-audit-file does not exist: {audit_path}")
+    data = json.loads(audit_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("content-audit-file must contain a JSON object")
+    if data.get("status") != "VERIFIED_NO_PII":
+        raise ValueError("content-audit-file status must be 'VERIFIED_NO_PII'")
+    for flag in ("exif_gps_stripped", "media_metadata_stripped", "visual_and_audio_pii_reviewed"):
+        if data.get(flag) is not True:
+            raise ValueError(f"content-audit-file field '{flag}' must be strictly true")
+    for field in ("reviewer", "audit_date", "method"):
+        val = str(data.get(field, "")).strip()
+        if not val:
+            raise ValueError(f"content-audit-file field '{field}' must be non-empty")
+    return {
+        "status": "VERIFIED_NO_PII",
+        "exif_gps_stripped": True,
+        "media_metadata_stripped": True,
+        "visual_and_audio_pii_reviewed": True,
+        "reviewer": str(data["reviewer"]).strip(),
+        "audit_date": str(data["audit_date"]).strip(),
+        "method": str(data["method"]).strip(),
+    }
+
+
+def sanitize_filename_copy(raw_dir: Path, dst_dir: Path, repo_root: Path = REPO_ROOT) -> int:
+    """Rename files to numbered identifiers and copy raw bytes ONLY (no filesystem timestamps).
+
+    WARNING: This does NOT redact EXIF/GPS/video metadata, faces, IDs, text, or audio inside files.
+    """
+    if is_inside_repo(dst_dir, repo_root=repo_root):
+        raise ValueError(f"Privacy redline: dataset-dir must be outside Git repo ({repo_root}): {dst_dir}")
     dst_dir.mkdir(parents=True, exist_ok=True)
     copied = 0
     for split in VALID_SPLITS:
@@ -79,7 +134,7 @@ def anonymize_copy(raw_dir: Path, dst_dir: Path) -> int:
                 idx += 1
                 ext = src_file.suffix.lower() or ".bin"
                 dst_file = cat_dst / f"{cat_dir.name}_{idx:05d}{ext}"
-                shutil.copy2(src_file, dst_file)
+                shutil.copyfile(src_file, dst_file)
                 copied += 1
     return copied
 
@@ -88,6 +143,7 @@ def build_manifest(
     dataset_dir: Path,
     expected_git_commit: str,
     init_predictions_template: bool = False,
+    content_audit_file: Path | None = None,
     repo_root: Path = REPO_ROOT,
 ) -> dict:
     if is_inside_repo(dataset_dir, repo_root=repo_root):
@@ -96,6 +152,11 @@ def build_manifest(
         raise ValueError(f"Invalid expected_git_commit SHA format: {expected_git_commit}")
     if not dataset_dir.is_dir():
         raise ValueError(f"dataset-dir does not exist: {dataset_dir}")
+
+    if content_audit_file is not None:
+        content_deid = load_verified_content_audit(content_audit_file, repo_root=repo_root)
+    else:
+        content_deid = dict(DEFAULT_CONTENT_DEIDENTIFICATION)
 
     contract = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
     min_counts = contract["minimum_real_dataset_samples"]
@@ -137,6 +198,7 @@ def build_manifest(
         "expected_git_commit": expected_git_commit.lower(),
         "model_sha256": contract["model_contract"]["sha256"],
         "embedding_ver": contract["model_contract"]["embedding_ver"],
+        "content_deidentification": content_deid,
         "samples": samples,
     }
     manifest_path = dataset_dir / "manifest.json"
@@ -169,6 +231,12 @@ def build_manifest(
     return {
         "status": "MANIFEST_BUILT",
         "dataset_gate": "PENDING_DATASET_VALIDATION",
+        "content_deidentification_status": content_deid["status"],
+        "content_redaction_warning": (
+            "Filename sanitization alone does NOT remove EXIF/GPS, metadata, faces, IDs, text, or audio."
+            if content_deid["status"] != "VERIFIED_NO_PII"
+            else ""
+        ),
         "manifest_path": str(manifest_path),
         "manifest_sha256": manifest_sha,
         "expected_git_commit": expected_git_commit.lower(),
@@ -214,9 +282,9 @@ def self_check() -> int:
         except ValueError:
             checks.append("rejects_pii_filename")
 
-        # 3. End-to-end anonymize_copy -> build_manifest -> fill predictions -> run_eval.py PASS
+        # 3. sanitize_filename_copy defaults to PENDING_MANUAL_CONTENT_AUDIT (never auto-claims no PII)
         raw_dir = root / "raw_external"
-        clean_dir = root / "clean_external"
+        staged_dir = root / "staged_external"
         tune_cat = raw_dir / "tune" / "image_pairs_exact_and_burst"
         tune_cat.mkdir(parents=True)
         (tune_cat / "身份证原件_sensitive.jpg").write_bytes(b"tune_bytes_0")
@@ -226,24 +294,23 @@ def self_check() -> int:
             for i in range(int(cnt)):
                 (d / f"raw_{i}.jpg").write_bytes(f"{cat}_{i}".encode("utf-8"))
 
-        copied = anonymize_copy(raw_dir, clean_dir)
+        copied = sanitize_filename_copy(raw_dir, staged_dir, repo_root=fake_repo)
         assert copied == 1 + sum(int(v) for v in min_counts.values())
-        summary = build_manifest(
-            clean_dir,
+        pending_summary = build_manifest(
+            staged_dir,
             expected_git_commit=test_sha,
             init_predictions_template=True,
             repo_root=fake_repo,
         )
-        assert all(v == 0 for v in summary["minimum_sample_gaps"].values()), summary["minimum_sample_gaps"]
-        checks.append("anonymize_copy_and_manifest_ok")
+        assert pending_summary["content_deidentification_status"] == "PENDING_MANUAL_CONTENT_AUDIT"
+        assert all(v == 0 for v in pending_summary["minimum_sample_gaps"].values())
+        manifest_obj = json.loads((staged_dir / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest_obj["content_deidentification"]["status"] == "PENDING_MANUAL_CONTENT_AUDIT"
+        assert "身份证" not in json.dumps(manifest_obj, ensure_ascii=False)
+        checks.append("sanitize_filename_copy_defaults_to_pending_content_audit")
 
-        # Ensure no original PII filename leaked into clean_dir or manifest
-        manifest_text = (clean_dir / "manifest.json").read_text(encoding="utf-8")
-        assert "身份证" not in manifest_text
-        checks.append("no_pii_leak_in_anonymized_manifest")
-
-        # Fill synthetic predictions from generated template and verify run_eval accepts it
-        tpl = json.loads((clean_dir / "predictions.template.json").read_text(encoding="utf-8"))
+        # 4. run_eval MUST reject manifest lacking verified content audit attestation
+        tpl = json.loads((staged_dir / "predictions.template.json").read_text(encoding="utf-8"))
         for sp in tpl["sample_predictions"]:
             sp["score"] = 0.95
             sp["predicted_label"] = 1
@@ -255,15 +322,54 @@ def self_check() -> int:
             "embedding_top5_recall_min": 0.90,
             "false_delete_auto_suggestion_rate_max": 0.005,
         }
-        (clean_dir / "predictions.json").write_text(json.dumps(tpl), encoding="utf-8")
-        rc = run_eval.evaluate_dataset(
-            clean_dir,
-            expected_manifest_sha256=summary["manifest_sha256"],
+        (staged_dir / "predictions.json").write_text(json.dumps(tpl), encoding="utf-8")
+        rc_unverified = run_eval.evaluate_dataset(
+            staged_dir,
+            expected_manifest_sha256=pending_summary["manifest_sha256"],
             expected_git_commit=test_sha,
             quiet=True,
         )
-        assert rc == 0, f"round-trip run_eval failed with rc={rc}"
-        checks.append("roundtrip_with_run_eval_passes")
+        assert rc_unverified == 1, f"run_eval must reject unverified content audit, got rc={rc_unverified}"
+        checks.append("run_eval_rejects_unverified_content_audit")
+
+        # 5. Verified external content audit attestation enables round-trip PASS with per-sample SHA checks
+        audit_file = root / "content_audit.json"
+        audit_file.write_text(
+            json.dumps(
+                {
+                    "status": "VERIFIED_NO_PII",
+                    "exif_gps_stripped": True,
+                    "media_metadata_stripped": True,
+                    "visual_and_audio_pii_reviewed": True,
+                    "reviewer": "self-check-reviewer",
+                    "audit_date": "2026-12-22",
+                    "method": "synthetic-fixture-no-real-media",
+                }
+            ),
+            encoding="utf-8",
+        )
+        verified_summary = build_manifest(
+            staged_dir,
+            expected_git_commit=test_sha,
+            init_predictions_template=True,
+            content_audit_file=audit_file,
+            repo_root=fake_repo,
+        )
+        assert verified_summary["content_deidentification_status"] == "VERIFIED_NO_PII"
+        tpl2 = json.loads((staged_dir / "predictions.template.json").read_text(encoding="utf-8"))
+        for sp in tpl2["sample_predictions"]:
+            sp["score"] = 0.95
+            sp["predicted_label"] = 1
+        tpl2["metrics"] = dict(tpl["metrics"])
+        (staged_dir / "predictions.json").write_text(json.dumps(tpl2), encoding="utf-8")
+        rc_ok = run_eval.evaluate_dataset(
+            staged_dir,
+            expected_manifest_sha256=verified_summary["manifest_sha256"],
+            expected_git_commit=test_sha,
+            quiet=True,
+        )
+        assert rc_ok == 0, f"round-trip run_eval with verified audit failed with rc={rc_ok}"
+        checks.append("verified_content_audit_roundtrip_with_run_eval_passes")
 
     print(
         json.dumps(
@@ -280,11 +386,27 @@ def self_check() -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        description=(
+            "Build SP-09 manifest.json for an external dataset. "
+            "NOTE: --sanitize-filenames-from only renames filenames and does NOT redact media content or metadata."
+        )
+    )
     parser.add_argument("--self-check", action="store_true")
-    parser.add_argument("--anonymize-from", type=Path, default=None)
+    parser.add_argument(
+        "--sanitize-filenames-from",
+        type=Path,
+        default=None,
+        help="Copy raw external files into --dataset-dir with numbered filenames ONLY (does NOT redact media content).",
+    )
     parser.add_argument("--dataset-dir", type=Path, default=None)
     parser.add_argument("--expected-git-commit", type=str, default=None)
+    parser.add_argument(
+        "--content-audit-file",
+        type=Path,
+        default=None,
+        help="External JSON attestation proving independent EXIF/metadata removal and visual/audio PII review.",
+    )
     parser.add_argument("--init-predictions-template", action="store_true")
     args = parser.parse_args()
 
@@ -298,12 +420,13 @@ def main() -> int:
         print("ERROR: --expected-git-commit is required when git HEAD cannot be detected", file=sys.stderr)
         return 1
     try:
-        if args.anonymize_from is not None:
-            anonymize_copy(args.anonymize_from, args.dataset_dir)
+        if args.sanitize_filenames_from is not None:
+            sanitize_filename_copy(args.sanitize_filenames_from, args.dataset_dir)
         summary = build_manifest(
             dataset_dir=args.dataset_dir,
             expected_git_commit=expected_commit,
             init_predictions_template=args.init_predictions_template,
+            content_audit_file=args.content_audit_file,
         )
     except ValueError as e:
         print(f"ERROR: {e}", file=sys.stderr)
