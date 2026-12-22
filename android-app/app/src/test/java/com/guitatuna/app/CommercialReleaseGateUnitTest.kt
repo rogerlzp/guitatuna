@@ -214,7 +214,10 @@ class CommercialReleaseGateUnitTest {
         ).firstOrNull { it.isFile } ?: error("catalog.json not found")
         val bundle = CatalogRepository.parseCatalogJson(catFile.readText(Charsets.UTF_8))
 
-        assertEquals(58, bundle.songs.size)
+        assertEquals(64, bundle.songs.size)
+        assertTrue("Expected >= 14 tunings, got ${bundle.tunings.size}", bundle.tunings.size >= 14)
+        assertTrue("Expected >= 6 bass chords", bundle.chords.count { it.instrument == "bass" } >= 6)
+        assertTrue("Expected >= 4 bass drills", bundle.songs.count { it.instrument == "bass" } >= 4)
         val ids = bundle.songs.map { it.id }.toSet()
         assertFalse("pd_kangdingqingge must be quarantined", "pd_kangdingqingge" in ids)
         assertFalse("pd_exp_uku_happy_birthday must be quarantined", "pd_exp_uku_happy_birthday" in ids)

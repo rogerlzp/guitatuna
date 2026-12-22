@@ -49,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -103,6 +104,17 @@ private val GuitaDarkColorScheme = darkColorScheme(
     onPrimary = Color(0xFF042F2E),
     onBackground = Color(0xFFF8FAFC),
     onSurface = Color(0xFFF8FAFC)
+)
+
+private val GuitaLightColorScheme = lightColorScheme(
+    primary = Color(0xFF059669),
+    secondary = Color(0xFF2563EB),
+    tertiary = Color(0xFFD97706),
+    background = Color(0xFFF8FAFC),
+    surface = Color(0xFFFFFFFF),
+    onPrimary = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF0F172A),
+    onSurface = Color(0xFF0F172A)
 )
 
 class MainActivity : ComponentActivity() {
@@ -197,7 +209,9 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            MaterialTheme(colorScheme = GuitaDarkColorScheme) {
+            var learnerState by remember { mutableStateOf(initialLearnerState) }
+            val activeScheme = if (learnerState.profile.themeMode == "light") GuitaLightColorScheme else GuitaDarkColorScheme
+            MaterialTheme(colorScheme = activeScheme) {
                 val spec = rememberResponsiveSpec()
                 var catalog by remember { mutableStateOf(bootstrapCatalog) }
                 LaunchedEffect(Unit) {
@@ -206,7 +220,6 @@ class MainActivity : ComponentActivity() {
                     }
                     catalog = loaded
                 }
-                var learnerState by remember { mutableStateOf(initialLearnerState) }
                 var currentTab by rememberSaveable { mutableStateOf(initialTab) }
                 var previousTabBeforePlay by rememberSaveable { mutableStateOf(initialTab) }
                 val initialTuning = tuningIdForInstrument(initialLearnerState.profile.instrument)
@@ -879,6 +892,7 @@ private fun MainContentStage(
     onExecuteCompanionAction: (AiCompanionInsight) -> Unit = {},
     onReplayWelcome: () -> Unit = {}
 ) {
+    val reloadAppContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     if (activeSong != null) {
         SongDetailScreen(
             spec = spec,
@@ -949,6 +963,9 @@ private fun MainContentStage(
                             entry = "tuner_pitch_drill"
                         )
                     )
+                },
+                onTuningsReloaded = {
+                    onCatalogSynced(CatalogRepository.loadCatalog(reloadAppContext))
                 },
                 onOpenSongWithConfig = { song, cfg -> onOpenSong(song, cfg) },
                 onOpenVirtualGuitar = { preset, tId, capoVal ->

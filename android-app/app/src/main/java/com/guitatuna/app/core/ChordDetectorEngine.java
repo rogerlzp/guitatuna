@@ -918,6 +918,17 @@ public class ChordDetectorEngine {
     }
 
     /**
+     * Converts raw DSP/CNN score into a stratified PAVA-calibrated probability when
+     * ChordConfidenceCalibrator is installed globally (otherwise returns rawConf unchanged).
+     */
+    public static double calibrateConfidence(double rawConf, String targetChord) {
+        boolean cnnInDomain = OnDeviceChordCnnVerifier.getGlobalInstance() != null &&
+            targetChord != null && !targetChord.isEmpty() &&
+            OnDeviceChordCnnVerifier.isSupportedCanonicalTriad(targetChord);
+        return ChordConfidenceCalibrator.calibrateGlobal(rawConf, cnnInDomain);
+    }
+
+    /**
      * 保守接入 GuitarSet 1D-CNN 校验：
      * - 仅对 25 类大/小三和弦定义域内和弦参与加权，七和弦/add9/sus 一律弃权；
      * - 降级为弱辅助证据（最多 +0.06 / x0.90 调和），不再拥有 0.68 一票否决权。

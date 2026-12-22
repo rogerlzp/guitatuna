@@ -157,7 +157,8 @@ fun TunerScreen(
     onUpdateProfile: (SelfLevel?, Boolean?) -> Unit,
     onRecordPitchSkill: () -> Unit,
     onOpenSongWithConfig: (SongItem, PracticeLaunchConfig) -> Unit,
-    onOpenVirtualGuitar: (InstrumentPreset, String, Int) -> Unit = { _, _, _ -> }
+    onOpenVirtualGuitar: (InstrumentPreset, String, Int) -> Unit = { _, _, _ -> },
+    onTuningsReloaded: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val dspEngine = remember { PitchDspEngine(22050, 2048, 512) }
@@ -199,6 +200,9 @@ fun TunerScreen(
     var isListening by remember { mutableStateOf(false) }
     var micPermissionDenied by remember { mutableStateOf(false) }
     var showInstrumentPicker by remember { mutableStateOf(false) }
+    var showCustomTuningDialog by remember { mutableStateOf(false) }
+    var customTuningName by remember { mutableStateOf("") }
+    var customTuningMidis by remember { mutableStateOf<List<Int>>(listOf(40, 45, 50, 55, 59, 64)) }
     var showAdvancedSettings by remember { mutableStateOf(false) }
     var showMicPrePrompt by remember { mutableStateOf(false) }
     var pitchDrillRecorded by remember { mutableStateOf(false) }
@@ -636,20 +640,161 @@ fun TunerScreen(
                             if (idx > 0) MenuDivider()
                             val sel = preset.id == selectedTuningId
                             val preferEnPicker = context.resources.configuration.locales[0].language != "zh"
-                            MenuRowItem(
-                                icon = if (sel) "✓" else "•",
-                                title = CatalogLocalization.tuningName(preset, preferEnPicker),
-                                titleColor = if (sel) Color(0xFF34D399) else Color(0xFFF8FAFC),
-                                showChevron = false
+                            val isCustom = preset.id.startsWith("custom_")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                onTuningSelected(preset.id)
-                                showInstrumentPicker = false
+                                Box(modifier = Modifier.weight(1f)) {
+                                    MenuRowItem(
+                                        icon = if (sel) "✓" else if (isCustom) "★" else "•",
+                                        title = CatalogLocalization.tuningName(preset, preferEnPicker),
+                                        titleColor = if (sel) Color(0xFF34D399) else Color(0xFFF8FAFC),
+                                        showChevron = false
+                                    ) {
+                                        onTuningSelected(preset.id)
+                                        showInstrumentPicker = false
+                                    }
+                                }
+                                if (isCustom) {
+                                    Text(
+                                        text = "🗑",
+                                        fontSize = 15.sp,
+                                        modifier = Modifier
+                                            .clickable {
+                                                com.guitatuna.app.core.CustomTuningStore.deletePreset(context, preset.id)
+                                                onTuningsReloaded()
+                                                if (selectedTuningId == preset.id) {
+                                                    onTuningSelected("guitar_standard")
+                                                }
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    )
+                                }
                             }
+                        }
+                        MenuDivider()
+                        MenuRowItem(
+                            icon = "＋",
+                            title = stringResource(R.string.tuner_custom_add_btn),
+                            titleColor = Color(0xFF38BDF8),
+                            showChevron = false
+                        ) {
+                            val baseMidis = currentTuning?.strings?.sortedByDescending { it.stringNum }?.map { it.midi }
+                                ?: listOf(40, 45, 50, 55, 59, 64)
+                            customTuningMidis = baseMidis
+                            customTuningName = ""
+                            showCustomTuningDialog = true
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showCustomTuningDialog) {
+        val instKey = when {
+            currentTuning?.instrument == "ukulele" -> "ukulele"
+            currentTuning?.instrument == "bass" -> "bass"
+            else -> "guitar"
+        }
+        val previewPreset = remember(instKey, customTuningName, customTuningMidis) {
+            com.guitatuna.app.core.CustomTuningStore.createCustomTuning(
+                instrument = instKey,
+                displayNameZh = customTuningName.trim().ifEmpty { "自定义调弦" },
+                displayNameEn = customTuningName.trim(),
+                midiNotes = customTuningMidis
+            )
+        }
+        val validation = remember(previewPreset) {
+            com.guitatuna.app.core.CustomTuningStore.validateCustomTuning(previewPreset)
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showCustomTuningDialog = false },
+            containerColor = Color(0xFF131A26),
+            title = {
+                Text(stringResource(R.string.tuner_custom_dialog_title), color = Color(0xFFF8FAFC), fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = customTuningName,
+                        onValueChange = { customTuningName = it },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.tuner_custom_name_label)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    customTuningMidis.forEachIndexed { idx, midiVal ->
+                        val sNum = customTuningMidis.size - idx
+                        val noteName = VirtualGuitarEngine.midiToNoteName(midiVal)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("S$sNum", color = Color(0xFF94A3B8), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "−",
+                                    color = Color(0xFFF8FAFC),
+                                    fontSize = 18.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFF1E293B))
+                                        .clickable {
+                                            val next = customTuningMidis.toMutableList()
+                                            next[idx] = (midiVal - 1).coerceIn(24, 88)
+                                            customTuningMidis = next
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                                Text(noteName, color = Color(0xFF34D399), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(
+                                    text = "+",
+                                    color = Color(0xFFF8FAFC),
+                                    fontSize = 18.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFF1E293B))
+                                        .clickable {
+                                            val next = customTuningMidis.toMutableList()
+                                            next[idx] = (midiVal + 1).coerceIn(24, 88)
+                                            customTuningMidis = next
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                    validation.warning?.let { warn ->
+                        Text(text = "⚠️ $warn", color = Color(0xFFFBBF24), fontSize = 11.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    enabled = validation.isValid,
+                    onClick = {
+                        com.guitatuna.app.core.CustomTuningStore.upsertPreset(context, previewPreset)
+                        onTuningsReloaded()
+                        onTuningSelected(previewPreset.id)
+                        showCustomTuningDialog = false
+                        showInstrumentPicker = false
+                        Toast.makeText(context, context.getString(R.string.tuner_custom_saved_toast), Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Text(stringResource(R.string.tuner_custom_save_btn), color = Color(0xFF34D399), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showCustomTuningDialog = false }) {
+                    Text(stringResource(R.string.common_cancel), color = Color(0xFF94A3B8))
+                }
+            }
+        )
     }
 
     if (showAdvancedSettings) {

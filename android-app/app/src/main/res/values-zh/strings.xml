@@ -131,7 +131,6 @@
     <string name="song_calib_start_btn">开始 4 拍实测</string>
     <string name="song_calib_use_default">用通路默认值</string>
     <string name="song_topbar_back">‹ 返回</string>
-    <string name="song_key_fmt">%1$s调</string>
     <string name="song_drawer_hide">⚙️ 收起</string>
     <string name="song_drawer_key">⚙️ 调性</string>
     <string name="song_trust_card_fmt">🛡️ 曲谱可信度提示 · %1$s</string>
@@ -474,4 +473,29 @@
     <string name="song_drill_real_summary_fmt">1 分钟专练已保存 · 实测命中率 %1$d%%</string>
     <string name="profile_privacy_zero_net_badge">无网络权限认证 · 100% 纯离线运行</string>
     <string name="profile_privacy_zero_net_body">袋鼠调音在 AndroidManifest.xml 中未声明任何网络（INTERNET）权限。音频仅在本地内存实时分析，所有练习进度与录音完全留在本机，物理上无法上传任何数据。</string>
+    <string name="tuner_custom_add_btn">+ 新增自定义调弦</string>
+    <string name="tuner_custom_dialog_title">新建自定义调弦</string>
+    <string name="tuner_custom_name_label">调弦名称（例如：Open F）</string>
+    <string name="tuner_custom_save_btn">保存并使用</string>
+    <string name="tuner_custom_saved_toast">自定义调弦已保存至本机</string>
+    <string name="library_import_file_btn">📂 导入本地 .gp3/.gp4/.gp5 / MusicXML</string>
+    <string name="library_import_file_failed_fmt">导入失败：%1$s</string>
+    <string name="library_import_file_ok_fmt">已导入《%1$s》（%2$s）</string>
+    <string name="song_theme_light_btn">☀ 浅色谱面</string>
+    <string name="song_theme_dark_btn">🌙 深色</string>
+    <string name="song_export_xml_btn">导出 MusicXML</string>
+    <string name="song_export_xml_ok">MusicXML 已导出</string>
+    <string name="song_mic_take_title">实琴录音复盘</string>
+    <string name="song_mic_take_meta_fmt">%1$ds · 命中 %2$d/%3$d</string>
+    <string name="song_mic_take_play">▶ 回放</string>
+    <string name="song_mic_take_stop">■ 停止</string>
+    <string name="song_mic_take_share">分享 WAV</string>
+    <string name="profile_theme_label">外观与乐谱模式</string>
+    <string name="profile_theme_dark">深色琴房</string>
+    <string name="profile_theme_light">日间浅色谱面</string>
+    <string name="profile_signoff_title">导出真机声学与零 XRun 签收报告</string>
+    <string name="profile_signoff_sub">本机离线 JSON 快照（机型/Burst/XRun 增量，零网络上传）</string>
+    <string name="profile_signoff_saved_toast">真机声学签收报告已保存，可本地分享</string>
+    <string name="profile_buyout_title">核心永久免费 · 一次性买断就绪</string>
+    <string name="profile_buyout_body_fmt">全部核心调音、防断弦护栏、虚拟吉他与离线导谱 100%% 免费、零广告、零自动续费。未来可选高级扩展仅采用一次性终身买断（%1$s，绝非订阅套路）。</string>
 </resources>

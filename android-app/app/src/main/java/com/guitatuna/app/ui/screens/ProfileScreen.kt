@@ -733,6 +733,17 @@ fun ProfileSubPageScreen(
                                 onLearnerStateChanged(learnerRepo.updateProfile(handedness = "left"))
                             }
                         }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(stringResource(R.string.profile_theme_label), color = Color(0xFFCBD5E1), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChoiceChipPill(label = stringResource(R.string.profile_theme_dark), selected = profile.themeMode != "light") {
+                                onLearnerStateChanged(learnerRepo.updateProfile(themeMode = "dark"))
+                            }
+                            ChoiceChipPill(label = stringResource(R.string.profile_theme_light), selected = profile.themeMode == "light") {
+                                onLearnerStateChanged(learnerRepo.updateProfile(themeMode = "light"))
+                            }
+                        }
                     }
                 }
 
@@ -799,6 +810,62 @@ fun ProfileSubPageScreen(
                             )
                         }
                     }
+
+                    // Transparent Lifetime Buyout commitment card (zero network / zero subscription trap)
+                    val buyoutOffer = remember {
+                        com.guitatuna.app.billing.BuyoutOfferCatalog.resolve(Locale.getDefault())
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0x1438BDF8))
+                            .border(1.dp, Color(0x4438BDF8), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "💎 ${stringResource(R.string.profile_buyout_title)}",
+                            color = Color(0xFF7DD3FC),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = stringResource(R.string.profile_buyout_body_fmt, buyoutOffer.priceLabel),
+                            color = Color(0xFF94A3B8),
+                            fontSize = 11.sp
+                        )
+                    }
+
+                    // Real-Device Acoustic & Zero-XRun Field Sign-Off JSON export
+                    MenuSectionGroup {
+                        MenuRowItem(
+                            icon = "📈",
+                            title = stringResource(R.string.profile_signoff_title),
+                            trailingText = "JSON"
+                        ) {
+                            val report = com.guitatuna.app.core.AcousticFieldSignOffEngine.captureInstantDeviceSnapshot(
+                                context = context,
+                                engine = audioEngine
+                            )
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.profile_signoff_saved_toast),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            com.guitatuna.app.core.AcousticFieldSignOffEngine.shareReport(
+                                context = context,
+                                report = report,
+                                engineFallbackToast = context.getString(R.string.profile_signoff_saved_toast)
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.profile_signoff_sub),
+                        color = Color(0xFF94A3B8),
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
 
                     MenuSectionGroup {
                         Row(

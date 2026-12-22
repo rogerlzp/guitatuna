@@ -131,7 +131,6 @@
     <string name="song_calib_start_btn">Start 4-Beat Test</string>
     <string name="song_calib_use_default">Use Route Default</string>
     <string name="song_topbar_back">‹ Back</string>
-    <string name="song_key_fmt">Key %1$s</string>
     <string name="song_drawer_hide">⚙️ Hide</string>
     <string name="song_drawer_key">⚙️ Key</string>
     <string name="song_trust_card_fmt">🛡️ Score Provenance · %1$s</string>
@@ -474,4 +473,29 @@
     <string name="song_drill_real_summary_fmt">1-min drill saved · Real accuracy %1$d%%</string>
     <string name="profile_privacy_zero_net_badge">Zero Network Permission · 100% Offline</string>
     <string name="profile_privacy_zero_net_body">DaishuTuner declares zero INTERNET permission in AndroidManifest.xml. Audio stays in volatile memory for pitch and chord feedback, and all practice logs remain strictly on this device.</string>
+    <string name="tuner_custom_add_btn">+ Custom Tuning</string>
+    <string name="tuner_custom_dialog_title">Create Custom Tuning</string>
+    <string name="tuner_custom_name_label">Tuning name (e.g. Open F)</string>
+    <string name="tuner_custom_save_btn">Save &amp; Use</string>
+    <string name="tuner_custom_saved_toast">Custom tuning saved locally</string>
+    <string name="library_import_file_btn">📂 Open Local .gp3/.gp4/.gp5 / MusicXML</string>
+    <string name="library_import_file_failed_fmt">Import failed: %1$s</string>
+    <string name="library_import_file_ok_fmt">Imported %1$s (%2$s)</string>
+    <string name="song_theme_light_btn">☀ Light</string>
+    <string name="song_theme_dark_btn">🌙 Dark</string>
+    <string name="song_export_xml_btn">Export MusicXML</string>
+    <string name="song_export_xml_ok">MusicXML exported</string>
+    <string name="song_mic_take_title">Real-Mic Practice Take</string>
+    <string name="song_mic_take_meta_fmt">%1$ds · %2$d/%3$d hits</string>
+    <string name="song_mic_take_play">▶ Replay</string>
+    <string name="song_mic_take_stop">■ Stop</string>
+    <string name="song_mic_take_share">Share WAV</string>
+    <string name="profile_theme_label">Appearance &amp; Sheet Mode</string>
+    <string name="profile_theme_dark">Dark Studio</string>
+    <string name="profile_theme_light">Daylight Sheet</string>
+    <string name="profile_signoff_title">Export Real-Device Acoustic Sign-Off</string>
+    <string name="profile_signoff_sub">Offline JSON snapshot (device, burst, XRun delta, zero network)</string>
+    <string name="profile_signoff_saved_toast">Acoustic sign-off JSON saved &amp; ready to share</string>
+    <string name="profile_buyout_title">Permanent Free Core · One-Time Buyout Ready</string>
+    <string name="profile_buyout_body_fmt">All core tuners, safety guard, virtual guitar, and offline imports are 100%% free with zero ads and zero auto-renewals. Future optional Pro packs use one-time lifetime buyout (%1$s, no subscription trap).</string>
 </resources>

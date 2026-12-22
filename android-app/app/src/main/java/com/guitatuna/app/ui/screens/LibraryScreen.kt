@@ -47,7 +47,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.guitatuna.app.R
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.guitatuna.app.core.GuitarAudioEngine
+import com.guitatuna.app.core.OnDeviceTabFileImporter
 import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.data.CatalogBundle
 import com.guitatuna.app.data.CatalogLocalization
@@ -97,6 +104,7 @@ fun LibraryScreen(
     onOpenCourseHub: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     var keyword by remember { mutableStateOf("") }
     var catFilter by remember { mutableStateOf("全部") }
     var instFilter by remember { mutableStateOf("all") }
@@ -106,6 +114,47 @@ fun LibraryScreen(
     var pasteTitle by remember { mutableStateOf("") }
     var pasteArtist by remember { mutableStateOf("") }
     var pasteBody by remember { mutableStateOf("") }
+
+    val tabFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        coroutineScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val fileName = runCatching {
+                        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) c.getString(0) else null
+                        }
+                    }.getOrNull() ?: (uri.lastPathSegment?.substringAfterLast('/') ?: "score.musicxml")
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalArgumentException("Empty file stream")
+                    val imported = OnDeviceTabFileImporter.importFromBytes(bytes, fileName, chords)
+                    CatalogRepository.saveImportedSong(context, imported)
+                    imported to CatalogRepository.loadCatalog(context)
+                }
+            }
+            result.onSuccess { (importedSong, refreshedCatalog) ->
+                onCatalogSynced(refreshedCatalog)
+                showPasteDialog = false
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.library_import_file_ok_fmt, importedSong.title, importedSong.reviewState),
+                    Toast.LENGTH_SHORT
+                ).show()
+                onOpenSongWithConfig(
+                    importedSong,
+                    PracticeLaunchConfig(entry = "import_file", initialSpeed = 0.75, initialMode = PracticeMode.SLOW)
+                )
+            }.onFailure { err ->
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.library_import_file_failed_fmt, err.message ?: "invalid format"),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
 
     val categories = listOf(
         "全部" to R.string.library_cat_all,
@@ -160,6 +209,19 @@ fun LibraryScreen(
                         .padding(horizontal = spec.horizontalPadding, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Text(
+                        text = stringResource(R.string.library_import_file_btn),
+                        color = Color(0xFF042F2E),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF38BDF8))
+                            .clickable { tabFileLauncher.launch(arrayOf("*/*")) }
+                            .padding(vertical = 11.dp)
+                    )
                     Text(
                         text = stringResource(R.string.library_paste_desc),
                         color = Color(0xFF94A3B8),
@@ -504,9 +566,11 @@ private fun LibrarySongListRow(
 ) {
     val context = LocalContext.current
     val preferEn = context.resources.configuration.locales[0].language != "zh"
-    val instLabel = stringResource(
-        if (song.instrument == "ukulele") R.string.library_inst_ukulele else R.string.library_inst_guitar
-    )
+    val instLabel = when (song.instrument) {
+        "ukulele" -> stringResource(R.string.library_inst_ukulele)
+        "bass" -> if (preferEn) "Bass" else "贝斯"
+        else -> stringResource(R.string.library_inst_guitar)
+    }
     val barreLabel = stringResource(
         if (song.hasBarre && song.simplifiedChords.isEmpty()) R.string.library_has_barre
         else R.string.library_no_barre

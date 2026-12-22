@@ -10,6 +10,7 @@ set(ENGINE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
 add_library(guitar_engine_core STATIC
     ${ENGINE_ROOT}/src/AudioEngineCore.cpp
+    ${ENGINE_ROOT}/src/AudioEngineCBridge.cpp
     ${ENGINE_ROOT}/src/DrumSynthBank.cpp
     ${ENGINE_ROOT}/src/EventScheduler.cpp
     ${ENGINE_ROOT}/src/MixingBus.cpp
@@ -116,3 +117,16 @@ add_test(
     COMMAND exact_pitch_gbank_test ${ENGINE_ROOT}/../../assets/samples/guitar_v1.gbank
 )
 set_tests_properties(ExactPitchWithLoadedGbankSuite PROPERTIES TIMEOUT 30)
+
+add_executable(c_abi_ios_bridge_test
+    RealtimeAllocHook.cpp
+    CAbiIosBridgeTest.cpp
+)
+target_link_libraries(c_abi_ios_bridge_test PRIVATE guitar_engine_core)
+target_compile_definitions(c_abi_ios_bridge_test PRIVATE GUITAR_ENGINE_TEST_ALLOC_GUARD=1)
+target_compile_options(c_abi_ios_bridge_test PRIVATE -O3 -Wall -Wextra)
+add_test(
+    NAME CAbiIosBridgeZeroAllocSuite
+    COMMAND c_abi_ios_bridge_test
+)
+set_tests_properties(CAbiIosBridgeZeroAllocSuite PROPERTIES TIMEOUT 20)

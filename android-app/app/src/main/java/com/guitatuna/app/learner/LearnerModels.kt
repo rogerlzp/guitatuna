@@ -68,7 +68,8 @@ data class LearnerProfile(
     val lastActiveTab: String = "tuner",
     val sessionCount: Int = 0,
     val preferredTimbreMode: Int = 0,
-    val preferredPlayLevel: Int = 4
+    val preferredPlayLevel: Int = 4,
+    val themeMode: String = "dark"
 )
 
 data class SkillNode(

@@ -83,3 +83,9 @@
 | 56 | `pd_exp_uku_jingle_bells` | 铃儿响叮当 Jingle Bells (尤克里里) | `builtin_pd` | 尤克里里专区 | 20.3s | `VERIFIED` / `VERIFIED` | James Lord Pierpont (1822-1893)《Jingle Bells》(1857, Public Domain); Daishu Studio ukulele arrangement |
 | 57 | `pd_exp_uku_oh_susanna` | 噢苏珊娜尤克里里版 | `builtin_pd` | 尤克里里专区 | 21.4s | `VERIFIED` / `VERIFIED` | Stephen Foster (1826-1864)《Oh! Susanna》(1848, Public Domain); Daishu Studio ukulele arrangement |
 | 58 | `pd_exp_uku_aloha_oe` | 夏威夷珍重 Aloha Oe (尤克里里) | `builtin_pd` | 尤克里里专区 | 31.6s | `VERIFIED` / `VERIFIED` | Queen Liliʻuokalani (1838-1917)《Aloha ʻOe》(1878, Public Domain); Daishu Studio ukulele arrangement |
+| 59 | `orig_bass_root_eighth_groove` | 贝斯根音八分律动练习 | `original_drill` | 贝斯律动专区 | 20.9s | `VERIFIED` / `VERIFIED` | Daishu Studio Original Bass Drill (`orig_bass_root_eighth_groove`, authored in-house 2026-12) |
+| 60 | `orig_bass_root_fifth_alternation` | 贝斯根五度交替低音线 | `original_drill` | 贝斯律动专区 | 20.0s | `VERIFIED` / `VERIFIED` | Daishu Studio Original Bass Drill (`orig_bass_root_fifth_alternation`, authored in-house 2026-12) |
+| 61 | `orig_bass_12bar_walking_a` | 贝斯 A 调布鲁斯行走低音 | `original_drill` | 贝斯律动专区 | 18.5s | `VERIFIED` / `VERIFIED` | Daishu Studio Original Bass Drill (`orig_bass_12bar_walking_a`, authored in-house 2026-12) |
+| 62 | `orig_bass_pop_octave_pocket` | 贝斯流行八度切分律动 | `original_drill` | 贝斯律动专区 | 17.8s | `VERIFIED` / `VERIFIED` | Daishu Studio Original Bass Drill (`orig_bass_pop_octave_pocket`, authored in-house 2026-12) |
+| 63 | `orig_gtr_seventh_turnaround_g` | 属七和弦循环转换 (G-E7-Am-D7) | `original_drill` | 和弦转换练习 | 24.6s | `VERIFIED` / `VERIFIED` | Daishu Studio Original Seventh-Chord Drill (`orig_gtr_seventh_turnaround_g`, authored in-house 2026-12) |
+| 64 | `orig_gtr_bossa_maj7_arpeggio` | 爵士民谣七和弦分解 (Cmaj7-Bm7-Em7) | `original_drill` | 和弦转换练习 | 25.9s | `VERIFIED` / `VERIFIED` | Daishu Studio Original Seventh-Chord Drill (`orig_gtr_bossa_maj7_arpeggio`, authored in-house 2026-12) |

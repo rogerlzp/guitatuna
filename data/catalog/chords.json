@@ -1857,5 +1857,250 @@
       0.0
     ],
     "description": "食指轻按1-4弦1品，完整包含 F-Ab-C-Eb 四音，可替代 Fm 大横按"
+  },
+  {
+    "id": "bass_C",
+    "instrument": "bass",
+    "symbol": "C",
+    "name_zh": "C 贝斯根五把位",
+    "frets": [
+      -1,
+      3,
+      5,
+      5
+    ],
+    "fingers": [
+      0,
+      1,
+      3,
+      4
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      36,
+      43,
+      48
+    ],
+    "chroma": [
+      0.7071,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.7071,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "description": "贝斯 C 根音(3弦3品)-五度G-八度C"
+  },
+  {
+    "id": "bass_G",
+    "instrument": "bass",
+    "symbol": "G",
+    "name_zh": "G 贝斯根五把位",
+    "frets": [
+      3,
+      5,
+      5,
+      -1
+    ],
+    "fingers": [
+      1,
+      3,
+      4,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      31,
+      38,
+      43
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.7071,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.7071,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "description": "贝斯 G 根音(4弦3品)-五度D-八度G"
+  },
+  {
+    "id": "bass_Am",
+    "instrument": "bass",
+    "symbol": "Am",
+    "name_zh": "Am 贝斯小调根音",
+    "frets": [
+      -1,
+      0,
+      2,
+      2
+    ],
+    "fingers": [
+      0,
+      0,
+      2,
+      3
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      33,
+      40,
+      45
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.7071,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.7071,
+      0.0,
+      0.0
+    ],
+    "description": "贝斯空弦 A 根音-五度E-八度A"
+  },
+  {
+    "id": "bass_F",
+    "instrument": "bass",
+    "symbol": "F",
+    "name_zh": "F 贝斯根五把位",
+    "frets": [
+      1,
+      3,
+      3,
+      -1
+    ],
+    "fingers": [
+      1,
+      3,
+      4,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      29,
+      36,
+      41
+    ],
+    "chroma": [
+      0.7071,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.7071,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "description": "贝斯 F 根音(4弦1品)-五度C-八度F"
+  },
+  {
+    "id": "bass_D",
+    "instrument": "bass",
+    "symbol": "D",
+    "name_zh": "D 贝斯空弦根音",
+    "frets": [
+      -1,
+      -1,
+      0,
+      2
+    ],
+    "fingers": [
+      0,
+      0,
+      0,
+      2
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      38,
+      45
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.7071,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.7071,
+      0.0,
+      0.0
+    ],
+    "description": "贝斯空弦 D 根音与五度 A"
+  },
+  {
+    "id": "bass_Em",
+    "instrument": "bass",
+    "symbol": "Em",
+    "name_zh": "Em 贝斯空弦低音",
+    "frets": [
+      0,
+      2,
+      2,
+      -1
+    ],
+    "fingers": [
+      0,
+      2,
+      3,
+      0
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      28,
+      35,
+      40
+    ],
+    "chroma": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.7071,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.7071
+    ],
+    "description": "贝斯 4 弦空弦 E 低音-五度B-八度E"
   }
 ]

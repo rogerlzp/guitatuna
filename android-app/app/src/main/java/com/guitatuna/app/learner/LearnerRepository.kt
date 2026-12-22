@@ -63,7 +63,8 @@ class LearnerRepository(context: Context) {
         preferredTimbreMode: Int? = null,
         preferredPlayLevel: Int? = null,
         weeklyTargetMinutes: Int? = null,
-        handedness: String? = null
+        handedness: String? = null,
+        themeMode: String? = null
     ): LearnerState {
         synchronized(lock) {
             val cur = load()
@@ -86,7 +87,8 @@ class LearnerRepository(context: Context) {
                 preferredTimbreMode = (preferredTimbreMode ?: cur.profile.preferredTimbreMode).coerceIn(0, 4),
                 preferredPlayLevel = (preferredPlayLevel ?: cur.profile.preferredPlayLevel).coerceIn(1, 4),
                 weeklyTargetMinutes = (weeklyTargetMinutes ?: cur.profile.weeklyTargetMinutes).coerceIn(15, 360),
-                handedness = handedness?.takeIf { it == "left" || it == "right" } ?: cur.profile.handedness
+                handedness = handedness?.takeIf { it == "left" || it == "right" } ?: cur.profile.handedness,
+                themeMode = themeMode?.takeIf { it == "light" || it == "dark" } ?: cur.profile.themeMode
             )
 
             var nextSkills = cur.skills

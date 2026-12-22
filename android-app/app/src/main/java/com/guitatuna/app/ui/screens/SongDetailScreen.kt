@@ -65,6 +65,13 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.guitatuna.app.R
+import com.guitatuna.app.core.MusicXmlExporter
+import com.guitatuna.app.core.PracticeMicRecorder
+import com.guitatuna.app.core.PracticeTakePlayer
+import com.guitatuna.app.core.PracticeTakeSummary
+import androidx.core.content.FileProvider
+import android.content.Intent
+import java.io.File
 import com.guitatuna.app.core.AutoTempoState
 import com.guitatuna.app.core.ChordDetectorEngine
 import com.guitatuna.app.core.GuitarAudioEngine
@@ -334,6 +341,16 @@ fun SongDetailScreen(
     var gameTimingBadge by remember { mutableStateOf("READY") }
     var gameDiagTip by remember { mutableStateOf(context.getString(R.string.song_diag_default)) }
     val chordTemporalSmoother = remember { ChordDetectorEngine.TemporalChordSmoother() }
+    val practiceMicRecorder = remember(context) { PracticeMicRecorder(context) }
+    var activeTakePlayer by remember(song.id) { mutableStateOf<PracticeTakePlayer?>(null) }
+    var latestPracticeTake by remember(song.id) { mutableStateOf<PracticeTakeSummary?>(null) }
+    var isReplayingTake by remember { mutableStateOf(false) }
+    var replayPosMs by remember { mutableLongStateOf(0L) }
+    val isLightSheet = learnerState.profile.themeMode == "light"
+    val sheetBgColor = if (isLightSheet) Color(0xFFF8FAFC) else Color(0xFF0B0F17)
+    val sheetCardColor = if (isLightSheet) Color(0xFFFFFFFF) else Color(0xFF131A26)
+    val sheetBorderColor = if (isLightSheet) Color(0xFFCBD5E1) else Color(0xFF1F2B3E)
+    val sheetPrimaryText = if (isLightSheet) Color(0xFF0F172A) else Color.White
     var showEchoSoftAssist by remember { mutableStateOf(false) }
     var gameTargetChord by remember(song.id, shapeSemitones, simplify, playLevel, displayedKey) {
         mutableStateOf(
@@ -471,6 +488,7 @@ fun SongDetailScreen(
             gameMicOn = false
             chordTemporalSmoother.reset()
             showEchoSoftAssist = false
+            practiceMicRecorder.stopAndFinalize()?.let { latestPracticeTake = it }
         }
         OpsTelemetryClient.track(
             "practice_attempt_scored",
@@ -713,9 +731,14 @@ fun SongDetailScreen(
         gameMicOn = false
         chordTemporalSmoother.reset()
         showEchoSoftAssist = false
+        practiceMicRecorder.stopAndFinalize()?.let { latestPracticeTake = it }
     }
 
     fun startGameMic() {
+        activeTakePlayer?.release()
+        activeTakePlayer = null
+        isReplayingTake = false
+        practiceMicRecorder.startSession(song.id, song.title)
         chordTemporalSmoother.reset()
         showEchoSoftAssist = false
         var lastJudgedBar = -1
@@ -765,6 +788,7 @@ fun SongDetailScreen(
                 gameFeedback = context.getString(R.string.song_mic_interrupted)
             }
         ) { pcm, len ->
+            practiceMicRecorder.onPcmFrame(pcm, len)
             if (practiceMode != PracticeMode.WAIT && lastJudgedBar == currentBar) return@startMicrophoneStream
             val cleanTargetShape = gameTargetChord.removeSuffix(" (根音)").removeSuffix(localizedRootSuffix).trim()
             val soundingTargetChord = if (activeCapoShift != 0) {
@@ -815,6 +839,14 @@ fun SongDetailScreen(
                     val stepBefore = scoreFollower.currentStep()
                     val adv = scoreFollower.onVerifiedChord(verified, now)
                     if (adv.advanced) {
+                        practiceMicRecorder.recordMarker(
+                            bar = stepBefore?.bar ?: currentBar,
+                            targetChord = stepBefore?.expectedChord ?: gameTargetChord,
+                            detectedChord = verified.detectedChord,
+                            matched = true,
+                            confidence = verified.confidence,
+                            timingTag = verified.timingTag
+                        )
                         mainHandler.post {
                             val stepBar = stepBefore?.bar ?: currentBar
                             highwayBlocks.firstOrNull { it.barIndex == stepBar - 1 }?.let { blk ->
@@ -849,6 +881,14 @@ fun SongDetailScreen(
                             }
                         }
                     } else if (!verified.targetMatched && verified.hasOnset && stepBefore != null) {
+                        practiceMicRecorder.recordMarker(
+                            bar = stepBefore.bar,
+                            targetChord = stepBefore.expectedChord,
+                            detectedChord = verified.detectedChord,
+                            matched = false,
+                            confidence = verified.confidence,
+                            timingTag = verified.timingTag
+                        )
                         mainHandler.post {
                             val bn = bottleneckTracker.recordTransition(
                                 bar = stepBefore.bar,
@@ -879,6 +919,14 @@ fun SongDetailScreen(
                     } else {
                         context.getString(R.string.song_diag_conf_latency_fmt, confPct, latencyMs)
                     }
+                    practiceMicRecorder.recordMarker(
+                        bar = currentBar,
+                        targetChord = gameTargetChord,
+                        detectedChord = verified.detectedChord,
+                        matched = verified.targetMatched,
+                        confidence = verified.confidence,
+                        timingTag = verified.timingTag
+                    )
                     mainHandler.post {
                         recordJudge(
                             hit = verified.targetMatched,
@@ -1170,7 +1218,28 @@ fun SongDetailScreen(
     val reqTuning = tunings.find { it.id == song.tuningId }
     val needSpecialTuning = song.tuningId != currentTuningId
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    LaunchedEffect(isReplayingTake, activeTakePlayer) {
+        while (isReplayingTake) {
+            val player = activeTakePlayer
+            if (player == null || !player.isPlaying()) {
+                isReplayingTake = false
+                replayPosMs = 0L
+                break
+            }
+            replayPosMs = player.playbackPositionMs()
+            delay(80L)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            activeTakePlayer?.release()
+            activeTakePlayer = null
+            practiceMicRecorder.stopAndFinalize()
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(sheetBgColor), contentAlignment = Alignment.TopCenter) {
         // 三段式固定视口结构：顶部固定控制区 + 中间独立滚动内容区(weight(1f)) + 底部固定播放条
         // 自动滚屏仅滚动歌词容器，顶部导航/模式条/Capo提示与底部播放条均纹丝不动
         Column(
@@ -1197,7 +1266,7 @@ fun SongDetailScreen(
                 val preferEnHeader = context.resources.configuration.locales[0].language != "zh"
                 Text(
                     text = CatalogLocalization.songTitle(song, preferEnHeader),
-                    color = Color.White,
+                    color = sheetPrimaryText,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
@@ -1206,33 +1275,60 @@ fun SongDetailScreen(
                         .weight(1f)
                         .padding(horizontal = 8.dp)
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = buildString {
-                            append(stringResource(R.string.song_key_fmt, displayedKey))
-                            if (effectiveCapo > 0) append(" · Capo${effectiveCapo}")
-                            append(" · ${(song.bpm * speed).toInt()}")
-                        },
-                        color = Color(0xFF34D399),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = stringResource(if (showAdvancedDrawer) R.string.song_drawer_hide else R.string.song_drawer_key),
-                        color = if (showAdvancedDrawer) Color(0xFF042F2E) else Color(0xFFCBD5E1),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (showAdvancedDrawer) Color(0xFF38BDF8) else Color(0xFF182235))
-                            .border(1.dp, Color(0xFF283548), RoundedCornerShape(8.dp))
-                            .clickable { showAdvancedDrawer = !showAdvancedDrawer }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
+                SongDetailHeaderActionPills(
+                    isLightSheet = isLightSheet,
+                    showAdvancedDrawer = showAdvancedDrawer,
+                    sheetCardColor = sheetCardColor,
+                    sheetBorderColor = sheetBorderColor,
+                    sheetPrimaryText = sheetPrimaryText,
+                    onToggleTheme = {
+                        val nextMode = if (isLightSheet) "dark" else "light"
+                        onLearnerStateChanged(learnerRepo.updateProfile(themeMode = nextMode))
+                    },
+                    onExportMusicXml = {
+                        runCatching {
+                            val xml = MusicXmlExporter.exportToMusicXml(song)
+                            val outFile = File(context.cacheDir, "${song.id}.musicxml")
+                            outFile.writeText(xml, Charsets.UTF_8)
+                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/vnd.recordare.musicxml+xml"
+                                putExtra(Intent.EXTRA_STREAM, uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(share, song.title))
+                            Toast.makeText(context, context.getString(R.string.song_export_xml_ok), Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onToggleDrawer = { showAdvancedDrawer = !showAdvancedDrawer }
+                )
+            }
+
+            latestPracticeTake?.takeIf { !gameMicOn }?.let { take ->
+                PracticeTakeReplayBar(
+                    take = take,
+                    replayPosMs = replayPosMs,
+                    isReplayingTake = isReplayingTake,
+                    sheetCardColor = sheetCardColor,
+                    sheetBorderColor = sheetBorderColor,
+                    sheetPrimaryText = sheetPrimaryText,
+                    onToggleReplay = {
+                        if (isReplayingTake) {
+                            activeTakePlayer?.stop()
+                            isReplayingTake = false
+                            replayPosMs = 0L
+                        } else {
+                            activeTakePlayer?.release()
+                            val player = PracticeTakePlayer(take)
+                            if (player.prepare()) {
+                                activeTakePlayer = player
+                                isReplayingTake = true
+                                player.play()
+                            }
+                        }
+                    },
+                    onShareWav = { PracticeMicRecorder.shareTakeWav(context, take) }
+                )
             }
 
             Column(
@@ -1240,44 +1336,18 @@ fun SongDetailScreen(
                     .fillMaxWidth()
                     .padding(top = 4.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF131A26))
-                    .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
+                    .background(sheetCardColor)
+                    .border(1.dp, sheetBorderColor, RoundedCornerShape(14.dp))
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 val showCompactTrust = !canPlayBacking || !canFollow || ScoreTrustPolicy.needsReview(song) || song.warnings.isNotEmpty()
                 if (showCompactTrust || (showTrustCard && showAdvancedDrawer)) {
-                    val isBlocked = !canPlayBacking || !canFollow
-                    val accentColor = if (isBlocked) Color(0xFFFBBF24) else Color(0xFF93C5FD)
-                    val bgColor = if (isBlocked) Color(0x24F59E0B) else Color(0x203B82F6)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(bgColor)
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        val shaShort = if (song.sourceSha256.length >= 12) song.sourceSha256.take(12) else song.sourceSha256
-                        val meta = buildList {
-                            add(context.getString(R.string.song_meta_status_fmt, song.reviewState))
-                            add(context.getString(R.string.song_meta_source_fmt, song.arrangementStatus))
-                            if (song.parserVersion.isNotBlank()) add(context.getString(R.string.song_meta_parser_fmt, song.parserVersion))
-                            if (shaShort.isNotBlank()) add("SHA256: $shaShort")
-                        }.joinToString(" · ")
-                        Text(
-                            text = stringResource(R.string.song_trust_card_fmt, meta),
-                            color = accentColor,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        song.warnings.take(2).forEach { w ->
-                            Text(text = "• $w", color = Color(0xFFE2E8F0), fontSize = 10.sp)
-                        }
-                        if (song.warnings.isEmpty() && followBlockReason != null) {
-                            Text(text = "• $followBlockReason", color = Color(0xFFE2E8F0), fontSize = 10.sp)
-                        }
-                    }
+                    SongDetailTrustCard(
+                        song = song,
+                        isBlocked = !canPlayBacking || !canFollow,
+                        followBlockReason = followBlockReason
+                    )
                 }
                 if (homework != null) {
                     Text(
@@ -2464,4 +2534,160 @@ private fun SongDetailHighwaySection(
         autoTempoState = autoTempoState,
         onToggleAutoTempo = onToggleAutoTempo
     )
+}
+
+@Composable
+private fun SongDetailHeaderActionPills(
+    isLightSheet: Boolean,
+    showAdvancedDrawer: Boolean,
+    sheetCardColor: Color,
+    sheetBorderColor: Color,
+    sheetPrimaryText: Color,
+    onToggleTheme: () -> Unit,
+    onExportMusicXml: () -> Unit,
+    onToggleDrawer: () -> Unit
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = stringResource(if (isLightSheet) R.string.song_theme_dark_btn else R.string.song_theme_light_btn),
+            color = if (isLightSheet) Color(0xFF0F172A) else Color(0xFFFDE68A),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (isLightSheet) Color(0xFFE2E8F0) else Color(0xFF182235))
+                .clickable(onClick = onToggleTheme)
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+        )
+        Text(
+            text = stringResource(R.string.song_export_xml_btn),
+            color = if (isLightSheet) Color(0xFF0369A1) else Color(0xFF7DD3FC),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (isLightSheet) Color(0xFFE0F2FE) else Color(0xFF182235))
+                .clickable(onClick = onExportMusicXml)
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+        )
+        Text(
+            text = stringResource(if (showAdvancedDrawer) R.string.song_drawer_hide else R.string.song_drawer_key),
+            color = if (showAdvancedDrawer) Color(0xFF042F2E) else sheetPrimaryText,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (showAdvancedDrawer) Color(0xFF38BDF8) else sheetCardColor)
+                .border(1.dp, sheetBorderColor, RoundedCornerShape(8.dp))
+                .clickable(onClick = onToggleDrawer)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun PracticeTakeReplayBar(
+    take: PracticeTakeSummary,
+    replayPosMs: Long,
+    isReplayingTake: Boolean,
+    sheetCardColor: Color,
+    sheetBorderColor: Color,
+    sheetPrimaryText: Color,
+    onToggleReplay: () -> Unit,
+    onShareWav: () -> Unit
+) {
+    val activeMarker = PracticeMicRecorder.activeMarkerAt(take.markers, replayPosMs)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(sheetCardColor)
+            .border(1.dp, sheetBorderColor, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "🎙 ${stringResource(R.string.song_mic_take_title)} · ${stringResource(R.string.song_mic_take_meta_fmt, (take.durationMs / 1000L).toInt().coerceAtLeast(1), take.hitCount, take.totalMarkers)}",
+                color = sheetPrimaryText,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (activeMarker != null) {
+                Text(
+                    text = "Bar ${activeMarker.bar}: ${activeMarker.detectedChord.ifBlank { "?" }} / ${activeMarker.targetChord} · ${activeMarker.timingTag}",
+                    color = if (activeMarker.matched) Color(0xFF10B981) else Color(0xFFF59E0B),
+                    fontSize = 10.sp
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(if (isReplayingTake) R.string.song_mic_take_stop else R.string.song_mic_take_play),
+                color = Color(0xFF042F2E),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFF34D399))
+                    .clickable(onClick = onToggleReplay)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+            Text(
+                text = stringResource(R.string.song_mic_take_share),
+                color = Color(0xFF38BDF8),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0x2238BDF8))
+                    .clickable(onClick = onShareWav)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SongDetailTrustCard(
+    song: SongItem,
+    isBlocked: Boolean,
+    followBlockReason: String?
+) {
+    val context = LocalContext.current
+    val accentColor = if (isBlocked) Color(0xFFFBBF24) else Color(0xFF93C5FD)
+    val bgColor = if (isBlocked) Color(0x24F59E0B) else Color(0x203B82F6)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(bgColor)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        val shaShort = if (song.sourceSha256.length >= 12) song.sourceSha256.take(12) else song.sourceSha256
+        val meta = buildList {
+            add(context.getString(R.string.song_meta_status_fmt, song.reviewState))
+            add(context.getString(R.string.song_meta_source_fmt, song.arrangementStatus))
+            if (song.parserVersion.isNotBlank()) add(context.getString(R.string.song_meta_parser_fmt, song.parserVersion))
+            if (shaShort.isNotBlank()) add("SHA256: $shaShort")
+        }.joinToString(" · ")
+        Text(
+            text = stringResource(R.string.song_trust_card_fmt, meta),
+            color = accentColor,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold
+        )
+        song.warnings.take(2).forEach { w ->
+            Text(text = "• $w", color = Color(0xFFE2E8F0), fontSize = 10.sp)
+        }
+        if (song.warnings.isEmpty() && followBlockReason != null) {
+            Text(text = "• $followBlockReason", color = Color(0xFFE2E8F0), fontSize = 10.sp)
+        }
+    }
 }

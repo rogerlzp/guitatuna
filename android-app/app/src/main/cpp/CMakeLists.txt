@@ -25,6 +25,7 @@ add_library(
     guitar_engine
     SHARED
     engine/src/AudioEngineCore.cpp
+    engine/src/AudioEngineCBridge.cpp
     engine/src/DrumSynthBank.cpp
     engine/src/EventScheduler.cpp
     engine/src/MixingBus.cpp

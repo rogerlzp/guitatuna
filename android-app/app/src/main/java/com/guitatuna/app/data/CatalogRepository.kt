@@ -281,7 +281,12 @@ object CatalogRepository {
             parseCatalogJson(raw)
         }
         val imported = loadUserImportedSongs(context)
-        return if (imported.isEmpty()) baseBundle else baseBundle.copy(songs = imported + baseBundle.songs)
+        val customTunings = runCatching {
+            com.guitatuna.app.core.CustomTuningStore.loadPresets(context)
+        }.getOrDefault(emptyList())
+        val mergedTunings = if (customTunings.isEmpty()) baseBundle.tunings else baseBundle.tunings + customTunings
+        val mergedSongs = if (imported.isEmpty()) baseBundle.songs else imported + baseBundle.songs
+        return baseBundle.copy(tunings = mergedTunings, songs = mergedSongs)
     }
 
     private fun chordRootSemitone(chordSymbol: String): Int {
@@ -472,11 +477,16 @@ object CatalogRepository {
             warnings = warnings
         )
 
+        return saveImportedSong(context, song)
+    }
+
+    /** Atomically persist any private imported SongItem (text/ChordPro, GP3-5, or MusicXML/MXL). */
+    fun saveImportedSong(context: Context, song: SongItem): SongItem {
         try {
             val file = File(context.filesDir, USER_IMPORTED_FILE)
             val arr = if (file.exists()) JSONArray(file.readText(Charsets.UTF_8)) else JSONArray()
             val measuresJson = JSONArray().apply {
-                measures.forEach { m ->
+                song.tabMeasures.forEach { m ->
                     put(JSONObject().apply {
                         put("events", JSONArray().apply {
                             m.events.forEach { ev ->
@@ -503,9 +513,18 @@ object CatalogRepository {
                 }
             }
             val stemsJson = JSONObject().apply {
-                put("lead", JSONArray())
+                put("lead", JSONArray().apply {
+                    song.stems.lead.forEach { l ->
+                        put(JSONObject().apply {
+                            put("ms", l.ms)
+                            put("midis", JSONArray(l.midis))
+                            put("velocity", l.velocity)
+                            put("dur_ms", l.durMs)
+                        })
+                    }
+                })
                 put("guitar", JSONArray().apply {
-                    stems.guitar.forEach { g ->
+                    song.stems.guitar.forEach { g ->
                         put(JSONObject().apply {
                             put("ms", g.ms)
                             put("midis", JSONArray(g.midis))
@@ -518,7 +537,7 @@ object CatalogRepository {
                     }
                 })
                 put("bass", JSONArray().apply {
-                    stems.bass.forEach { b ->
+                    song.stems.bass.forEach { b ->
                         put(JSONObject().apply {
                             put("ms", b.ms)
                             put("midi", b.midi)
@@ -528,7 +547,7 @@ object CatalogRepository {
                     }
                 })
                 put("drums", JSONArray().apply {
-                    stems.drums.forEach { d ->
+                    song.stems.drums.forEach { d ->
                         put(JSONObject().apply {
                             put("ms", d.ms)
                             put("type", d.type)
@@ -567,15 +586,24 @@ object CatalogRepository {
                 put("arrangement_status", song.arrangementStatus)
                 put("confidence_status", song.confidenceStatus)
                 put("warnings", JSONArray(song.warnings))
+                put("source_sha256", song.sourceSha256)
+                put("parser_version", song.parserVersion)
             }
             val nextArr = JSONArray().apply {
                 put(obj)
-                for (i in 0 until arr.length()) put(arr.getJSONObject(i))
+                for (i in 0 until arr.length()) {
+                    val prev = arr.getJSONObject(i)
+                    if (prev.optString("id") != song.id) put(prev)
+                }
             }
-            file.writeText(nextArr.toString(), Charsets.UTF_8)
+            val tmpFile = File(context.filesDir, "$USER_IMPORTED_FILE.tmp")
+            tmpFile.writeText(nextArr.toString(), Charsets.UTF_8)
+            if (!tmpFile.renameTo(file)) {
+                file.writeText(nextArr.toString(), Charsets.UTF_8)
+                tmpFile.delete()
+            }
         } catch (_: Throwable) {
         }
-
         return song
     }
 
@@ -873,13 +901,20 @@ object CatalogLocalization {
         "guitar_dadgad" to "DADGAD Celtic Fingerstyle",
         "ukulele_standard" to "Ukulele Standard (High-G)",
         "ukulele_low_g" to "Ukulele Low-G",
-        "bass_standard_4" to "4-String Bass (E-A-D-G)"
+        "bass_standard_4" to "4-String Bass (E-A-D-G)",
+        "guitar_open_d" to "Open D (D-A-D-F#-A-D)",
+        "guitar_open_e" to "Open E (E-B-E-G#-B-E)",
+        "guitar_double_drop_d" to "Double Drop D (D-A-D-G-B-D)",
+        "guitar_drop_c" to "Drop C (C-G-C-F-A-D)",
+        "guitar_nashville" to "Nashville High-Strung",
+        "bass_drop_d_4" to "4-String Bass Drop D (D-A-D-G)"
     )
 
     private val categoryEn = mapOf(
         "古典指弹" to "Classical & Fingerstyle",
         "和弦转换练习" to "Chord Transition Drills",
         "尤克里里专区" to "Ukulele",
+        "贝斯律动专区" to "Bass Groove Drills",
         "欧美经典" to "Western Classics",
         "经典金曲" to "Timeless Classics"
     )
@@ -953,11 +988,20 @@ object CatalogLocalization {
         "pd_exp_uku_ode_to_joy" to "Ode to Joy (Ukulele)",
         "pd_exp_uku_jingle_bells" to "Jingle Bells (Ukulele)",
         "pd_exp_uku_oh_susanna" to "Oh! Susanna (Ukulele)",
-        "pd_exp_uku_aloha_oe" to "Aloha ʻOe (Ukulele)"
+        "pd_exp_uku_aloha_oe" to "Aloha ʻOe (Ukulele)",
+        "orig_bass_root_eighth_groove" to "Bass Root Eighth-Note Groove",
+        "orig_bass_root_fifth_alternation" to "Bass Root-Fifth Alternating Line",
+        "orig_bass_12bar_walking_a" to "12-Bar Walking Bass in A",
+        "orig_bass_pop_octave_pocket" to "Pop Octave Syncopation Bass Drill",
+        "orig_gtr_seventh_turnaround_g" to "Dominant 7th Turnaround (G-E7-Am-D7)",
+        "orig_gtr_bossa_maj7_arpeggio" to "Smooth Seventh-Chord Arpeggio Drill"
     )
 
     fun tuningName(preset: TuningPreset, preferEnglish: Boolean): String {
         if (!preferEnglish) return preset.name.replace("调弦", "").trim()
+        if (preset.id.startsWith("custom_")) {
+            return com.guitatuna.app.core.CustomTuningStore.englishDisplayName(preset)
+        }
         return tuningNamesEn[preset.id] ?: preset.name
     }
 
@@ -999,6 +1043,7 @@ object CatalogLocalization {
             "航海" in a -> "Traditional Sea Shanty (Public Domain)"
             "儿歌" in a || "童谣" in a -> "Traditional Children's Song (Public Domain)"
             "Lili'uokalani" in a -> "Queen Liliʻuokalani (1878, Public Domain)"
+            "袋鼠教研原创" in a -> "Daishu Studio Original"
             else -> a
                 .replace("(公版)", "(Public Domain)")
                 .replace("公版)", "Public Domain)")
@@ -1011,6 +1056,9 @@ object CatalogLocalization {
     fun chordName(chord: ChordVoicing, preferEnglish: Boolean): String {
         if (!preferEnglish) return chord.nameZh
         val base = chord.symbol
+        if (chord.instrument == "bass") {
+            return "$base (Bass Root-Fifth)"
+        }
         return when {
             "大横按" in chord.nameZh -> "$base (Barre)"
             "二品横按" in chord.nameZh -> "$base (2nd Fret Barre)"

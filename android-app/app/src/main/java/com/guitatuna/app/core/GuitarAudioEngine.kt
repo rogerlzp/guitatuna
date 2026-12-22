@@ -184,6 +184,15 @@ class SwitchableGuitarAudioEngine(
                 }
             }
         }
+        if (ChordConfidenceCalibrator.getGlobalInstance() == null) {
+            try {
+                appContext.assets.open("models/chord_calibration_v1.json").use { stream ->
+                    ChordConfidenceCalibrator.installGlobalFromStream(stream)
+                }
+            } catch (_: Throwable) {
+                // Calibrator optional; falls back cleanly to raw score
+            }
+        }
     }
 
     @Volatile

@@ -120377,5 +120377,7352 @@
     "source_type": "builtin_pd",
     "review_state": "VERIFIED",
     "confidence_status": "VERIFIED"
+  },
+  {
+    "id": "orig_bass_root_eighth_groove",
+    "title": "贝斯根音八分律动练习",
+    "artist": "袋鼠教研原创",
+    "category": "贝斯律动专区",
+    "license": "Daishu Studio Original (Bundled Free)",
+    "quality_tier": "L2",
+    "prefer_nylon": false,
+    "source_reference": "Daishu Studio Original Bass Drill (orig_bass_root_eighth_groove, authored in-house 2026-12)",
+    "instrument": "bass",
+    "tuning_id": "bass_standard_4",
+    "original_key": "C",
+    "arranged_key": "C",
+    "capo": 0,
+    "bpm": 92,
+    "time_signature": "4/4",
+    "beats_per_bar": 4,
+    "difficulty": 1,
+    "difficulty_label": "新手必练",
+    "has_barre": false,
+    "chords": [
+      "C",
+      "G",
+      "Am",
+      "F"
+    ],
+    "simplified_chords": [
+      "C",
+      "G",
+      "Am",
+      "F"
+    ],
+    "tags": [
+      "贝斯",
+      "律动",
+      "零基础入门"
+    ],
+    "summary": "C-G-Am-F 四小节重复根音八分音符稳定拨弦训练",
+    "chordpro": "{title: 贝斯根音八分律动练习}\n{artist: 袋鼠教研原创}\n{key: C}\n{capo: 0}\n{tempo: 92}\n{time: 4/4}\n\n{section: 贝斯律动练习}\n[C]稳住拍点  [G]稳住拍点\n[Am]稳住拍点  [F]稳住拍点\n[C]稳住拍点  [G]稳住拍点\n[Am]稳住拍点  [F]稳住拍点",
+    "alphatex": "\\title \"贝斯根音八分律动练习\"\n\\tempo 92\n.",
+    "tab_measures": [
+      {
+        "events": [
+          {
+            "bar": 1,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "C",
+            "stroke": "",
+            "lyric": "C"
+          },
+          {
+            "bar": 1,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 1,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 1,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 2,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "G",
+            "stroke": "",
+            "lyric": "G"
+          },
+          {
+            "bar": 2,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 2,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 2,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 3,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "Am",
+            "stroke": "",
+            "lyric": "Am"
+          },
+          {
+            "bar": 3,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 3,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 3,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 4,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": "F",
+            "stroke": "",
+            "lyric": "F"
+          },
+          {
+            "bar": 4,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 4,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 4,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 5,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "C",
+            "stroke": "",
+            "lyric": "C"
+          },
+          {
+            "bar": 5,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 5,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 5,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 6,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "G",
+            "stroke": "",
+            "lyric": "G"
+          },
+          {
+            "bar": 6,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 6,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 6,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 7,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "Am",
+            "stroke": "",
+            "lyric": "Am"
+          },
+          {
+            "bar": 7,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 7,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 7,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 8,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": "F",
+            "stroke": "",
+            "lyric": "F"
+          },
+          {
+            "bar": 8,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 8,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 8,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      }
+    ],
+    "total_ms": 20870,
+    "stems": {
+      "lead": [
+        {
+          "ms": 0,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 652,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 1304,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 1957,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 2609,
+          "midis": [
+            43
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 3261,
+          "midis": [
+            43
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 3913,
+          "midis": [
+            43
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 4565,
+          "midis": [
+            43
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 5217,
+          "midis": [
+            45
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 5870,
+          "midis": [
+            45
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 6522,
+          "midis": [
+            45
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 7174,
+          "midis": [
+            45
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 7826,
+          "midis": [
+            41
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 8478,
+          "midis": [
+            41
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 9130,
+          "midis": [
+            41
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 9783,
+          "midis": [
+            41
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 10435,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 11087,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 11739,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 12391,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 13043,
+          "midis": [
+            43
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 13696,
+          "midis": [
+            43
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 14348,
+          "midis": [
+            43
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 15000,
+          "midis": [
+            43
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 15652,
+          "midis": [
+            45
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 16304,
+          "midis": [
+            45
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 16957,
+          "midis": [
+            45
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 17609,
+          "midis": [
+            45
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 18261,
+          "midis": [
+            41
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 18913,
+          "midis": [
+            41
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 19565,
+          "midis": [
+            41
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        },
+        {
+          "ms": 20217,
+          "midis": [
+            41
+          ],
+          "velocity": 0.35,
+          "dur_ms": 457
+        }
+      ],
+      "guitar": [
+        {
+          "ms": 0,
+          "chord": "C",
+          "midis": [
+            48,
+            55,
+            60
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2217,
+          "velocity": 0.42
+        },
+        {
+          "ms": 2609,
+          "chord": "G",
+          "midis": [
+            43,
+            50,
+            55
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2217,
+          "velocity": 0.42
+        },
+        {
+          "ms": 5217,
+          "chord": "Am",
+          "midis": [
+            45,
+            52,
+            57
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2217,
+          "velocity": 0.42
+        },
+        {
+          "ms": 7826,
+          "chord": "F",
+          "midis": [
+            41,
+            48,
+            53
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2217,
+          "velocity": 0.42
+        },
+        {
+          "ms": 10435,
+          "chord": "C",
+          "midis": [
+            48,
+            55,
+            60
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2217,
+          "velocity": 0.42
+        },
+        {
+          "ms": 13043,
+          "chord": "G",
+          "midis": [
+            43,
+            50,
+            55
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2217,
+          "velocity": 0.42
+        },
+        {
+          "ms": 15652,
+          "chord": "Am",
+          "midis": [
+            45,
+            52,
+            57
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2217,
+          "velocity": 0.42
+        },
+        {
+          "ms": 18261,
+          "chord": "F",
+          "midis": [
+            41,
+            48,
+            53
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2217,
+          "velocity": 0.42
+        }
+      ],
+      "bass": [
+        {
+          "ms": 0,
+          "midi": 36,
+          "velocity": 0.78,
+          "dur_ms": 587
+        },
+        {
+          "ms": 652,
+          "midi": 36,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 1304,
+          "midi": 36,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 1957,
+          "midi": 36,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 2609,
+          "midi": 31,
+          "velocity": 0.78,
+          "dur_ms": 587
+        },
+        {
+          "ms": 3261,
+          "midi": 31,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 3913,
+          "midi": 31,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 4565,
+          "midi": 31,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 5217,
+          "midi": 33,
+          "velocity": 0.78,
+          "dur_ms": 587
+        },
+        {
+          "ms": 5870,
+          "midi": 33,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 6522,
+          "midi": 33,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 7174,
+          "midi": 33,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 7826,
+          "midi": 29,
+          "velocity": 0.78,
+          "dur_ms": 587
+        },
+        {
+          "ms": 8478,
+          "midi": 29,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 9130,
+          "midi": 29,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 9783,
+          "midi": 29,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 10435,
+          "midi": 36,
+          "velocity": 0.78,
+          "dur_ms": 587
+        },
+        {
+          "ms": 11087,
+          "midi": 36,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 11739,
+          "midi": 36,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 12391,
+          "midi": 36,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 13043,
+          "midi": 31,
+          "velocity": 0.78,
+          "dur_ms": 587
+        },
+        {
+          "ms": 13696,
+          "midi": 31,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 14348,
+          "midi": 31,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 15000,
+          "midi": 31,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 15652,
+          "midi": 33,
+          "velocity": 0.78,
+          "dur_ms": 587
+        },
+        {
+          "ms": 16304,
+          "midi": 33,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 16957,
+          "midi": 33,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 17609,
+          "midi": 33,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 18261,
+          "midi": 29,
+          "velocity": 0.78,
+          "dur_ms": 587
+        },
+        {
+          "ms": 18913,
+          "midi": 29,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 19565,
+          "midi": 29,
+          "velocity": 0.64,
+          "dur_ms": 587
+        },
+        {
+          "ms": 20217,
+          "midi": 29,
+          "velocity": 0.64,
+          "dur_ms": 587
+        }
+      ],
+      "drums": [
+        {
+          "ms": 0,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 326,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 652,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 978,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 1304,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 1630,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 1957,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 2283,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 2609,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 2935,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 3261,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 3587,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 3913,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 4239,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 4565,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 4891,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 5217,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 5543,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 5870,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 6196,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 6522,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 6848,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 7174,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 7500,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 7826,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 8152,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 8478,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 8804,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 9130,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 9456,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 9783,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 10109,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 10435,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 10761,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 11087,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 11413,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 11739,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 12065,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 12391,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 12717,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 13043,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 13369,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 13696,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 14022,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 14348,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 14674,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 15000,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 15326,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 15652,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 15978,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 16304,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 16630,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 16957,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 17283,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 17609,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 17935,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 18261,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 18587,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 18913,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 19239,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 19565,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 19891,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 20217,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 20543,
+          "type": "hat",
+          "velocity": 0.36
+        }
+      ]
+    },
+    "loudness_trim_db": -1.5,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
+  },
+  {
+    "id": "orig_bass_root_fifth_alternation",
+    "title": "贝斯根五度交替低音线",
+    "artist": "袋鼠教研原创",
+    "category": "贝斯律动专区",
+    "license": "Daishu Studio Original (Bundled Free)",
+    "quality_tier": "L2",
+    "prefer_nylon": false,
+    "source_reference": "Daishu Studio Original Bass Drill (orig_bass_root_fifth_alternation, authored in-house 2026-12)",
+    "instrument": "bass",
+    "tuning_id": "bass_standard_4",
+    "original_key": "C",
+    "arranged_key": "C",
+    "capo": 0,
+    "bpm": 96,
+    "time_signature": "4/4",
+    "beats_per_bar": 4,
+    "difficulty": 1,
+    "difficulty_label": "新手必练",
+    "has_barre": false,
+    "chords": [
+      "C",
+      "G",
+      "Am",
+      "F"
+    ],
+    "simplified_chords": [
+      "C",
+      "G",
+      "Am",
+      "F"
+    ],
+    "tags": [
+      "贝斯",
+      "律动",
+      "零基础入门"
+    ],
+    "summary": "流行与乡村最经典的根音—五度低音支撑训练",
+    "chordpro": "{title: 贝斯根五度交替低音线}\n{artist: 袋鼠教研原创}\n{key: C}\n{capo: 0}\n{tempo: 96}\n{time: 4/4}\n\n{section: 贝斯律动练习}\n[C]稳住拍点  [G]稳住拍点\n[Am]稳住拍点  [F]稳住拍点\n[C]稳住拍点  [F]稳住拍点\n[G]稳住拍点  [C]稳住拍点",
+    "alphatex": "\\title \"贝斯根五度交替低音线\"\n\\tempo 96\n.",
+    "tab_measures": [
+      {
+        "events": [
+          {
+            "bar": 1,
+            "beat": 1.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "C",
+            "stroke": "",
+            "lyric": "C"
+          },
+          {
+            "bar": 1,
+            "beat": 3.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 5,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 2,
+            "beat": 1.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "G",
+            "stroke": "",
+            "lyric": "G"
+          },
+          {
+            "bar": 2,
+            "beat": 3.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 5,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 3,
+            "beat": 1.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "Am",
+            "stroke": "",
+            "lyric": "Am"
+          },
+          {
+            "bar": 3,
+            "beat": 3.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 4,
+            "beat": 1.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": "F",
+            "stroke": "",
+            "lyric": "F"
+          },
+          {
+            "bar": 4,
+            "beat": 3.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 5,
+            "beat": 1.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "C",
+            "stroke": "",
+            "lyric": "C"
+          },
+          {
+            "bar": 5,
+            "beat": 3.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 5,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 6,
+            "beat": 1.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": "F",
+            "stroke": "",
+            "lyric": "F"
+          },
+          {
+            "bar": 6,
+            "beat": 3.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 7,
+            "beat": 1.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "G",
+            "stroke": "",
+            "lyric": "G"
+          },
+          {
+            "bar": 7,
+            "beat": 3.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 5,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 8,
+            "beat": 1.0,
+            "dur": 4.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "C",
+            "stroke": "",
+            "lyric": "C"
+          }
+        ]
+      }
+    ],
+    "total_ms": 20000,
+    "stems": {
+      "lead": [
+        {
+          "ms": 0,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 875
+        },
+        {
+          "ms": 1250,
+          "midis": [
+            55
+          ],
+          "velocity": 0.35,
+          "dur_ms": 875
+        },
+        {
+          "ms": 2500,
+          "midis": [
+            43
+          ],
+          "velocity": 0.35,
+          "dur_ms": 875
+        },
+        {
+          "ms": 3750,
+          "midis": [
+            50
+          ],
+          "velocity": 0.35,
+          "dur_ms": 875
+        },
+        {
+          "ms": 5000,
+          "midis": [
+            45
+          ],
+          "velocity": 0.35,
+          "dur_ms": 875
+        },
+        {
+          "ms": 6250,
+          "midis": [
+            52
+          ],
+          "velocity": 0.35,
+          "dur_ms": 875
+        },
+        {
+          "ms": 7500,
+          "midis": [
+            41
+          ],
+          "velocity": 0.35,
+          "dur_ms": 875
+        },
+        {
+          "ms": 8750,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 875
+        },
+        {
+          "ms": 10000,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 875
+        },
+        {
+          "ms": 11250,
+          "midis": [
+            55
+          ],
+          "velocity": 0.35,
+          "dur_ms": 875
+        },
+        {
+          "ms": 12500,
+          "midis": [
+            41
+          ],
+          "velocity": 0.35,
+          "dur_ms": 875
+        },
+        {
+          "ms": 13750,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 875
+        },
+        {
+          "ms": 15000,
+          "midis": [
+            43
+          ],
+          "velocity": 0.35,
+          "dur_ms": 875
+        },
+        {
+          "ms": 16250,
+          "midis": [
+            50
+          ],
+          "velocity": 0.35,
+          "dur_ms": 875
+        },
+        {
+          "ms": 17500,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 1750
+        }
+      ],
+      "guitar": [
+        {
+          "ms": 0,
+          "chord": "C",
+          "midis": [
+            48,
+            55,
+            60
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2125,
+          "velocity": 0.42
+        },
+        {
+          "ms": 2500,
+          "chord": "G",
+          "midis": [
+            43,
+            50,
+            55
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2125,
+          "velocity": 0.42
+        },
+        {
+          "ms": 5000,
+          "chord": "Am",
+          "midis": [
+            45,
+            52,
+            57
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2125,
+          "velocity": 0.42
+        },
+        {
+          "ms": 7500,
+          "chord": "F",
+          "midis": [
+            41,
+            48,
+            53
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2125,
+          "velocity": 0.42
+        },
+        {
+          "ms": 10000,
+          "chord": "C",
+          "midis": [
+            48,
+            55,
+            60
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2125,
+          "velocity": 0.42
+        },
+        {
+          "ms": 12500,
+          "chord": "F",
+          "midis": [
+            41,
+            48,
+            53
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2125,
+          "velocity": 0.42
+        },
+        {
+          "ms": 15000,
+          "chord": "G",
+          "midis": [
+            43,
+            50,
+            55
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2125,
+          "velocity": 0.42
+        },
+        {
+          "ms": 17500,
+          "chord": "C",
+          "midis": [
+            48,
+            55,
+            60
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2125,
+          "velocity": 0.42
+        }
+      ],
+      "bass": [
+        {
+          "ms": 0,
+          "midi": 36,
+          "velocity": 0.78,
+          "dur_ms": 1125
+        },
+        {
+          "ms": 1250,
+          "midi": 43,
+          "velocity": 0.64,
+          "dur_ms": 1125
+        },
+        {
+          "ms": 2500,
+          "midi": 31,
+          "velocity": 0.78,
+          "dur_ms": 1125
+        },
+        {
+          "ms": 3750,
+          "midi": 38,
+          "velocity": 0.64,
+          "dur_ms": 1125
+        },
+        {
+          "ms": 5000,
+          "midi": 33,
+          "velocity": 0.78,
+          "dur_ms": 1125
+        },
+        {
+          "ms": 6250,
+          "midi": 40,
+          "velocity": 0.64,
+          "dur_ms": 1125
+        },
+        {
+          "ms": 7500,
+          "midi": 29,
+          "velocity": 0.78,
+          "dur_ms": 1125
+        },
+        {
+          "ms": 8750,
+          "midi": 36,
+          "velocity": 0.64,
+          "dur_ms": 1125
+        },
+        {
+          "ms": 10000,
+          "midi": 36,
+          "velocity": 0.78,
+          "dur_ms": 1125
+        },
+        {
+          "ms": 11250,
+          "midi": 43,
+          "velocity": 0.64,
+          "dur_ms": 1125
+        },
+        {
+          "ms": 12500,
+          "midi": 29,
+          "velocity": 0.78,
+          "dur_ms": 1125
+        },
+        {
+          "ms": 13750,
+          "midi": 36,
+          "velocity": 0.64,
+          "dur_ms": 1125
+        },
+        {
+          "ms": 15000,
+          "midi": 31,
+          "velocity": 0.78,
+          "dur_ms": 1125
+        },
+        {
+          "ms": 16250,
+          "midi": 38,
+          "velocity": 0.64,
+          "dur_ms": 1125
+        },
+        {
+          "ms": 17500,
+          "midi": 36,
+          "velocity": 0.78,
+          "dur_ms": 2250
+        }
+      ],
+      "drums": [
+        {
+          "ms": 0,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 312,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 625,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 938,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 1250,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 1562,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 1875,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 2188,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 2500,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 2812,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 3125,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 3438,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 3750,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 4062,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 4375,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 4688,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 5000,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 5312,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 5625,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 5938,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 6250,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 6562,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 6875,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 7188,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 7500,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 7812,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 8125,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 8438,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 8750,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 9062,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 9375,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 9688,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 10000,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 10312,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 10625,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 10938,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 11250,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 11562,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 11875,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 12188,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 12500,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 12812,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 13125,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 13438,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 13750,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 14062,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 14375,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 14688,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 15000,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 15312,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 15625,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 15938,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 16250,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 16562,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 16875,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 17188,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 17500,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 17812,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 18125,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 18438,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 18750,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 19062,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 19375,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 19688,
+          "type": "hat",
+          "velocity": 0.36
+        }
+      ]
+    },
+    "loudness_trim_db": -1.5,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
+  },
+  {
+    "id": "orig_bass_12bar_walking_a",
+    "title": "贝斯 A 调布鲁斯行走低音",
+    "artist": "袋鼠教研原创",
+    "category": "贝斯律动专区",
+    "license": "Daishu Studio Original (Bundled Free)",
+    "quality_tier": "L2",
+    "prefer_nylon": false,
+    "source_reference": "Daishu Studio Original Bass Drill (orig_bass_12bar_walking_a, authored in-house 2026-12)",
+    "instrument": "bass",
+    "tuning_id": "bass_standard_4",
+    "original_key": "A",
+    "arranged_key": "A",
+    "capo": 0,
+    "bpm": 104,
+    "time_signature": "4/4",
+    "beats_per_bar": 4,
+    "difficulty": 1,
+    "difficulty_label": "新手必练",
+    "has_barre": false,
+    "chords": [
+      "A",
+      "D",
+      "E"
+    ],
+    "simplified_chords": [
+      "A",
+      "D",
+      "E"
+    ],
+    "tags": [
+      "贝斯",
+      "律动",
+      "零基础入门"
+    ],
+    "summary": "覆盖 I-IV-V 属七连接与半音经过音的行走低音模板",
+    "chordpro": "{title: 贝斯 A 调布鲁斯行走低音}\n{artist: 袋鼠教研原创}\n{key: A}\n{capo: 0}\n{tempo: 104}\n{time: 4/4}\n\n{section: 贝斯律动练习}\n[A]稳住拍点  [A]稳住拍点\n[D]稳住拍点  [A]稳住拍点\n[E]稳住拍点  [D]稳住拍点\n[A]稳住拍点  [E]稳住拍点",
+    "alphatex": "\\title \"贝斯 A 调布鲁斯行走低音\"\n\\tempo 104\n.",
+    "tab_measures": [
+      {
+        "events": [
+          {
+            "bar": 1,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "A",
+            "stroke": "",
+            "lyric": "A"
+          },
+          {
+            "bar": 1,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 4,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 1,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 1,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 4,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 2,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "A",
+            "stroke": "",
+            "lyric": "A"
+          },
+          {
+            "bar": 2,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 2,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 2,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 4,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 3,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "D",
+            "stroke": "",
+            "lyric": "D"
+          },
+          {
+            "bar": 3,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 4,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 3,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 1,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 3,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 1,
+                "fret": 4,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 4,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "A",
+            "stroke": "",
+            "lyric": "A"
+          },
+          {
+            "bar": 4,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 4,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 4,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 4,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 5,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "E",
+            "stroke": "",
+            "lyric": "E"
+          },
+          {
+            "bar": 5,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 4,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 5,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 5,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 4,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 6,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "D",
+            "stroke": "",
+            "lyric": "D"
+          },
+          {
+            "bar": 6,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 4,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 6,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 1,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 6,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 7,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "A",
+            "stroke": "",
+            "lyric": "A"
+          },
+          {
+            "bar": 7,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 4,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 7,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 7,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 8,
+            "beat": 1.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "E",
+            "stroke": "",
+            "lyric": "E"
+          },
+          {
+            "bar": 8,
+            "beat": 3.0,
+            "dur": 2.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      }
+    ],
+    "total_ms": 18462,
+    "stems": {
+      "lead": [
+        {
+          "ms": 0,
+          "midis": [
+            45
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 577,
+          "midis": [
+            49
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 1154,
+          "midis": [
+            52
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 1731,
+          "midis": [
+            54
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 2308,
+          "midis": [
+            45
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 2885,
+          "midis": [
+            47
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 3462,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 4038,
+          "midis": [
+            49
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 4615,
+          "midis": [
+            50
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 5192,
+          "midis": [
+            54
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 5769,
+          "midis": [
+            57
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 6346,
+          "midis": [
+            59
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 6923,
+          "midis": [
+            45
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 7500,
+          "midis": [
+            49
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 8077,
+          "midis": [
+            52
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 8654,
+          "midis": [
+            51
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 9231,
+          "midis": [
+            40
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 9808,
+          "midis": [
+            44
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 10385,
+          "midis": [
+            47
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 10962,
+          "midis": [
+            49
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 11538,
+          "midis": [
+            50
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 12115,
+          "midis": [
+            54
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 12692,
+          "midis": [
+            57
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 13269,
+          "midis": [
+            52
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 13846,
+          "midis": [
+            45
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 14423,
+          "midis": [
+            49
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 15000,
+          "midis": [
+            52
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 15577,
+          "midis": [
+            45
+          ],
+          "velocity": 0.35,
+          "dur_ms": 404
+        },
+        {
+          "ms": 16154,
+          "midis": [
+            40
+          ],
+          "velocity": 0.35,
+          "dur_ms": 808
+        },
+        {
+          "ms": 17308,
+          "midis": [
+            47
+          ],
+          "velocity": 0.35,
+          "dur_ms": 808
+        }
+      ],
+      "guitar": [
+        {
+          "ms": 0,
+          "chord": "A",
+          "midis": [
+            45,
+            52,
+            57
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1962,
+          "velocity": 0.42
+        },
+        {
+          "ms": 2308,
+          "chord": "A",
+          "midis": [
+            45,
+            52,
+            57
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1962,
+          "velocity": 0.42
+        },
+        {
+          "ms": 4615,
+          "chord": "D",
+          "midis": [
+            50,
+            57,
+            62
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1962,
+          "velocity": 0.42
+        },
+        {
+          "ms": 6923,
+          "chord": "A",
+          "midis": [
+            45,
+            52,
+            57
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1962,
+          "velocity": 0.42
+        },
+        {
+          "ms": 9231,
+          "chord": "E",
+          "midis": [
+            40,
+            47,
+            52
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1962,
+          "velocity": 0.42
+        },
+        {
+          "ms": 11538,
+          "chord": "D",
+          "midis": [
+            50,
+            57,
+            62
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1962,
+          "velocity": 0.42
+        },
+        {
+          "ms": 13846,
+          "chord": "A",
+          "midis": [
+            45,
+            52,
+            57
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1962,
+          "velocity": 0.42
+        },
+        {
+          "ms": 16154,
+          "chord": "E",
+          "midis": [
+            40,
+            47,
+            52
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1962,
+          "velocity": 0.42
+        }
+      ],
+      "bass": [
+        {
+          "ms": 0,
+          "midi": 33,
+          "velocity": 0.78,
+          "dur_ms": 519
+        },
+        {
+          "ms": 577,
+          "midi": 37,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 1154,
+          "midi": 40,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 1731,
+          "midi": 42,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 2308,
+          "midi": 33,
+          "velocity": 0.78,
+          "dur_ms": 519
+        },
+        {
+          "ms": 2885,
+          "midi": 35,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 3462,
+          "midi": 36,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 4038,
+          "midi": 37,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 4615,
+          "midi": 38,
+          "velocity": 0.78,
+          "dur_ms": 519
+        },
+        {
+          "ms": 5192,
+          "midi": 42,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 5769,
+          "midi": 45,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 6346,
+          "midi": 47,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 6923,
+          "midi": 33,
+          "velocity": 0.78,
+          "dur_ms": 519
+        },
+        {
+          "ms": 7500,
+          "midi": 37,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 8077,
+          "midi": 40,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 8654,
+          "midi": 39,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 9231,
+          "midi": 28,
+          "velocity": 0.78,
+          "dur_ms": 519
+        },
+        {
+          "ms": 9808,
+          "midi": 32,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 10385,
+          "midi": 35,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 10962,
+          "midi": 37,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 11538,
+          "midi": 38,
+          "velocity": 0.78,
+          "dur_ms": 519
+        },
+        {
+          "ms": 12115,
+          "midi": 42,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 12692,
+          "midi": 45,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 13269,
+          "midi": 40,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 13846,
+          "midi": 33,
+          "velocity": 0.78,
+          "dur_ms": 519
+        },
+        {
+          "ms": 14423,
+          "midi": 37,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 15000,
+          "midi": 40,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 15577,
+          "midi": 33,
+          "velocity": 0.64,
+          "dur_ms": 519
+        },
+        {
+          "ms": 16154,
+          "midi": 28,
+          "velocity": 0.78,
+          "dur_ms": 1038
+        },
+        {
+          "ms": 17308,
+          "midi": 35,
+          "velocity": 0.64,
+          "dur_ms": 1038
+        }
+      ],
+      "drums": [
+        {
+          "ms": 0,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 288,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 577,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 865,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 1154,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 1442,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 1731,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 2019,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 2308,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 2596,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 2885,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 3173,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 3462,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 3750,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 4038,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 4326,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 4615,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 4903,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 5192,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 5480,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 5769,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 6057,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 6346,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 6634,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 6923,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 7211,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 7500,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 7788,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 8077,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 8365,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 8654,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 8942,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 9231,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 9519,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 9808,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 10096,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 10385,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 10673,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 10962,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 11250,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 11538,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 11826,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 12115,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 12403,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 12692,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 12980,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 13269,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 13557,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 13846,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 14134,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 14423,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 14711,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 15000,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 15288,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 15577,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 15865,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 16154,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 16442,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 16731,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 17019,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 17308,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 17596,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 17885,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 18173,
+          "type": "hat",
+          "velocity": 0.36
+        }
+      ]
+    },
+    "loudness_trim_db": -1.5,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
+  },
+  {
+    "id": "orig_bass_pop_octave_pocket",
+    "title": "贝斯流行八度切分律动",
+    "artist": "袋鼠教研原创",
+    "category": "贝斯律动专区",
+    "license": "Daishu Studio Original (Bundled Free)",
+    "quality_tier": "L2",
+    "prefer_nylon": false,
+    "source_reference": "Daishu Studio Original Bass Drill (orig_bass_pop_octave_pocket, authored in-house 2026-12)",
+    "instrument": "bass",
+    "tuning_id": "bass_standard_4",
+    "original_key": "G",
+    "arranged_key": "G",
+    "capo": 0,
+    "bpm": 108,
+    "time_signature": "4/4",
+    "beats_per_bar": 4,
+    "difficulty": 1,
+    "difficulty_label": "新手必练",
+    "has_barre": false,
+    "chords": [
+      "Em",
+      "C",
+      "G",
+      "D"
+    ],
+    "simplified_chords": [
+      "Em",
+      "C",
+      "G",
+      "D"
+    ],
+    "tags": [
+      "贝斯",
+      "律动",
+      "零基础入门"
+    ],
+    "summary": "练习 4 弦与 2 弦八度跨弦消音与切分律动",
+    "chordpro": "{title: 贝斯流行八度切分律动}\n{artist: 袋鼠教研原创}\n{key: G}\n{capo: 0}\n{tempo: 108}\n{time: 4/4}\n\n{section: 贝斯律动练习}\n[Em]稳住拍点  [C]稳住拍点\n[G]稳住拍点  [D]稳住拍点\n[Em]稳住拍点  [C]稳住拍点\n[D]稳住拍点  [G]稳住拍点",
+    "alphatex": "\\title \"贝斯流行八度切分律动\"\n\\tempo 108\n.",
+    "tab_measures": [
+      {
+        "events": [
+          {
+            "bar": 1,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "Em",
+            "stroke": "",
+            "lyric": "Em"
+          },
+          {
+            "bar": 1,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 1,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 1,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 2,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "C",
+            "stroke": "",
+            "lyric": "C"
+          },
+          {
+            "bar": 2,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 1,
+                "fret": 5,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 2,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 2,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 1,
+                "fret": 5,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 3,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "G",
+            "stroke": "",
+            "lyric": "G"
+          },
+          {
+            "bar": 3,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 5,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 3,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 3,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 5,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 4,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "D",
+            "stroke": "",
+            "lyric": "D"
+          },
+          {
+            "bar": 4,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 1,
+                "fret": 7,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 4,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 4,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 1,
+                "fret": 7,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 5,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "Em",
+            "stroke": "",
+            "lyric": "Em"
+          },
+          {
+            "bar": 5,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 5,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 5,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 6,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "C",
+            "stroke": "",
+            "lyric": "C"
+          },
+          {
+            "bar": 6,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 1,
+                "fret": 5,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 6,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 6,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 1,
+                "fret": 5,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 7,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "D",
+            "stroke": "",
+            "lyric": "D"
+          },
+          {
+            "bar": 7,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 5,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 7,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 7,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 5,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 8,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "G",
+            "stroke": "",
+            "lyric": "G"
+          },
+          {
+            "bar": 8,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 1,
+                "fret": 7,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 8,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 8,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 1,
+                "fret": 7,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      }
+    ],
+    "total_ms": 17778,
+    "stems": {
+      "lead": [
+        {
+          "ms": 0,
+          "midis": [
+            40
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 556,
+          "midis": [
+            52
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 1111,
+          "midis": [
+            40
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 1667,
+          "midis": [
+            52
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 2222,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 2778,
+          "midis": [
+            60
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 3333,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 3889,
+          "midis": [
+            60
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 4444,
+          "midis": [
+            43
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 5000,
+          "midis": [
+            55
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 5556,
+          "midis": [
+            43
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 6111,
+          "midis": [
+            55
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 6667,
+          "midis": [
+            50
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 7222,
+          "midis": [
+            62
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 7778,
+          "midis": [
+            50
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 8333,
+          "midis": [
+            62
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 8889,
+          "midis": [
+            40
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 9444,
+          "midis": [
+            52
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 10000,
+          "midis": [
+            40
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 10556,
+          "midis": [
+            52
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 11111,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 11667,
+          "midis": [
+            60
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 12222,
+          "midis": [
+            48
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 12778,
+          "midis": [
+            60
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 13333,
+          "midis": [
+            43
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 13889,
+          "midis": [
+            55
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 14444,
+          "midis": [
+            43
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 15000,
+          "midis": [
+            55
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 15556,
+          "midis": [
+            50
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 16111,
+          "midis": [
+            62
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 16667,
+          "midis": [
+            50
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        },
+        {
+          "ms": 17222,
+          "midis": [
+            62
+          ],
+          "velocity": 0.35,
+          "dur_ms": 389
+        }
+      ],
+      "guitar": [
+        {
+          "ms": 0,
+          "chord": "Em",
+          "midis": [
+            40,
+            47,
+            52
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1889,
+          "velocity": 0.42
+        },
+        {
+          "ms": 2222,
+          "chord": "C",
+          "midis": [
+            48,
+            55,
+            60
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1889,
+          "velocity": 0.42
+        },
+        {
+          "ms": 4444,
+          "chord": "G",
+          "midis": [
+            43,
+            50,
+            55
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1889,
+          "velocity": 0.42
+        },
+        {
+          "ms": 6667,
+          "chord": "D",
+          "midis": [
+            50,
+            57,
+            62
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1889,
+          "velocity": 0.42
+        },
+        {
+          "ms": 8889,
+          "chord": "Em",
+          "midis": [
+            40,
+            47,
+            52
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1889,
+          "velocity": 0.42
+        },
+        {
+          "ms": 11111,
+          "chord": "C",
+          "midis": [
+            48,
+            55,
+            60
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1889,
+          "velocity": 0.42
+        },
+        {
+          "ms": 13333,
+          "chord": "D",
+          "midis": [
+            50,
+            57,
+            62
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1889,
+          "velocity": 0.42
+        },
+        {
+          "ms": 15556,
+          "chord": "G",
+          "midis": [
+            43,
+            50,
+            55
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 1889,
+          "velocity": 0.42
+        }
+      ],
+      "bass": [
+        {
+          "ms": 0,
+          "midi": 28,
+          "velocity": 0.78,
+          "dur_ms": 500
+        },
+        {
+          "ms": 556,
+          "midi": 40,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 1111,
+          "midi": 28,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 1667,
+          "midi": 40,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 2222,
+          "midi": 36,
+          "velocity": 0.78,
+          "dur_ms": 500
+        },
+        {
+          "ms": 2778,
+          "midi": 48,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 3333,
+          "midi": 36,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 3889,
+          "midi": 48,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 4444,
+          "midi": 31,
+          "velocity": 0.78,
+          "dur_ms": 500
+        },
+        {
+          "ms": 5000,
+          "midi": 43,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 5556,
+          "midi": 31,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 6111,
+          "midi": 43,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 6667,
+          "midi": 38,
+          "velocity": 0.78,
+          "dur_ms": 500
+        },
+        {
+          "ms": 7222,
+          "midi": 50,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 7778,
+          "midi": 38,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 8333,
+          "midi": 50,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 8889,
+          "midi": 28,
+          "velocity": 0.78,
+          "dur_ms": 500
+        },
+        {
+          "ms": 9444,
+          "midi": 40,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 10000,
+          "midi": 28,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 10556,
+          "midi": 40,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 11111,
+          "midi": 36,
+          "velocity": 0.78,
+          "dur_ms": 500
+        },
+        {
+          "ms": 11667,
+          "midi": 48,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 12222,
+          "midi": 36,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 12778,
+          "midi": 48,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 13333,
+          "midi": 31,
+          "velocity": 0.78,
+          "dur_ms": 500
+        },
+        {
+          "ms": 13889,
+          "midi": 43,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 14444,
+          "midi": 31,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 15000,
+          "midi": 43,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 15556,
+          "midi": 38,
+          "velocity": 0.78,
+          "dur_ms": 500
+        },
+        {
+          "ms": 16111,
+          "midi": 50,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 16667,
+          "midi": 38,
+          "velocity": 0.64,
+          "dur_ms": 500
+        },
+        {
+          "ms": 17222,
+          "midi": 50,
+          "velocity": 0.64,
+          "dur_ms": 500
+        }
+      ],
+      "drums": [
+        {
+          "ms": 0,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 278,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 556,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 834,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 1111,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 1389,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 1667,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 1945,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 2222,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 2500,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 2778,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 3056,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 3333,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 3611,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 3889,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 4167,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 4444,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 4722,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 5000,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 5278,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 5556,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 5834,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 6111,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 6389,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 6667,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 6945,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 7222,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 7500,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 7778,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 8056,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 8333,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 8611,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 8889,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 9167,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 9444,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 9722,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 10000,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 10278,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 10556,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 10834,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 11111,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 11389,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 11667,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 11945,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 12222,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 12500,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 12778,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 13056,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 13333,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 13611,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 13889,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 14167,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 14444,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 14722,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 15000,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 15278,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 15556,
+          "type": "kick",
+          "velocity": 0.68
+        },
+        {
+          "ms": 15834,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 16111,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 16389,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 16667,
+          "type": "kick",
+          "velocity": 0.52
+        },
+        {
+          "ms": 16945,
+          "type": "hat",
+          "velocity": 0.36
+        },
+        {
+          "ms": 17222,
+          "type": "snare",
+          "velocity": 0.52
+        },
+        {
+          "ms": 17500,
+          "type": "hat",
+          "velocity": 0.36
+        }
+      ]
+    },
+    "loudness_trim_db": -1.5,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
+  },
+  {
+    "id": "orig_gtr_seventh_turnaround_g",
+    "title": "属七和弦循环转换 (G-E7-Am-D7)",
+    "artist": "袋鼠教研原创",
+    "category": "和弦转换练习",
+    "license": "Daishu Studio Original (Bundled Free)",
+    "quality_tier": "L2",
+    "prefer_nylon": false,
+    "source_reference": "Daishu Studio Original Seventh-Chord Drill (orig_gtr_seventh_turnaround_g, authored in-house 2026-12)",
+    "instrument": "guitar",
+    "tuning_id": "guitar_standard",
+    "original_key": "G",
+    "arranged_key": "G",
+    "capo": 0,
+    "bpm": 78,
+    "time_signature": "4/4",
+    "beats_per_bar": 4,
+    "difficulty": 2,
+    "difficulty_label": "进阶热歌",
+    "has_barre": false,
+    "chords": [
+      "G",
+      "E7",
+      "Am",
+      "D7"
+    ],
+    "simplified_chords": [
+      "G",
+      "E7",
+      "Am",
+      "D7"
+    ],
+    "tags": [
+      "七和弦",
+      "分解和弦",
+      "免大横按"
+    ],
+    "summary": "无横按常用七和弦连接训练，直接衔接 G/E7/Am/D7 诊断表",
+    "chordpro": "{title: 属七和弦循环转换 (G-E7-Am-D7)}\n{artist: 袋鼠教研原创}\n{key: G}\n{capo: 0}\n{tempo: 78}\n{time: 4/4}\n\n{section: 七和弦循环练习}\n[G]分解拨弦  [E7]分解拨弦  [Am]分解拨弦  [D7]分解拨弦\n[G]保持延音  [E7]保持延音  [Am]保持延音  [D7]保持延音",
+    "alphatex": "\\title \"属七和弦循环转换 (G-E7-Am-D7)\"\n\\tempo 78\n.",
+    "tab_measures": [
+      {
+        "events": [
+          {
+            "bar": 1,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 6,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "G",
+            "stroke": "↓",
+            "lyric": "G"
+          },
+          {
+            "bar": 1,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 1,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 1,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 2,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 6,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "E7",
+            "stroke": "↓",
+            "lyric": "E7"
+          },
+          {
+            "bar": 2,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 5,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 2,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 2,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 3,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 5,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "Am",
+            "stroke": "↓",
+            "lyric": "Am"
+          },
+          {
+            "bar": 3,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 3,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 3,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 4,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "D7",
+            "stroke": "↓",
+            "lyric": "D7"
+          },
+          {
+            "bar": 4,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 4,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 4,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 1,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 5,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 6,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "G",
+            "stroke": "↓",
+            "lyric": "G"
+          },
+          {
+            "bar": 5,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 5,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 5,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 6,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 6,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "E7",
+            "stroke": "↓",
+            "lyric": "E7"
+          },
+          {
+            "bar": 6,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 5,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 6,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 6,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 7,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 5,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "Am",
+            "stroke": "↓",
+            "lyric": "Am"
+          },
+          {
+            "bar": 7,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 7,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 7,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 8,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "D7",
+            "stroke": "↓",
+            "lyric": "D7"
+          },
+          {
+            "bar": 8,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 8,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 8,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 1,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      }
+    ],
+    "total_ms": 24615,
+    "stems": {
+      "lead": [
+        {
+          "ms": 0,
+          "midis": [
+            43
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 769,
+          "midis": [
+            50
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 1538,
+          "midis": [
+            55
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 2308,
+          "midis": [
+            59
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 3077,
+          "midis": [
+            40
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 3846,
+          "midis": [
+            47
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 4615,
+          "midis": [
+            50
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 5385,
+          "midis": [
+            56
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 6154,
+          "midis": [
+            45
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 6923,
+          "midis": [
+            52
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 7692,
+          "midis": [
+            57
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 8462,
+          "midis": [
+            60
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 9231,
+          "midis": [
+            50
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 10000,
+          "midis": [
+            57
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 10769,
+          "midis": [
+            60
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 11538,
+          "midis": [
+            66
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 12308,
+          "midis": [
+            43
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 13077,
+          "midis": [
+            50
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 13846,
+          "midis": [
+            55
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 14615,
+          "midis": [
+            59
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 15385,
+          "midis": [
+            40
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 16154,
+          "midis": [
+            47
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 16923,
+          "midis": [
+            50
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 17692,
+          "midis": [
+            56
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 18462,
+          "midis": [
+            45
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 19231,
+          "midis": [
+            52
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 20000,
+          "midis": [
+            57
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 20769,
+          "midis": [
+            60
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 21538,
+          "midis": [
+            50
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 22308,
+          "midis": [
+            57
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 23077,
+          "midis": [
+            60
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        },
+        {
+          "ms": 23846,
+          "midis": [
+            66
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1077
+        }
+      ],
+      "guitar": [
+        {
+          "ms": 0,
+          "chord": "G",
+          "midis": [
+            43,
+            50,
+            55,
+            59
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2769,
+          "velocity": 0.6
+        },
+        {
+          "ms": 3077,
+          "chord": "E7",
+          "midis": [
+            40,
+            47,
+            50,
+            56
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2769,
+          "velocity": 0.6
+        },
+        {
+          "ms": 6154,
+          "chord": "Am",
+          "midis": [
+            45,
+            52,
+            57,
+            60
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2769,
+          "velocity": 0.6
+        },
+        {
+          "ms": 9231,
+          "chord": "D7",
+          "midis": [
+            50,
+            57,
+            60,
+            66
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2769,
+          "velocity": 0.6
+        },
+        {
+          "ms": 12308,
+          "chord": "G",
+          "midis": [
+            43,
+            50,
+            55,
+            59
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2769,
+          "velocity": 0.6
+        },
+        {
+          "ms": 15385,
+          "chord": "E7",
+          "midis": [
+            40,
+            47,
+            50,
+            56
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2769,
+          "velocity": 0.6
+        },
+        {
+          "ms": 18462,
+          "chord": "Am",
+          "midis": [
+            45,
+            52,
+            57,
+            60
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2769,
+          "velocity": 0.6
+        },
+        {
+          "ms": 21538,
+          "chord": "D7",
+          "midis": [
+            50,
+            57,
+            60,
+            66
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2769,
+          "velocity": 0.6
+        }
+      ],
+      "bass": [
+        {
+          "ms": 0,
+          "midi": 43,
+          "velocity": 0.62,
+          "dur_ms": 2769
+        },
+        {
+          "ms": 3077,
+          "midi": 40,
+          "velocity": 0.62,
+          "dur_ms": 2769
+        },
+        {
+          "ms": 6154,
+          "midi": 45,
+          "velocity": 0.62,
+          "dur_ms": 2769
+        },
+        {
+          "ms": 9231,
+          "midi": 50,
+          "velocity": 0.62,
+          "dur_ms": 2769
+        },
+        {
+          "ms": 12308,
+          "midi": 43,
+          "velocity": 0.62,
+          "dur_ms": 2769
+        },
+        {
+          "ms": 15385,
+          "midi": 40,
+          "velocity": 0.62,
+          "dur_ms": 2769
+        },
+        {
+          "ms": 18462,
+          "midi": 45,
+          "velocity": 0.62,
+          "dur_ms": 2769
+        },
+        {
+          "ms": 21538,
+          "midi": 50,
+          "velocity": 0.62,
+          "dur_ms": 2769
+        }
+      ],
+      "drums": [
+        {
+          "ms": 0,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 1538,
+          "type": "rim",
+          "velocity": 0.45
+        },
+        {
+          "ms": 3077,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 4615,
+          "type": "rim",
+          "velocity": 0.45
+        },
+        {
+          "ms": 6154,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 7692,
+          "type": "rim",
+          "velocity": 0.45
+        },
+        {
+          "ms": 9231,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 10769,
+          "type": "rim",
+          "velocity": 0.45
+        },
+        {
+          "ms": 12308,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 13846,
+          "type": "rim",
+          "velocity": 0.45
+        },
+        {
+          "ms": 15385,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 16923,
+          "type": "rim",
+          "velocity": 0.45
+        },
+        {
+          "ms": 18462,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 20000,
+          "type": "rim",
+          "velocity": 0.45
+        },
+        {
+          "ms": 21538,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 23076,
+          "type": "rim",
+          "velocity": 0.45
+        }
+      ]
+    },
+    "loudness_trim_db": -2.0,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
+  },
+  {
+    "id": "orig_gtr_bossa_maj7_arpeggio",
+    "title": "爵士民谣七和弦分解 (Cmaj7-Bm7-Em7)",
+    "artist": "袋鼠教研原创",
+    "category": "和弦转换练习",
+    "license": "Daishu Studio Original (Bundled Free)",
+    "quality_tier": "L2",
+    "prefer_nylon": false,
+    "source_reference": "Daishu Studio Original Seventh-Chord Drill (orig_gtr_bossa_maj7_arpeggio, authored in-house 2026-12)",
+    "instrument": "guitar",
+    "tuning_id": "guitar_standard",
+    "original_key": "C",
+    "arranged_key": "C",
+    "capo": 0,
+    "bpm": 74,
+    "time_signature": "4/4",
+    "beats_per_bar": 4,
+    "difficulty": 2,
+    "difficulty_label": "进阶热歌",
+    "has_barre": false,
+    "chords": [
+      "Cmaj7",
+      "Bm7",
+      "Em7",
+      "Fmaj7"
+    ],
+    "simplified_chords": [
+      "Cmaj7",
+      "Bm7",
+      "Em7",
+      "Fmaj7"
+    ],
+    "tags": [
+      "七和弦",
+      "分解和弦",
+      "免大横按"
+    ],
+    "summary": "免横按大七与小七和弦平滑声部进行分解训练",
+    "chordpro": "{title: 爵士民谣七和弦分解 (Cmaj7-Bm7-Em7)}\n{artist: 袋鼠教研原创}\n{key: C}\n{capo: 0}\n{tempo: 74}\n{time: 4/4}\n\n{section: 七和弦循环练习}\n[Cmaj7]分解拨弦  [Bm7]分解拨弦  [Em7]分解拨弦  [Fmaj7]分解拨弦\n[Cmaj7]保持延音  [Bm7]保持延音  [Em7]保持延音  [Cmaj7]保持延音",
+    "alphatex": "\\title \"爵士民谣七和弦分解 (Cmaj7-Bm7-Em7)\"\n\\tempo 74\n.",
+    "tab_measures": [
+      {
+        "events": [
+          {
+            "bar": 1,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 5,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "Cmaj7",
+            "stroke": "↓",
+            "lyric": "Cmaj7"
+          },
+          {
+            "bar": 1,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 1,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 1,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 2,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 5,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": "Bm7",
+            "stroke": "↓",
+            "lyric": "Bm7"
+          },
+          {
+            "bar": 2,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 2,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 2,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 3,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 6,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "Em7",
+            "stroke": "↓",
+            "lyric": "Em7"
+          },
+          {
+            "bar": 3,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 5,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 3,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 3,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 4,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "Fmaj7",
+            "stroke": "↓",
+            "lyric": "Fmaj7"
+          },
+          {
+            "bar": 4,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 4,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 1,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 4,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 1,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 5,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 5,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "Cmaj7",
+            "stroke": "↓",
+            "lyric": "Cmaj7"
+          },
+          {
+            "bar": 5,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 5,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 5,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 6,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 5,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": "Bm7",
+            "stroke": "↓",
+            "lyric": "Bm7"
+          },
+          {
+            "bar": 6,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 6,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 6,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 7,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 6,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": "Em7",
+            "stroke": "↓",
+            "lyric": "Em7"
+          },
+          {
+            "bar": 7,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 5,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 7,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 7,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      },
+      {
+        "events": [
+          {
+            "bar": 8,
+            "beat": 1.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 5,
+                "fret": 3,
+                "tech": ""
+              }
+            ],
+            "chord": "Cmaj7",
+            "stroke": "↓",
+            "lyric": "Cmaj7"
+          },
+          {
+            "bar": 8,
+            "beat": 2.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 4,
+                "fret": 2,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 8,
+            "beat": 3.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 3,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          },
+          {
+            "bar": 8,
+            "beat": 4.0,
+            "dur": 1.0,
+            "notes": [
+              {
+                "string": 2,
+                "fret": 0,
+                "tech": ""
+              }
+            ],
+            "chord": null,
+            "stroke": "",
+            "lyric": ""
+          }
+        ]
+      }
+    ],
+    "total_ms": 25946,
+    "stems": {
+      "lead": [
+        {
+          "ms": 0,
+          "midis": [
+            48
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 811,
+          "midis": [
+            52
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 1622,
+          "midis": [
+            55
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 2432,
+          "midis": [
+            59
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 3243,
+          "midis": [
+            47
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 4054,
+          "midis": [
+            50
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 4865,
+          "midis": [
+            57
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 5676,
+          "midis": [
+            59
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 6486,
+          "midis": [
+            40
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 7297,
+          "midis": [
+            47
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 8108,
+          "midis": [
+            50
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 8919,
+          "midis": [
+            62
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 9730,
+          "midis": [
+            53
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 10541,
+          "midis": [
+            57
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 11351,
+          "midis": [
+            60
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 12162,
+          "midis": [
+            64
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 12973,
+          "midis": [
+            48
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 13784,
+          "midis": [
+            52
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 14595,
+          "midis": [
+            55
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 15405,
+          "midis": [
+            59
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 16216,
+          "midis": [
+            47
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 17027,
+          "midis": [
+            50
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 17838,
+          "midis": [
+            57
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 18649,
+          "midis": [
+            59
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 19459,
+          "midis": [
+            40
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 20270,
+          "midis": [
+            47
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 21081,
+          "midis": [
+            50
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 21892,
+          "midis": [
+            62
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 22703,
+          "midis": [
+            48
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 23514,
+          "midis": [
+            52
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 24324,
+          "midis": [
+            55
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        },
+        {
+          "ms": 25135,
+          "midis": [
+            59
+          ],
+          "velocity": 0.72,
+          "dur_ms": 1135
+        }
+      ],
+      "guitar": [
+        {
+          "ms": 0,
+          "chord": "Cmaj7",
+          "midis": [
+            48,
+            52,
+            55,
+            59
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2919,
+          "velocity": 0.6
+        },
+        {
+          "ms": 3243,
+          "chord": "Bm7",
+          "midis": [
+            47,
+            50,
+            57,
+            59
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2919,
+          "velocity": 0.6
+        },
+        {
+          "ms": 6486,
+          "chord": "Em7",
+          "midis": [
+            40,
+            47,
+            50,
+            62
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2919,
+          "velocity": 0.6
+        },
+        {
+          "ms": 9730,
+          "chord": "Fmaj7",
+          "midis": [
+            53,
+            57,
+            60,
+            64
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2919,
+          "velocity": 0.6
+        },
+        {
+          "ms": 12973,
+          "chord": "Cmaj7",
+          "midis": [
+            48,
+            52,
+            55,
+            59
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2919,
+          "velocity": 0.6
+        },
+        {
+          "ms": 16216,
+          "chord": "Bm7",
+          "midis": [
+            47,
+            50,
+            57,
+            59
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2919,
+          "velocity": 0.6
+        },
+        {
+          "ms": 19459,
+          "chord": "Em7",
+          "midis": [
+            40,
+            47,
+            50,
+            62
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2919,
+          "velocity": 0.6
+        },
+        {
+          "ms": 22703,
+          "chord": "Cmaj7",
+          "midis": [
+            48,
+            52,
+            55,
+            59
+          ],
+          "upstroke": false,
+          "is_chuck": false,
+          "dur_ms": 2919,
+          "velocity": 0.6
+        }
+      ],
+      "bass": [
+        {
+          "ms": 0,
+          "midi": 48,
+          "velocity": 0.62,
+          "dur_ms": 2919
+        },
+        {
+          "ms": 3243,
+          "midi": 47,
+          "velocity": 0.62,
+          "dur_ms": 2919
+        },
+        {
+          "ms": 6486,
+          "midi": 40,
+          "velocity": 0.62,
+          "dur_ms": 2919
+        },
+        {
+          "ms": 9730,
+          "midi": 53,
+          "velocity": 0.62,
+          "dur_ms": 2919
+        },
+        {
+          "ms": 12973,
+          "midi": 48,
+          "velocity": 0.62,
+          "dur_ms": 2919
+        },
+        {
+          "ms": 16216,
+          "midi": 47,
+          "velocity": 0.62,
+          "dur_ms": 2919
+        },
+        {
+          "ms": 19459,
+          "midi": 40,
+          "velocity": 0.62,
+          "dur_ms": 2919
+        },
+        {
+          "ms": 22703,
+          "midi": 48,
+          "velocity": 0.62,
+          "dur_ms": 2919
+        }
+      ],
+      "drums": [
+        {
+          "ms": 0,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 1622,
+          "type": "rim",
+          "velocity": 0.45
+        },
+        {
+          "ms": 3243,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 4865,
+          "type": "rim",
+          "velocity": 0.45
+        },
+        {
+          "ms": 6486,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 8108,
+          "type": "rim",
+          "velocity": 0.45
+        },
+        {
+          "ms": 9730,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 11352,
+          "type": "rim",
+          "velocity": 0.45
+        },
+        {
+          "ms": 12973,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 14595,
+          "type": "rim",
+          "velocity": 0.45
+        },
+        {
+          "ms": 16216,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 17838,
+          "type": "rim",
+          "velocity": 0.45
+        },
+        {
+          "ms": 19459,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 21081,
+          "type": "rim",
+          "velocity": 0.45
+        },
+        {
+          "ms": 22703,
+          "type": "kick",
+          "velocity": 0.56
+        },
+        {
+          "ms": 24325,
+          "type": "rim",
+          "velocity": 0.45
+        }
+      ]
+    },
+    "loudness_trim_db": -2.0,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   }
 ]
