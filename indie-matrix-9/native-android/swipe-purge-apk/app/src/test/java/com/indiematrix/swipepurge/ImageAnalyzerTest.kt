@@ -433,9 +433,9 @@ class ImageAnalyzerTest {
 
     @Test
     fun embeddingQuantization_preservesCosineSimilarityInInt8() {
-        val v1 = FloatArray(256) { i -> kotlin.math.sin(i * 0.25).toFloat() }
-        val v2 = FloatArray(256) { i -> kotlin.math.sin(i * 0.25 + 0.1).toFloat() }
-        val vOrtho = FloatArray(256) { i -> kotlin.math.cos(i * 1.9).toFloat() }
+        val v1 = FloatArray(128) { i -> kotlin.math.sin(i * 0.25).toFloat() }
+        val v2 = FloatArray(128) { i -> kotlin.math.sin(i * 0.25 + 0.1).toFloat() }
+        val vOrtho = FloatArray(128) { i -> kotlin.math.cos(i * 1.9).toFloat() }
 
         val q1 = OnDeviceEmbeddingEngine.quantizeL2ToInt8(v1, 128)
         val q2 = OnDeviceEmbeddingEngine.quantizeL2ToInt8(v2, 128)
@@ -448,24 +448,87 @@ class ImageAnalyzerTest {
         assertTrue("Expected orthogonal cosine < 0.40, got $simFar", simFar < 0.40f)
     }
 
+
+    @Test
+    fun embeddingQuantization_rejectsWrongDimensionNonFiniteAndZeroVectors() {
+        val wrongDimension = runCatching {
+            OnDeviceEmbeddingEngine.quantizeL2ToInt8(FloatArray(256) { 1f }, 128)
+        }
+        assertTrue(wrongDimension.isFailure)
+
+        val nonFinite = runCatching {
+            OnDeviceEmbeddingEngine.quantizeL2ToInt8(FloatArray(128) { if (it == 0) Float.NaN else 1f })
+        }
+        assertTrue(nonFinite.isFailure)
+
+        val zeroVector = runCatching {
+            OnDeviceEmbeddingEngine.quantizeL2ToInt8(FloatArray(128))
+        }
+        assertTrue(zeroVector.isFailure)
+    }
+
+    @Test
+    fun burstSimilarity_doesNotCompareEmbeddingsFromDifferentModelVersions() {
+        val baseTs = 1_765_000_000_000L
+        val embedding = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(0)
+        val modelV1 = makeTestItem("model_v1", baseTs).copy(
+            embeddingInt8 = embedding,
+            embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT
+        )
+        val fallback = makeTestItem(
+            "fallback",
+            baseTs - 1_000L,
+            dHash = 0xFFFF_FFFF_FFFF_FFFFL
+        ).copy(
+            embeddingInt8 = embedding,
+            embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK
+        )
+        assertFalse(ImageAnalyzer.areBurstSimilar(modelV1, fallback))
+    }
+
+
+    @Test
+    fun preferenceLearner_doesNotMixDifferentEmbeddingVersions() {
+        val baseTs = 1_765_000_000_000L
+        val v1 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(4)
+        val trashed = (0 until 3).map { index ->
+            makeTestItem("trashed_$index", baseTs - index * 7_200_000L, status = PhotoStatus.TRASHED)
+                .copy(embeddingInt8 = v1, embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT)
+        }
+        val sameVersionCandidate = makeTestItem("candidate_v1", baseTs - 20_000_000L)
+            .copy(embeddingInt8 = v1, embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT)
+        val secondSameVersionCandidate = makeTestItem("candidate_v1_second", baseTs - 22_000_000L)
+            .copy(embeddingInt8 = v1, embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT)
+        val incompatibleCandidate = makeTestItem("candidate_fallback", baseTs - 25_000_000L)
+            .copy(embeddingInt8 = v1, embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK)
+
+        val recommendation = PreferenceLearner.recommendSimilarJunk(
+            trashed + sameVersionCandidate + secondSameVersionCandidate + incompatibleCandidate
+        )
+        assertNotNull(recommendation)
+        val ids = recommendation!!.candidates.map { it.id }.toSet()
+        assertTrue(ids.contains("candidate_v1"))
+        assertFalse(ids.contains("candidate_fallback"))
+    }
+
     @Test
     fun preferenceLearner_recommendsSimilarJunkWithAntiOverfitAndShieldGuards() {
         val baseTs = 1_765_000_000_000L
         val trashed1 = makeTestItem("t1", baseTs, status = PhotoStatus.TRASHED)
-            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(4))
+            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(4), embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK)
         val trashed2 = makeTestItem("t2", baseTs - 7_200_000L, status = PhotoStatus.TRASHED)
-            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(5))
+            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(5), embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK)
         val trashed3 = makeTestItem("t3", baseTs - 14_400_000L, status = PhotoStatus.TRASHED)
-            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(18))
+            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(18), embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK)
 
         val pendingSimilar1 = makeTestItem("p_junk1", baseTs - 20_000_000L)
-            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(28))
+            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(28), embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK)
         val pendingSimilar2 = makeTestItem("p_junk2", baseTs - 25_000_000L)
-            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(29))
+            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(29), embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK)
         val pendingProtected = makeTestItem("p_shield", baseTs - 30_000_000L)
-            .copy(isProtectedDoc = true, embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(28))
+            .copy(isProtectedDoc = true, embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(28), embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK)
         val pendingUnrelated = makeTestItem("p_scenic", baseTs - 35_000_000L)
-            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(11))
+            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(11), embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK)
 
         val rec = PreferenceLearner.recommendSimilarJunk(
             listOf(trashed1, trashed2, trashed3, pendingSimilar1, pendingSimilar2, pendingProtected, pendingUnrelated)
