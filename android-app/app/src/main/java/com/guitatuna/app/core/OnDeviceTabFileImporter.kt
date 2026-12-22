@@ -33,7 +33,8 @@ object OnDeviceTabFileImporter {
     const val MAX_INPUT_BYTES = 8 * 1024 * 1024
     private const val MAX_ZIP_ENTRIES = 32
     private const val MAX_ZIP_UNCOMPRESSED_BYTES = 8 * 1024 * 1024
-    private const val MAX_GP_BARS = 64
+    const val MAX_SCORE_BARS = 256
+    private const val MAX_GP_BARS = MAX_SCORE_BARS
 
     private val GP_HEADERS = listOf(
         "FICHIER GUITAR PRO v3.",
@@ -123,23 +124,47 @@ object OnDeviceTabFileImporter {
         if (rawBytes.isEmpty()) {
             throw IllegalArgumentException("TAB_FILE_EMPTY")
         }
+        val lowerName = fileName.lowercase(Locale.ROOT)
+        if (isLegacyGpxBcfz(rawBytes) || lowerName.endsWith(".gpx")) {
+            throw IllegalArgumentException("UNSUPPORTED_GPX_BCFZ: please export as .gp (GP7/8), .gp5, or .musicxml")
+        }
         val gpVersion = detectGpVersion(rawBytes)
         if (gpVersion != null) {
             val parsed = parseGpBytes(rawBytes, fileName, gpVersion)
             return buildSongItem(parsed, rawBytes, isGp = true, chordCatalog = chordCatalog)
         }
-        val lowerName = fileName.lowercase(Locale.ROOT)
-        val isMxl = isMxlBytes(rawBytes) || lowerName.endsWith(".mxl")
-        val xmlText = if (isMxl) {
-            extractMxlRootXml(rawBytes)
-        } else {
-            String(rawBytes, Charsets.UTF_8).replaceFirst("\uFEFF", "")
+        val isZipArchive = isMxlBytes(rawBytes) || lowerName.endsWith(".mxl") || lowerName.endsWith(".gp")
+        if (isZipArchive) {
+            val entries = extractSafeZipEntries(rawBytes)
+            val gpifBytes = entries["Content/score.gpif"]
+                ?: entries.entries.firstOrNull { it.key.endsWith(".gpif", ignoreCase = true) }?.value
+            if (gpifBytes != null) {
+                val gpifXml = String(gpifBytes, Charsets.UTF_8).replaceFirst("\uFEFF", "")
+                val parsed = parseGpifXml(gpifXml, fileName)
+                return buildSongItem(
+                    parsed,
+                    rawBytes,
+                    isGp = true,
+                    chordCatalog = chordCatalog,
+                    parserVersionOverride = "gpif-kt-v1"
+                )
+            }
+            val xmlText = selectMxlRootXml(entries)
+            val parsed = parseMusicXml(xmlText, fileName)
+            return buildSongItem(parsed, rawBytes, isGp = false, chordCatalog = chordCatalog)
         }
-        if (!isMxl && !looksLikeXml(xmlText, lowerName)) {
+        val xmlText = String(rawBytes, Charsets.UTF_8).replaceFirst("\uFEFF", "")
+        if (!looksLikeXml(xmlText, lowerName)) {
             throw IllegalArgumentException("UNSUPPORTED_TAB_FORMAT: $fileName")
         }
         val parsed = parseMusicXml(xmlText, fileName)
         return buildSongItem(parsed, rawBytes, isGp = false, chordCatalog = chordCatalog)
+    }
+
+    private fun isLegacyGpxBcfz(bytes: ByteArray): Boolean {
+        if (bytes.size < 4) return false
+        val magic = String(bytes, 0, 4, Charsets.US_ASCII)
+        return magic == "BCFZ" || magic == "BCFS"
     }
 
     private fun looksLikeXml(text: String, lowerName: String): Boolean {
@@ -173,10 +198,10 @@ object OnDeviceTabFileImporter {
     }
 
     // ------------------------------------------------------------------
-    // MXL ZIP 安全解压
+    // MXL / GP7-8 (.gp) ZIP 安全解压
     // ------------------------------------------------------------------
 
-    private fun extractMxlRootXml(rawBytes: ByteArray): String {
+    private fun extractSafeZipEntries(rawBytes: ByteArray): LinkedHashMap<String, ByteArray> {
         val entries = LinkedHashMap<String, ByteArray>()
         var entryCount = 0
         var uncompressedTotal = 0L
@@ -213,6 +238,10 @@ object OnDeviceTabFileImporter {
                 entry = zis.nextEntry
             }
         }
+        return entries
+    }
+
+    private fun selectMxlRootXml(entries: LinkedHashMap<String, ByteArray>): String {
         var rootPath: String? = null
         val container = entries["META-INF/container.xml"]
         if (container != null) {
@@ -236,6 +265,361 @@ object OnDeviceTabFileImporter {
         val payload = entries[selected]
             ?: throw IllegalArgumentException("MXL_ROOTFILE_NOT_FOUND: $selected")
         return String(payload, Charsets.UTF_8).replaceFirst("\uFEFF", "")
+    }
+
+    // ------------------------------------------------------------------
+    // Guitar Pro 7/8 (.gp -> Content/score.gpif XML) 解析器
+    // ------------------------------------------------------------------
+
+    private data class GpifNoteSpec(
+        val stringIdx: Int,
+        val fret: Int,
+        val isTieDest: Boolean,
+        val tech: String
+    )
+
+    private data class GpifBeatSpec(
+        val rhythmRef: String,
+        val noteIds: List<String>,
+        val chordId: String?,
+        val stroke: String,
+        val lyric: String
+    )
+
+    private fun parseGpifXml(xml: String, fileName: String): ParsedScore {
+        val doc = parseXmlSafely(xml)
+        val root = doc.documentElement ?: throw IllegalArgumentException("GPIF_EMPTY_ROOT")
+        if (!tagEquals(root, "GPIF")) {
+            throw IllegalArgumentException("GPIF_EXPECTS_GPIF_ROOT: ${localName(root)}")
+        }
+        val fallbackTitle = fileName.substringBeforeLast('.', fileName)
+        val scoreEl = childElement(root, "Score")
+        val title = scoreEl?.let { childText(it, "Title") }?.ifEmpty { null } ?: fallbackTitle
+        val artist = scoreEl?.let {
+            childText(it, "Artist") ?: childText(it, "Words") ?: childText(it, "Music")
+        }?.ifEmpty { null } ?: "Guitar Pro 导入"
+
+        // Tempo from <MasterTrack><Automations><Automation><Type>Tempo</Type><Value>120 2</Value>
+        var bpm = 120
+        val masterTrackEl = childElement(root, "MasterTrack")
+        val automationsEl = masterTrackEl?.let { childElement(it, "Automations") }
+        if (automationsEl != null) {
+            for (auto in directChildren(automationsEl).filter { tagEquals(it, "Automation") }) {
+                if (childText(auto, "Type").equals("Tempo", ignoreCase = true)) {
+                    val rawVal = childText(auto, "Value").orEmpty().trim()
+                    val firstNum = rawVal.split(Regex("\\s+")).firstOrNull()?.toDoubleOrNull()
+                    if (firstNum != null && firstNum > 0.0) {
+                        bpm = firstNum.toInt().coerceIn(40, 220)
+                        break
+                    }
+                }
+            }
+        }
+
+        // Select first non-drum <Track>
+        val tracksEl = childElement(root, "Tracks")
+        val trackEls = tracksEl?.let { directChildren(it).filter { c -> tagEquals(c, "Track") } }.orEmpty()
+        var selectedTrackPos = 0
+        var selectedTrack: Element? = trackEls.firstOrNull()
+        for ((idx, tr) in trackEls.withIndex()) {
+            val midiConn = childElement(tr, "MidiConnection")
+            val primaryCh = midiConn?.let { childText(it, "PrimaryChannel")?.toIntOrNull() }
+            val instSet = childElement(tr, "InstrumentSet")
+            val instType = instSet?.let { childText(it, "Type") }.orEmpty().lowercase(Locale.ROOT)
+            val isDrums = primaryCh == 9 || instType == "drumkit"
+            if (!isDrums) {
+                selectedTrackPos = idx
+                selectedTrack = tr
+                break
+            }
+        }
+
+        val instrumentHint = selectedTrack?.let { childText(it, "Name") }.orEmpty()
+        var rawTuningPitches = listOf(40, 45, 50, 55, 59, 64)
+        var capo = 0
+        val chordNameById = LinkedHashMap<String, String>()
+
+        fun extractChordNames(container: Element) {
+            val items = container.getElementsByTagName("Item")
+            for (i in 0 until items.length) {
+                val el = items.item(i) as? Element ?: continue
+                val id = el.getAttribute("id").trim()
+                val name = el.getAttribute("name").trim().ifEmpty { el.getAttribute("Name").trim() }
+                    .ifEmpty { childText(el, "Name").orEmpty() }
+                if (id.isNotEmpty() && name.isNotEmpty()) {
+                    chordNameById[id] = name
+                }
+            }
+            val diagrams = container.getElementsByTagName("Diagram")
+            for (i in 0 until diagrams.length) {
+                val el = diagrams.item(i) as? Element ?: continue
+                val id = el.getAttribute("id").trim()
+                val name = el.getAttribute("name").trim().ifEmpty { el.getAttribute("Name").trim() }
+                if (id.isNotEmpty() && name.isNotEmpty()) {
+                    chordNameById[id] = name
+                }
+            }
+        }
+
+        selectedTrack?.let { tr ->
+            val props = tr.getElementsByTagName("Property")
+            for (i in 0 until props.length) {
+                val prop = props.item(i) as? Element ?: continue
+                when (prop.getAttribute("name")) {
+                    "Tuning" -> {
+                        val pitchesText = childText(prop, "Pitches").orEmpty()
+                        val parsed = pitchesText.split(Regex("\\s+")).mapNotNull { it.toIntOrNull() }
+                        if (parsed.size in 4..8) {
+                            rawTuningPitches = parsed
+                        }
+                    }
+                    "CapoFret" -> {
+                        childText(prop, "Fret")?.toIntOrNull()?.let { capo = it.coerceIn(0, 12) }
+                    }
+                    "ChordCollection" -> extractChordNames(prop)
+                }
+            }
+            childElement(tr, "Chords")?.let { extractChordNames(it) }
+        }
+        childElement(root, "Chords")?.let { extractChordNames(it) }
+
+        val pitchesLowToHigh = rawTuningPitches.size >= 2 && rawTuningPitches.first() < rawTuningPitches.last()
+        val highToLow = if (pitchesLowToHigh) rawTuningPitches.reversed() else rawTuningPitches
+        val tuningMidi = standardTuningMap(highToLow)
+        val nStrings = rawTuningPitches.size
+
+        // Index Rhythms
+        val rhythmQuarters = LinkedHashMap<String, Double>()
+        childElement(root, "Rhythms")?.let { rhythmsEl ->
+            for (r in directChildren(rhythmsEl).filter { tagEquals(it, "Rhythm") }) {
+                val id = r.getAttribute("id").trim()
+                if (id.isEmpty()) continue
+                val noteValue = childText(r, "NoteValue").orEmpty().lowercase(Locale.ROOT)
+                var q = when (noteValue) {
+                    "whole" -> 4.0
+                    "half" -> 2.0
+                    "quarter" -> 1.0
+                    "eighth" -> 0.5
+                    "16th" -> 0.25
+                    "32nd" -> 0.125
+                    "64th" -> 0.0625
+                    else -> 1.0
+                }
+                childElement(r, "AugmentationDot")?.let { dotEl ->
+                    val cnt = dotEl.getAttribute("count").toIntOrNull() ?: 1
+                    q *= when {
+                        cnt >= 2 -> 1.75
+                        cnt == 1 -> 1.5
+                        else -> 1.0
+                    }
+                }
+                childElement(r, "PrimaryTuplet")?.let { tupEl ->
+                    val num = tupEl.getAttribute("num").toDoubleOrNull() ?: 0.0
+                    val den = tupEl.getAttribute("den").toDoubleOrNull() ?: 0.0
+                    if (num > 0.0 && den > 0.0) q *= (den / num)
+                }
+                rhythmQuarters[id] = q.coerceIn(0.0625, 16.0)
+            }
+        }
+
+        // Index Notes
+        val noteSpecs = LinkedHashMap<String, GpifNoteSpec>()
+        childElement(root, "Notes")?.let { notesEl ->
+            for (nEl in directChildren(notesEl).filter { tagEquals(it, "Note") }) {
+                val id = nEl.getAttribute("id").trim()
+                if (id.isEmpty()) continue
+                var strIdx = -1
+                var fret = 0
+                var tech = ""
+                val tieDest = childElement(nEl, "Tie")?.getAttribute("destination").equals("true", ignoreCase = true)
+                val legatoOrigin = childElement(nEl, "Legato")?.getAttribute("origin").equals("true", ignoreCase = true)
+                if (legatoOrigin) tech = "h"
+                if (childElement(nEl, "Slide") != null) tech = "s"
+                if (childElement(nEl, "Vibrato") != null) tech = "v"
+                childElement(nEl, "Properties")?.let { propsEl ->
+                    for (p in directChildren(propsEl).filter { tagEquals(it, "Property") }) {
+                        when (p.getAttribute("name")) {
+                            "String" -> childText(p, "String")?.toIntOrNull()?.let { strIdx = it }
+                            "Fret" -> childText(p, "Fret")?.toIntOrNull()?.let { fret = it.coerceIn(0, 24) }
+                            "Bended" -> tech = "b"
+                            "Harmonic" -> tech = "<>"
+                            "Slide" -> if (tech.isEmpty()) tech = "s"
+                        }
+                    }
+                }
+                if (strIdx in 0 until nStrings) {
+                    noteSpecs[id] = GpifNoteSpec(strIdx, fret, tieDest, tech)
+                }
+            }
+        }
+
+        // Index Beats
+        val beatSpecs = LinkedHashMap<String, GpifBeatSpec>()
+        childElement(root, "Beats")?.let { beatsEl ->
+            for (bEl in directChildren(beatsEl).filter { tagEquals(it, "Beat") }) {
+                val id = bEl.getAttribute("id").trim()
+                if (id.isEmpty()) continue
+                val rhythmRef = childElement(bEl, "Rhythm")?.getAttribute("ref").orEmpty().trim()
+                val noteIds = childText(bEl, "Notes").orEmpty().split(Regex("\\s+")).filter { it.isNotEmpty() && it != "-1" }
+                val chordId = childText(bEl, "Chord")?.takeIf { it.isNotEmpty() && it != "-1" }
+                val lyric = childText(bEl, "FreeText").orEmpty()
+                var stroke = ""
+                childElement(bEl, "Properties")?.let { propsEl ->
+                    for (p in directChildren(propsEl).filter { tagEquals(it, "Property") }) {
+                        if (p.getAttribute("name") == "Brush") {
+                            val dir = childText(p, "Direction").orEmpty().lowercase(Locale.ROOT)
+                            stroke = when {
+                                dir.startsWith("down") -> "↓"
+                                dir.startsWith("up") -> "↑"
+                                else -> ""
+                            }
+                        }
+                    }
+                }
+                beatSpecs[id] = GpifBeatSpec(rhythmRef, noteIds, chordId, stroke, lyric)
+            }
+        }
+
+        // Index Voices
+        val voiceBeatIds = LinkedHashMap<String, List<String>>()
+        childElement(root, "Voices")?.let { voicesEl ->
+            for (vEl in directChildren(voicesEl).filter { tagEquals(it, "Voice") }) {
+                val id = vEl.getAttribute("id").trim()
+                if (id.isEmpty()) continue
+                voiceBeatIds[id] = childText(vEl, "Beats").orEmpty().split(Regex("\\s+")).filter { it.isNotEmpty() && it != "-1" }
+            }
+        }
+
+        // Index Bars
+        val barVoiceIds = LinkedHashMap<String, List<String>>()
+        childElement(root, "Bars")?.let { barsEl ->
+            for (barEl in directChildren(barsEl).filter { tagEquals(it, "Bar") }) {
+                val id = barEl.getAttribute("id").trim()
+                if (id.isEmpty()) continue
+                barVoiceIds[id] = childText(barEl, "Voices").orEmpty().split(Regex("\\s+")).filter { it.isNotEmpty() && it != "-1" }
+            }
+        }
+
+        val warnings = ArrayList<String>()
+        val measures = ArrayList<TabMeasure>()
+        val chordOrder = ArrayList<String>()
+        var beats = 4
+        var beatType = 4
+        var multiVoiceConflict = false
+
+        val masterBarsEl = childElement(root, "MasterBars")
+        val masterBarEls = masterBarsEl?.let { directChildren(it).filter { c -> tagEquals(c, "MasterBar") } }.orEmpty()
+        for ((mIdx, mb) in masterBarEls.withIndex()) {
+            if (measures.size >= MAX_SCORE_BARS) {
+                warnings.add("GPIF_TRUNCATED_AT_256_BARS")
+                break
+            }
+            childText(mb, "Time")?.let { timeStr ->
+                val parts = timeStr.split('/')
+                if (parts.size == 2) {
+                    parts[0].trim().toIntOrNull()?.let { beats = it.coerceIn(1, 16) }
+                    parts[1].trim().toIntOrNull()?.let { beatType = it.coerceIn(1, 16) }
+                }
+            }
+            val barIds = childText(mb, "Bars").orEmpty().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val barId = barIds.getOrNull(selectedTrackPos) ?: barIds.firstOrNull()
+            val vIds = barId?.let { barVoiceIds[it] }.orEmpty()
+            val beatScale = beatType / 4.0
+            val drafts = ArrayList<XmlNoteDraft>()
+            val measureMidis = ArrayList<Int>()
+
+            for (vId in vIds) {
+                val bIds = voiceBeatIds[vId].orEmpty()
+                var quarterCursor = 0.0
+                for (bId in bIds) {
+                    val bSpec = beatSpecs[bId] ?: continue
+                    val durQuarters = rhythmQuarters[bSpec.rhythmRef] ?: 1.0
+                    val outBeat = round2(1.0 + quarterCursor * beatScale)
+                    val outDur = round2(durQuarters * beatScale)
+                    val parsedNotes = ArrayList<TabNote>()
+                    val parsedMidis = ArrayList<Int>()
+                    for (nId in bSpec.noteIds) {
+                        val nSpec = noteSpecs[nId] ?: continue
+                        if (nSpec.isTieDest) continue
+                        val openMidi = rawTuningPitches.getOrElse(nSpec.stringIdx) { 64 }
+                        val stringNum = if (pitchesLowToHigh) (nStrings - nSpec.stringIdx) else (nSpec.stringIdx + 1)
+                        parsedNotes.add(TabNote(stringNum, nSpec.fret, nSpec.tech))
+                        parsedMidis.add((openMidi + nSpec.fret).coerceIn(0, 127))
+                    }
+                    if (parsedNotes.isNotEmpty()) {
+                        measureMidis.addAll(parsedMidis)
+                        val chordSym = bSpec.chordId?.let { chordNameById[it] }
+                        val existing = drafts.firstOrNull { kotlin.math.abs(it.beat - outBeat) < 0.02 }
+                        if (existing != null) {
+                            for ((tn, midi) in parsedNotes.zip(parsedMidis)) {
+                                if (existing.notes.any { it.stringNum == tn.stringNum && it.fret != tn.fret }) {
+                                    multiVoiceConflict = true
+                                } else if (existing.notes.none { it.stringNum == tn.stringNum && it.fret == tn.fret }) {
+                                    existing.notes.add(tn)
+                                    existing.midis.add(midi)
+                                }
+                            }
+                            if (existing.chord == null && !chordSym.isNullOrEmpty()) existing.chord = chordSym
+                            if (existing.stroke.isEmpty() && bSpec.stroke.isNotEmpty()) existing.stroke = bSpec.stroke
+                            if (existing.lyric.isEmpty() && bSpec.lyric.isNotEmpty()) existing.lyric = bSpec.lyric
+                        } else {
+                            drafts.add(
+                                XmlNoteDraft(
+                                    beat = outBeat,
+                                    dur = outDur,
+                                    notes = parsedNotes,
+                                    midis = parsedMidis,
+                                    chord = chordSym,
+                                    stroke = bSpec.stroke,
+                                    lyric = bSpec.lyric
+                                )
+                            )
+                        }
+                    }
+                    quarterCursor += durQuarters
+                }
+            }
+
+            drafts.sortBy { it.beat }
+            if (drafts.isNotEmpty() && drafts.all { it.chord.isNullOrEmpty() }) {
+                inferChordFromMidis(measureMidis)?.let { drafts[0].chord = it }
+            }
+            val events = drafts.map { d ->
+                val sym = d.chord
+                if (!sym.isNullOrEmpty() && sym !in chordOrder) chordOrder.add(sym)
+                TabEvent(
+                    bar = mIdx + 1,
+                    beat = d.beat,
+                    dur = d.dur,
+                    notes = d.notes.toList(),
+                    chord = sym,
+                    stroke = d.stroke,
+                    lyric = d.lyric
+                )
+            }
+            measures.add(TabMeasure(events))
+        }
+
+        if (multiVoiceConflict) warnings.add("GPIF_MULTI_VOICE_CONFLICT")
+        if (measures.isEmpty()) warnings.add("GPIF_NO_MEASURES")
+        val (tuningId, instrument) = detectTuning(tuningMidi, instrumentHint)
+        val resolvedKey = chordOrder.firstOrNull().orEmpty()
+        return ParsedScore(
+            title = title,
+            artist = artist,
+            bpm = bpm,
+            beatsPerBar = beats,
+            beatType = beatType,
+            capo = capo,
+            tuningMidiByString = tuningMidi,
+            instrument = instrument,
+            tuningId = tuningId,
+            arrangedKeyHint = resolvedKey,
+            measures = measures,
+            chords = chordOrder,
+            sectionLabel = "GP7/GP8 原版解析乐段",
+            warnings = warnings
+        )
     }
 
     // ------------------------------------------------------------------
@@ -365,8 +749,8 @@ object OnDeviceTabFileImporter {
 
         val measureNodes = directChildren(part).filter { tagEquals(it, "measure") }
         for ((mIdx, measureNode) in measureNodes.withIndex()) {
-            if (measures.size >= MAX_GP_BARS) {
-                warnings.add("MUSICXML_TRUNCATED_AT_64_BARS")
+            if (measures.size >= MAX_SCORE_BARS) {
+                warnings.add("MUSICXML_TRUNCATED_AT_256_BARS")
                 break
             }
             var beatCursor = 1.0
@@ -374,8 +758,8 @@ object OnDeviceTabFileImporter {
             var lastOnsetDur = 1.0
             val drafts = ArrayList<XmlNoteDraft>()
             var pendingChord: String? = null
-            var sawBackupOrForward = false
-            var overlapDetected = false
+            var sameStringConflict = false
+            var timelineCorrupt = false
             val voicesInMeasure = LinkedHashSet<String>()
 
             for (node in directChildren(measureNode)) {
@@ -420,10 +804,18 @@ object OnDeviceTabFileImporter {
                         parseHarmonySymbol(node)?.let { pendingChord = it }
                     }
                     tagEquals(node, "backup") || tagEquals(node, "forward") -> {
-                        sawBackupOrForward = true
                         val delta = childText(node, "duration")?.toDoubleOrNull()?.div(divisions) ?: 0.0
-                        beatCursor += if (tagEquals(node, "backup")) -delta else delta
-                        if (beatCursor < 1.0) beatCursor = 1.0
+                        if (tagEquals(node, "backup")) {
+                            val nextCursor = beatCursor - delta
+                            if (nextCursor < 1.0 - 0.02) {
+                                timelineCorrupt = true
+                                beatCursor = 1.0
+                            } else {
+                                beatCursor = maxOf(1.0, nextCursor)
+                            }
+                        } else {
+                            beatCursor += delta
+                        }
                     }
                     tagEquals(node, "note") -> {
                         val kids = directChildren(node)
@@ -441,21 +833,6 @@ object OnDeviceTabFileImporter {
                         val outBeat = round2(1.0 + (onsetCursor - 1.0) * beatScale)
                         val outDur = round2(onsetDur * beatScale)
 
-                        val mergeTarget = if (isChord) {
-                            drafts.lastOrNull { kotlin.math.abs(it.beat - outBeat) < 0.02 }
-                        } else {
-                            null
-                        }
-                        val overlaps = !isChord && drafts.any { existing ->
-                            val startCursor = 1.0 + (existing.beat - 1.0) / beatScale
-                            val endCursor = startCursor + existing.dur / beatScale
-                            beatCursor >= startCursor - 0.01 && beatCursor < endCursor - 0.01
-                        }
-                        if (overlaps) {
-                            overlapDetected = true
-                            beatCursor += safeDur
-                            continue
-                        }
                         if (!isChord) {
                             lastOnsetCursor = beatCursor
                             lastOnsetDur = safeDur
@@ -465,7 +842,29 @@ object OnDeviceTabFileImporter {
                             continue
                         }
 
-                        val target = mergeTarget ?: run {
+                        // 无损多声部归并：同拍点不同弦合并，仅在同拍点同弦异品或时间轴损坏时 fail-closed 告警
+                        val sameBeatDraft = drafts.firstOrNull { kotlin.math.abs(it.beat - outBeat) < 0.02 }
+                        val midi = parseNoteMidi(node)
+                        if (sameBeatDraft != null) {
+                            if (midi != null) {
+                                val tabNote = parseTechnical(node, tuningMidi, detectTuning(tuningMidi, instrumentHint).second)
+                                val hasConflict = sameBeatDraft.notes.any {
+                                    it.stringNum == tabNote.stringNum && it.fret != tabNote.fret
+                                }
+                                if (hasConflict) {
+                                    sameStringConflict = true
+                                } else if (sameBeatDraft.notes.none { it.stringNum == tabNote.stringNum && it.fret == tabNote.fret }) {
+                                    sameBeatDraft.notes.add(tabNote)
+                                    sameBeatDraft.midis.add(midi)
+                                }
+                            }
+                            if (sameBeatDraft.chord == null && pendingChord != null) {
+                                sameBeatDraft.chord = pendingChord
+                                pendingChord = null
+                            }
+                            val lyric = descendantText(node, "text")
+                            if (!lyric.isNullOrEmpty() && sameBeatDraft.lyric.isEmpty()) sameBeatDraft.lyric = lyric
+                        } else {
                             val fresh = XmlNoteDraft(
                                 beat = outBeat,
                                 dur = outDur,
@@ -476,22 +875,20 @@ object OnDeviceTabFileImporter {
                                 lyric = ""
                             )
                             if (fresh.chord != null) pendingChord = null
+                            if (midi != null) {
+                                fresh.notes.add(parseTechnical(node, tuningMidi, detectTuning(tuningMidi, instrumentHint).second))
+                                fresh.midis.add(midi)
+                            }
+                            val lyric = descendantText(node, "text")
+                            if (!lyric.isNullOrEmpty()) fresh.lyric = lyric
                             drafts.add(fresh)
-                            fresh
                         }
-                        val midi = parseNoteMidi(node)
-                        if (midi != null) {
-                            target.notes.add(parseTechnical(node, tuningMidi, detectTuning(tuningMidi, instrumentHint).second))
-                            target.midis.add(midi)
-                        }
-                        val lyric = descendantText(node, "text")
-                        if (!lyric.isNullOrEmpty() && target.lyric.isEmpty()) target.lyric = lyric
                         if (!isChord) beatCursor += safeDur
                     }
                 }
             }
-            if (overlapDetected || sawBackupOrForward || voicesInMeasure.size > 1) {
-                val w = "MUSICXML_MULTI_VOICE_REDUCED"
+            if (sameStringConflict || timelineCorrupt) {
+                val w = "MUSICXML_MULTI_VOICE_CONFLICT"
                 if (w !in warnings) warnings.add(w)
             }
             drafts.sortBy { it.beat }
@@ -1236,7 +1633,8 @@ object OnDeviceTabFileImporter {
         parsed: ParsedScore,
         rawBytes: ByteArray,
         isGp: Boolean,
-        chordCatalog: List<ChordVoicing>
+        chordCatalog: List<ChordVoicing>,
+        parserVersionOverride: String? = null
     ): SongItem {
         val measures = parsed.measures
 
@@ -1280,7 +1678,7 @@ object OnDeviceTabFileImporter {
             add(if (hasPlayableNotes) "SOURCE_TAB_PRESENT" else "NO_SOURCE_TAB")
             if (!clean) add("NEEDS_REVIEW")
         }
-        val parserVersion = if (isGp) "gp-kt-v1" else "musicxml-kt-v1"
+        val parserVersion = parserVersionOverride ?: if (isGp) "gp-kt-v1" else "musicxml-kt-v1"
         val sourceType = if (isGp) "user_gp" else "user_musicxml"
         return SongItem(
             id = "user_imp_${sha.take(16)}",

@@ -79,8 +79,10 @@ import com.guitatuna.app.core.HighwayHitState
 import com.guitatuna.app.core.NoteHighwayEngine
 import com.guitatuna.app.core.OnlineScoreFollower
 import com.guitatuna.app.core.OpsTelemetryClient
+import com.guitatuna.app.core.ScoreInformedSustainMasker
 import com.guitatuna.app.core.ScoreTheoryEngine
 import com.guitatuna.app.core.ScoreTrustPolicy
+import com.guitatuna.app.core.SongPracticeController
 import com.guitatuna.app.core.StemKind
 import com.guitatuna.app.core.TrustBlockCode
 import com.guitatuna.app.data.CatalogLocalization
@@ -302,6 +304,17 @@ fun SongDetailScreen(
             allowCapoSearch = true
         )
     }
+    val autoCapoPlan = remember(song.id, song.chords, song.arrangedKey, song.capo, learnerState.skills, song.instrument) {
+        AdaptiveArrangementEngine.recommendBeginnerCapoSimplification(
+            originalChords = song.chords.ifEmpty { song.simplifiedChords },
+            baseKey = song.arrangedKey,
+            baseCapo = song.capo,
+            knownChords = learnerState.knownChordSymbols(),
+            instrument = song.instrument
+        )
+    }
+    var preAutoCapoState by remember(song.id) { mutableStateOf<Triple<Int, SongPlayLevel, Boolean>?>(null) }
+    val sustainMasker = remember(song.id) { ScoreInformedSustainMasker() }
 
     val parsedScore = remember(song.chordPro, shapeSemitones, simplify, toDegree, displayedKey, playLevel) {
         val rawParsed = ScoreTheoryEngine.parseChordPro(song.chordPro, shapeSemitones, simplify, toDegree, displayedKey)
@@ -613,7 +626,12 @@ fun SongDetailScreen(
             }
             if (bar == loopStartBar && prevBar > loopStartBar && autoTempoState.enabled && loopAttemptCount > 0) {
                 val loopAcc = loopHitCount.toDouble() / loopAttemptCount
-                val nextAuto = NoteHighwayEngine.evaluateLoopForAutoTempo(autoTempoState, loopAcc)
+                val nextAuto = SongPracticeController.evaluateProgressiveRampLoop(
+                    state = autoTempoState,
+                    loopAccuracy = loopAcc,
+                    requiredStreak = 3,
+                    stepDelta = 0.10
+                )
                 autoTempoState = nextAuto
                 speed = nextAuto.currentSpeed
                 loopAttemptCount = 0
@@ -730,6 +748,7 @@ fun SongDetailScreen(
         audioEngine.stopMicrophoneStream()
         gameMicOn = false
         chordTemporalSmoother.reset()
+        sustainMasker.reset()
         showEchoSoftAssist = false
         practiceMicRecorder.stopAndFinalize()?.let { latestPracticeTake = it }
     }
@@ -740,6 +759,7 @@ fun SongDetailScreen(
         isReplayingTake = false
         practiceMicRecorder.startSession(song.id, song.title)
         chordTemporalSmoother.reset()
+        sustainMasker.reset()
         showEchoSoftAssist = false
         var lastJudgedBar = -1
         var prevRms = 0.0
@@ -814,10 +834,19 @@ fun SongDetailScreen(
                     preferEn
                 )
             } else {
-                ChordDetectorEngine.verifyTargetChord(
+                val curTuningMidis = tunings.find { it.id == song.tuningId }?.strings
+                    ?.sortedBy { it.stringNum }?.map { it.midi }
+                    ?: listOf(64, 59, 55, 50, 45, 40)
+                val prevMidis = if (currentBar > 1) {
+                    SongPracticeController.extractBarExpectedMidis(song, currentBar - 1, curTuningMidis, transpose)
+                } else {
+                    IntArray(0)
+                }
+                val curMidis = SongPracticeController.extractBarExpectedMidis(song, currentBar, curTuningMidis, transpose)
+                ChordDetectorEngine.verifyTargetChordWithSustainMask(
                     pcm, len, 22050, soundingCandidates, chromaLookup,
                     soundingTargetChord, rawOffsetMs, latencyMs, prevRms,
-                    preferEn
+                    preferEn, sustainMasker, prevMidis, curMidis, beatMs.toLong()
                 )
             }
             if (rawVerified.echoRejected) {
@@ -1134,83 +1163,35 @@ fun SongDetailScreen(
     }
 
     if (showCalibDialog) {
-        AlertDialog(
-            onDismissRequest = {
+        SongDetailCalibDialog(
+            calibRoute = calibRoute,
+            calibRunning = calibRunning,
+            calibStatus = calibStatus,
+            onSelectRoute = { calibRoute = it },
+            onStartCalibration = {
+                pendingCalibAfterPermission = false
+                startDelayCalibration()
+            },
+            onRequestMicPermission = {
+                pendingCalibAfterPermission = true
+                micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            },
+            onUseDefault = {
+                val def = when (calibRoute) {
+                    "wired" -> 30 to 25
+                    "bluetooth" -> 85 to 110
+                    else -> 45 to 35
+                }
+                val updated = learnerRepo.saveCalibration(def.first, def.second, calibRoute)
+                onLearnerStateChanged(updated)
                 calibRunning = false
                 audioEngine.stopMicrophoneStream()
                 showCalibDialog = false
             },
-            title = { Text(stringResource(R.string.song_calib_dialog_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        stringResource(R.string.song_calib_dialog_desc),
-                        fontSize = 12.sp
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(
-                            "speaker" to stringResource(R.string.song_route_speaker),
-                            "wired" to stringResource(R.string.song_route_wired),
-                            "bluetooth" to stringResource(R.string.song_route_bluetooth)
-                        ).forEach { (r, lbl) ->
-                            val sel = calibRoute == r
-                            Text(
-                                text = lbl,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (sel) Color(0xFF042F2E) else Color.White,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(if (sel) Color(0xFF10B981) else Color(0xFF1C2536))
-                                    .clickable(enabled = !calibRunning) { calibRoute = r }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                    Text(calibStatus, fontSize = 12.sp, color = Color(0xFF34D399))
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !calibRunning,
-                    onClick = {
-                        val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                        if (hasPerm) {
-                            pendingCalibAfterPermission = false
-                            startDelayCalibration()
-                        } else {
-                            pendingCalibAfterPermission = true
-                            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    }
-                ) {
-                    Text(stringResource(if (calibRunning) R.string.song_calib_running else R.string.song_calib_start_btn))
-                }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        val def = when (calibRoute) {
-                            "wired" -> 30 to 25
-                            "bluetooth" -> 85 to 110
-                            else -> 45 to 35
-                        }
-                        val updated = learnerRepo.saveCalibration(def.first, def.second, calibRoute)
-                        onLearnerStateChanged(updated)
-                        calibRunning = false
-                        audioEngine.stopMicrophoneStream()
-                        showCalibDialog = false
-                    }) {
-                        Text(stringResource(R.string.song_calib_use_default))
-                    }
-                    TextButton(onClick = {
-                        calibRunning = false
-                        audioEngine.stopMicrophoneStream()
-                        showCalibDialog = false
-                    }) {
-                        Text(stringResource(R.string.common_close))
-                    }
-                }
+            onDismiss = {
+                calibRunning = false
+                audioEngine.stopMicrophoneStream()
+                showCalibDialog = false
             }
         )
     }
@@ -1307,6 +1288,7 @@ fun SongDetailScreen(
             latestPracticeTake?.takeIf { !gameMicOn }?.let { take ->
                 PracticeTakeReplayBar(
                     take = take,
+                    totalBars = totalBars,
                     replayPosMs = replayPosMs,
                     isReplayingTake = isReplayingTake,
                     sheetCardColor = sheetCardColor,
@@ -1327,7 +1309,57 @@ fun SongDetailScreen(
                             }
                         }
                     },
-                    onShareWav = { PracticeMicRecorder.shareTakeWav(context, take) }
+                    onShareWav = { PracticeMicRecorder.shareTakeWav(context, take) },
+                    onStartMissedBarRamp = { plan ->
+                        activeTakePlayer?.stop()
+                        isReplayingTake = false
+                        replayPosMs = 0L
+                        loopStartBar = plan.loopStartBar
+                        loopEndBar = plan.loopEndBar
+                        currentBar = plan.loopStartBar
+                        speed = plan.initialSpeed
+                        autoTempoState = AutoTempoState(
+                            enabled = true,
+                            currentSpeed = plan.initialSpeed,
+                            cleanLoopsStreak = 0
+                        )
+                        loopAttemptCount = 0
+                        loopHitCount = 0
+                        highwayHitStates.clear()
+                        if (canPlayBacking) isPlaying = true
+                    }
+                )
+            }
+
+            if (autoCapoPlan != null) {
+                SongDetailAutoCapoBanner(
+                    plan = autoCapoPlan,
+                    isApplied = preAutoCapoState != null && activeCapoShift == autoCapoPlan.capoShift,
+                    isLightSheet = isLightSheet,
+                    onApply = {
+                        if (preAutoCapoState == null) {
+                            preAutoCapoState = Triple(activeCapoShift, playLevel, simplify)
+                        }
+                        activeCapoShift = autoCapoPlan.capoShift
+                        playLevel = SongPlayLevel.L2_SIMPLE_OPEN_CHORD
+                        simplify = true
+                        OpsTelemetryClient.track(
+                            "capo_plan_applied",
+                            mapOf("song_id" to song.id, "capo" to autoCapoPlan.recommendedCapo)
+                        )
+                    },
+                    onRestore = {
+                        preAutoCapoState?.let { (prevShift, prevLv, prevSimp) ->
+                            activeCapoShift = prevShift
+                            playLevel = prevLv
+                            simplify = prevSimp
+                        } ?: run {
+                            activeCapoShift = 0
+                            playLevel = SongPlayLevel.L4_ORIGINAL_GROOVE
+                            simplify = false
+                        }
+                        preAutoCapoState = null
+                    }
                 )
             }
 
@@ -1415,194 +1447,40 @@ fun SongDetailScreen(
 
                 // 折叠高级设置抽屉：段落、Capo/升降调、级数谱、本曲难度微调、虚拟吉他
                 if (showAdvancedDrawer) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 220.dp)
-                            .verticalScroll(rememberScrollState())
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF0B0F17))
-                            .border(1.dp, Color(0xFF263248), RoundedCornerShape(10.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(stringResource(R.string.song_drawer_section), color = Color(0xFF94A3B8), fontSize = 11.sp)
-                            sections.forEach { sec ->
-                                val active = sec.sectionId == currentSection.sectionId
-                                Text(
-                                    text = "${sec.label}(${sec.barStart}-${sec.barEnd})",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (active) Color(0xFF042F2E) else Color(0xFFCBD5E1),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(99.dp))
-                                        .background(if (active) Color(0xFF38BDF8) else Color(0xFF182235))
-                                        .clickable { selectSection(sec.sectionId) }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(Color(0xFF131A26))
-                                    .border(1.dp, Color(0xFF263248), RoundedCornerShape(7.dp))
-                            ) {
-                                Text(
-                                    text = "Capo -",
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF34D399),
-                                    modifier = Modifier
-                                        .clickable { activeCapoShift = (activeCapoShift - 1).coerceIn(0, 7) }
-                                        .padding(horizontal = 7.dp, vertical = 4.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.song_fret_num_fmt, effectiveCapo),
-                                    fontSize = 10.sp,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 4.dp)
-                                )
-                                Text(
-                                    text = "Capo +",
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF34D399),
-                                    modifier = Modifier
-                                        .clickable { activeCapoShift = (activeCapoShift + 1).coerceIn(0, 7) }
-                                        .padding(horizontal = 7.dp, vertical = 4.dp)
-                                )
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(Color(0xFF131A26))
-                                    .border(1.dp, Color(0xFF263248), RoundedCornerShape(7.dp))
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.song_transpose_flat),
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF38BDF8),
-                                    modifier = Modifier
-                                        .clickable { transpose = (transpose - 1).coerceIn(-6, 6) }
-                                        .padding(horizontal = 7.dp, vertical = 4.dp)
-                                )
-                                Text(
-                                    text = if (transpose == 0) stringResource(R.string.song_transpose_orig) else if (transpose > 0) "+$transpose" else "$transpose",
-                                    fontSize = 10.sp,
-                                    color = Color(0xFFFBBF24),
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 5.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.song_transpose_sharp),
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF38BDF8),
-                                    modifier = Modifier
-                                        .clickable { transpose = (transpose + 1).coerceIn(-6, 6) }
-                                        .padding(horizontal = 7.dp, vertical = 4.dp)
-                                )
-                            }
-
-                            Text(
-                                text = stringResource(R.string.song_degree_mode),
-                                fontSize = 10.sp,
-                                color = if (toDegree) Color(0xFF34D399) else Color(0xFFCBD5E1),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(if (toDegree) Color(0x3310B981) else Color(0xFF1C2536))
-                                    .clickable { toDegree = !toDegree }
-                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                    SongDetailAdvancedDrawer(
+                        sections = sections,
+                        currentSectionId = currentSection.sectionId,
+                        effectiveCapo = effectiveCapo,
+                        transpose = transpose,
+                        toDegree = toDegree,
+                        compiledPlan = compiledPlan,
+                        activeCapoShift = activeCapoShift,
+                        playLevel = playLevel,
+                        onSelectSection = { selectSection(it) },
+                        onCapoShiftChange = { activeCapoShift = it },
+                        onTransposeChange = { transpose = it },
+                        onToggleDegree = { toDegree = !toDegree },
+                        onApplyRecommendedCapo = {
+                            activeCapoShift = compiledPlan.capoShift
+                            simplify = playLevel.levelIndex <= 2
+                            OpsTelemetryClient.track(
+                                "capo_plan_applied",
+                                mapOf("song_id" to song.id, "capo" to compiledPlan.recommendedCapo)
                             )
-
-                            if (compiledPlan.capoShift > 0 && activeCapoShift != compiledPlan.capoShift) {
-                                Text(
-                                    text = stringResource(R.string.song_rec_capo_fmt, compiledPlan.recommendedCapo),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF042F2E),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(Color(0xFF34D399))
-                                        .clickable {
-                                            activeCapoShift = compiledPlan.capoShift
-                                            simplify = playLevel.levelIndex <= 2
-                                            OpsTelemetryClient.track(
-                                                "capo_plan_applied",
-                                                mapOf("song_id" to song.id, "capo" to compiledPlan.recommendedCapo)
-                                            )
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
+                        },
+                        onOpenVirtualGuitar = onOpenInVirtualGuitar,
+                        onSelectPlayLevel = { lv ->
+                            playLevel = lv
+                            simplify = lv.levelIndex <= 2
+                            if (lv == SongPlayLevel.L4_ORIGINAL_GROOVE) {
+                                activeCapoShift = 0
                             }
-
-                            Text(
-                                text = stringResource(R.string.song_open_vg_btn),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFDE68A),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(Color(0x28F59E0B))
-                                    .clickable(onClick = onOpenInVirtualGuitar)
-                                    .padding(horizontal = 9.dp, vertical = 4.dp)
+                            OpsTelemetryClient.track(
+                                "play_level_switch",
+                                mapOf("song_id" to song.id, "level" to lv.name)
                             )
                         }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(stringResource(R.string.song_drawer_level), color = Color(0xFF94A3B8), fontSize = 11.sp)
-                            SongPlayLevel.entries.forEach { lv ->
-                                val active = playLevel == lv
-                                val lvLabelRes = when (lv) {
-                                    SongPlayLevel.L1_ROOT_PULSE -> R.string.play_level_l1_short
-                                    SongPlayLevel.L2_SIMPLE_OPEN_CHORD -> R.string.play_level_l2_short
-                                    SongPlayLevel.L3_STANDARD_RHYTHM -> R.string.play_level_l3_short
-                                    SongPlayLevel.L4_ORIGINAL_GROOVE -> R.string.play_level_l4_short
-                                }
-                                Text(
-                                    text = stringResource(lvLabelRes),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (active) Color(0xFF042F2E) else Color(0xFFCBD5E1),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(if (active) Color(0xFF34D399) else Color(0xFF182235))
-                                        .clickable {
-                                            playLevel = lv
-                                            simplify = lv.levelIndex <= 2
-                                            if (lv == SongPlayLevel.L4_ORIGINAL_GROOVE) {
-                                                activeCapoShift = 0
-                                            }
-                                            OpsTelemetryClient.track(
-                                                "play_level_switch",
-                                                mapOf("song_id" to song.id, "level" to lv.name)
-                                            )
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
+                    )
                 }
             }
 
@@ -2488,206 +2366,3 @@ fun SongDetailScreen(
     }
 }
 
-@Composable
-private fun SongDetailHighwaySection(
-    blocks: List<com.guitatuna.app.core.HighwayNoteBlock>,
-    hitStates: Map<Int, HighwayHitState>,
-    loopStartBar: Int,
-    bpm: Int,
-    beatsPerBar: Int,
-    isPlaying: Boolean,
-    speed: Double,
-    currentBar: Int,
-    currentBeat: Int,
-    practiceMode: PracticeMode,
-    waitStep: OnlineScoreFollower.ScoreStep?,
-    autoTempoState: AutoTempoState,
-    onToggleAutoTempo: () -> Unit
-) {
-    var highwayCurrentBeat by remember(loopStartBar, beatsPerBar) {
-        mutableDoubleStateOf((loopStartBar - 1) * beatsPerBar.toDouble())
-    }
-    LaunchedEffect(isPlaying, speed, currentBar, currentBeat, practiceMode, waitStep) {
-        if (practiceMode == PracticeMode.WAIT) {
-            if (waitStep != null) {
-                highwayCurrentBeat = (waitStep.bar - 1) * beatsPerBar + (waitStep.beat - 1.0)
-            }
-            return@LaunchedEffect
-        }
-        if (!isPlaying) return@LaunchedEffect
-        val baseBeat = (currentBar - 1) * beatsPerBar + (currentBeat - 1).coerceAtLeast(0).toDouble()
-        val beatsPerSec = (bpm * speed.coerceAtLeast(0.4)) / 60.0
-        val startSliceMs = System.currentTimeMillis()
-        while (isPlaying) {
-            val elapsedSec = (System.currentTimeMillis() - startSliceMs) / 1000.0
-            highwayCurrentBeat = baseBeat + elapsedSec * beatsPerSec
-            delay(33L)
-        }
-    }
-    NoteHighwayView(
-        blocks = blocks,
-        currentBeat = highwayCurrentBeat,
-        hitStates = hitStates,
-        lookaheadBeats = beatsPerBar.toDouble(),
-        trackHeight = 68.dp,
-        beatsPerBar = beatsPerBar,
-        autoTempoState = autoTempoState,
-        onToggleAutoTempo = onToggleAutoTempo
-    )
-}
-
-@Composable
-private fun SongDetailHeaderActionPills(
-    isLightSheet: Boolean,
-    showAdvancedDrawer: Boolean,
-    sheetCardColor: Color,
-    sheetBorderColor: Color,
-    sheetPrimaryText: Color,
-    onToggleTheme: () -> Unit,
-    onExportMusicXml: () -> Unit,
-    onToggleDrawer: () -> Unit
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = stringResource(if (isLightSheet) R.string.song_theme_dark_btn else R.string.song_theme_light_btn),
-            color = if (isLightSheet) Color(0xFF0F172A) else Color(0xFFFDE68A),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (isLightSheet) Color(0xFFE2E8F0) else Color(0xFF182235))
-                .clickable(onClick = onToggleTheme)
-                .padding(horizontal = 6.dp, vertical = 4.dp)
-        )
-        Text(
-            text = stringResource(R.string.song_export_xml_btn),
-            color = if (isLightSheet) Color(0xFF0369A1) else Color(0xFF7DD3FC),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (isLightSheet) Color(0xFFE0F2FE) else Color(0xFF182235))
-                .clickable(onClick = onExportMusicXml)
-                .padding(horizontal = 6.dp, vertical = 4.dp)
-        )
-        Text(
-            text = stringResource(if (showAdvancedDrawer) R.string.song_drawer_hide else R.string.song_drawer_key),
-            color = if (showAdvancedDrawer) Color(0xFF042F2E) else sheetPrimaryText,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (showAdvancedDrawer) Color(0xFF38BDF8) else sheetCardColor)
-                .border(1.dp, sheetBorderColor, RoundedCornerShape(8.dp))
-                .clickable(onClick = onToggleDrawer)
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-        )
-    }
-}
-
-@Composable
-private fun PracticeTakeReplayBar(
-    take: PracticeTakeSummary,
-    replayPosMs: Long,
-    isReplayingTake: Boolean,
-    sheetCardColor: Color,
-    sheetBorderColor: Color,
-    sheetPrimaryText: Color,
-    onToggleReplay: () -> Unit,
-    onShareWav: () -> Unit
-) {
-    val activeMarker = PracticeMicRecorder.activeMarkerAt(take.markers, replayPosMs)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(sheetCardColor)
-            .border(1.dp, sheetBorderColor, RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "🎙 ${stringResource(R.string.song_mic_take_title)} · ${stringResource(R.string.song_mic_take_meta_fmt, (take.durationMs / 1000L).toInt().coerceAtLeast(1), take.hitCount, take.totalMarkers)}",
-                color = sheetPrimaryText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
-            )
-            if (activeMarker != null) {
-                Text(
-                    text = "Bar ${activeMarker.bar}: ${activeMarker.detectedChord.ifBlank { "?" }} / ${activeMarker.targetChord} · ${activeMarker.timingTag}",
-                    color = if (activeMarker.matched) Color(0xFF10B981) else Color(0xFFF59E0B),
-                    fontSize = 10.sp
-                )
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = stringResource(if (isReplayingTake) R.string.song_mic_take_stop else R.string.song_mic_take_play),
-                color = Color(0xFF042F2E),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFF34D399))
-                    .clickable(onClick = onToggleReplay)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            )
-            Text(
-                text = stringResource(R.string.song_mic_take_share),
-                color = Color(0xFF38BDF8),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0x2238BDF8))
-                    .clickable(onClick = onShareWav)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun SongDetailTrustCard(
-    song: SongItem,
-    isBlocked: Boolean,
-    followBlockReason: String?
-) {
-    val context = LocalContext.current
-    val accentColor = if (isBlocked) Color(0xFFFBBF24) else Color(0xFF93C5FD)
-    val bgColor = if (isBlocked) Color(0x24F59E0B) else Color(0x203B82F6)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(bgColor)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        val shaShort = if (song.sourceSha256.length >= 12) song.sourceSha256.take(12) else song.sourceSha256
-        val meta = buildList {
-            add(context.getString(R.string.song_meta_status_fmt, song.reviewState))
-            add(context.getString(R.string.song_meta_source_fmt, song.arrangementStatus))
-            if (song.parserVersion.isNotBlank()) add(context.getString(R.string.song_meta_parser_fmt, song.parserVersion))
-            if (shaShort.isNotBlank()) add("SHA256: $shaShort")
-        }.joinToString(" · ")
-        Text(
-            text = stringResource(R.string.song_trust_card_fmt, meta),
-            color = accentColor,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold
-        )
-        song.warnings.take(2).forEach { w ->
-            Text(text = "• $w", color = Color(0xFFE2E8F0), fontSize = 10.sp)
-        }
-        if (song.warnings.isEmpty() && followBlockReason != null) {
-            Text(text = "• $followBlockReason", color = Color(0xFFE2E8F0), fontSize = 10.sp)
-        }
-    }
-}

@@ -1,6 +1,6 @@
-# Daishu Tuner (`com.daishu.tuner`) — Google Play Release Pack (4.2.0-rc1)
+# Daishu Tuner (`com.daishu.tuner`) — Google Play Release Pack (4.3.0-rc1)
 
-- **Target Baseline:** `versionName 4.2.0-rc1` / `versionCode 18` / `targetSdk 36` / `compileSdk 36` / `NDK 28.2.13676358` (16 KB ELF page-size compliant)
+- **Target Baseline:** `versionName 4.3.0-rc1` / `versionCode 19` / `targetSdk 36` / `compileSdk 36` / `NDK 28.2.13676358` (16 KB ELF page-size compliant)
 - **Package Name:** `com.daishu.tuner`
 - **Monetization Model (Launch):** 100% Free, Offline-First, Zero Ads, Zero Play Billing SDK
 - **Privacy Policy Delivery:** Self-contained bundled offline HTML (`android-app/app/src/main/assets/privacy_policy.html`), rendered directly inside the app with zero external URLs or network requests. Standalone mirror: `docs/privacy-policy.html`.

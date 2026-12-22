@@ -92,6 +92,47 @@ object AdaptiveArrangementEngine {
 
     val DEFAULT_BEGINNER_KNOWN_CHORDS = setOf("C", "G", "Am", "Em", "D", "A", "E", "Dm")
 
+    /**
+     * 端侧一键免横按变调夹建议：仅当歌曲包含大横按且 Capo 0..7 + L2 简化能真实消灭 >= 1 个横按时返回方案。
+     */
+    fun recommendBeginnerCapoSimplification(
+        originalChords: List<String>,
+        baseKey: String,
+        baseCapo: Int,
+        knownChords: Set<String> = emptySet(),
+        instrument: String = "guitar"
+    ): CompiledArrangementPlan? {
+        if (instrument != "guitar") return null
+        val clean = originalChords.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (clean.isEmpty()) return null
+        val hasBarre = clean.any { it.substringBefore('/').trim() in BARRE_CHORDS }
+        if (!hasBarre) return null
+        val plan = compileSongPlan(
+            originalChords = clean,
+            baseKey = baseKey,
+            baseCapo = baseCapo,
+            knownChords = knownChords,
+            level = SongPlayLevel.L2_SIMPLE_OPEN_CHORD,
+            instrument = instrument,
+            allowCapoSearch = true
+        )
+        return plan.takeIf { it.eliminatedBarreCount > 0 }
+    }
+
+    /** 生成双语安全的紧凑和弦映射字符串（如 "F→C · Bb→F"），零 CJK 字符。 */
+    fun formatCompactChordDiff(plan: CompiledArrangementPlan, maxItems: Int = 4): String {
+        val pairs = ArrayList<String>()
+        for (i in plan.originalChords.indices) {
+            val orig = plan.originalChords[i]
+            val comp = plan.compiledChords.getOrNull(i) ?: continue
+            if (orig != comp) {
+                pairs.add("$orig→$comp")
+                if (pairs.size >= maxItems.coerceAtLeast(1)) break
+            }
+        }
+        return pairs.joinToString(" · ")
+    }
+
     fun extractBassRoot(chord: String): String {
         val trimmed = chord.trim()
         if (trimmed.isEmpty()) return "C"

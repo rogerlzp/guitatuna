@@ -478,7 +478,7 @@
     <string name="tuner_custom_name_label">调弦名称（例如：Open F）</string>
     <string name="tuner_custom_save_btn">保存并使用</string>
     <string name="tuner_custom_saved_toast">自定义调弦已保存至本机</string>
-    <string name="library_import_file_btn">📂 导入本地 .gp3/.gp4/.gp5 / MusicXML</string>
+    <string name="library_import_file_btn">📂 导入本地 .gp (GP7/8) / .gp3-.gp5 / MusicXML</string>
     <string name="library_import_file_failed_fmt">导入失败：%1$s</string>
     <string name="library_import_file_ok_fmt">已导入《%1$s》（%2$s）</string>
     <string name="song_theme_light_btn">☀ 浅色谱面</string>
@@ -498,4 +498,11 @@
     <string name="profile_signoff_saved_toast">真机声学签收报告已保存，可本地分享</string>
     <string name="profile_buyout_title">核心永久免费 · 一次性买断就绪</string>
     <string name="profile_buyout_body_fmt">全部核心调音、防断弦护栏、虚拟吉他与离线导谱 100%% 免费、零广告、零自动续费。未来可选高级扩展仅采用一次性终身买断（%1$s，绝非订阅套路）。</string>
+    <string name="song_auto_capo_banner_fmt">变调夹第 %1$d 品可消灭 %2$d 个大横按</string>
+    <string name="song_auto_capo_apply_btn">一键免横按 (Capo %1$d)</string>
+    <string name="song_auto_capo_restore_btn">还原原谱</string>
+    <string name="song_missed_ramp_btn_fmt">🎯 卡点精修 (%1$d-%2$d小节 0.7x→1.0x)</string>
+    <string name="profile_menu_restore_backup">导入 .daishu 离线换机备份</string>
+    <string name="profile_restore_ok_fmt">已恢复 %1$d 个文件（%2$d 首导入谱、%3$d 套调弦）</string>
+    <string name="profile_restore_failed_fmt">恢复失败：%1$s</string>
 </resources>

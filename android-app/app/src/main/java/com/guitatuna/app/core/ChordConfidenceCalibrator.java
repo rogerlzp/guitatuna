@@ -32,6 +32,8 @@ public final class ChordConfidenceCalibrator {
     private final double[] triadY;
     private final double[] dspX;
     private final double[] dspY;
+    private final double[] candidateFusedX;
+    private final double[] candidateFusedY;
 
     public ChordConfidenceCalibrator(
         String calibratorId,
@@ -42,6 +44,20 @@ public final class ChordConfidenceCalibrator {
         double[] dspX,
         double[] dspY
     ) {
+        this(calibratorId, dataSource, requiresFieldRecalibration, triadX, triadY, dspX, dspY, triadX, triadY);
+    }
+
+    public ChordConfidenceCalibrator(
+        String calibratorId,
+        String dataSource,
+        boolean requiresFieldRecalibration,
+        double[] triadX,
+        double[] triadY,
+        double[] dspX,
+        double[] dspY,
+        double[] candidateFusedX,
+        double[] candidateFusedY
+    ) {
         this.calibratorId = calibratorId != null ? calibratorId : "unknown";
         this.dataSource = dataSource != null ? dataSource : "UNKNOWN";
         this.requiresFieldRecalibration = requiresFieldRecalibration;
@@ -49,6 +65,11 @@ public final class ChordConfidenceCalibrator {
         this.triadY = clampNonDecreasingY(triadY, this.triadX.length);
         this.dspX = validateMonotoneX(dspX);
         this.dspY = clampNonDecreasingY(dspY, this.dspX.length);
+        this.candidateFusedX = validateMonotoneX(candidateFusedX != null ? candidateFusedX : triadX);
+        this.candidateFusedY = clampNonDecreasingY(
+            candidateFusedY != null ? candidateFusedY : triadY,
+            this.candidateFusedX.length
+        );
     }
 
     public static ChordConfidenceCalibrator identity() {
@@ -92,11 +113,28 @@ public final class ChordConfidenceCalibrator {
         return inst.calibrate(rawConf, hasCnnSupport);
     }
 
+    /** Returns calibrated probability for candidate-restricted posterior fusion scores. */
+    public static double calibrateGlobalCandidateConditioned(double rawScore, boolean hasCnnSupport) {
+        ChordConfidenceCalibrator inst = globalInstance;
+        if (inst == null) {
+            return clamp01(rawScore);
+        }
+        return inst.calibrateCandidateConditioned(rawScore, hasCnnSupport);
+    }
+
     /** Piecewise-linear monotone interpolation in [0.0, 1.0]. */
     public double calibrate(double rawConf, boolean hasCnnSupport) {
         double x = clamp01(rawConf);
         double[] kx = hasCnnSupport ? triadX : dspX;
         double[] ky = hasCnnSupport ? triadY : dspY;
+        return interp(x, kx, ky);
+    }
+
+    /** Piecewise-linear monotone interpolation using the candidate-restricted fusion curve. */
+    public double calibrateCandidateConditioned(double rawScore, boolean hasCnnSupport) {
+        double x = clamp01(rawScore);
+        double[] kx = hasCnnSupport ? candidateFusedX : dspX;
+        double[] ky = hasCnnSupport ? candidateFusedY : dspY;
         return interp(x, kx, ky);
     }
 
@@ -133,7 +171,20 @@ public final class ChordConfidenceCalibrator {
         double[] dx = extractDoubleArray(dspBlock, "x_knots");
         double[] dy = extractDoubleArray(dspBlock, "y_knots");
 
-        return new ChordConfidenceCalibrator(id, src, reqField, tx, ty, dx, dy);
+        double[] cx = tx;
+        double[] cy = ty;
+        if (json.contains("\"candidate_restricted_fusion\"")) {
+            try {
+                String candBlock = extractObject(json, "candidate_restricted_fusion");
+                cx = extractDoubleArray(candBlock, "x_knots");
+                cy = extractDoubleArray(candBlock, "y_knots");
+            } catch (IllegalArgumentException ignored) {
+                cx = tx;
+                cy = ty;
+            }
+        }
+
+        return new ChordConfidenceCalibrator(id, src, reqField, tx, ty, dx, dy, cx, cy);
     }
 
     private static double interp(double x, double[] kx, double[] ky) {

@@ -63,6 +63,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.guitatuna.app.BuildConfig
 import com.guitatuna.app.R
+import com.guitatuna.app.core.DaishuOfflineBackupManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.core.SongPlayLevel
@@ -415,6 +418,42 @@ fun ProfileSubPageScreen(
         } else {
             reminderEnabledState = false
             Toast.makeText(context, context.getString(R.string.reminder_perm_denied_toast), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalArgumentException("Empty backup stream")
+                    DaishuOfflineBackupManager.restoreFromBytes(bytes, context.filesDir)
+                }
+            }
+            result.onSuccess { summary ->
+                onLearnerStateChanged(learnerRepo.load())
+                onCatalogChanged(CatalogRepository.loadCatalog(context))
+                savedTakes = VirtualGuitarTakeStore.loadTakes(context)
+                Toast.makeText(
+                    context,
+                    context.getString(
+                        R.string.profile_restore_ok_fmt,
+                        summary.entryCount,
+                        summary.importedSongCount,
+                        summary.customTuningCount
+                    ),
+                    Toast.LENGTH_LONG
+                ).show()
+            }.onFailure { err ->
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.profile_restore_failed_fmt, err.message ?: "invalid"),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 
@@ -960,7 +999,18 @@ fun ProfileSubPageScreen(
                         MenuRowItem(
                             icon = "📤",
                             title = stringResource(R.string.profile_menu_export_backup)
-                        ) { exportLocalPracticeBackup(context, learnerRepo) }
+                        ) {
+                            scope.launch {
+                                exportLocalPracticeBackup(context, learnerRepo)
+                            }
+                        }
+                        MenuDivider()
+                        MenuRowItem(
+                            icon = "📥",
+                            title = stringResource(R.string.profile_menu_restore_backup)
+                        ) {
+                            restoreBackupLauncher.launch(arrayOf("*/*"))
+                        }
                         MenuDivider()
                         MenuRowItem(
                             icon = "🗑️",
@@ -1226,16 +1276,23 @@ private fun PrivacyWebViewDialog(onDismiss: () -> Unit) {
     }
 }
 
-private fun exportLocalPracticeBackup(context: Context, learnerRepo: LearnerRepository) {
+private suspend fun exportLocalPracticeBackup(context: Context, @Suppress("UNUSED_PARAMETER") learnerRepo: LearnerRepository) {
     try {
-        val json = learnerRepo.exportStateJson()
+        val archiveBytes = withContext(Dispatchers.IO) {
+            DaishuOfflineBackupManager.exportToBytes(
+                filesDir = context.filesDir,
+                appVersion = BuildConfig.VERSION_NAME
+            ).first
+        }
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
-        val file = File(dir, "daishu_backup_$stamp.json")
-        file.writeText(json, Charsets.UTF_8)
+        val file = File(dir, "daishu_backup_$stamp.daishu")
+        withContext(Dispatchers.IO) {
+            file.writeBytes(archiveBytes)
+        }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
+            type = "application/octet-stream"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.profile_export_subject))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

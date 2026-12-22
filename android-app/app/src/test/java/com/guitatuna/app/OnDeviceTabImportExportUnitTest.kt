@@ -231,7 +231,7 @@ class OnDeviceTabImportExportUnitTest {
     }
 
     @Test
-    fun multiVoiceBackupTriggersNeedsReviewAndFailClosedTrustState() {
+    fun multiVoicePolyphonicFingerstyleMergesCleanlyAndAllowsPlayback() {
         val xml = """<?xml version="1.0" encoding="UTF-8"?>
 <score-partwise version="3.1">
   <part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
@@ -244,22 +244,182 @@ class OnDeviceTabImportExportUnitTest {
       <note><pitch><step>B</step><octave>3</octave></pitch><duration>4</duration><type>quarter</type>
         <notations><technical><string>2</string><fret>3</fret></technical></notations></note>
       <backup><duration>8</duration></backup>
-      <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type>
-        <notations><technical><string>2</string><fret>0</fret></technical></notations></note>
+      <note><pitch><step>G</step><octave>2</octave></pitch><duration>4</duration><type>quarter</type>
+        <notations><technical><string>6</string><fret>3</fret></technical></notations></note>
       <note><rest/><duration>4</duration><type>quarter</type></note>
     </measure>
   </part>
 </score-partwise>""".trimIndent()
 
-        val imported = OnDeviceTabFileImporter.importFromBytes(xml.toByteArray(Charsets.UTF_8), "multivoice.musicxml")
-        assertTrue("MUSICXML_MULTI_VOICE_REDUCED" in imported.warnings)
-        assertEquals("NEEDS_REVIEW", imported.reviewState)
-        assertEquals("NEEDS_REVIEW", imported.confidenceStatus)
+        val imported = OnDeviceTabFileImporter.importFromBytes(xml.toByteArray(Charsets.UTF_8), "fingerstyle_2voice.musicxml")
+        assertTrue(imported.warnings.isEmpty())
+        assertEquals("PRIVATE_SOURCE_TAB", imported.reviewState)
+        assertEquals("SOURCE_TAB_PARSED", imported.confidenceStatus)
         assertEquals("SOURCE_TAB_PRESENT", imported.arrangementStatus)
         assertTrue(imported.isPrivateImport)
+        assertTrue(ScoreTrustPolicy.canPlayMultiTrackBacking(imported))
+        assertTrue(ScoreTrustPolicy.canRunNoteHighwayOrFollow(imported))
+        assertFalse(ScoreTrustPolicy.canPublishToPublicCatalog(imported))
+        val beat1Notes = imported.tabMeasures.first().events.first().notes
+        assertEquals(2, beat1Notes.size)
+        assertEquals(setOf(3, 6), beat1Notes.map { it.stringNum }.toSet())
+    }
+
+    @Test
+    fun multiVoiceSameStringCollisionTriggersNeedsReviewAndFailClosed() {
+        val xml = """<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+  <part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>B</step><octave>3</octave></pitch><duration>4</duration><type>quarter</type>
+        <notations><technical><string>2</string><fret>0</fret></technical></notations></note>
+      <backup><duration>4</duration></backup>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type>
+        <notations><technical><string>2</string><fret>3</fret></technical></notations></note>
+    </measure>
+  </part>
+</score-partwise>""".trimIndent()
+
+        val imported = OnDeviceTabFileImporter.importFromBytes(xml.toByteArray(Charsets.UTF_8), "conflict.musicxml")
+        assertTrue("MUSICXML_MULTI_VOICE_CONFLICT" in imported.warnings)
+        assertEquals("NEEDS_REVIEW", imported.reviewState)
+        assertEquals("NEEDS_REVIEW", imported.confidenceStatus)
         assertFalse(ScoreTrustPolicy.canPlayMultiTrackBacking(imported))
         assertFalse(ScoreTrustPolicy.canRunNoteHighwayOrFollow(imported))
         assertFalse(ScoreTrustPolicy.canPublishToPublicCatalog(imported))
+    }
+
+    @Test
+    fun gp7Gp8GpifZipParsesPitchesRhythmsTechniquesAndTrustState() {
+        val gpif = """<?xml version="1.0" encoding="UTF-8"?>
+<GPIF>
+  <Score><Title>Modern GP8 Riff</Title><Artist>Daishu Lab</Artist></Score>
+  <MasterTrack>
+    <Automations>
+      <Automation><Type>Tempo</Type><Value>118 2</Value></Automation>
+    </Automations>
+  </MasterTrack>
+  <Tracks>
+    <Track id="0">
+      <Name>Steel Acoustic</Name>
+      <MidiConnection><PrimaryChannel>0</PrimaryChannel></MidiConnection>
+      <InstrumentSet><Type>steelGuitar</Type></InstrumentSet>
+      <Properties>
+        <Property name="Tuning"><Pitches>40 45 50 55 59 64</Pitches></Property>
+        <Property name="CapoFret"><Fret>2</Fret></Property>
+        <Property name="ChordCollection">
+          <Items><Item id="0" name="C"/></Items>
+        </Property>
+      </Properties>
+    </Track>
+  </Tracks>
+  <MasterBars>
+    <MasterBar><Time>4/4</Time><Bars>0</Bars></MasterBar>
+    <MasterBar><Time>4/4</Time><Bars>1</Bars></MasterBar>
+  </MasterBars>
+  <Bars>
+    <Bar id="0"><Voices>0 -1</Voices></Bar>
+    <Bar id="1"><Voices>1 -1</Voices></Bar>
+  </Bars>
+  <Voices>
+    <Voice id="0"><Beats>0 1</Beats></Voice>
+    <Voice id="1"><Beats>2</Beats></Voice>
+  </Voices>
+  <Beats>
+    <Beat id="0"><Rhythm ref="0"/><Notes>0 1</Notes><Chord>0</Chord><Properties><Property name="Brush"><Direction>Down</Direction></Property></Properties></Beat>
+    <Beat id="1"><Rhythm ref="1"/><Notes>2</Notes></Beat>
+    <Beat id="2"><Rhythm ref="2"/><Notes>3 4</Notes></Beat>
+  </Beats>
+  <Notes>
+    <Note id="0"><Properties><Property name="String"><String>1</String></Property><Property name="Fret"><Fret>3</Fret></Property></Properties></Note>
+    <Note id="1"><Properties><Property name="String"><String>2</String></Property><Property name="Fret"><Fret>2</Fret></Property></Properties></Note>
+    <Note id="2"><Legato origin="true"/><Properties><Property name="String"><String>5</String></Property><Property name="Fret"><Fret>0</Fret></Property></Properties></Note>
+    <Note id="3"><Properties><Property name="String"><String>0</String></Property><Property name="Fret"><Fret>3</Fret></Property></Properties></Note>
+    <Note id="4"><Tie destination="true"/><Properties><Property name="String"><String>1</String></Property><Property name="Fret"><Fret>3</Fret></Property></Properties></Note>
+  </Notes>
+  <Rhythms>
+    <Rhythm id="0"><NoteValue>Quarter</NoteValue></Rhythm>
+    <Rhythm id="1"><NoteValue>Eighth</NoteValue><AugmentationDot count="1"/></Rhythm>
+    <Rhythm id="2"><NoteValue>Half</NoteValue></Rhythm>
+  </Rhythms>
+</GPIF>""".trimIndent()
+        val gpArchive = buildZip("Content/score.gpif" to gpif.toByteArray(Charsets.UTF_8))
+        val song = OnDeviceTabFileImporter.importFromBytes(gpArchive, "modern.gp")
+
+        assertEquals("Modern GP8 Riff", song.title)
+        assertEquals("Daishu Lab", song.artist)
+        assertEquals(118, song.bpm)
+        assertEquals(2, song.capo)
+        assertEquals("gpif-kt-v1", song.parserVersion)
+        assertEquals("user_gp", song.sourceType)
+        assertEquals("PRIVATE_SOURCE_TAB", song.reviewState)
+        assertEquals("SOURCE_TAB_PARSED", song.confidenceStatus)
+        assertTrue(song.isPrivateImport)
+        assertTrue(song.warnings.isEmpty())
+        assertEquals(2, song.tabMeasures.size)
+        // stringIdx 1 (A string in low->high) maps to stringNum=5, stringIdx 2 -> 4, stringIdx 5 -> 1, stringIdx 0 -> 6
+        val beat0 = song.tabMeasures[0].events[0]
+        assertEquals("C", beat0.chord)
+        assertEquals("↓", beat0.stroke)
+        assertEquals(listOf(5, 4), beat0.notes.map { it.stringNum })
+        val beat1 = song.tabMeasures[0].events[1]
+        assertEquals(1, beat1.notes.first().stringNum)
+        assertEquals("h", beat1.notes.first().tech)
+        assertEquals(0.75, beat1.dur, 0.01) // dotted eighth = 0.5 * 1.5
+        // Tie destination note 4 is skipped on attack
+        val bar2Notes = song.tabMeasures[1].events.flatMap { it.notes }
+        assertEquals(1, bar2Notes.size)
+        assertEquals(6, bar2Notes[0].stringNum)
+        assertTrue(ScoreTrustPolicy.canPlayMultiTrackBacking(song))
+        assertFalse(ScoreTrustPolicy.canPublishToPublicCatalog(song))
+    }
+
+    @Test
+    fun legacyGpxBcfzIsCleanlyRejected() {
+        val fakeGpx = "BCFZ\u0000\u0001\u0002\u0003".toByteArray(Charsets.US_ASCII)
+        try {
+            OnDeviceTabFileImporter.importFromBytes(fakeGpx, "old.gpx")
+            fail("Expected GPX BCFZ rejection")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message.orEmpty().contains("UNSUPPORTED_GPX_BCFZ"))
+        }
+    }
+
+    @Test
+    fun longScoreUpTo256BarsImportsWithoutTruncation() {
+        val measuresXml = (1..120).joinToString("\n") { m ->
+            """    <measure number="$m">
+      ${if (m == 1) "<attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>" else ""}
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>16</duration><type>whole</type>
+        <notations><technical><string>1</string><fret>0</fret></technical></notations></note>
+    </measure>"""
+        }
+        val xml = """<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1"><part id="P1">
+$measuresXml
+</part></score-partwise>""".trimIndent()
+        val imported = OnDeviceTabFileImporter.importFromBytes(xml.toByteArray(Charsets.UTF_8), "long120.musicxml")
+        assertEquals(120, imported.tabMeasures.size)
+        assertTrue(imported.warnings.isEmpty())
+        assertEquals("PRIVATE_SOURCE_TAB", imported.reviewState)
+    }
+
+    @Test
+    fun autoCapoBeginnerSimplifierEliminatesBarreChordsNonDestructively() {
+        val plan = com.guitatuna.app.core.AdaptiveArrangementEngine.recommendBeginnerCapoSimplification(
+            originalChords = listOf("F", "Bb", "C", "Dm"),
+            baseKey = "F",
+            baseCapo = 0,
+            knownChords = setOf("C", "G", "Am", "Em", "D", "A", "E", "Dm"),
+            instrument = "guitar"
+        )
+        assertTrue(plan != null)
+        assertTrue(plan!!.eliminatedBarreCount >= 1)
+        assertTrue(plan.recommendedCapo in 1..7)
+        val diff = com.guitatuna.app.core.AdaptiveArrangementEngine.formatCompactChordDiff(plan)
+        assertTrue(diff.contains("→"))
     }
 
     @Test
