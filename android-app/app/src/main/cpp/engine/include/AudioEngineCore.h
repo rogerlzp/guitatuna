@@ -65,6 +65,8 @@ public:
     TransportSnapshot readTransportSnapshot() const noexcept;
     ExciterDiagnostics readExciterDiagnostics() const noexcept { return mixingBus_.readExciterDiagnostics(); }
     void resetExciterDiagnostics() noexcept { mixingBus_.resetExciterDiagnostics(); }
+    uint8_t guitarTimbreModeSnapshot() const noexcept { return static_cast<uint8_t>(timbreMode_.load(std::memory_order_relaxed)); }
+    uint8_t requestedGuitarTimbreModeSnapshot() const noexcept { return requestedTimbreMode_.load(std::memory_order_relaxed); }
     int32_t loadedZoneCount() const noexcept { return snapLoadedZones_.load(std::memory_order_relaxed); }
     bool isRealSamplesActiveSnapshot() const noexcept { return snapRealSamplesActive_.load(std::memory_order_relaxed) != 0; }
     uint64_t schedulerPreparedCount() const noexcept { return schedulerPreparedCount_.load(std::memory_order_relaxed); }
@@ -204,6 +206,7 @@ private:
     uint64_t voiceTriggerSeq_{1};
     uint32_t rrSeedCounter_{0};
     std::atomic<GuitarTimbreMode> timbreMode_{TIMBRE_AUTO};
+    std::atomic<uint8_t> requestedTimbreMode_{static_cast<uint8_t>(TIMBRE_AUTO)};
 
     // Pre-allocated scratch buffers for sub-block rendering (size = kSubBlockFrames)
     std::array<TriggeredEventItem, EventScheduler::kMaxTriggeredPerBlock> triggeredScratch_{};

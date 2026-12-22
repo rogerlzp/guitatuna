@@ -277,7 +277,7 @@ class GuitarAudioEngineContractTest {
               "tunings": [],
               "chords": [],
               "songs": [
-                {"id": "s_with_trim", "loudness_trim_db": -3.25, "tab_measures": [{"events": [{"bar": 1, "beat": 1.0, "dur": 4.0, "chord": "C", "notes": [{"string": 5, "fret": 3}]}]}], "stems": {"lead": [], "guitar": [{"ms": 0, "midis": [48, 52, 55], "chord": "C"}], "bass": [], "drums": []}},
+                {"id": "s_with_trim", "source_type": "builtin_pd", "source_reference": "Unit Test Verified Fixture", "review_state": "VERIFIED", "confidence_status": "VERIFIED", "loudness_trim_db": -3.25, "tab_measures": [{"events": [{"bar": 1, "beat": 1.0, "dur": 4.0, "chord": "C", "notes": [{"string": 5, "fret": 3}]}]}], "stems": {"lead": [], "guitar": [{"ms": 0, "midis": [48, 52, 55], "chord": "C"}], "bass": [], "drums": []}},
                 {"id": "s_clamp_hi", "loudness_trim_db": 12.0},
                 {"id": "s_default"}
               ]

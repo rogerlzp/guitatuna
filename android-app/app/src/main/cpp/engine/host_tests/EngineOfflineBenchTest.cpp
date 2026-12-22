@@ -942,6 +942,63 @@ void testAcousticRealismSpectralAndSustain(const std::string& gbankPath) {
                 peakHp, lowRatioHp * 100.0, susRmsHp, susStepHp);
 }
 
+void testElectricTimbreModeSnapshotAndRenderDistinctFromSteel() {
+    auto renderMode = [&](uint8_t mode, uint8_t& outTimbreSnap) {
+        AudioEngineCore eng;
+        eng.prepare(48000);
+        eng.setSpeakerOptimization(false);
+        eng.setGuitarTimbreMode(mode);
+        CHECK(eng.requestedGuitarTimbreModeSnapshot() == mode);
+
+        EngineCommand cmd = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
+        cmd.f0 = 196.0f;
+        cmd.f1 = 0.6f;
+        cmd.f2 = 0.45f;
+        cmd.i0 = static_cast<int32_t>(0.22f * 65536.0f);
+        cmd.channel = 3;
+        CHECK(eng.enqueueCommand(cmd));
+
+        std::vector<float> buf(48000 / 2 * 2, 0.0f);
+        resetRealtimeAllocCount();
+        for (size_t off = 0; off < buf.size() / 2; off += 256) {
+            const int32_t n = static_cast<int32_t>(std::min<size_t>(256, buf.size() / 2 - off));
+            eng.renderOfflineInterleavedStereo(buf.data() + off * 2, n);
+        }
+        CHECK(getRealtimeAllocCount() == 0);
+        outTimbreSnap = eng.guitarTimbreModeSnapshot();
+
+        float peak = 0.0f;
+        for (float s : buf) {
+            CHECK(std::isfinite(s));
+            peak = std::max(peak, std::abs(s));
+        }
+        CHECK(peak > 0.01f);
+        return buf;
+    };
+
+    uint8_t snapSteel = 0, snapClean = 0, snapDrive = 0;
+    const auto steelBuf = renderMode(static_cast<uint8_t>(TIMBRE_STEEL), snapSteel);
+    const auto cleanBuf = renderMode(static_cast<uint8_t>(TIMBRE_ELECTRIC_CLEAN), snapClean);
+    const auto driveBuf = renderMode(static_cast<uint8_t>(TIMBRE_ELECTRIC_DRIVE), snapDrive);
+
+    CHECK(snapSteel == static_cast<uint8_t>(TIMBRE_STEEL));
+    CHECK(snapClean == static_cast<uint8_t>(TIMBRE_ELECTRIC_CLEAN));
+    CHECK(snapDrive == static_cast<uint8_t>(TIMBRE_ELECTRIC_DRIVE));
+
+    auto rmsDiff = [](const std::vector<float>& a, const std::vector<float>& b) {
+        double sq = 0.0;
+        for (size_t i = 0; i < a.size(); ++i) {
+            const double d = static_cast<double>(a[i]) - static_cast<double>(b[i]);
+            sq += d * d;
+        }
+        return std::sqrt(sq / static_cast<double>(a.size()));
+    };
+    CHECK(rmsDiff(steelBuf, cleanBuf) > 1e-4);
+    CHECK(rmsDiff(steelBuf, driveBuf) > 1e-4);
+    CHECK(rmsDiff(cleanBuf, driveBuf) > 1e-4);
+    std::printf("[PASS] Electric timbre modes (3=Clean, 4=Drive) snapshot and cab render verified\n");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -965,6 +1022,7 @@ int main(int argc, char** argv) {
     testSampleBankExhaustiveZoneRouting(gbankPath);
     testWave41ArticulationsAndDynamics(gbankPath);
     testAcousticRealismSpectralAndSustain(gbankPath);
+    testElectricTimbreModeSnapshotAndRenderDistinctFromSteel();
     std::printf("ALL GUITAR ENGINE HOST BENCH TESTS PASSED\n");
     return 0;
 }

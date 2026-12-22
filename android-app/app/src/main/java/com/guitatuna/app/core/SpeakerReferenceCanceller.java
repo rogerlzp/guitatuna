@@ -198,15 +198,108 @@ public final class SpeakerReferenceCanceller {
         }
         refRms = Math.sqrt(fracRSq / n);
 
-        double alpha = Math.max(0.0, Math.min(1.5, fracDot / (fracRSq + 1e-7)));
+        double scalarAlpha = Math.max(0.0, Math.min(1.5, fracDot / (fracRSq + 1e-7)));
         float[] residual = new float[n];
-        double resSq = 0.0;
-
+        double scalarResSq = 0.0;
         for (int i = 0; i < n; i++) {
-            float res = (float) (mic[i] - alpha * alignedRef[i]);
+            float res = (float) (mic[i] - scalarAlpha * alignedRef[i]);
             residual[i] = res;
-            resSq += res * res;
+            scalarResSq += res * res;
         }
+
+        // Upgrade single-tap scalar subtraction to an 8-tap multi-scale regularized FIR filter
+        // (covers speaker EQ dispersion [-2..+2] + tabletop/early-room reflections [+6, +18, +44])
+        // with double-talk ridge protection to prevent overfitting near-end guitar notes.
+        final int[] tapOffsets = {-2, -1, 0, 1, 2, 6, 18, 44};
+        final int numTaps = tapOffsets.length;
+        double effectiveAlpha = scalarAlpha;
+        double resSq = scalarResSq;
+
+        if (fracRSq > 1e-7 && bestCorr >= 0.25) {
+            float[][] tappedRef = new float[numTaps][n];
+            for (int t = 0; t < numTaps; t++) {
+                int off = tapOffsets[t];
+                if (off == 0) {
+                    System.arraycopy(alignedRef, 0, tappedRef[t], 0, n);
+                } else {
+                    for (int i = 0; i < n; i++) {
+                        double pos = fStart + i - off;
+                        if (pos <= 0.0) {
+                            tappedRef[t][i] = resampledRef[0];
+                        } else if (pos >= resampledRef.length - 1) {
+                            tappedRef[t][i] = resampledRef[resampledRef.length - 1];
+                        } else {
+                            int idx = (int) pos;
+                            double frac = pos - idx;
+                            tappedRef[t][i] = (float) (resampledRef[idx] + frac * (resampledRef[idx + 1] - resampledRef[idx]));
+                        }
+                    }
+                }
+            }
+
+            double[][] gram = new double[numTaps][numTaps];
+            double[] rhs = new double[numTaps];
+            for (int i = 0; i < n; i++) {
+                double m = mic[i];
+                for (int r = 0; r < numTaps; r++) {
+                    double xr = tappedRef[r][i];
+                    rhs[r] += xr * m;
+                    for (int c = r; c < numTaps; c++) {
+                        gram[r][c] += xr * tappedRef[c][i];
+                    }
+                }
+            }
+            for (int r = 0; r < numTaps; r++) {
+                for (int c = 0; c < r; c++) {
+                    gram[r][c] = gram[c][r];
+                }
+            }
+
+            // Double-talk adaptive ridge: tighter regularization when double-talk reduces correlation
+            boolean lowDoubleTalk = bestCorr >= 0.65;
+            double baseRidge = lowDoubleTalk ? 0.002 * fracRSq : 0.080 * fracRSq;
+            for (int r = 0; r < numTaps; r++) {
+                double offScale = (tapOffsets[r] == 0) ? 0.25 : 1.0;
+                gram[r][r] += baseRidge * offScale + 1e-6;
+            }
+
+            double[] w = solveLinearSystem(gram, rhs, numTaps);
+            if (w != null) {
+                double l1Norm = 0.0;
+                double wSum = 0.0;
+                boolean finiteOk = true;
+                for (int t = 0; t < numTaps; t++) {
+                    if (Double.isNaN(w[t]) || Double.isInfinite(w[t])) {
+                        finiteOk = false;
+                        break;
+                    }
+                    l1Norm += Math.abs(w[t]);
+                    wSum += w[t];
+                }
+                // Guard against overfitting near-end guitar harmonics during heavy double-talk:
+                // only adopt multi-tap FIR when it brings clear multi-path echo reduction over scalar alpha.
+                double acceptRatio = lowDoubleTalk ? 0.90 : 0.72;
+                if (finiteOk && l1Norm <= 2.2) {
+                    float[] firResidual = new float[n];
+                    double firResSq = 0.0;
+                    for (int i = 0; i < n; i++) {
+                        double echoEst = 0.0;
+                        for (int t = 0; t < numTaps; t++) {
+                            echoEst += w[t] * tappedRef[t][i];
+                        }
+                        float res = (float) (mic[i] - echoEst);
+                        firResidual[i] = res;
+                        firResSq += res * res;
+                    }
+                    if (firResSq < scalarResSq * acceptRatio) {
+                        residual = firResidual;
+                        resSq = firResSq;
+                        effectiveAlpha = Math.max(scalarAlpha, Math.min(1.5, Math.max(0.0, wSum)));
+                    }
+                }
+            }
+        }
+        double alpha = effectiveAlpha;
 
         double residualRms = Math.sqrt(resSq / n);
         double suppressionDb = (micRms > 1e-6 && residualRms > 1e-6)
@@ -231,5 +324,49 @@ public final class SpeakerReferenceCanceller {
             suppressionDb,
             echoDominated
         );
+    }
+
+    private static double[] solveLinearSystem(double[][] a, double[] b, int dim) {
+        double[][] m = new double[dim][dim + 1];
+        for (int r = 0; r < dim; r++) {
+            System.arraycopy(a[r], 0, m[r], 0, dim);
+            m[r][dim] = b[r];
+        }
+        for (int col = 0; col < dim; col++) {
+            int pivot = col;
+            double maxVal = Math.abs(m[col][col]);
+            for (int r = col + 1; r < dim; r++) {
+                double v = Math.abs(m[r][col]);
+                if (v > maxVal) {
+                    maxVal = v;
+                    pivot = r;
+                }
+            }
+            if (maxVal < 1e-12) {
+                return null;
+            }
+            if (pivot != col) {
+                double[] tmp = m[col];
+                m[col] = m[pivot];
+                m[pivot] = tmp;
+            }
+            double inv = 1.0 / m[col][col];
+            for (int c = col; c <= dim; c++) {
+                m[col][c] *= inv;
+            }
+            for (int r = 0; r < dim; r++) {
+                if (r == col) continue;
+                double factor = m[r][col];
+                if (factor == 0.0) continue;
+                for (int c = col; c <= dim; c++) {
+                    m[r][c] -= factor * m[col][c];
+                }
+            }
+        }
+        double[] x = new double[dim];
+        for (int r = 0; r < dim; r++) {
+            x[r] = m[r][dim];
+        }
+        return x;
     }
 }

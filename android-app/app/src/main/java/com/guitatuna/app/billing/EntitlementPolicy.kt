@@ -3,11 +3,12 @@ package com.guitatuna.app.billing
 /**
  * 袋鼠调音商业化权益边界（纯 JVM 可测，无 Android 依赖）。
  *
- * 原则：
- * 1. 核心调音与防断弦安全护栏对所有用户永久免费，绝不插播开屏/全屏弹窗广告；
- * 2. Free 用户每月享有固定免费私有导谱额度（5 首）；
- * 3. Pro 用户解锁无限私有导谱、389 音区高清音色包、完整 AI 私教诊断与自定义调弦。
+ * v4.0 免费上线口径：
+ * - [PAYWALL_ENABLED_IN_4_0] = false：核心调音、防断弦安全护栏、虚拟吉他、精选曲库与本机无限导谱均永久免费且无广告；
+ * - [ProProductId] / [EntitlementSnapshot] 预留为后续 Pro 买断边界，当前运行路径不限导入配额。
  */
+const val PAYWALL_ENABLED_IN_4_0 = false
+
 enum class PlanTier {
     FREE,
     PRO

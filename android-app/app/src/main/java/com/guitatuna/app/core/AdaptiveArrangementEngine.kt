@@ -1,14 +1,23 @@
 package com.guitatuna.app.core
 
+import androidx.annotation.StringRes
+import com.guitatuna.app.R
+
 enum class SongPlayLevel(
     val levelIndex: Int,
     val shortLabel: String,
-    val descZh: String
+    val descZh: String,
+    @StringRes val shortLabelRes: Int,
+    @StringRes val descRes: Int
 ) {
-    L1_ROOT_PULSE(1, "Lv.1 根音单拍", "只弹和弦根音单拍，先跟上节拍换弦"),
-    L2_SIMPLE_OPEN_CHORD(2, "Lv.2 新手简按", "大横按自动降为开放按法（如 F→Fmaj7、Bm→Bm7）"),
-    L3_STANDARD_RHYTHM(3, "Lv.3 标准伴奏", "标准四分/八分拍型，保留常用连接和弦"),
-    L4_ORIGINAL_GROOVE(4, "Lv.4 原版律动", "原曲完整指法、切音与律动编配")
+    L1_ROOT_PULSE(1, "Lv.1 根音单拍", "只弹和弦根音单拍，先跟上节拍换弦",
+        R.string.play_level_l1_short, R.string.play_level_l1_desc),
+    L2_SIMPLE_OPEN_CHORD(2, "Lv.2 新手简按", "大横按自动降为开放按法（如 F→Fmaj7、Bm→Bm7）",
+        R.string.play_level_l2_short, R.string.play_level_l2_desc),
+    L3_STANDARD_RHYTHM(3, "Lv.3 标准伴奏", "标准四分/八分拍型，保留常用连接和弦",
+        R.string.play_level_l3_short, R.string.play_level_l3_desc),
+    L4_ORIGINAL_GROOVE(4, "Lv.4 原版律动", "原曲完整指法、切音与律动编配",
+        R.string.play_level_l4_short, R.string.play_level_l4_desc)
 }
 
 data class AdaptedChordEvent(
@@ -56,7 +65,7 @@ object AdaptiveArrangementEngine {
 
     private val BARRE_TO_OPEN = mapOf(
         "F" to "Fmaj7",
-        "Fm" to "Fmaj7",
+        "Fm" to "Fm7",
         "Bm" to "Bm7",
         "B" to "B7",
         "F#m" to "F#m7",
@@ -70,7 +79,7 @@ object AdaptiveArrangementEngine {
         "C", "Cmaj7", "C7", "Cadd9",
         "D", "Dm", "Dm7", "D7", "Dsus2", "Dsus4",
         "E", "Em", "Em7", "E7", "Emaj7",
-        "Fmaj7",
+        "Fmaj7", "Fm7",
         "G", "G7", "Gmaj7", "G6",
         "A", "Am", "Am7", "A7", "Asus2", "Asus4",
         "Bm7", "B7"
@@ -102,11 +111,16 @@ object AdaptiveArrangementEngine {
         return "$first$accidental"
     }
 
-    fun simplifyChordForLevel(chord: String, level: SongPlayLevel): String {
+    @JvmOverloads
+    fun simplifyChordForLevel(
+        chord: String,
+        level: SongPlayLevel,
+        rootSuffix: String = " (根音)"
+    ): String {
         val clean = chord.trim()
         if (clean.isEmpty()) return clean
         return when (level) {
-            SongPlayLevel.L1_ROOT_PULSE -> "${extractBassRoot(clean)} (根音)"
+            SongPlayLevel.L1_ROOT_PULSE -> "${extractBassRoot(clean)}$rootSuffix"
             SongPlayLevel.L2_SIMPLE_OPEN_CHORD -> {
                 val baseNoSlash = clean.substringBefore('/').trim()
                 BARRE_TO_OPEN[baseNoSlash] ?: baseNoSlash

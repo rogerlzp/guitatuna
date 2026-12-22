@@ -192,3 +192,39 @@
   - 体积：`13M`
   - SHA-256：`d4823424ed28302dcddd266b2e560db7caa08d1d7ddd98ef3fbcaba4b5dc127c`
   - 内置资产核验：`assets/models/chord_verifier_v1.gcnn`（`112096 B`）、`assets/samples/guitar_v1.gbank`（`2803324 B`）、`libguitar_engine.so`（`arm64-v8a` / `armeabi-v7a` / `x86_64`）。
+
+---
+
+## 五、Phase 1 战略级高 ROI 升级与真机自动滚屏 Bug 修复（DaishuTuner 2.0 对齐）
+
+> 对照 [DaishuTuner-2.0-Personal-Guitar-Performance-Platform-Product-Strategy.md](./DaishuTuner-2.0-Personal-Guitar-Performance-Platform-Product-Strategy.md) 的 Song-to-Skill Compiler 与 First Song Success 主路线，以及最新真机实测暴露的自动滚屏视口 Bug，本轮完成以下 3 项升级与修复：
+
+### 5.1 Bug 修复：演奏自动滚屏带动整屏上滑（仅歌词区应滚动）
+
+- **Bug 表现**：在 [SongDetailScreen.kt](../android-app/app/src/main/java/com/guitatuna/app/ui/screens/SongDetailScreen.kt) 弹唱模式下开启「自动滚屏」后，顶部导航条、练习模式、难度阶梯、Capo 提示以及控制栏一起被滚出屏幕上边界，用户暂停/切速/查调操作极其不便。
+- **根因分析**：原布局将整个根 `Column` 挂在一个全局 `.verticalScroll(scrollState)` 上，且 `LaunchedEffect(autoScroll)` 直接调用 `scrollState.scrollTo(...)`，导致顶栏与控制区连同歌词正文一起被滚动位移。
+- **修复方案（三段式固定视口架构）**：
+  1. **Band 1 顶部固定控制区**：返回栏、极简 2 排主控、Capo 差异透明条、卡点微循环与折叠「⚙️ 编配/混音」抽屉均移出任何滚动容器，始终钉在屏幕顶部；
+  2. **Band 2 中间独立视口（`Modifier.weight(1f)`）**：「弹唱词谱」卡片内部拆为「固定卡片标题 + 置顶点击查和弦指法弹窗 + 仅包裹 `parsedScore.blocks` 的独立 `.verticalScroll(lyricsScrollState)` 容器」；六线谱/四轨/听音打分亦各自持有独立 `ScrollState`；`LaunchedEffect(autoScroll)` 严格只驱动 `lyricsScrollState`，并新增「`↺ 回顶`」按钮与自动滚动开关；
+  3. **Band 3 底部固定播放条**：作为根 `Column` 末位子项永久停驻底边，不随歌词滚动，也不遮挡歌词最后一行。
+
+### 5.2 核心能力升级：确定性 Capo 约束求解编译器 + 差异透明卡
+
+- **确定性求解器**（[AdaptiveArrangementEngine.kt](../android-app/app/src/main/java/com/guitatuna/app/core/AdaptiveArrangementEngine.kt)）：新增 `AdaptiveArrangementEngine.compileSongPlan(...)`，在保留原调实际音高与歌曲识别度前提下枚举 `capoShift ∈ 0..7`，结合用户已掌握和弦库与当前 `Lv.1–Lv.4` 目标，按「生词和弦数、残余大横按数、非开放和弦数、变音记号、把位跨度」惩罚函数搜索最优物理变调夹夹法，输出 `CompiledSongPlan`。
+- **真夹 Capo 音高与手型解耦**（[SongDetailScreen.kt](../android-app/app/src/main/java/com/guitatuna/app/ui/screens/SongDetailScreen.kt)）：把伴奏/人声实际音高偏移 `transpose` 与夹变调夹导致的按弦手型偏移 `shapeSemitones = transpose - activeCapoShift` 彻底分离——例如原曲 `E - B - C#m - G#m` 应用推荐 `Capo 4` 后，谱面、和弦弹窗与六线谱自动转为开放手型 `C - G - Am - Em`，而四轨伴奏播放及麦克风和弦校验自动补偿 `+activeCapoShift` 回实音音高，做到「人手按简单型、耳机听原调声、打分准」。
+- **差异透明度**：界面紧凑展示 `✨ 建议夹 Capo X 品 · 消除 N 个大横按 · 开放和弦占比 Y%` 与「`一键应用` / `差异明细 ▾`」展开面板，逐条写明 `原谱和弦 → 编译按法 + 音乐原因` 并附「`↺ 恢复原版原调`」，绝不将替代简化版伪装成原版。
+
+### 5.3 主控界面瘦身：`SongDetailScreen` 9 排 → 首屏 2 排 + 折叠高级抽屉
+
+- **第 1 排**：练习模式（`①试听 / ②慢速 / ③等你 / ④原速`）+ 视图切换（`词谱 / 六线 / 四轨 / 听音`）；
+- **第 2 排**：4 级自适应编配（`Lv.1 根音单拍` ~ `Lv.4 原版律动`）+ 延迟校准徽章；
+- **折叠抽屉**（「`⚙️ 编配/混音`」默认收起）：收拢段落切换、`Capo -/+`、升降调 `♭/♯`、级数谱、虚拟吉他试弹及全曲和弦点按试听条。
+
+### 5.4 验证与新 APK 产物
+
+- **新增单元测试**（[PhaseBCoachFeaturesUnitTest.kt](../android-app/app/src/test/java/com/guitatuna/app/PhaseBCoachFeaturesUnitTest.kt)）：`testCapoConstraintCompilerSolvesBarreKeyAndExplainsDiff` 验证 `E / B / C#m / G#m` 自动求出 `Capo 4 -> C / G / Am / Em`、完全消除大横按并输出清晰差异明细，同时验证原开放调不乱加 Capo、`Lv.4` 保持原版不动。
+- **Android 全量单测与打包**（`cd android-app && ./gradlew testDebugUnitTest assembleDebug`）：`13` 个测试套件 / **`54` 项测试全部通过**（`failures = 0`, `errors = 0`, `skipped = 0`）。
+- **最新本地 Debug APK**：[releases/DaishuTuner-v3.9.4-phase1-compiler-ux-debug.apk](../releases/DaishuTuner-v3.9.4-phase1-compiler-ux-debug.apk)
+  - 体积：`13M`
+  - SHA-256：`ad61d4fab9e4607c3a9cc2b3d0aa2b5294120e855fa50ec4bcc92ede4edec642`
+  - 内置资产：`assets/models/chord_verifier_v1.gcnn`、`assets/samples/guitar_v1.gbank`、`libguitar_engine.so`（3 架构）。

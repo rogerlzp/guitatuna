@@ -19,6 +19,12 @@ public class PitchDspEngine {
         "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"
     };
 
+    /** 供 UI 选择提示文案/颜色的稳定提示码，替代脆弱的中文字符串匹配。 */
+    public enum PitchHintCode {
+        CHROMA_LOCKED, CHROMA_FLAT, CHROMA_SHARP, LOCKED, HOLD_STEADY, CLOSE,
+        OVER_TENSION, OCTAVE_SUSPECTED, FLAT_FAR, FLAT_SLIGHT, SHARP_FAR, SHARP_SLIGHT
+    }
+
     public static class TargetString {
         public final int stringNum;
         public final String note;
@@ -52,6 +58,8 @@ public class PitchDspEngine {
         public final float[] centHistory;
         public final int octaveJumpCount;
         public final long timeToLockMs;
+        public final PitchHintCode hintCode;
+        public final boolean octaveSuspected;
 
         public PitchResult(
             boolean silent, double hz, double targetHz, double clarity, double rms,
@@ -72,6 +80,21 @@ public class PitchDspEngine {
             int stabilityPercent, float[] centHistory,
             int octaveJumpCount, long timeToLockMs
         ) {
+            this(
+                silent, hz, targetHz, clarity, rms, note, cents, inTune, locked,
+                overTension, matchedString, hint, stabilityPercent, centHistory,
+                octaveJumpCount, timeToLockMs, PitchHintCode.HOLD_STEADY, false
+            );
+        }
+
+        public PitchResult(
+            boolean silent, double hz, double targetHz, double clarity, double rms,
+            String note, int cents, boolean inTune, boolean locked,
+            boolean overTension, int matchedString, String hint,
+            int stabilityPercent, float[] centHistory,
+            int octaveJumpCount, long timeToLockMs,
+            PitchHintCode hintCode, boolean octaveSuspected
+        ) {
             this.silent = silent;
             this.hz = hz;
             this.targetHz = targetHz;
@@ -88,6 +111,8 @@ public class PitchDspEngine {
             this.centHistory = centHistory;
             this.octaveJumpCount = octaveJumpCount;
             this.timeToLockMs = timeToLockMs;
+            this.hintCode = hintCode;
+            this.octaveSuspected = octaveSuspected;
         }
 
         public static PitchResult silentResult(double rms, float[] history) {
@@ -108,6 +133,8 @@ public class PitchDspEngine {
     private final int windowSize;
     private final int hopSize;
     private double a4Hz = 440.0;
+    // 0=STANDARD(默认，保持既有行为与全部回归测试), 1=NOISY_ROOM, 2=SOFT_PLUCK
+    private int sensitivityMode = 0;
 
     private static final double PEAK_THRESHOLD_RATIO = 0.85;
     private static final int HISTORY_LEN = 72;
@@ -168,6 +195,9 @@ public class PitchDspEngine {
     private volatile long muteUntilWallMs = 0L;
     private int muteFramesRemaining = 0;
 
+    // Auto 模式下，若已观测到当前弦被连续拉高，锁定当前弦防止跨过邻弦中点时掩盖过张力风险
+    private boolean monotonicTighteningFromCurrent = false;
+
     public PitchDspEngine(int sampleRate, int windowSize, int hopSize) {
         this.sampleRate = sampleRate;
         this.windowSize = windowSize;
@@ -203,6 +233,47 @@ public class PitchDspEngine {
 
     public synchronized double getA4Hz() {
         return this.a4Hz;
+    }
+
+    /**
+     * 灵敏度模式：0=STANDARD（默认，行为与所有既有测试完全一致）；
+     * 1=NOISY_ROOM（适度提高动态门限与 clarity 门抗噪）；
+     * 2=SOFT_PLUCK（放宽弱音门限，便于轻拨拾取）。
+     */
+    public synchronized void setSensitivityMode(int mode) {
+        this.sensitivityMode = Math.max(0, Math.min(2, mode));
+    }
+
+    public synchronized int getSensitivityMode() {
+        return this.sensitivityMode;
+    }
+
+    private double computeEffectiveGate() {
+        if (sensitivityMode == 1) {
+            return Math.max(0.006, Math.min(0.035, noiseFloorRms * 4.0));
+        }
+        if (sensitivityMode == 2) {
+            return Math.max(0.0015, Math.min(0.018, noiseFloorRms * 2.0));
+        }
+        return Math.max(0.004, Math.min(0.025, noiseFloorRms * 3.0));
+    }
+
+    private float clarityGate() {
+        if (sensitivityMode == 1) return 0.52f;
+        if (sensitivityMode == 2) return 0.40f;
+        return 0.45f;
+    }
+
+    private float chromaLockClarity() {
+        if (sensitivityMode == 1) return 0.60f;
+        if (sensitivityMode == 2) return 0.48f;
+        return 0.52f;
+    }
+
+    private float targetLockClarity() {
+        if (sensitivityMode == 1) return 0.58f;
+        if (sensitivityMode == 2) return 0.46f;
+        return 0.50f;
     }
 
     /**
@@ -255,6 +326,9 @@ public class PitchDspEngine {
         this.pendingSwitchString = -1;
         this.pendingSwitchFrames = 0;
         this.noiseFloorRms = 0.0025;
+        this.muteUntilWallMs = 0L;
+        this.muteFramesRemaining = 0;
+        this.monotonicTighteningFromCurrent = false;
     }
 
     private float[] snapshotHistory() {
@@ -272,7 +346,7 @@ public class PitchDspEngine {
         if (historyCount < HISTORY_LEN) historyCount++;
 
         int recent = Math.min(historyCount, 16);
-        if (recent < 3) return 85;
+        if (recent < 3) return -1;
         double mean = 0.0;
         for (int i = 0; i < recent; i++) {
             int idx = (historyWritePos - 1 - i + HISTORY_LEN) % HISTORY_LEN;
@@ -297,6 +371,38 @@ public class PitchDspEngine {
         System.arraycopy(medianRing, 0, copy, 0, medianCount);
         Arrays.sort(copy);
         return copy[medianCount / 2];
+    }
+
+    /** 在 [startTau, endTau) 区间收集 NSDF 正峰，供 MPM 峰值挑选使用。 */
+    private static void collectPeriodicPeaks(
+        float[] nsdf, int startTau, int endTau,
+        List<Integer> peakTaus, List<Float> peakVals
+    ) {
+        boolean inPos = false;
+        int curMaxTau = -1;
+        float curMaxVal = -1.0f;
+        for (int tau = startTau; tau < endTau; tau++) {
+            float val = nsdf[tau];
+            if (val > 0.0f) {
+                inPos = true;
+                if (val > curMaxVal) {
+                    curMaxVal = val;
+                    curMaxTau = tau;
+                }
+            } else if (inPos) {
+                if (curMaxTau > 0) {
+                    peakTaus.add(curMaxTau);
+                    peakVals.add(curMaxVal);
+                }
+                inPos = false;
+                curMaxTau = -1;
+                curMaxVal = -1.0f;
+            }
+        }
+        if (inPos && curMaxTau > 0) {
+            peakTaus.add(curMaxTau);
+            peakVals.add(curMaxVal);
+        }
     }
 
     private double goertzelProbe(float[] frame, double freq) {
@@ -361,6 +467,7 @@ public class PitchDspEngine {
         pendingOctaveFrames = 0;
         pendingBigJumpFrames = 0;
         pendingSwitchFrames = 0;
+        monotonicTighteningFromCurrent = false;
     }
 
     private PitchResult analyzeFrame(float[] frame, List<TargetString> targets, Integer lockedStringNum) {
@@ -388,7 +495,7 @@ public class PitchDspEngine {
             return PitchResult.silentResult(rms, snapshotHistory(), octaveJumpCount, firstLockElapsedMs);
         }
 
-        double effectiveGate = Math.max(0.004, Math.min(0.025, noiseFloorRms * 3.0));
+        double effectiveGate = computeEffectiveGate();
         if (rms < effectiveGate) {
             onSilentFrame(rms);
             return PitchResult.silentResult(rms, snapshotHistory(), octaveJumpCount, firstLockElapsedMs);
@@ -404,7 +511,7 @@ public class PitchDspEngine {
         int tauMin = Math.max(2, sampleRate / 1100);
         int tauMax = Math.min(n - 2, (int) Math.ceil(sampleRate / 34.0));
 
-        for (int tau = tauMin; tau < tauMax; tau++) {
+        for (int tau = 1; tau < tauMax; tau++) {
             double acf = 0.0;
             double norm = 1e-9;
             int limit = n - tau;
@@ -417,33 +524,45 @@ public class PitchDspEngine {
             nsdfBuffer[tau] = (float) ((2.0 * acf) / norm);
         }
 
-        List<Integer> peakTaus = new ArrayList<>();
-        List<Float> peakVals = new ArrayList<>();
-        boolean inPos = false;
-        int curMaxTau = -1;
-        float curMaxVal = -1.0f;
+        // Skip the initial zero-lag autocorrelation lobe before collecting periodic peaks
+        int peakStartTau = 1;
+        while (peakStartTau < tauMax && nsdfBuffer[peakStartTau] > 0.0f) {
+            peakStartTau++;
+        }
+        int searchStart = Math.max(tauMin, peakStartTau);
+        int searchEnd = tauMax;
 
-        for (int tau = tauMin; tau < tauMax; tau++) {
-            float val = nsdfBuffer[tau];
-            if (val > 0.0f) {
-                inPos = true;
-                if (val > curMaxVal) {
-                    curMaxVal = val;
-                    curMaxTau = tau;
+        // 锁定单弦时把 MPM 的 tau 搜索区间收窄到目标频率 ±5 半音（安全 clamp 到 [tauMin, tauMax]）：
+        // 既提升性能，又抑制相邻弦/泛音造成的八度误判；该窗口仍稳稳覆盖 A4 415~465Hz 与 Capo 0..7。
+        int narrowLo = -1;
+        int narrowHi = -1;
+        if (lockedStringNum != null && targets != null) {
+            TargetString lockedTarget = null;
+            for (TargetString s : targets) {
+                if (s.stringNum == lockedStringNum.intValue()) {
+                    lockedTarget = s;
+                    break;
                 }
-            } else if (inPos) {
-                if (curMaxTau > 0) {
-                    peakTaus.add(curMaxTau);
-                    peakVals.add(curMaxVal);
+            }
+            if (lockedTarget != null) {
+                double lockedHz = a4Hz * Math.pow(2.0, (lockedTarget.midi - 69.0) / 12.0);
+                if (lockedHz > 0.0) {
+                    double lowHz = lockedHz * Math.pow(2.0, -5.0 / 12.0);
+                    double highHz = lockedHz * Math.pow(2.0, 5.0 / 12.0);
+                    narrowLo = Math.max(tauMin, (int) Math.floor(sampleRate / highHz));
+                    narrowHi = Math.min(tauMax - 1, (int) Math.ceil(sampleRate / lowHz));
                 }
-                inPos = false;
-                curMaxTau = -1;
-                curMaxVal = -1.0f;
             }
         }
-        if (inPos && curMaxTau > 0) {
-            peakTaus.add(curMaxTau);
-            peakVals.add(curMaxVal);
+
+        List<Integer> peakTaus = new ArrayList<>();
+        List<Float> peakVals = new ArrayList<>();
+        int effectiveStart = (narrowLo > searchStart) ? narrowLo : searchStart;
+        int effectiveEnd = (narrowHi >= 0 && narrowHi + 1 < searchEnd) ? narrowHi + 1 : searchEnd;
+        collectPeriodicPeaks(nsdfBuffer, effectiveStart, effectiveEnd, peakTaus, peakVals);
+        // 窄窗内找不到周期峰（例如严重跑音/重调弦）时回退全区间，保证不漏检。
+        if (peakVals.isEmpty() && (effectiveStart != searchStart || effectiveEnd != searchEnd)) {
+            collectPeriodicPeaks(nsdfBuffer, searchStart, searchEnd, peakTaus, peakVals);
         }
         if (peakVals.isEmpty()) {
             onSilentFrame(rms);
@@ -454,7 +573,7 @@ public class PitchDspEngine {
         for (float v : peakVals) {
             if (v > globalMax) globalMax = v;
         }
-        if (globalMax < 0.45f) {
+        if (globalMax < clarityGate()) {
             onSilentFrame(rms);
             return PitchResult.silentResult(rms, snapshotHistory(), octaveJumpCount, firstLockElapsedMs);
         }
@@ -467,6 +586,35 @@ public class PitchDspEngine {
                 chosenTau = peakTaus.get(i);
                 chosenVal = peakVals.get(i);
                 break;
+            }
+        }
+
+        // 锁弦窄窗防护：若短 tau 区域被跳过，回查 tau/2 确认是否实际上把琴弦拧高了整八度（避免 2T 伪峰遮蔽高八度风险）
+        if (effectiveStart > searchStart) {
+            int halfTau = chosenTau / 2;
+            if (halfTau >= searchStart && halfTau + 2 < chosenTau) {
+                int lo = Math.max(searchStart, halfTau - 2);
+                int hi = Math.min(chosenTau - 2, halfTau + 2);
+                int halfPeakTau = -1;
+                float halfPeakVal = -1.0f;
+                for (int t = lo; t <= hi; t++) {
+                    if (nsdfBuffer[t] > halfPeakVal) {
+                        halfPeakVal = nsdfBuffer[t];
+                        halfPeakTau = t;
+                    }
+                }
+                if (halfPeakTau > 0 && halfPeakVal >= chosenVal * 0.88f) {
+                    double fHalf = (double) sampleRate / halfPeakTau;
+                    double fSub = (double) sampleRate / chosenTau;
+                    double magHalf = goertzelProbe(filteredFrame, fHalf);
+                    double magSub = goertzelProbe(filteredFrame, fSub);
+                    double magThird = goertzelProbe(filteredFrame, fHalf * 1.5);
+                    double oddRatio = Math.max(magSub, magThird) / Math.max(1e-6, magHalf);
+                    if (magHalf > rms * n * 0.05 && magHalf > magSub * 1.25 && oddRatio < 0.08) {
+                        chosenTau = halfPeakTau;
+                        chosenVal = halfPeakVal;
+                    }
+                }
             }
         }
 
@@ -557,6 +705,9 @@ public class PitchDspEngine {
                         smoothedHz = pushMedianAndGet(rawHz);
                         pendingBigJumpFrames = 0;
                         lockCounter = 0;
+                        if (Math.abs(semiDiff) > 1.8) {
+                            monotonicTighteningFromCurrent = false;
+                        }
                     }
                 } else {
                     pendingBigJumpFrames = 0;
@@ -587,7 +738,7 @@ public class PitchDspEngine {
             boolean inTune = Math.abs(chromaCents) <= 3;
             if (inOnsetSkip) {
                 lockCounter = 0;
-            } else if (inTune && clarity >= 0.52) {
+            } else if (inTune && clarity >= chromaLockClarity()) {
                 lockCounter = Math.min(40, lockCounter + 1);
             } else {
                 lockCounter = Math.max(0, lockCounter - 2);
@@ -597,11 +748,15 @@ public class PitchDspEngine {
                 firstLockElapsedMs = Math.max(0L, ((totalFrameCount * hopSize * 1000L) / sampleRate) - onsetFrameClockMs);
             }
             int stab = recordHistoryAndComputeStability(chromaCents);
+            PitchHintCode chromaHint = isLocked
+                ? PitchHintCode.CHROMA_LOCKED
+                : (chromaCents < 0 ? PitchHintCode.CHROMA_FLAT : PitchHintCode.CHROMA_SHARP);
             return new PitchResult(
                 false, round1(hz), 0.0, clarity, rms, chromaNote, chromaCents,
                 inTune, isLocked, false, -1,
                 isLocked ? "✨ 半音阶准音锁定" : (chromaCents < 0 ? "音偏低 ↑" : "音偏高 ↓"),
-                stab, snapshotHistory(), octaveJumpCount, firstLockElapsedMs
+                stab, snapshotHistory(), octaveJumpCount, firstLockElapsedMs,
+                chromaHint, false
             );
         }
 
@@ -615,11 +770,13 @@ public class PitchDspEngine {
             }
             activeMatchedString = matched.stringNum;
             pendingSwitchFrames = 0;
+            monotonicTighteningFromCurrent = false;
         } else {
             TargetString best = targets.get(0);
             double bestSemi = Double.MAX_VALUE;
             TargetString currentObj = null;
             double currentSemi = Double.MAX_VALUE;
+            double currentTargetHz = 0.0;
 
             for (TargetString s : targets) {
                 double tHz = a4Hz * Math.pow(2.0, (s.midi - 69.0) / 12.0);
@@ -631,6 +788,16 @@ public class PitchDspEngine {
                 if (s.stringNum == activeMatchedString) {
                     currentObj = s;
                     currentSemi = diff;
+                    currentTargetHz = tHz;
+                }
+            }
+
+            if (currentObj != null && currentTargetHz > 0.0 && !inOnsetSkip) {
+                double signedSemiFromCurrent = 12.0 * (Math.log(hz / currentTargetHz) / Math.log(2.0));
+                if (signedSemiFromCurrent >= 0.15 && signedSemiFromCurrent <= 1.4) {
+                    monotonicTighteningFromCurrent = true;
+                } else if (signedSemiFromCurrent < 0.05 || signedSemiFromCurrent > 4.8) {
+                    monotonicTighteningFromCurrent = false;
                 }
             }
 
@@ -639,32 +806,49 @@ public class PitchDspEngine {
                 activeMatchedString = best.stringNum;
                 pendingSwitchFrames = 0;
             } else {
-                if (best.stringNum == pendingSwitchString) {
-                    pendingSwitchFrames++;
-                } else {
-                    pendingSwitchString = best.stringNum;
-                    pendingSwitchFrames = 1;
-                }
-                int requiredFrames = (currentSemi > 2.2) ? 3 : STRING_HYSTERESIS_FRAMES;
-                if (pendingSwitchFrames >= requiredFrames) {
-                    matched = best;
-                    activeMatchedString = best.stringNum;
-                    pendingSwitchFrames = 0;
-                    lockCounter = 0;
-                } else {
+                double bestTargetHz = a4Hz * Math.pow(2.0, (best.midi - 69.0) / 12.0);
+                if (monotonicTighteningFromCurrent &&
+                    currentTargetHz > 0.0 &&
+                    hz > currentTargetHz &&
+                    bestTargetHz > currentTargetHz &&
+                    currentSemi <= 4.5) {
                     matched = currentObj;
+                    pendingSwitchFrames = 0;
+                    pendingSwitchString = -1;
+                } else {
+                    if (best.stringNum == pendingSwitchString) {
+                        pendingSwitchFrames++;
+                    } else {
+                        pendingSwitchString = best.stringNum;
+                        pendingSwitchFrames = 1;
+                    }
+                    int requiredFrames = (currentSemi > 2.2) ? 3 : STRING_HYSTERESIS_FRAMES;
+                    if (pendingSwitchFrames >= requiredFrames) {
+                        matched = best;
+                        activeMatchedString = best.stringNum;
+                        pendingSwitchFrames = 0;
+                        lockCounter = 0;
+                        monotonicTighteningFromCurrent = false;
+                        // 真正换弦后，旧弦遗留的八度跳变计数不再有意义，避免新弦被旧状态误判。
+                        octaveJumpCount = 0;
+                    } else {
+                        matched = currentObj;
+                    }
                 }
             }
         }
 
         double targetHz = a4Hz * Math.pow(2.0, (matched.midi - 69.0) / 12.0);
         double rawCents = 1200.0 * (Math.log(hz / targetHz) / Math.log(2.0));
+        // 八度泛音误报修复：±1200 音分附近的读数先归为八度疑似，绝不升级为「张力过高/断弦」告警。
+        boolean octaveSuspected = Math.abs(Math.abs(rawCents) - 1200.0) <= 150.0;
+        boolean overTension = !octaveSuspected && rawCents > 200.0;
         int clampedCents = Math.max(-50, Math.min(50, (int) Math.round(rawCents)));
         boolean inTune = Math.abs(rawCents) <= 3.5;
 
         if (inOnsetSkip) {
             lockCounter = 0;
-        } else if (clarity >= 0.50 && (inTune || (lockCounter > 0 && Math.abs(rawCents) <= 4.0))) {
+        } else if (clarity >= targetLockClarity() && (inTune || (lockCounter > 0 && Math.abs(rawCents) <= 4.0))) {
             lockCounter = Math.min(40, lockCounter + 1);
         } else {
             lockCounter = Math.max(0, lockCounter - 2);
@@ -674,13 +858,35 @@ public class PitchDspEngine {
         if (isLocked && firstLockElapsedMs < 0L) {
             firstLockElapsedMs = Math.max(0L, ((totalFrameCount * hopSize * 1000L) / sampleRate) - onsetFrameClockMs);
         }
-        boolean overTension = rawCents > 200.0;
         int stab = recordHistoryAndComputeStability(clampedCents);
 
+        PitchHintCode hintCode;
+        if (octaveSuspected) {
+            hintCode = PitchHintCode.OCTAVE_SUSPECTED;
+        } else if (overTension) {
+            hintCode = PitchHintCode.OVER_TENSION;
+        } else if (rawCents < -12) {
+            hintCode = PitchHintCode.FLAT_FAR;
+        } else if (rawCents < -3.5) {
+            hintCode = PitchHintCode.FLAT_SLIGHT;
+        } else if (rawCents > 12) {
+            hintCode = PitchHintCode.SHARP_FAR;
+        } else if (rawCents > 3.5) {
+            hintCode = PitchHintCode.SHARP_SLIGHT;
+        } else if (isLocked) {
+            hintCode = PitchHintCode.LOCKED;
+        } else if (inTune) {
+            hintCode = PitchHintCode.HOLD_STEADY;
+        } else {
+            hintCode = PitchHintCode.CLOSE;
+        }
+
+        String stabDisplay = stab >= 0 ? (stab + "%") : "测量中…";
         String hint = isLocked
-            ? "✨ 音准已锁定 · 稳定度 " + stab + "%"
-            : (inTune ? "保持稳定音高以锁定..." : "✨ 音准接近 · 稳定度 " + stab + "%");
-        if (overTension) hint = "⚠️ 张力过高！请立即松弦防止断弦";
+            ? "✨ 音准已锁定 · 稳定度 " + stabDisplay
+            : (inTune ? "保持稳定音高以锁定..." : "✨ 音准接近 · 稳定度 " + stabDisplay);
+        if (octaveSuspected) hint = "⚠️ 疑似八度泛音，请轻弹空弦复核后再调整 ↑↓";
+        else if (overTension) hint = "⚠️ 张力过高！请立即松弦防止断弦";
         else if (rawCents < -12) hint = "音偏低 · 请旋紧琴弦 ↑";
         else if (rawCents < -3.5) hint = "略偏低 · 微调旋紧 ↑";
         else if (rawCents > 12) hint = "音偏高 · 请放松琴弦 ↓";
@@ -690,7 +896,8 @@ public class PitchDspEngine {
             false, round1(hz), round1(targetHz), clarity, rms,
             matched.note, clampedCents, inTune, isLocked,
             overTension, matched.stringNum, hint, stab,
-            snapshotHistory(), octaveJumpCount, firstLockElapsedMs
+            snapshotHistory(), octaveJumpCount, firstLockElapsedMs,
+            hintCode, octaveSuspected
         );
     }
 

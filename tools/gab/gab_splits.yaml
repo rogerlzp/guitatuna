@@ -1,0 +1,48 @@
+# GAB dataset-split policy & assignments (W2-02-A)
+#
+# 版本受控：任何划分改动必须走独立 PR 评审。
+# 规范：docs/评审记录/DaishuTuner-GAB-目录与数据集划分规范-W2-02-A-20261210.md
+# 校验：python3 tools/gab/validate_gab_layout.py --splits tools/gab/gab_splits.yaml
+#
+# 划分集合（split）取值：
+#   commercial_cleared 数据：dev | validation | frozen_test
+#   research_only      数据：dev | validation | research      （禁止 frozen_test）
+#
+# 硬规则：
+#   * 同一 (dataset_id, group_key) 只能出现在一个 split 中；
+#   * frozen_test 只允许 commercial_cleared 数据；
+#   * frozen_test 成员一经声明即写入 manifests/frozen_test.lock 锁定。
+#
+version: 1
+
+policy:
+  dimensions: [pitch, onset, decay, timbre, articulation, chord, listening]
+  split_targets: {dev: 0.60, validation: 0.20, frozen_test: 0.20}
+
+# 每个数据集的 group_key 定义：'同源不可分' 的最小单位（防泄漏）。
+grouping_keys:
+  nsynth: "instrument_family+instrument_source (单音样本，按源乐器聚合)"
+  slakh2100: "track_id (整首多轨，不可拆分)"
+  egfxset: "guitar_id+amp_setting (同琴同效果器链)"
+  guitarset: "performer+track (演奏者+曲目)"
+  idmt-smt-guitar: "guitar_id+technique+take"
+  gaps: "performer+piece"
+  medleydb: "track_id"
+
+# 切片登记（示例条目已注释；实际条目由切片流程生成）。
+# 每条必填：slice_id/dataset_id/group_key/dimension/split；建议补 file/file_sha256。
+slices: []
+#  - slice_id: guitarset__performer00_track01__00000
+#    dataset_id: guitarset
+#    group_key: performer00_track01
+#    dimension: chord
+#    split: research            # research_only 数据禁止用 frozen_test
+#    file: benchmark/chord/guitarset__performer00_track01__00000.wav
+#    file_sha256: "<sha256>"
+#  - slice_id: nsynth__guitar_acoustic__00000
+#    dataset_id: nsynth
+#    group_key: guitar_acoustic
+#    dimension: pitch
+#    split: dev
+#    file: benchmark/pitch/nsynth__guitar_acoustic__00000.wav
+#    file_sha256: "<sha256>"

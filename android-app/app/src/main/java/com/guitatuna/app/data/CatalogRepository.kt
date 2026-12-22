@@ -2,12 +2,11 @@ package com.guitatuna.app.data
 
 import android.content.Context
 import androidx.annotation.VisibleForTesting
+import com.guitatuna.app.BuildConfig
 import com.guitatuna.app.core.PitchDspEngine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 data class TuningStringItem(
     val stringNum: Int,
@@ -123,14 +122,6 @@ data class SongItem(
     val parserVersion: String = ""
 )
 
-data class CatalogPackMeta(
-    val packId: String,
-    val title: String,
-    val songCount: Int,
-    val sizeBytes: Int,
-    val sha256: String
-)
-
 data class CatalogBundle(
     val tunings: List<TuningPreset>,
     val chords: List<ChordVoicing>,
@@ -141,17 +132,149 @@ object CatalogRepository {
 
     private const val SYNC_CACHE_FILE = "synced_catalog.json"
     private const val USER_IMPORTED_FILE = "user_imported_songs.json"
+    private val QUARANTINED_SONG_IDS = setOf("pd_kangdingqingge", "pd_exp_uku_happy_birthday")
 
     @Volatile
     var cachedChordChromaMap: Map<String, DoubleArray> = emptyMap()
+
+    /**
+     * 轻量冷启动预设（零 JSON 解析，主线程瞬时就绪），供首帧渲染调音台与欢迎页；
+     * 完整曲库由后台 IO 线程异步加载替换。
+     */
+    fun bootstrapTuningsOnly(): CatalogBundle {
+        val tunings = listOf(
+            TuningPreset(
+                id = "guitar_standard",
+                instrument = "guitar",
+                instrumentName = "民谣/电吉他",
+                name = "标准调弦 (Standard)",
+                description = "吉他通用标准定弦 E-A-D-G-B-E，适用 95% 弹唱与指弹曲目",
+                strings = listOf(
+                    TuningStringItem(6, "E2", "E", 40, 82.41),
+                    TuningStringItem(5, "A2", "A", 45, 110.0),
+                    TuningStringItem(4, "D3", "D", 50, 146.83),
+                    TuningStringItem(3, "G3", "G", 55, 196.0),
+                    TuningStringItem(2, "B3", "B", 59, 246.94),
+                    TuningStringItem(1, "E4", "E", 64, 329.63)
+                )
+            ),
+            TuningPreset(
+                id = "guitar_drop_d",
+                instrument = "guitar",
+                instrumentName = "民谣/电吉他",
+                name = "Drop D 调弦",
+                description = "6弦降低全音至 D2，低音浑厚共鸣极佳，常用于指弹与摇滚 Riff",
+                strings = listOf(
+                    TuningStringItem(6, "D2", "D", 38, 73.42),
+                    TuningStringItem(5, "A2", "A", 45, 110.0),
+                    TuningStringItem(4, "D3", "D", 50, 146.83),
+                    TuningStringItem(3, "G3", "G", 55, 196.0),
+                    TuningStringItem(2, "B3", "B", 59, 246.94),
+                    TuningStringItem(1, "E4", "E", 64, 329.63)
+                )
+            ),
+            TuningPreset(
+                id = "guitar_half_down",
+                instrument = "guitar",
+                instrumentName = "民谣/电吉他",
+                name = "降半音调弦 (Eb Standard)",
+                description = "全弦降低半音，张力更柔和且降低高音演唱压力",
+                strings = listOf(
+                    TuningStringItem(6, "D#2", "D#", 39, 77.78),
+                    TuningStringItem(5, "G#2", "G#", 44, 103.83),
+                    TuningStringItem(4, "C#3", "C#", 49, 138.59),
+                    TuningStringItem(3, "F#3", "F#", 54, 185.0),
+                    TuningStringItem(2, "A#3", "A#", 58, 233.08),
+                    TuningStringItem(1, "D#4", "D#", 63, 311.13)
+                )
+            ),
+            TuningPreset(
+                id = "guitar_open_g",
+                instrument = "guitar",
+                instrumentName = "民谣/电吉他",
+                name = "Open G 开放调弦",
+                description = "空弦扫弦即构成完整 G 大三和弦，滑棒布鲁斯经典定弦",
+                strings = listOf(
+                    TuningStringItem(6, "D2", "D", 38, 73.42),
+                    TuningStringItem(5, "G2", "G", 43, 98.0),
+                    TuningStringItem(4, "D3", "D", 50, 146.83),
+                    TuningStringItem(3, "G3", "G", 55, 196.0),
+                    TuningStringItem(2, "B3", "B", 59, 246.94),
+                    TuningStringItem(1, "D4", "D", 62, 293.66)
+                )
+            ),
+            TuningPreset(
+                id = "guitar_dadgad",
+                instrument = "guitar",
+                instrumentName = "民谣/电吉他",
+                name = "DADGAD 凯尔特指弹",
+                description = "押尾光太郎等指弹大师常用空灵定弦",
+                strings = listOf(
+                    TuningStringItem(6, "D2", "D", 38, 73.42),
+                    TuningStringItem(5, "A2", "A", 45, 110.0),
+                    TuningStringItem(4, "D3", "D", 50, 146.83),
+                    TuningStringItem(3, "G3", "G", 55, 196.0),
+                    TuningStringItem(2, "A3", "A", 57, 220.0),
+                    TuningStringItem(1, "D4", "D", 62, 293.66)
+                )
+            ),
+            TuningPreset(
+                id = "ukulele_standard",
+                instrument = "ukulele",
+                instrumentName = "尤克里里",
+                name = "尤克里里标准 (High-G)",
+                description = "标准高音 G4-C4-E4-A4 定弦，音色欢快明亮",
+                strings = listOf(
+                    TuningStringItem(4, "G4", "G", 67, 392.0),
+                    TuningStringItem(3, "C4", "C", 60, 261.63),
+                    TuningStringItem(2, "E4", "E", 64, 329.63),
+                    TuningStringItem(1, "A4", "A", 69, 440.0)
+                )
+            ),
+            TuningPreset(
+                id = "ukulele_low_g",
+                instrument = "ukulele",
+                instrumentName = "尤克里里",
+                name = "尤克里里低音 G (Low-G)",
+                description = "4弦更换低八度 G3 缠弦，拓展旋律低音域适合指弹独奏",
+                strings = listOf(
+                    TuningStringItem(4, "G3", "G", 55, 196.0),
+                    TuningStringItem(3, "C4", "C", 60, 261.63),
+                    TuningStringItem(2, "E4", "E", 64, 329.63),
+                    TuningStringItem(1, "A4", "A", 69, 440.0)
+                )
+            ),
+            TuningPreset(
+                id = "bass_standard_4",
+                instrument = "bass",
+                instrumentName = "电贝斯",
+                name = "四弦贝斯标准 (E-A-D-G)",
+                description = "标准 4 弦电贝斯低频定弦（最低 E1 = 41.2Hz）",
+                strings = listOf(
+                    TuningStringItem(4, "E1", "E", 28, 41.2),
+                    TuningStringItem(3, "A1", "A", 33, 55.0),
+                    TuningStringItem(2, "D2", "D", 38, 73.42),
+                    TuningStringItem(1, "G2", "G", 43, 98.0)
+                )
+            )
+        )
+        return CatalogBundle(tunings = tunings, chords = emptyList(), songs = emptyList())
+    }
 
     fun loadCatalog(context: Context): CatalogBundle {
         val baseBundle = run {
             val cachedFile = File(context.filesDir, SYNC_CACHE_FILE)
             if (cachedFile.exists()) {
                 try {
-                    return@run parseCatalogJson(cachedFile.readText(Charsets.UTF_8))
+                    val cachedStr = cachedFile.readText(Charsets.UTF_8)
+                    val root = JSONObject(cachedStr)
+                    if (root.optInt("bundle_version_code", -1) == BuildConfig.VERSION_CODE) {
+                        return@run parseCatalogJson(cachedStr)
+                    } else {
+                        cachedFile.delete()
+                    }
                 } catch (_: Throwable) {
+                    runCatching { cachedFile.delete() }
                 }
             }
             val raw = context.assets.open("catalog.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -493,105 +616,7 @@ object CatalogRepository {
         }
     }
 
-    /**
-     * 从本地或局域网运行的 Web 制谱工作台热同步最新曲库 (Android 模拟器默认用 10.0.2.2 映射宿主机 127.0.0.1)
-     */
-    fun syncFromStudioUrl(context: Context, baseUrl: String): Result<CatalogBundle> {
-        return try {
-            val cleanUrl = baseUrl.trim().trimEnd('/') + "/api/catalog"
-            val conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 4500
-                readTimeout = 4500
-            }
-            val code = conn.responseCode
-            if (code != 200) {
-                return Result.failure(IllegalStateException("HTTP $code"))
-            }
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val parsed = parseCatalogJson(body)
-            File(context.filesDir, SYNC_CACHE_FILE).writeText(body, Charsets.UTF_8)
-            Result.success(parsed)
-        } catch (e: Throwable) {
-            Result.failure(e)
-        }
-    }
-
-    /**
-     * 方向 B1 增量曲包 OTA：获取服务端分包元数据列表
-     */
-    fun fetchCatalogPackMeta(baseUrl: String): Result<List<CatalogPackMeta>> {
-        return try {
-            val cleanUrl = baseUrl.trim().trimEnd('/') + "/api/catalog/pack/meta"
-            val conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 4500
-                readTimeout = 4500
-            }
-            val code = conn.responseCode
-            if (code != 200) return Result.failure(IllegalStateException("HTTP $code"))
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val root = JSONObject(body)
-            val arr = root.optJSONArray("packs") ?: JSONArray()
-            val list = (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                CatalogPackMeta(
-                    packId = o.optString("pack_id"),
-                    title = o.optString("title", "曲包"),
-                    songCount = o.optInt("song_count", 0),
-                    sizeBytes = o.optInt("size_bytes", 0),
-                    sha256 = o.optString("sha256", "")
-                )
-            }
-            Result.success(list)
-        } catch (e: Throwable) {
-            Result.failure(e)
-        }
-    }
-
-    /**
-     * 增量下载单个曲包并合入本地缓存（按 song.id 去重保留现有其他分包）
-     */
-    fun syncCatalogPackFromStudio(context: Context, baseUrl: String, packId: String): Result<CatalogBundle> {
-        return try {
-            val cleanUrl = baseUrl.trim().trimEnd('/') + "/api/catalog/pack/$packId"
-            val conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 4500
-                readTimeout = 4500
-            }
-            val code = conn.responseCode
-            if (code != 200) return Result.failure(IllegalStateException("HTTP $code"))
-            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val packJson = JSONObject(body)
-            val incomingSongsArr = packJson.optJSONArray("songs") ?: JSONArray()
-            val currentBaseJson = run {
-                val cached = File(context.filesDir, SYNC_CACHE_FILE)
-                if (cached.exists()) cached.readText(Charsets.UTF_8)
-                else context.assets.open("catalog.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
-            }
-            val mergedRoot = JSONObject(currentBaseJson)
-            val existingArr = mergedRoot.optJSONArray("songs") ?: JSONArray()
-            val byId = LinkedHashMap<String, JSONObject>()
-            for (i in 0 until existingArr.length()) {
-                val o = existingArr.getJSONObject(i)
-                byId[o.optString("id")] = o
-            }
-            for (i in 0 until incomingSongsArr.length()) {
-                val o = incomingSongsArr.getJSONObject(i)
-                byId[o.optString("id")] = o
-            }
-            val nextSongsArr = JSONArray()
-            byId.values.forEach { nextSongsArr.put(it) }
-            mergedRoot.put("songs", nextSongsArr)
-            val mergedStr = mergedRoot.toString()
-            val parsed = parseCatalogJson(mergedStr)
-            File(context.filesDir, SYNC_CACHE_FILE).writeText(mergedStr, Charsets.UTF_8)
-            Result.success(parsed)
-        } catch (e: Throwable) {
-            Result.failure(e)
-        }
-    }
+    /** Offline build: remote catalog sync & incremental OTA pack endpoints disabled. */
 
     fun buildChromaLookup(chords: List<ChordVoicing>): Map<String, DoubleArray> {
         val map = mutableMapOf<String, DoubleArray>()
@@ -654,8 +679,10 @@ object CatalogRepository {
             )
         }
 
-        val songs = (0 until songsArr.length()).map { i ->
+        val songs = (0 until songsArr.length()).mapNotNull { i ->
             val o = songsArr.getJSONObject(i)
+            val songId = o.optString("id")
+            if (songId in QUARANTINED_SONG_IDS) return@mapNotNull null
             val chList = jsonStringList(o.optJSONArray("chords"))
             val simpList = jsonStringList(o.optJSONArray("simplified_chords")).ifEmpty { chList }
             val tagList = jsonStringList(o.optJSONArray("tags"))
@@ -739,6 +766,10 @@ object CatalogRepository {
             val provenanceObj = o.optJSONObject("provenance")
             val parsedWarnings = jsonStringList(o.optJSONArray("warnings"))
             val parsedSourceType = o.optString("source_type", "builtin_pd")
+            val parsedSourceReference = o.optString("source_reference", "").trim()
+            val hasValidProvenance = parsedSourceType in setOf("builtin_pd", "original_drill") &&
+                parsedSourceReference.isNotBlank() &&
+                !parsedSourceReference.equals("Public Domain Archive / Traditional Score", ignoreCase = true)
             val parsedArrangementSource = o.optString(
                 "arrangement_source",
                 if (hasNotes) "source_tab" else "none"
@@ -754,12 +785,8 @@ object CatalogRepository {
             val reviewRequired = o.optBoolean("review_required", false)
             val parsedConfidence = if (rawConfidence.isNotBlank()) {
                 rawConfidence
-            } else if (reviewRequired || parsedWarnings.isNotEmpty() || parsedArrangementStatus == "NO_SOURCE_TAB") {
-                "NEEDS_REVIEW"
-            } else if (parsedSourceType == "builtin_pd") {
-                "VERIFIED"
             } else {
-                "UNVERIFIED"
+                "NEEDS_REVIEW"
             }
             val rawReviewState = if (o.has("review_state") && !o.isNull("review_state")) {
                 o.optString("review_state", "")
@@ -768,15 +795,9 @@ object CatalogRepository {
             }
             val parsedReviewState = when {
                 reviewRequired || parsedConfidence.equals("NEEDS_REVIEW", ignoreCase = true) -> "NEEDS_REVIEW"
-                rawReviewState.isNotBlank() -> {
-                    if (rawReviewState == "VERIFIED" && (parsedWarnings.isNotEmpty() || !hasNotes)) {
-                        "NEEDS_REVIEW"
-                    } else {
-                        rawReviewState
-                    }
-                }
-                parsedWarnings.isNotEmpty() || !hasNotes || parsedSourceType != "builtin_pd" -> "NEEDS_REVIEW"
-                else -> "VERIFIED"
+                rawReviewState.equals("VERIFIED", ignoreCase = true) && hasNotes && parsedWarnings.isEmpty() && hasValidProvenance -> "VERIFIED"
+                rawReviewState.isNotBlank() && !rawReviewState.equals("VERIFIED", ignoreCase = true) -> rawReviewState
+                else -> "NEEDS_REVIEW"
             }
             val parsedSha256 = o.optString(
                 "source_sha256",
@@ -812,7 +833,7 @@ object CatalogRepository {
                 stems = stems,
                 qualityTier = o.optString("quality_tier", "L2"),
                 preferNylon = o.optBoolean("prefer_nylon", false),
-                sourceReference = o.optString("source_reference", ""),
+                sourceReference = parsedSourceReference,
                 loudnessTrimDb = o.optDouble("loudness_trim_db", 0.0).toFloat().coerceIn(-6f, 6f),
                 sourceType = parsedSourceType,
                 reviewState = parsedReviewState,
@@ -840,5 +861,167 @@ object CatalogRepository {
     private fun jsonIntList(arr: JSONArray?): List<Int> {
         if (arr == null) return emptyList()
         return (0 until arr.length()).map { arr.optInt(it, 60) }
+    }
+}
+
+object CatalogLocalization {
+    private val tuningNamesEn = mapOf(
+        "guitar_standard" to "Standard (E-A-D-G-B-E)",
+        "guitar_drop_d" to "Drop D",
+        "guitar_half_down" to "Eb Standard (Half-Step Down)",
+        "guitar_open_g" to "Open G",
+        "guitar_dadgad" to "DADGAD Celtic Fingerstyle",
+        "ukulele_standard" to "Ukulele Standard (High-G)",
+        "ukulele_low_g" to "Ukulele Low-G",
+        "bass_standard_4" to "4-String Bass (E-A-D-G)"
+    )
+
+    private val categoryEn = mapOf(
+        "古典指弹" to "Classical & Fingerstyle",
+        "和弦转换练习" to "Chord Transition Drills",
+        "尤克里里专区" to "Ukulele",
+        "欧美经典" to "Western Classics",
+        "经典金曲" to "Timeless Classics"
+    )
+
+    private val difficultyEn = mapOf(
+        "L3 · 原版指弹" to "L3 · Original Fingerstyle",
+        "L3 · 古典精修" to "L3 · Classical Mastery",
+        "L3 · 新手精修" to "L3 · Beginner Polish",
+        "L3 · 民谣乐队" to "L3 · Folk Ensemble",
+        "L3 · 鲁特精修" to "L3 · Lute Arrangement",
+        "原版指弹" to "Original Fingerstyle",
+        "新手必练" to "Beginner Essential",
+        "进阶热歌" to "Intermediate"
+    )
+
+    private val songTitlesEn = mapOf(
+        "pd_songbie" to "Farewell (Songbie)",
+        "pd_molihua" to "Jasmine Flower (Mo Li Hua)",
+        "pd_honghegu" to "Red River Valley",
+        "pd_house_rising_sun" to "House of the Rising Sun",
+        "pd_bella_ciao" to "Bella Ciao (Italian Folk)",
+        "pd_korobeiniki_tetris" to "Korobeiniki (Russian Folk)",
+        "pd_canon_full" to "Canon in D (Pachelbel)",
+        "pd_romance_amor" to "Romance de Amor",
+        "pd_greensleeves" to "Greensleeves",
+        "pd_scarborough_fair" to "Scarborough Fair",
+        "pd_ode_to_joy" to "Ode to Joy",
+        "pd_fur_elise" to "Für Elise (Guitar Arrangement)",
+        "pd_bourree_em" to "Bourrée in E Minor (Bach)",
+        "pd_tarrega_adelita" to "Adelita (Tárrega Mazurka)",
+        "pd_amazing_grace" to "Amazing Grace",
+        "pd_auld_lang_syne_dropd" to "Auld Lang Syne (Drop D Fingerstyle)",
+        "uku_twinkle" to "Twinkle Twinkle Little Star (Ukulele)",
+        "pd_exp_horse_no_name_groove" to "Em–D6 Two-Finger Groove Drill",
+        "pd_exp_ten_little_indians" to "Ten Little Indians (2-Chord Drill)",
+        "pd_exp_frere_jacques" to "Frère Jacques",
+        "pd_exp_skip_to_my_lou" to "Skip to My Lou",
+        "pd_exp_three_chord_campfire" to "C–G–Am–Fmaj7 Campfire Loop",
+        "pd_exp_g_canon_campfire" to "G–D–Em–C Pop Progression",
+        "pd_exp_d_a_g_country_road" to "G–C–D Country Strum Drill",
+        "pd_exp_kumbaya" to "Kumbaya (Campfire Folk)",
+        "pd_exp_mary_lamb_finger" to "Mary Had a Little Lamb (Melody + Chords)",
+        "pd_exp_yankee_doodle_gtr" to "Yankee Doodle (Arpeggio)",
+        "pd_exp_o_susanna" to "Oh! Susanna",
+        "pd_exp_camptown_races" to "Camptown Races",
+        "pd_exp_a_d_e_rock_starter" to "A–D–E Open Rock Triad Drill",
+        "pd_exp_em_am_b7_minor_walk" to "Em–Am–B7 Minor Progression",
+        "pd_exp_am_dm_e7_flamenco" to "Am–Dm–E7 Minor Arpeggio",
+        "pd_exp_d_a_bm7_g_modern" to "D–A–Bm7–G Modern Progression",
+        "pd_exp_12bar_blues_a" to "12-Bar Blues in A",
+        "pd_exp_12bar_blues_e" to "12-Bar Acoustic Blues in E",
+        "pd_exp_red_river_waltz" to "3/4 Waltz Arpeggio",
+        "pd_exp_my_bonnie_34" to "My Bonnie Lies Over the Ocean",
+        "pd_exp_danny_boy_ballad" to "Londonderry Air (Danny Boy)",
+        "pd_exp_shenandoah" to "Shenandoah",
+        "pd_exp_whiskey_jar_folk" to "Whiskey in the Jar (Folk Rhythm)",
+        "pd_exp_drunken_sailor_68" to "Drunken Sailor (6/8 Rhythm)",
+        "pd_exp_londonderry_68" to "6/8 Harbor Breeze Arpeggio",
+        "pd_exp_jasmine_dropd" to "Tea-Picking Song (Drop D Pentatonic)",
+        "pd_exp_country_walk_slash" to "Slash-Bass Walk (C–G/B–Am–Am/G)",
+        "pd_exp_fengyang_drum" to "Fengyang Flower Drum (Major Groove)",
+        "pd_exp_bach_minuet_g" to "Minuet in G, BWV Anh. 114 (Bach)",
+        "pd_exp_carulli_andante" to "Andante in C (Carulli)",
+        "pd_exp_sor_study_op60" to "Study Op. 60 No. 1 (Fernando Sor)",
+        "pd_exp_giuliani_arpeggio" to "Right-Hand Arpeggio Op. 1 (Giuliani)",
+        "pd_exp_tarrega_lagrima" to "Lágrima (Tárrega Prelude)",
+        "pd_exp_spanish_folia" to "La Folia Theme",
+        "pd_exp_paganini_romance_e" to "Romance Theme (Paganini)",
+        "pd_exp_brahms_lullaby_nylon" to "Brahms' Lullaby (Nylon Guitar)",
+        "pd_exp_uku_row_boat" to "Row, Row, Row Your Boat (Ukulele)",
+        "pd_exp_uku_ode_to_joy" to "Ode to Joy (Ukulele)",
+        "pd_exp_uku_jingle_bells" to "Jingle Bells (Ukulele)",
+        "pd_exp_uku_oh_susanna" to "Oh! Susanna (Ukulele)",
+        "pd_exp_uku_aloha_oe" to "Aloha ʻOe (Ukulele)"
+    )
+
+    fun tuningName(preset: TuningPreset, preferEnglish: Boolean): String {
+        if (!preferEnglish) return preset.name.replace("调弦", "").trim()
+        return tuningNamesEn[preset.id] ?: preset.name
+    }
+
+    fun songTitle(song: SongItem, preferEnglish: Boolean): String {
+        if (!preferEnglish) return song.title
+        return songTitlesEn[song.id] ?: song.title
+    }
+
+    fun songCategory(song: SongItem, preferEnglish: Boolean): String {
+        if (!preferEnglish) return song.category
+        return categoryEn[song.category] ?: song.category
+    }
+
+    fun songDifficulty(song: SongItem, preferEnglish: Boolean): String {
+        if (!preferEnglish) return song.difficultyLabel
+        return difficultyEn[song.difficultyLabel] ?: song.difficultyLabel
+    }
+
+    fun songArtist(song: SongItem, preferEnglish: Boolean): String {
+        if (!preferEnglish || song.artist.isBlank()) return song.artist
+        val a = song.artist
+        if (a.none { it in '\u4e00'..'\u9fff' }) return a
+        return when {
+            "Pachelbel" in a || "帕赫贝尔" in a -> "Johann Pachelbel (Public Domain)"
+            "Ordway" in a -> "J.P. Ordway / Li Shutong (1915)"
+            "Tárrega" in a || "Tarrega" in a || "塔雷加" in a -> "Francisco Tárrega (Public Domain)"
+            "Bach" in a || "巴赫" in a -> "J.S. Bach (Public Domain)"
+            "贝多芬" in a || "Beethoven" in a -> "Ludwig van Beethoven (Public Domain)"
+            "西班牙" in a -> "Traditional Spanish Classical (Public Domain)"
+            "英格兰" in a -> "Traditional English Folk (Public Domain)"
+            "苏格兰" in a -> "Traditional Scottish Folk (Public Domain)"
+            "爱尔兰" in a -> "Traditional Irish Folk (Public Domain)"
+            "俄罗斯" in a -> "Traditional Russian Folk (Public Domain)"
+            "意大利" in a -> "Traditional Italian Folk (Public Domain)"
+            "法国" in a -> "Traditional French Folk (Public Domain)"
+            "江南" in a || "浙江" in a || "安徽" in a -> "Traditional Chinese Folk (Public Domain)"
+            "美国" in a || "北美" in a -> "Traditional North American Folk (Public Domain)"
+            "灵歌" in a -> "Traditional Spiritual (Public Domain)"
+            "航海" in a -> "Traditional Sea Shanty (Public Domain)"
+            "儿歌" in a || "童谣" in a -> "Traditional Children's Song (Public Domain)"
+            "Lili'uokalani" in a -> "Queen Liliʻuokalani (1878, Public Domain)"
+            else -> a
+                .replace("(公版)", "(Public Domain)")
+                .replace("公版)", "Public Domain)")
+                .replace("公版", "Public Domain")
+                .trim()
+                .let { if (it.any { ch -> ch in '\u4e00'..'\u9fff' }) "Traditional / Public Domain" else it }
+        }
+    }
+
+    fun chordName(chord: ChordVoicing, preferEnglish: Boolean): String {
+        if (!preferEnglish) return chord.nameZh
+        val base = chord.symbol
+        return when {
+            "大横按" in chord.nameZh -> "$base (Barre)"
+            "二品横按" in chord.nameZh -> "$base (2nd Fret Barre)"
+            "免横按" in chord.nameZh -> "$base (Easy Open)"
+            chord.isBarre -> "$base (Barre)"
+            base.endsWith("maj7") -> "${base.removeSuffix("maj7")} Major 7"
+            base.endsWith("m7") -> "${base.removeSuffix("m7")} Minor 7"
+            base.endsWith("7") -> "${base.removeSuffix("7")} Dom 7"
+            base.endsWith("m") -> "${base.removeSuffix("m")} Minor"
+            "add9" in base || "sus" in base || "/" in base -> base
+            else -> "$base Major"
+        }
     }
 }

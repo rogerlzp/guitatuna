@@ -114,7 +114,7 @@ class DirectionBUnitTest {
         val candidates = listOf(File("src/main/assets/catalog.json"), File("app/src/main/assets/catalog.json"))
         val catFile = candidates.firstOrNull { it.isFile } ?: error("catalog.json not found")
         val bundle = CatalogRepository.parseCatalogJson(catFile.readText(Charsets.UTF_8))
-        assertTrue("Expected >= 60 songs in catalog.json", bundle.songs.size >= 60)
+        assertTrue("Expected >= 58 songs in catalog.json", bundle.songs.size >= 58)
 
         val now = 1_765_100_000_000L
         for (level in listOf(SelfLevel.BEGINNER, SelfLevel.FEW_CHORDS, SelfLevel.STRUM_SING, SelfLevel.ADVANCED)) {

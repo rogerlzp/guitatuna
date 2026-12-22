@@ -50,9 +50,14 @@ object OpsTelemetryClient {
     @Volatile
     private var launchWallMs: Long = System.currentTimeMillis()
 
-    private val analyticsOptInFlag = AtomicBoolean(true)
+    private val analyticsOptInFlag = AtomicBoolean(false)
     private val firstSoundTracked = AtomicBoolean(false)
     private val firstMeaningfulActionTracked = AtomicBoolean(false)
+
+    @Volatile
+    private var allowLocalQueueWithoutEndpointForTest: Boolean = false
+
+    fun isRemoteEndpointConfigured(): Boolean = BuildConfig.OPS_HUB_URL.trim().isNotEmpty()
 
     fun computeDaysSinceInstall(createdAtMs: Long, nowMs: Long): Int {
         if (createdAtMs <= 0L || nowMs <= createdAtMs) return 0
@@ -89,6 +94,13 @@ object OpsTelemetryClient {
         firstSoundTracked.set(false)
         firstMeaningfulActionTracked.set(false)
         setAnalyticsOptIn(analyticsOptIn)
+        if (!isRemoteEndpointConfigured() && !allowLocalQueueWithoutEndpointForTest) {
+            synchronized(queueLock) {
+                pendingQueue.clear()
+                deleteQueueFileLocked()
+            }
+            return
+        }
         if (analyticsOptIn) {
             loadPersistedQueueLocked()
         }
@@ -112,11 +124,12 @@ object OpsTelemetryClient {
         }
     }
 
-    internal fun resetForTest(optIn: Boolean = true) {
+    internal fun resetForTest(optIn: Boolean = true, allowLocalQueueWithoutEndpoint: Boolean = true) {
         synchronized(queueLock) {
             pendingQueue.clear()
             appFilesDir = null
         }
+        allowLocalQueueWithoutEndpointForTest = allowLocalQueueWithoutEndpoint
         learnerId = "ds_test"
         createdAtMs = System.currentTimeMillis()
         sessionIndex = 1
@@ -193,6 +206,7 @@ object OpsTelemetryClient {
 
     fun track(eventName: String, props: Map<String, Any?> = emptyMap()) {
         if (!analyticsOptInFlag.get()) return
+        if (!isRemoteEndpointConfigured() && !allowLocalQueueWithoutEndpointForTest) return
 
         val nowMs = System.currentTimeMillis()
         val eventId = "ev_${nowMs}_${UUID.randomUUID().toString().replace("-", "").take(8)}"

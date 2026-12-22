@@ -57,12 +57,38 @@ jobs:
           java-version: "17"
       - name: Setup Android SDK & NDK
         uses: android-actions/setup-android@v4
-      - name: Install NDK 26.3.11579264 & CMake 3.22.1
-        run: sdkmanager --install "ndk;26.3.11579264" "cmake;3.22.1"
+      - name: Install Android SDK 36, NDK r28c & CMake 3.22.1
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
       - name: Grant gradlew execute permission
         run: chmod +x android-app/gradlew
-      - name: Build Daishu Debug APK & run Kotlin unit tests
-        run: ./android-app/gradlew -p android-app assembleDebug testDebugUnitTest --no-daemon
+      - name: Build Daishu Debug APK & run Kotlin unit tests + Release Lint
+        run: ./android-app/gradlew -p android-app assembleDebug testDebugUnitTest testReleaseUnitTest lintRelease --no-daemon
+      - name: Verify 16 KB ELF LOAD alignment on 64-bit .so inside Debug APK
+        run: |
+          python3 - <<'PY'
+          import struct, zipfile
+          apk = "android-app/app/build/outputs/apk/debug/app-debug.apk"
+          checked = 0
+          with zipfile.ZipFile(apk) as zf:
+              for info in zf.infolist():
+                  if info.filename.startswith(("lib/arm64-v8a/", "lib/x86_64/")) and info.filename.endswith(".so"):
+                      assert info.compress_type == zipfile.ZIP_STORED, f"{info.filename} must be uncompressed"
+                      data = zf.read(info.filename)
+                      assert data[:4] == b"\x7fELF" and data[4] == 2, f"{info.filename} not ELF64"
+                      e_phoff = struct.unpack_from("<Q", data, 32)[0]
+                      e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+                      for i in range(e_phnum):
+                          off = e_phoff + i * e_phentsize
+                          p_type = struct.unpack_from("<I", data, off)[0]
+                          if p_type == 1:  # PT_LOAD
+                              p_align = struct.unpack_from("<Q", data, off + 48)[0]
+                              assert p_align >= 16384 and (p_align % 16384 == 0), (
+                                  f"{info.filename} PT_LOAD align={p_align} < 16384"
+                              )
+                      checked += 1
+          assert checked >= 8, f"Expected >= 8 64-bit libs, checked {checked}"
+          print(f"Verified 16KB ELF alignment for {checked} 64-bit .so libraries")
+          PY
       - name: Grant Makam gradlew execute permission
         run: chmod +x makam-tuner-android/gradlew
       - name: Build Makam Debug APK & run Kotlin unit tests
@@ -70,7 +96,7 @@ jobs:
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DaishuTuner-v3.4.0-beta1-debug
+          name: DaishuTuner-v4.0.0-debug
           path: android-app/app/build/outputs/apk/debug/app-debug.apk
 
   samplebank-asan-ubsan:

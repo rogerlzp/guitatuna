@@ -6,6 +6,7 @@ import com.guitatuna.app.data.TabEvent
 import com.guitatuna.app.data.TabMeasure
 import com.guitatuna.app.data.TabNote
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -356,5 +357,26 @@ class AiGuitarCompanionEngineTest {
 
         val speaker = AiGuitarCompanionEngine.buildInsight(emptyState, emptyList(), 0, "手机扬声器", 0, nowMs)
         assertEquals("🔊 当前使用手机扬声器，拨弦后建议靠近麦克风收音", speaker.hardwareHint)
+    }
+
+    @Test
+    fun englishLocaleInsight_containsNoCjkAndAvoidsOpenCourse() {
+        val cjkRegex = Regex("[\u4e00-\u9fff]")
+        val emptyState = LearnerState(profile = LearnerProfile(learnerId = "u_en"))
+        val onboardingEn = AiGuitarCompanionEngine.buildInsight(
+            learnerState = emptyState,
+            songs = emptyList(),
+            savedTakesCount = 0,
+            outputRouteLabel = "Wired Headset",
+            completedCourseDays = 3,
+            nowMs = nowMs,
+            preferEnglish = true
+        )
+        assertFalse(cjkRegex.containsMatchIn(onboardingEn.badge))
+        assertFalse(cjkRegex.containsMatchIn(onboardingEn.title))
+        assertFalse(cjkRegex.containsMatchIn(onboardingEn.detail))
+        assertFalse(cjkRegex.containsMatchIn(onboardingEn.hardwareHint))
+        assertFalse(cjkRegex.containsMatchIn(onboardingEn.primaryCtaLabel))
+        assertEquals(CompanionActionTarget.OPEN_LIBRARY, onboardingEn.actionTarget)
     }
 }

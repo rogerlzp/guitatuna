@@ -211,7 +211,7 @@ Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeSetGuitarTimbre(
     JNIEnv*, jobject, jlong handle, jint mode
 ) {
     if (auto* driver = fromHandle(handle)) {
-        driver->core().setGuitarTimbreMode(static_cast<uint8_t>(std::clamp(mode, 0, 2)));
+        driver->core().setGuitarTimbreMode(static_cast<uint8_t>(std::clamp(mode, 0, 4)));
     }
 }
 

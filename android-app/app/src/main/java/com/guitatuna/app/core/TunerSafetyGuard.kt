@@ -1,5 +1,6 @@
 package com.guitatuna.app.core
 
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.roundToInt
@@ -12,6 +13,20 @@ enum class TunerSafetyAlertLevel {
     FLAT_NEEDS_TIGHTEN
 }
 
+/** 与中文文案解耦的机读安全码，供埋点/UI 分支/回归测试稳定断言。 */
+enum class TunerSafetyReasonCode {
+    READY,
+    OCTAVE_HIGH,
+    OCTAVE_LOW,
+    RAPID_RISE,
+    WRONG_DIRECTION,
+    STALLED_PEG,
+    DANGER_OVER_TARGET,
+    CAUTION_HIGH_TENSION,
+    FLAT_NEEDS_TIGHTEN,
+    SAFE_IN_RANGE
+}
+
 data class TunerSafetyAssessment(
     val level: TunerSafetyAlertLevel,
     val semitonesAboveTarget: Double,
@@ -19,7 +34,8 @@ data class TunerSafetyAssessment(
     val turnDirection: String,
     val warningTitle: String,
     val warningBody: String,
-    val triggerHapticWarning: Boolean
+    val triggerHapticWarning: Boolean,
+    val reasonCode: TunerSafetyReasonCode = TunerSafetyReasonCode.SAFE_IN_RANGE
 )
 
 /**
@@ -34,10 +50,10 @@ class TunerSafetyGuard {
 
     companion object {
         const val HONEST_PHYSICAL_DISCLAIMER =
-            "防断弦基于音高超限、八度误判与张力速率监测，无法直接测量老旧/锈蚀琴弦的物理疲劳度；3+3琴头左右两侧拧紧方向相反，请以音高升降为准"
+            "张力风险提醒仅基于音高超限、八度误判与升降速率信号推理，无法直接测量老旧或锈蚀琴弦的物理疲劳度；3+3琴头左右两侧拧紧方向相反，请以音高变化为准"
         private const val HISTORY_WINDOW_MS = 1500L
         private const val WATCHDOG_WINDOW_MS = 4500L
-        private const val MAX_HISTORY_SAMPLES = 36
+        private const val MAX_HISTORY_SAMPLES = 360
     }
 
     private data class PitchSample(val tsMs: Long, val hz: Double, val semitones: Double)
@@ -63,9 +79,10 @@ class TunerSafetyGuard {
                 semitonesAboveTarget = 0.0,
                 centsFromTarget = 0,
                 turnDirection = "等待稳定拾音",
-                warningTitle = "防断弦护栏就绪",
+                warningTitle = "弦张力风险提醒就绪",
                 warningBody = HONEST_PHYSICAL_DISCLAIMER,
-                triggerHapticWarning = false
+                triggerHapticWarning = false,
+                reasonCode = TunerSafetyReasonCode.READY
             )
         }
 
@@ -95,7 +112,8 @@ class TunerSafetyGuard {
                 turnDirection = "先停手轻弹空弦复核",
                 warningTitle = if (isHighOct) "疑似高八度泛音误读" else "疑似低八度基频偏移",
                 warningBody = "当前读数偏离目标约 ±12 半音，可能是泛音或隔弦串音，请勿盲目拉紧，请重新单拨当前弦核对。",
-                triggerHapticWarning = true
+                triggerHapticWarning = true,
+                reasonCode = if (isHighOct) TunerSafetyReasonCode.OCTAVE_HIGH else TunerSafetyReasonCode.OCTAVE_LOW
             )
         }
 
@@ -108,7 +126,8 @@ class TunerSafetyGuard {
                 turnDirection = "立即停手！向调低音高方向回松琴弦",
                 warningTitle = "⚠️ 弦张力正在急速拉升，立即停止！",
                 warningBody = "1.5 秒内音高陡升超过 2.5 半音且已高于目标音高，请立刻朝降低音高方向慢退 1/4 圈再拨音。",
-                triggerHapticWarning = true
+                triggerHapticWarning = true,
+                reasonCode = TunerSafetyReasonCode.RAPID_RISE
             )
         }
 
@@ -126,7 +145,8 @@ class TunerSafetyGuard {
                     turnDirection = "疑似方向拧反！请向相反方向退松琴弦",
                     warningTitle = "⚠️ 音高正在继续升高（可能拧反方向）",
                     warningBody = "当前已高于目标音且仍在连续上升，请立即反方向回退弦钮（3+3 琴头左右两侧方向相反），避免拉断。",
-                    triggerHapticWarning = true
+                    triggerHapticWarning = true,
+                    reasonCode = TunerSafetyReasonCode.WRONG_DIRECTION
                 )
             }
         }
@@ -141,14 +161,16 @@ class TunerSafetyGuard {
                 semitonesAboveTarget = semitonesAbove,
                 centsFromTarget = cents,
                 turnDirection = "立即停止拉紧，向调低音高方向回松",
-                warningTitle = if (isNewStringMode) "⚠️ 新弦超限危险！请立刻回松" else "⚠️ 超过目标音高较多，注意防断弦！",
+                warningTitle = if (isNewStringMode) "⚠️ 新弦超限风险！请立刻回松" else "⚠️ 高于目标音高较多，存在断弦风险！",
                 warningBody = String.format(
+                    Locale.US,
                     "已高于目标 +%.1f 半音（%s）。%s",
                     semitonesAbove,
-                    if (isNewStringMode) "新换弦保护上限 +2.5 半音" else "警戒上限 +3.5 半音",
+                    if (isNewStringMode) "新换弦风险提醒上限 +2.5 半音" else "风险提醒上限 +3.5 半音",
                     HONEST_PHYSICAL_DISCLAIMER
                 ),
-                triggerHapticWarning = true
+                triggerHapticWarning = true,
+                reasonCode = TunerSafetyReasonCode.DANGER_OVER_TARGET
             )
         }
 
@@ -160,10 +182,12 @@ class TunerSafetyGuard {
                 turnDirection = "张力偏高，请向调低音高方向轻微回松",
                 warningTitle = "张力偏高，请轻微放松琴弦",
                 warningBody = String.format(
+                    Locale.US,
                     "当前高于目标 +%.1f 半音，建议边拨弦边向音低方向微调，勿一口气猛拧。",
                     semitonesAbove
                 ),
-                triggerHapticWarning = false
+                triggerHapticWarning = false,
+                reasonCode = TunerSafetyReasonCode.CAUTION_HIGH_TENSION
             )
         }
 
@@ -181,7 +205,8 @@ class TunerSafetyGuard {
                     turnDirection = "音高长时间无变化，请核对是否拧错了旁边弦钮",
                     warningTitle = "👀 疑似拧错旁弦或弦钮打滑",
                     warningBody = "连续超过 3.5 秒音高几乎无变化但仍偏低，请先停手摸准当前目标弦对应的旋钮再微调。",
-                    triggerHapticWarning = true
+                    triggerHapticWarning = true,
+                    reasonCode = TunerSafetyReasonCode.STALLED_PEG
                 )
             }
         }
@@ -194,7 +219,8 @@ class TunerSafetyGuard {
                 turnDirection = "音偏低，向调高音高方向缓慢微调",
                 warningTitle = "音高偏低，可少量调高微调",
                 warningBody = "每微调 1/4 圈先拨响确认一次音高趋势（3+3 琴头左右方向相反），不要猛拧。",
-                triggerHapticWarning = false
+                triggerHapticWarning = false,
+                reasonCode = TunerSafetyReasonCode.FLAT_NEEDS_TIGHTEN
             )
         }
 
@@ -202,10 +228,11 @@ class TunerSafetyGuard {
             level = TunerSafetyAlertLevel.SAFE,
             semitonesAboveTarget = semitonesAbove,
             centsFromTarget = cents,
-            turnDirection = "音高处于安全区间",
-            warningTitle = if (isNewStringMode) "新换弦安全守护中" else "张力安全",
+            turnDirection = "音高处于常规区间",
+            warningTitle = if (isNewStringMode) "新换弦风险提醒开启中" else "未检测到明显过紧风险",
             warningBody = HONEST_PHYSICAL_DISCLAIMER,
-            triggerHapticWarning = false
+            triggerHapticWarning = false,
+            reasonCode = TunerSafetyReasonCode.SAFE_IN_RANGE
         )
     }
 }

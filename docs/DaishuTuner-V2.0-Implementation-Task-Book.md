@@ -97,6 +97,20 @@ AI 模型不是产品事实源。谱面、演奏事件、置信度、评分结�
 
 一个功能只有满足相应层级的证据才可升级状态。代码文件存在不等于功能可用；单元测试通过不等于真机通过；合成信号通过不等于真实吉他录音通过。
 
+### 1.5 本地主干与工作区基线对齐补充（2026-12-07 核验）
+
+> **说明**：本节在不改动上文 OpenAI 远端基线审计原文的前提下，补充核实本地仓库与远端 `origin/main` 分叉造成的事实差异。详细代码逐行核验见 [`Wave0-Oboe与Learner端到端审计报告.md`](./quality/Wave0-Oboe%E4%B8%8ELearner%E7%AB%AF%E5%88%B0%E7%AB%AF%E5%AE%A1%E8%AE%A1%E6%8A%A5%E5%91%8A.md)。
+
+| 基线状态 | Commit / 来源 | 版本号（Gradle） | 音源与品控现状 | 任务书 1.4 节事实标签评估 |
+|---|---|---|---|---|
+| **远端 `origin/main`** | `bc2ab67acb`（代码） / `cc72bc3dfe`（本任务书） | `3.3.0-beta1` (`versionCode = 6`) | `guitar_v1.gbank` `26` zones / `1,354,852` bytes；尚未提交 `audio-engine-ci.yml` 与 `RUBRIC-V2.md` | 上文 1.2–1.3 节审计结论基于此状态 |
+| **本地已提交 `main`** | `76a33d1279`（领先 `origin/main` 5 个本地未推送提交：`6c2d0c439e` → `76a33d1279`） | `3.4.0-beta2` (`versionCode = 8`) | `guitar_v1.gbank V1.2` (`109` zones / `2,547,572` bytes CC0)；零延迟木箱腔体、两级母带、`Music Quality Rubric v2`、CI 三道门禁与 `round-03` 内部评测（`65.71 → 89.75/100`）已提交 | **IMPLEMENTED + TESTED**（离线 C++/Kotlin/Python 回归通过，**NOT DEVICE-VERIFIED**） |
+| **当前本地工作区** | 并行开发会话进行中（含未提交改动） | `3.4.0-beta3` (`versionCode = 9`) | 已进一步推进 `LetRingCompilerTest.kt`、`loudness_trims.json`、`round-03r` / `round-04` 指标与引擎细节迭代 | **IMPLEMENTED（进行中）**，合拢前**严禁在脏工作区强行 `git pull --rebase`** |
+
+- **当前协作原则**：
+  1. 保留远端任务书原文及 `A0–D2` 全部质量门槛（例如不把内部主观评分等价为盲测客观分、不把离线通过等价为真机通过）；
+  2. 已在本地实现的 `MixingBus` command queue 切换、`OboeAudioDriver` 可 join 控制线程与 `NativeOboeAudioEngine` `handleLock` 均已合入本地审计清单，同时在 [`Wave0-Oboe与Learner端到端审计报告.md`](./quality/Wave0-Oboe%E4%B8%8ELearner%E7%AB%AF%E5%88%B0%E7%AB%AF%E5%AE%A1%E8%AE%A1%E6%8A%A5%E5%91%8A.md) 中给出仍存留的 **P0 跨线程/生命周期与 Learner 数据污染修复项**，合拢工作区后优先按小 PR 关闭。
+
 ---
 
 ## 2. 总体架构与边界

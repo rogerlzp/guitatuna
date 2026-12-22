@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.guitatuna.app.core.AutoTempoState
 import com.guitatuna.app.core.HighwayHitState
 import com.guitatuna.app.core.HighwayNoteBlock
+import com.guitatuna.app.R
 import com.guitatuna.app.core.NoteHighwayEngine
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -49,14 +51,14 @@ import kotlin.math.roundToInt
 fun NoteHighwayView(
     blocks: List<HighwayNoteBlock>,
     currentBeat: Double,
+    modifier: Modifier = Modifier,
     hitStates: Map<Int, HighwayHitState> = emptyMap(),
     lookaheadBeats: Double = 4.0,
     trackHeight: Dp = 66.dp,
     beatsPerBar: Int = 4,
     autoTempoState: AutoTempoState? = null,
     onToggleAutoTempo: (() -> Unit)? = null,
-    compact: Boolean = false,
-    modifier: Modifier = Modifier
+    compact: Boolean = false
 ) {
     val outerCorner = if (compact) 7.dp else 10.dp
     Column(
@@ -76,7 +78,7 @@ fun NoteHighwayView(
             ) {
                 val safeBpb = beatsPerBar.coerceAtLeast(1).toDouble()
                 Text(
-                    text = "🛣️ 动态滚动轨道 · 第 ${(currentBeat / safeBpb).toInt() + 1} 小节",
+                    text = stringResource(R.string.highway_title),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF93C5FD)
@@ -97,9 +99,12 @@ fun NoteHighwayView(
                     if (onToggleAutoTempo != null) {
                         Text(
                             text = if (autoTempoState.enabled) {
-                                "🚀 Auto-Tempo ${(autoTempoState.currentSpeed * 100).roundToInt()}%"
+                                stringResource(
+                                    R.string.highway_auto_tempo_on,
+                                    (autoTempoState.currentSpeed * 100).roundToInt()
+                                )
                             } else {
-                                "Auto-Tempo 关"
+                                stringResource(R.string.highway_auto_tempo_off)
                             },
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -296,7 +301,7 @@ fun NoteHighwayView(
             // 判定线顶部标签（紧凑模式隐藏以节省高度）
             if (!compact) {
                 Text(
-                    text = "判定线",
+                    text = stringResource(R.string.highway_hit_line),
                     fontSize = 8.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color(0xFF34D399),

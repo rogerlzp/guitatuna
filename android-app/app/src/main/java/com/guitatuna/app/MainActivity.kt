@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.ComponentActivity
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -34,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -47,24 +50,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.guitatuna.app.R
-import com.guitatuna.app.billing.BillingUiState
-import com.guitatuna.app.billing.EntitlementSnapshot
-import com.guitatuna.app.billing.PlayBillingManager
 import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.core.GuitarAudioEngineFactory
 import com.guitatuna.app.core.InstrumentPreset
@@ -80,11 +82,11 @@ import com.guitatuna.app.learner.PracticeLaunchConfig
 import com.guitatuna.app.learner.PracticeMode
 import com.guitatuna.app.learner.ReviewReminderScheduler
 import com.guitatuna.app.ui.ResponsiveSpec
+import com.guitatuna.app.ui.components.SubPageTopBar
 import com.guitatuna.app.ui.rememberResponsiveSpec
-import com.guitatuna.app.ui.screens.CourseScreen
 import com.guitatuna.app.ui.screens.LibraryScreen
-import com.guitatuna.app.ui.screens.PaywallDialog
 import com.guitatuna.app.ui.screens.ProfileScreen
+import com.guitatuna.app.ui.screens.ProfileSubPageScreen
 import com.guitatuna.app.ui.screens.SongDetailScreen
 import com.guitatuna.app.ui.screens.SplashGuitarMotif
 import com.guitatuna.app.ui.screens.ToolkitScreen
@@ -106,7 +108,6 @@ private val GuitaDarkColorScheme = darkColorScheme(
 class MainActivity : ComponentActivity() {
 
     private lateinit var audioEngine: GuitarAudioEngine
-    private lateinit var billingManager: PlayBillingManager
     private val pendingDeepLinkIntent = mutableStateOf<Intent?>(null)
     private var sessionForegroundStartMs: Long = 0L
     private var currentActiveTabName: String = "tuner"
@@ -143,8 +144,6 @@ class MainActivity : ComponentActivity() {
 
         audioEngine = GuitarAudioEngineFactory.create(this)
         audioEngine.loadBundledSamplesAsync(this)
-        billingManager = PlayBillingManager(this)
-        billingManager.startConnection()
         val learnerRepo = LearnerRepository(this)
         val initialLearnerState = learnerRepo.incrementSessionCount()
         if (initialLearnerState.profile.preferredTimbreMode > 0) {
@@ -188,31 +187,46 @@ class MainActivity : ComponentActivity() {
             )
         )
         OpsTelemetryClient.trackSessionStart(entrySource = launchSource, initialTab = initialTab)
-        val initialCatalog = CatalogRepository.loadCatalog(this)
+        val bootstrapCatalog = CatalogRepository.bootstrapTuningsOnly()
 
         val navTabs = listOf(
-            Triple("tuner", "🎯", getString(R.string.tab_tuner)),
-            Triple("play", "🎸", getString(R.string.tab_play)),
-            Triple("library", "📚", getString(R.string.tab_library)),
-            Triple("me", "👤", getString(R.string.tab_me))
+            Triple("tuner", R.drawable.ic_tab_tuner, getString(R.string.tab_tuner)),
+            Triple("play", R.drawable.ic_tab_play, getString(R.string.tab_play)),
+            Triple("library", R.drawable.ic_tab_library, getString(R.string.tab_library)),
+            Triple("me", R.drawable.ic_tab_me, getString(R.string.tab_me))
         )
 
         setContent {
             MaterialTheme(colorScheme = GuitaDarkColorScheme) {
                 val spec = rememberResponsiveSpec()
-                var catalog by remember { mutableStateOf(initialCatalog) }
+                var catalog by remember { mutableStateOf(bootstrapCatalog) }
+                LaunchedEffect(Unit) {
+                    val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        CatalogRepository.loadCatalog(applicationContext)
+                    }
+                    catalog = loaded
+                }
                 var learnerState by remember { mutableStateOf(initialLearnerState) }
-                var currentTab by remember { mutableStateOf(initialTab) }
-                var previousTabBeforePlay by remember { mutableStateOf(initialTab) }
+                var currentTab by rememberSaveable { mutableStateOf(initialTab) }
+                var previousTabBeforePlay by rememberSaveable { mutableStateOf(initialTab) }
                 val initialTuning = tuningIdForInstrument(initialLearnerState.profile.instrument)
-                var selectedTuningId by remember { mutableStateOf(initialTuning) }
+                var selectedTuningId by rememberSaveable { mutableStateOf(initialTuning) }
+                var tunerCapo by rememberSaveable { mutableIntStateOf(0) }
+                var tunerA4Hz by rememberSaveable { mutableIntStateOf(440) }
+                var tunerNewStringMode by rememberSaveable { mutableStateOf(false) }
+                var tunerMode by rememberSaveable { mutableStateOf("auto") }
+                var tunerSensitivityMode by rememberSaveable { mutableIntStateOf(0) }
+                var tunerShowPitchPanel by rememberSaveable { mutableStateOf(false) }
+                var tunerPitchTrainMode by rememberSaveable { mutableStateOf(false) }
+                val tunerTunedMap = remember { mutableStateMapOf<Int, Boolean>() }
+                var lastTunerConfigKey by rememberSaveable { mutableStateOf("") }
                 var guitarInstrument by remember {
                     mutableStateOf(
                         if (initialLearnerState.profile.instrument == "classical") {
                             InstrumentPreset.NYLON_GUITAR
                         } else {
                             InstrumentPreset.fromTuning(
-                                initialCatalog.tunings.find { it.id == initialTuning },
+                                bootstrapCatalog.tunings.find { it.id == initialTuning },
                                 initialLearnerState.profile.preferredTimbreMode
                             )
                         }
@@ -224,11 +238,14 @@ class MainActivity : ComponentActivity() {
                 var activeSong by remember { mutableStateOf<SongItem?>(null) }
                 var activeLaunchConfig by remember { mutableStateOf<PracticeLaunchConfig?>(null) }
                 var activeSubPage by remember { mutableStateOf<String?>(null) }
-                val entitlement by billingManager.entitlement.collectAsState()
-                val billingUiState by billingManager.uiState.collectAsState()
-                var paywallSource by remember { mutableStateOf<String?>(null) }
-                var showSplash by remember { mutableStateOf(false) }
-                var splashForceFirstRun by remember { mutableStateOf(false) }
+                val shouldShowColdStartSplash = remember {
+                    SplashGuitarMotif.shouldShowOnColdStart(
+                        launchedFromReminder = launchedFromReminder,
+                        hasCompletedWelcome = initialLearnerState.profile.hasCompletedWelcome
+                    )
+                }
+                var showSplash by remember { mutableStateOf(shouldShowColdStartSplash) }
+                var splashForceFirstRun by remember { mutableStateOf(shouldShowColdStartSplash) }
                 var debugCrashText by remember {
                     mutableStateOf(
                         if (BuildConfig.DEBUG) {
@@ -317,6 +334,15 @@ class MainActivity : ComponentActivity() {
                     } else {
                         ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     }
+                    val keepAwake = activeSong != null ||
+                        currentTab == "tuner" ||
+                        currentTab == "play" ||
+                        (activeSubPage?.startsWith("toolkit") == true)
+                    if (keepAwake) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
                 }
 
                 val deepLinkIntent = pendingDeepLinkIntent.value
@@ -377,47 +403,72 @@ class MainActivity : ComponentActivity() {
                     val isFullScreenStage = activeSong != null || currentTab == "play" || activeSubPage != null
                     Box(modifier = Modifier.fillMaxSize()) {
                         if (activeSubPage != null) {
-                            val subTitle = getString(R.string.tab_toolkit)
+                            val sub = activeSubPage!!
+                            val subTitle = when (sub) {
+                                "me_takes" -> getString(R.string.profile_menu_takes)
+                                "me_imports" -> getString(R.string.profile_menu_imports)
+                                "me_prefs" -> getString(R.string.profile_menu_prefs)
+                                "me_settings" -> getString(R.string.profile_menu_settings)
+                                "toolkit_metronome" -> getString(R.string.profile_menu_metronome)
+                                "toolkit_chords" -> getString(R.string.profile_menu_chords)
+                                else -> getString(R.string.tab_toolkit)
+                            }
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .background(Color(0xFF0B0F17))
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(Color(0xFF0F1522))
-                                        .padding(horizontal = spec.horizontalPadding, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Text(
-                                        text = "← ${getString(R.string.common_back)}",
-                                        color = Color(0xFF94A3B8),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(Color(0xFF161E2E))
-                                            .border(1.dp, Color(0xFF243047), RoundedCornerShape(10.dp))
-                                            .clickable { activeSubPage = null }
-                                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
-                                    Text(
-                                        text = subTitle,
-                                        color = Color(0xFFF8FAFC),
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
+                                SubPageTopBar(
+                                    title = subTitle,
+                                    onBack = { activeSubPage = null }
+                                )
                                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                    ToolkitScreen(
-                                        spec = spec,
-                                        chords = catalog.chords,
-                                        audioEngine = audioEngine,
-                                        isLeftHanded = learnerState.profile.handedness == "left"
-                                    )
+                                    when (sub) {
+                                        "me_takes", "me_imports", "me_prefs", "me_settings" -> ProfileSubPageScreen(
+                                            subPage = sub,
+                                            spec = spec,
+                                            catalog = catalog,
+                                            learnerState = learnerState,
+                                            learnerRepo = learnerRepo,
+                                            audioEngine = audioEngine,
+                                            onLearnerStateChanged = {
+                                                learnerState = it
+                                                ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
+                                            },
+                                            onCatalogChanged = { catalog = it },
+                                            onOpenSongWithConfig = { song, cfg ->
+                                                activeSubPage = null
+                                                activeSong = song
+                                                activeLaunchConfig = cfg
+                                            },
+                                            onReplayWelcome = {
+                                                activeSubPage = null
+                                                splashForceFirstRun = true
+                                                showSplash = true
+                                            },
+                                            onBack = { activeSubPage = null }
+                                        )
+                                        "toolkit_metronome" -> ToolkitScreen(
+                                            spec = spec,
+                                            chords = catalog.chords,
+                                            audioEngine = audioEngine,
+                                            isLeftHanded = learnerState.profile.handedness == "left",
+                                            initialSection = "metronome"
+                                        )
+                                        "toolkit_chords" -> ToolkitScreen(
+                                            spec = spec,
+                                            chords = catalog.chords,
+                                            audioEngine = audioEngine,
+                                            isLeftHanded = learnerState.profile.handedness == "left",
+                                            initialSection = "chords"
+                                        )
+                                        else -> ToolkitScreen(
+                                            spec = spec,
+                                            chords = catalog.chords,
+                                            audioEngine = audioEngine,
+                                            isLeftHanded = learnerState.profile.handedness == "left"
+                                        )
+                                    }
                                 }
                             }
                         } else if (spec.useSideRail) {
@@ -427,11 +478,17 @@ class MainActivity : ComponentActivity() {
                                         containerColor = Color(0xFF0F1522),
                                         modifier = Modifier.fillMaxHeight()
                                     ) {
-                                        navTabs.forEach { (tabKey, iconTxt, title) ->
+                                        navTabs.forEach { (tabKey, iconRes, title) ->
                                             NavigationRailItem(
                                                 selected = currentTab == tabKey,
                                                 onClick = { selectTab(tabKey) },
-                                                icon = { Text(iconTxt, fontSize = 17.sp) },
+                                                icon = {
+                                                    Icon(
+                                                        painter = painterResource(iconRes),
+                                                        contentDescription = title,
+                                                        modifier = Modifier.size(21.dp)
+                                                    )
+                                                },
                                                 label = {
                                                     Text(
                                                         text = title,
@@ -470,6 +527,23 @@ class MainActivity : ComponentActivity() {
                                                 ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
                                             },
                                             onTuningSelected = { selectedTuningId = it },
+                                            tunerCapo = tunerCapo,
+                                            onTunerCapoChanged = { tunerCapo = it },
+                                            tunerA4Hz = tunerA4Hz,
+                                            onTunerA4HzChanged = { tunerA4Hz = it },
+                                            tunerNewStringMode = tunerNewStringMode,
+                                            onTunerNewStringModeChanged = { tunerNewStringMode = it },
+                                            tunerMode = tunerMode,
+                                            onTunerModeChanged = { tunerMode = it },
+                                            tunerSensitivityMode = tunerSensitivityMode,
+                                            onTunerSensitivityModeChanged = { tunerSensitivityMode = it },
+                                            tunerShowPitchPanel = tunerShowPitchPanel,
+                                            onTunerShowPitchPanelChanged = { tunerShowPitchPanel = it },
+                                            tunerPitchTrainMode = tunerPitchTrainMode,
+                                            onTunerPitchTrainModeChanged = { tunerPitchTrainMode = it },
+                                            tunerTunedMap = tunerTunedMap,
+                                            lastTunerConfigKey = lastTunerConfigKey,
+                                            onLastTunerConfigKeyChanged = { lastTunerConfigKey = it },
                                             onCatalogSynced = { catalog = it },
                                             onOpenSong = { song, cfg ->
                                                 activeSong = song
@@ -503,22 +577,13 @@ class MainActivity : ComponentActivity() {
                                                 activeLaunchConfig = null
                                                 selectTab("tuner")
                                             },
-                                            entitlement = entitlement,
-                                            billingUiState = billingUiState,
-                                            onOpenPaywall = {
-                                                billingManager.clearStatusMessage()
-                                                paywallSource = it
-                                            },
-                                            onPrivateImportConsumed = { billingManager.recordPrivateImport() },
                                             onOpenToolkit = { activeSubPage = "toolkit" },
-                                            onOpenCourse = { activeSubPage = "course" },
+                                            onOpenSubPage = { activeSubPage = it },
                                             onExecuteCompanionAction = executeCompanionAction,
                                             onReplayWelcome = {
                                                 splashForceFirstRun = true
                                                 showSplash = true
-                                            },
-                                            onRestorePurchases = { billingManager.restorePurchases() },
-                                            onDebugProOverride = { billingManager.setDebugProOverride(it) }
+                                            }
                                         )
                                     }
                                 }
@@ -528,15 +593,28 @@ class MainActivity : ComponentActivity() {
                                 containerColor = Color(0xFF0B0F17),
                                 bottomBar = {
                                     if (!isFullScreenStage) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(1.dp)
+                                                .background(Color(0xFF1C2636))
+                                        )
                                         NavigationBar(
                                             containerColor = Color(0xFF0F1522),
                                             tonalElevation = 0.dp
                                         ) {
-                                            navTabs.forEach { (tabKey, iconTxt, title) ->
+                                            navTabs.forEach { (tabKey, iconRes, title) ->
                                                 NavigationBarItem(
                                                     selected = currentTab == tabKey,
                                                     onClick = { selectTab(tabKey) },
-                                                    icon = { Text(iconTxt, fontSize = 16.sp) },
+                                                    icon = {
+                                                        Icon(
+                                                            painter = painterResource(iconRes),
+                                                            contentDescription = title,
+                                                            modifier = Modifier.size(21.dp)
+                                                        )
+                                                    },
                                                     label = {
                                                         Text(
                                                             text = title,
@@ -552,6 +630,7 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                 )
                                             }
+                                        }
                                         }
                                     }
                                 }
@@ -581,6 +660,23 @@ class MainActivity : ComponentActivity() {
                                                 ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
                                             },
                                             onTuningSelected = { selectedTuningId = it },
+                                            tunerCapo = tunerCapo,
+                                            onTunerCapoChanged = { tunerCapo = it },
+                                            tunerA4Hz = tunerA4Hz,
+                                            onTunerA4HzChanged = { tunerA4Hz = it },
+                                            tunerNewStringMode = tunerNewStringMode,
+                                            onTunerNewStringModeChanged = { tunerNewStringMode = it },
+                                            tunerMode = tunerMode,
+                                            onTunerModeChanged = { tunerMode = it },
+                                            tunerSensitivityMode = tunerSensitivityMode,
+                                            onTunerSensitivityModeChanged = { tunerSensitivityMode = it },
+                                            tunerShowPitchPanel = tunerShowPitchPanel,
+                                            onTunerShowPitchPanelChanged = { tunerShowPitchPanel = it },
+                                            tunerPitchTrainMode = tunerPitchTrainMode,
+                                            onTunerPitchTrainModeChanged = { tunerPitchTrainMode = it },
+                                            tunerTunedMap = tunerTunedMap,
+                                            lastTunerConfigKey = lastTunerConfigKey,
+                                            onLastTunerConfigKeyChanged = { lastTunerConfigKey = it },
                                             onCatalogSynced = { catalog = it },
                                             onOpenSong = { song, cfg ->
                                                 activeSong = song
@@ -614,22 +710,13 @@ class MainActivity : ComponentActivity() {
                                                 activeLaunchConfig = null
                                                 selectTab("tuner")
                                             },
-                                            entitlement = entitlement,
-                                            billingUiState = billingUiState,
-                                            onOpenPaywall = {
-                                                billingManager.clearStatusMessage()
-                                                paywallSource = it
-                                            },
-                                            onPrivateImportConsumed = { billingManager.recordPrivateImport() },
                                             onOpenToolkit = { activeSubPage = "toolkit" },
-                                            onOpenCourse = { activeSubPage = "course" },
+                                            onOpenSubPage = { activeSubPage = it },
                                             onExecuteCompanionAction = executeCompanionAction,
                                             onReplayWelcome = {
                                                 splashForceFirstRun = true
                                                 showSplash = true
-                                            },
-                                            onRestorePurchases = { billingManager.restorePurchases() },
-                                            onDebugProOverride = { billingManager.setDebugProOverride(it) }
+                                            }
                                         )
                                     }
                                 }
@@ -651,7 +738,7 @@ class MainActivity : ComponentActivity() {
                                     learnerState = updated
                                     val targetTuning = tuningIdForInstrument(chosenInst)
                                     selectedTuningId = targetTuning
-                                    val tPreset = initialCatalog.tunings.find { it.id == targetTuning }
+                                    val tPreset = catalog.tunings.find { it.id == targetTuning }
                                     guitarInstrument = if (chosenInst == "classical") {
                                         audioEngine.setGuitarTimbreMode(1)
                                         InstrumentPreset.NYLON_GUITAR
@@ -663,20 +750,6 @@ class MainActivity : ComponentActivity() {
                                     }
                                     showSplash = false
                                     splashForceFirstRun = false
-                                }
-                            )
-                        }
-
-                        if (paywallSource != null) {
-                            PaywallDialog(
-                                source = paywallSource!!,
-                                entitlement = entitlement,
-                                billingUiState = billingUiState,
-                                onPurchase = { product -> billingManager.launchPurchase(this@MainActivity, product) },
-                                onRestorePurchases = { billingManager.restorePurchases() },
-                                onDismiss = {
-                                    billingManager.clearStatusMessage()
-                                    paywallSource = null
                                 }
                             )
                         }
@@ -752,9 +825,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        if (::billingManager.isInitialized) {
-            billingManager.release()
-        }
         if (::audioEngine.isInitialized) {
             audioEngine.shutdown()
         }
@@ -779,6 +849,23 @@ private fun MainContentStage(
     audioEngine: GuitarAudioEngine,
     onLearnerStateChanged: (LearnerState) -> Unit,
     onTuningSelected: (String) -> Unit,
+    tunerCapo: Int,
+    onTunerCapoChanged: (Int) -> Unit,
+    tunerA4Hz: Int,
+    onTunerA4HzChanged: (Int) -> Unit,
+    tunerNewStringMode: Boolean,
+    onTunerNewStringModeChanged: (Boolean) -> Unit,
+    tunerMode: String,
+    onTunerModeChanged: (String) -> Unit,
+    tunerSensitivityMode: Int,
+    onTunerSensitivityModeChanged: (Int) -> Unit,
+    tunerShowPitchPanel: Boolean,
+    onTunerShowPitchPanelChanged: (Boolean) -> Unit,
+    tunerPitchTrainMode: Boolean,
+    onTunerPitchTrainModeChanged: (Boolean) -> Unit,
+    tunerTunedMap: MutableMap<Int, Boolean>,
+    lastTunerConfigKey: String,
+    onLastTunerConfigKeyChanged: (String) -> Unit,
     onCatalogSynced: (CatalogBundle) -> Unit,
     onOpenSong: (SongItem, PracticeLaunchConfig?) -> Unit,
     onCloseSong: () -> Unit,
@@ -787,16 +874,10 @@ private fun MainContentStage(
     onToggleGuitarOrientation: () -> Unit,
     onExitVirtualGuitar: () -> Unit,
     onJumpToTuning: (String) -> Unit,
-    entitlement: EntitlementSnapshot = EntitlementSnapshot(),
-    billingUiState: BillingUiState = BillingUiState(),
-    onOpenPaywall: (String) -> Unit = {},
-    onPrivateImportConsumed: () -> Unit = {},
     onOpenToolkit: () -> Unit = {},
-    onOpenCourse: () -> Unit = {},
+    onOpenSubPage: (String) -> Unit = { onOpenToolkit() },
     onExecuteCompanionAction: (AiCompanionInsight) -> Unit = {},
-    onReplayWelcome: () -> Unit = {},
-    onRestorePurchases: () -> Unit = {},
-    onDebugProOverride: (Boolean?) -> Unit = {}
+    onReplayWelcome: () -> Unit = {}
 ) {
     if (activeSong != null) {
         SongDetailScreen(
@@ -834,6 +915,23 @@ private fun MainContentStage(
                 audioEngine = audioEngine,
                 learnerState = learnerState,
                 isLeftHanded = learnerState.profile.handedness == "left",
+                capo = tunerCapo,
+                onCapoChanged = onTunerCapoChanged,
+                a4Hz = tunerA4Hz,
+                onA4HzChanged = onTunerA4HzChanged,
+                isNewStringMode = tunerNewStringMode,
+                onNewStringModeChanged = onTunerNewStringModeChanged,
+                mode = tunerMode,
+                onModeChanged = onTunerModeChanged,
+                sensitivityMode = tunerSensitivityMode,
+                onSensitivityModeChanged = onTunerSensitivityModeChanged,
+                showPitchTracePanel = tunerShowPitchPanel,
+                onShowPitchTracePanelChanged = onTunerShowPitchPanelChanged,
+                pitchTrainMode = tunerPitchTrainMode,
+                onPitchTrainModeChanged = onTunerPitchTrainModeChanged,
+                tunedMap = tunerTunedMap,
+                lastConfigKey = lastTunerConfigKey,
+                onConfigKeyChanged = onLastTunerConfigKeyChanged,
                 onUpdateProfile = { level, answered ->
                     onLearnerStateChanged(
                         learnerRepo.updateProfile(
@@ -908,11 +1006,7 @@ private fun MainContentStage(
                     }
                     val tId = song.tuningId.ifBlank { preset.defaultTuningId }
                     onOpenVirtualGuitar(preset, tId, song.capo, song)
-                },
-                entitlement = entitlement,
-                onOpenPaywall = onOpenPaywall,
-                onPrivateImportConsumed = onPrivateImportConsumed,
-                onOpenCourseHub = onOpenCourse
+                }
             )
 
             "me" -> ProfileScreen(
@@ -926,15 +1020,10 @@ private fun MainContentStage(
                 onOpenSongWithConfig = { song, cfg -> onOpenSong(song, cfg) },
                 onReplayWelcome = onReplayWelcome,
                 onBack = { onSwitchTab("tuner") },
-                entitlement = entitlement,
-                billingUiState = billingUiState,
-                onOpenPaywall = onOpenPaywall,
-                onRestorePurchases = onRestorePurchases,
-                onDebugProOverride = onDebugProOverride,
                 isRootTab = true,
                 songs = catalog.songs,
                 onOpenToolkit = onOpenToolkit,
-                onOpenCourse = onOpenCourse,
+                onOpenSubPage = onOpenSubPage,
                 onExecuteCompanionAction = onExecuteCompanionAction
             )
         }

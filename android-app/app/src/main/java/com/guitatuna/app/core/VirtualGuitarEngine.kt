@@ -270,6 +270,29 @@ object VirtualGuitarEngine {
         "布鲁斯 12 小节框架 (E-A-E-B7)" to listOf("E", "E", "A", "E", "B7", "A", "E", "B7")
     )
 
+    private val patternNamesEn = mapOf(
+        "arp_53231323" to "Folk Arpeggio 5-3-2-3-1-3-2-3",
+        "strum_pop_44" to "Pop Strum ↓·↓↑·↑↓↑",
+        "strum_folk_44" to "Folk Steady ↓·↓·↓↑↓↑",
+        "arp_waltz_34" to "3/4 Waltz Arpeggio",
+        "uku_island" to "Island Strum ↓·↓↑·↑↓↑"
+    )
+
+    private val progressionTitlesEn = listOf(
+        "Canon Progression (C-G-Am-Em-F-C-Dm-G)",
+        "4-Chord Pop Loop (C-G-Am-F)",
+        "Warm Folk Ballad (G-D-Em-C)",
+        "12-Bar Blues Frame (E-A-E-B7)"
+    )
+
+    fun localizedPatternName(pattern: PlayAlongPattern, preferEnglish: Boolean): String =
+        if (preferEnglish) patternNamesEn[pattern.id] ?: pattern.nameZh else pattern.nameZh
+
+    fun localizedProgressionTitle(index: Int, preferEnglish: Boolean): String {
+        val safeIdx = index.coerceIn(0, BUILTIN_PROGRESSIONS.lastIndex)
+        return if (preferEnglish) progressionTitlesEn[safeIdx] else BUILTIN_PROGRESSIONS[safeIdx].first
+    }
+
     fun midiForStringFret(openMidi: Int, fret: Int, capo: Int = 0): Int =
         (openMidi + capo.coerceIn(0, 12) + fret.coerceIn(0, 24)).coerceIn(24, 96)
 

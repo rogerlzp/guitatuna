@@ -10,6 +10,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -74,6 +75,39 @@ object LearnerEngine {
     fun addDaysToDate(dateStr: String, deltaDays: Int): String {
         val base = parseDateUtc8(dateStr) ?: return dateStr
         return formatDateUtc8(base + deltaDays * DAY_MS)
+    }
+
+    fun formatLocalDate(timestampMs: Long, tz: TimeZone = TimeZone.getDefault()): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        sdf.timeZone = tz
+        return sdf.format(Date(timestampMs))
+    }
+
+    fun parseLocalDate(dateStr: String, tz: TimeZone = TimeZone.getDefault()): Long? {
+        return try {
+            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            sdf.timeZone = tz
+            sdf.parse(dateStr)?.time
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun addDaysToLocalDate(
+        dateStr: String,
+        deltaDays: Int,
+        tz: TimeZone = TimeZone.getDefault()
+    ): String {
+        val base = parseLocalDate(dateStr, tz) ?: return dateStr
+        val cal = Calendar.getInstance(tz).apply {
+            timeInMillis = base
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, deltaDays)
+        }
+        return formatLocalDate(cal.timeInMillis, tz)
     }
 
     fun chordSymbolToSkillId(symbol: String): String {
@@ -143,13 +177,24 @@ object LearnerEngine {
         val nextDays = LinkedHashSet(base.distinctDays).apply { add(dateStr) }
         val nextStage = stageForMastery(nextMastery, nextDays.size)
 
+        // 退化信号：换把明显超时或准确率回退时，从已达档位回退一级
+        val changeDegraded = changeLatencyMs != null && changeLatencyMs > 1050
+        val accuracyDegraded = accuracy != null && accuracy < 0.70
+        val degraded = changeDegraded || accuracyDegraded
         val nextReviewStep = when {
-            clampedResult >= 0.70 -> (base.reviewStep + 1).coerceAtMost(REVIEW_INTERVAL_DAYS.lastIndex)
             clampedResult < 0.50 -> 0
+            degraded && base.reviewStep >= 1 -> (base.reviewStep - 1).coerceAtLeast(0)
+            clampedResult >= 0.70 -> (base.reviewStep + 1).coerceAtMost(REVIEW_INTERVAL_DAYS.lastIndex)
             else -> base.reviewStep.coerceIn(0, REVIEW_INTERVAL_DAYS.lastIndex)
         }
-        val intervalDays = REVIEW_INTERVAL_DAYS[nextReviewStep]
-        val nextReviewAtMs = nowMs + intervalDays * DAY_MS
+        val intervalDays = computeReviewIntervalDays(
+            base = base,
+            nextMastery = nextMastery,
+            nextReviewStep = nextReviewStep,
+            changeLatencyMs = changeLatencyMs,
+            accuracy = accuracy
+        )
+        val nextReviewAtMs = nowMs + intervalDays.toLong() * DAY_MS
 
         val nextBestChange = when {
             changeLatencyMs == null || changeLatencyMs <= 0 -> base.bestChangeMs
@@ -169,6 +214,60 @@ object LearnerEngine {
             accuracy = accuracy ?: base.accuracy,
             timingStdMs = timingStdMs ?: base.timingStdMs
         )
+    }
+
+    /**
+     * 计算下次复习间隔（天）：
+     * - 前 4 个常规档位严格保持 1 / 3 / 7 / 14 天，保证既有达标递进行为不变；
+     * - 仅当「已经处在最高常规档」且掌握度 >= 0.90、换把延迟 <= 850ms、准确率未退化时，
+     *   才以 1.5x~2.0x 的平滑倍率扩展稳定间隔（21~28 天）；
+     * - 任何退化迹象（这里或调用方回退档位）都会落回常规间隔。
+     */
+    private fun computeReviewIntervalDays(
+        base: SkillState,
+        nextMastery: Double,
+        nextReviewStep: Int,
+        changeLatencyMs: Int?,
+        accuracy: Double?
+    ): Int {
+        val step = nextReviewStep.coerceIn(0, REVIEW_INTERVAL_DAYS.lastIndex)
+        val regular = REVIEW_INTERVAL_DAYS[step]
+        val maxStep = REVIEW_INTERVAL_DAYS.lastIndex
+        // 必须是在最高档「继续」复习，刚升到 3 档的那一次仍然走 14 天
+        if (base.reviewStep < maxStep || step < maxStep) return regular
+        if (nextMastery < 0.90) return regular
+        if (changeLatencyMs != null && changeLatencyMs > 850) return regular
+        if (accuracy != null && accuracy < 0.78) return regular
+
+        val masteryBoost = ((nextMastery - 0.90) / 0.10).coerceIn(0.0, 1.0)
+        val evidenceBoost = ((base.evidenceCount - 4).toDouble() / 6.0).coerceIn(0.0, 1.0)
+        val multiplier = 1.5 + 0.5 * (0.6 * masteryBoost + 0.4 * evidenceBoost)
+        return (regular * multiplier).roundToInt().coerceAtMost(28)
+    }
+
+    /**
+     * 无状态纯函数：估算技能在 nowMs 时刻的「有效掌握度」。
+     * 距离 nextReviewAtMs 逾期越久，记忆按约 12 天半衰期温和回落；
+     * 渐近下限为 0.35 * mastery，避免把已掌握技能错判成未学。不修改传入的 SkillState。
+     */
+    fun computeEffectiveMastery(skill: SkillState, nowMs: Long): Double {
+        val dueAt = skill.nextReviewAtMs
+        if (dueAt <= 0L || nowMs <= dueAt) return skill.mastery
+        val overdueDays = (nowMs - dueAt).toDouble() / DAY_MS
+        val retention = 0.35 + 0.65 * exp(-overdueDays / 12.0)
+        return (skill.mastery * retention).coerceIn(0.0, skill.mastery)
+    }
+
+    /**
+     * 按遗忘程度排序到期复习目标：有效掌握度越低（越该巩固）越靠前。
+     */
+    fun rankDueReviewsByForgetting(
+        skills: Collection<SkillState>,
+        nowMs: Long
+    ): List<SkillState> {
+        return skills
+            .filter { it.stage != SkillStage.UNSEEN && it.nextReviewAtMs > 0L && it.nextReviewAtMs <= nowMs }
+            .sortedBy { computeEffectiveMastery(it, nowMs) }
     }
 
     fun seedSkillsForSelfLevel(
@@ -619,7 +718,8 @@ object LearnerEngine {
 
     /**
      * 规则化单点诊断 + 1 分钟小练习处方：
-     * - 置信度门控：过滤低置信事件，有效事件不足时不硬下结论；
+     * - 幸存者偏差修复：高置信拨弦与弱起音（按弦闷/低清晰度）分开统计，弱起音按 0.5 权重计入准确率；
+     * - 只有两类证据都不足（各 < 2）时才判为拾音信号不足，避免误报或虚高；
      * - 校准延迟补偿：rawOffsetMs - calibration.roundTripLatencyMs；
      * - 每次只输出 1 个最主要问题 + 1 个可立刻开练的 60 秒小练习。
      */
@@ -632,15 +732,20 @@ object LearnerEngine {
         calibration: DeviceCalibration,
         nowMs: Long
     ): PracticeAttempt {
-        val valid = events.filter { it.confidence >= 0.60 }
         val attemptId = "att_${nowMs}_${song.id}"
 
-        if (valid.size < 2) {
+        // 高置信拨弦（>= 0.60）与弱起音（[0.42, 0.60)）分开，但都算「有效拨弦」
+        val highConf = events.filter { it.confidence >= 0.60 }
+        val weakOnset = events.filter { it.confidence >= 0.42 && it.confidence < 0.60 }
+        val valid = highConf + weakOnset
+
+        // 仅当两类证据都不够时，才归因为拾音问题；单条 0.42 事件仍走这里（兼容既有测试）
+        if (highConf.size < 2 && weakOnset.size < 2) {
             val lowConfIssue = PracticeIssue(
                 issueCode = "LOW_CONFIDENCE_CAPTURE",
                 bar = null,
                 title = "拾音信号偏弱，暂不做准确度定论",
-                detail = "有效高置信拨弦不足（当前仅 ${valid.size} 次），建议靠近手机麦克风或在安静环境重练一遍。",
+                detail = "有效拨弦不足（高置信 ${highConf.size} 次、弱起音 ${weakOnset.size} 次），建议靠近手机麦克风或在安静环境重练一遍。",
                 confidence = 0.35,
                 drillTitle = "安静环境下用 60% 速度重新弹奏本段 1 分钟",
                 drillChords = section.chords.take(2).ifEmpty { listOf("C", "G") },
@@ -668,8 +773,11 @@ object LearnerEngine {
             )
         }
 
-        val hits = valid.count { it.detectedChord == it.targetChord }
-        val accuracy = hits.toDouble() / valid.size
+        // 加权准确率：高置信 1.0、弱起音 0.5，避免把闷弦误弹过滤后「虚高自嗨」
+        val weightOf: (ScoredChordEvent) -> Double = { if (it.confidence >= 0.60) 1.0 else 0.5 }
+        val totalWeight = valid.sumOf(weightOf)
+        val hitWeight = valid.sumOf { if (it.detectedChord == it.targetChord) weightOf(it) else 0.0 }
+        val accuracy = if (totalWeight > 0.0) hitWeight / totalWeight else 0.0
         val avgConf = valid.map { it.confidence }.average()
         val changeEvents = valid.filter { it.changeLatencyMs > 0 && !it.prevChord.isNullOrEmpty() && it.prevChord != it.targetChord }
         val avgChangeMs = if (changeEvents.isNotEmpty()) changeEvents.map { it.changeLatencyMs }.average().roundToInt() else 650
@@ -682,6 +790,25 @@ object LearnerEngine {
         val completion = (valid.map { it.bar }.distinct().size.toDouble() / totalExpected).coerceIn(0.2, 1.0)
 
         val issues = ArrayList<PracticeIssue>()
+
+        // 0. 闷弦/按不实占比过高：最底层的问题，优先给出针对性处方（已降权计入准确率）
+        val weakRatio = if (valid.isEmpty()) 0.0 else weakOnset.size.toDouble() / valid.size
+        if (weakOnset.size >= 2 && weakRatio >= 0.45) {
+            val fretBpm = (song.bpm * bpmRatio * 0.6).toInt().coerceIn(44, 72)
+            issues.add(
+                PracticeIssue(
+                    issueCode = "WEAK_FRETTING_OR_MUTED_STRINGS",
+                    bar = weakOnset.firstOrNull()?.bar,
+                    title = "按弦偏闷：${weakOnset.size} 次低清晰度拨弦",
+                    detail = "有 ${weakOnset.size} 次拨弦清晰度偏低（占有效拨弦 ${(weakRatio * 100).roundToInt()}%），多半是指尖没立起来、邻近弦被碰闷；已按 0.5 权重计入命中率（当前 ${(accuracy * 100).roundToInt()}%）。先放慢到 $fretBpm BPM，逐根立起指尖按实再扫。",
+                    confidence = avgConf,
+                    drillTitle = "放慢速度 + 立起指尖按实 1 分钟（$fretBpm BPM）",
+                    drillChords = section.chords.take(2).ifEmpty { listOf("C", "G") },
+                    drillBpm = fretBpm,
+                    drillDurationSec = 60
+                )
+            )
+        }
 
         // 1. 优先定位最慢或错误最多的换和弦对
         val transitionGroups = valid
@@ -832,11 +959,16 @@ object LearnerEngine {
         return streak
     }
 
-    fun generateWeeklyReport(state: LearnerState, nowMs: Long): WeeklyReport {
-        val todayStr = formatDateUtc8(nowMs)
-        val weekDates = (0..6).map { addDaysToDate(todayStr, -it) }.toSet()
-        val startStr = addDaysToDate(todayStr, -6)
-        val weekStartMs = parseDateUtc8(startStr) ?: (nowMs - 7 * DAY_MS)
+    @JvmOverloads
+    fun generateWeeklyReport(
+        state: LearnerState,
+        nowMs: Long,
+        tz: TimeZone = TimeZone.getDefault()
+    ): WeeklyReport {
+        val todayStr = formatLocalDate(nowMs, tz)
+        val weekDates = (0..6).map { addDaysToLocalDate(todayStr, -it, tz) }.toSet()
+        val startStr = addDaysToLocalDate(todayStr, -6, tz)
+        val weekStartMs = parseLocalDate(startStr, tz) ?: (nowMs - 7 * DAY_MS)
 
         val weekLogs = state.dailyLogs.values.filter { it.date in weekDates }
         val totalMinutes = weekLogs.sumOf { it.minutes }
@@ -918,7 +1050,8 @@ object LearnerEngine {
 
     private fun buildNextWeekPlan(state: LearnerState, nowMs: Long): List<String> {
         val plan = ArrayList<String>(3)
-        val due = state.dueReviewSkills(nowMs)
+        // 到期复习按遗忘衰减排序：越久没练、有效掌握度越低的越优先巩固
+        val due = rankDueReviewsByForgetting(state.skills.values, nowMs)
         if (due.isNotEmpty()) {
             plan.add("复习到期的 ${due.take(2).joinToString("、") { displaySkillName(it.skillId) }}，巩固间隔记忆")
         }

@@ -4,10 +4,10 @@
     "title": "送别 (长亭外古道边)",
     "artist": "J.P. Ordway 曲 / 李叔同 词 (1915)",
     "category": "经典金曲",
-    "license": "Public Domain (公有领域经典 · L3逐音精修)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L3",
     "prefer_nylon": false,
-    "source_reference": "J.P. Ordway《Dreaming of Home and Mother》(1851) / 李叔同中文译词(1915) 公有领域原谱",
+    "source_reference": "J.P. Ordway《Dreaming of Home and Mother》(1851) / 李叔同中文译词(1915, d.1942) 公有领域原谱; Daishu Studio original guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "C",
@@ -4139,17 +4139,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.74
+    "loudness_trim_db": -1.74,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_molihua",
     "title": "茉莉花 Jasmine Flower",
     "artist": "中国江南传统民歌 (公版)",
     "category": "经典金曲",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Traditional Chinese Jiangnan folk melody《茉莉花》(18th-century Qianlong-era anthology / Barrow 1804 publication, Public Domain); Daishu Studio original guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "C",
@@ -6814,2534 +6817,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.15
-  },
-  {
-    "id": "pd_kangdingqingge",
-    "title": "康定情歌",
-    "artist": "四川传统民歌 (公版)",
-    "category": "经典金曲",
-    "license": "Public Domain (公有领域经典)",
-    "quality_tier": "L2",
-    "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
-    "instrument": "guitar",
-    "tuning_id": "guitar_standard",
-    "original_key": "C",
-    "arranged_key": "C",
-    "capo": 0,
-    "bpm": 96,
-    "time_signature": "4/4",
-    "beats_per_bar": 4,
-    "difficulty": 1,
-    "difficulty_label": "新手必练",
-    "has_barre": false,
-    "chords": [
-      "Am",
-      "Dm",
-      "Em"
-    ],
-    "simplified_chords": [
-      "Am",
-      "Dm",
-      "Em"
-    ],
-    "tags": [
-      "经典金曲",
-      "欢快民歌",
-      "公版完整词谱",
-      "仅3个和弦"
-    ],
-    "summary": "C 调原把位免变调夹 · 仅用 Am - Dm - Em 三个开放小调和弦，加入民谣切音律动欢快弹唱！",
-    "chordpro": "{title: 康定情歌}\n{artist: 四川传统民歌 (公版)}\n{key: C}\n{capo: 0}\n{tempo: 96}\n{time: 4/4}\n\n{section: 演奏指南 · C 调原把位免变调夹}\n💡 右手律动建议：仅用 Am - Dm - Em 三个开放小调和弦，加入民谣切音律动欢快弹唱！\n\n{section: 主歌公版原词}\n[Am]跑马溜溜的山上\n[Dm]一朵溜溜的云哟\n[Am]端端溜溜的照在\n[Em]康定溜溜的城哟\n[Am]月亮弯弯\n[Dm]康定溜溜的城哟\n\n{section: 副歌欢快齐唱}\n[Em]李家溜溜的大姐\n[Am]人才溜溜的好哟\n[Am]张家溜溜的大哥\n[Dm]看上溜溜的她哟\n[Em]月亮弯弯\n[Am]看上溜溜的她哟",
-    "alphatex": "\\title \"康定情歌\"\n\\tempo 96\n.",
-    "tab_measures": [
-      {
-        "events": [
-          {
-            "bar": 1,
-            "beat": 1,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 2,
-                "tech": ""
-              }
-            ],
-            "chord": "Am",
-            "stroke": "↓",
-            "lyric": "前奏Riff"
-          },
-          {
-            "bar": 1,
-            "beat": 2,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": "h"
-              }
-            ],
-            "chord": null,
-            "stroke": "",
-            "lyric": ""
-          },
-          {
-            "bar": 1,
-            "beat": 3,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 1,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          },
-          {
-            "bar": 1,
-            "beat": 4,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 3,
-                "tech": "s"
-              }
-            ],
-            "chord": null,
-            "stroke": "",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 2,
-            "beat": 1,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": ""
-              }
-            ],
-            "chord": "Am",
-            "stroke": "↓",
-            "lyric": ""
-          },
-          {
-            "bar": 2,
-            "beat": 2,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 2,
-                "tech": "p"
-              }
-            ],
-            "chord": null,
-            "stroke": "",
-            "lyric": ""
-          },
-          {
-            "bar": 2,
-            "beat": 3,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 4,
-                "fret": 2,
-                "tech": ""
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          },
-          {
-            "bar": 2,
-            "beat": 4,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 5,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": null,
-            "stroke": "",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 3,
-            "beat": 1,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": ""
-              }
-            ],
-            "chord": "Am",
-            "stroke": "↓",
-            "lyric": "跑马溜溜的山上"
-          },
-          {
-            "bar": 3,
-            "beat": 3,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 2,
-                "tech": "v"
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 4,
-            "beat": 1,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 1,
-                "fret": 1,
-                "tech": ""
-              }
-            ],
-            "chord": "Dm",
-            "stroke": "↓",
-            "lyric": "一朵溜溜的云哟"
-          },
-          {
-            "bar": 4,
-            "beat": 3,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": "v"
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 5,
-            "beat": 1,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": "s"
-              }
-            ],
-            "chord": "Am",
-            "stroke": "↓",
-            "lyric": "端端溜溜的照在"
-          },
-          {
-            "bar": 5,
-            "beat": 3,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 1,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 6,
-            "beat": 1,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 1,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": "Em",
-            "stroke": "↓",
-            "lyric": "康定溜溜的城哟"
-          },
-          {
-            "bar": 6,
-            "beat": 3,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 3,
-                "tech": "v"
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 7,
-            "beat": 1,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": ""
-              }
-            ],
-            "chord": "Am",
-            "stroke": "↓",
-            "lyric": "月亮弯弯"
-          },
-          {
-            "bar": 7,
-            "beat": 3,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": "v"
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 8,
-            "beat": 1,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 1,
-                "fret": 1,
-                "tech": ""
-              }
-            ],
-            "chord": "Dm",
-            "stroke": "↓",
-            "lyric": "康定溜溜的城哟"
-          },
-          {
-            "bar": 8,
-            "beat": 3,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 2,
-                "tech": "v"
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 9,
-            "beat": 1,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 1,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": "Em",
-            "stroke": "↓",
-            "lyric": "李家溜溜的大姐"
-          },
-          {
-            "bar": 9,
-            "beat": 3,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 2,
-                "tech": "v"
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 10,
-            "beat": 1,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": ""
-              }
-            ],
-            "chord": "Am",
-            "stroke": "↓",
-            "lyric": "人才溜溜的好哟"
-          },
-          {
-            "bar": 10,
-            "beat": 3,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": "v"
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 11,
-            "beat": 1,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": "s"
-              }
-            ],
-            "chord": "Am",
-            "stroke": "↓",
-            "lyric": "张家溜溜的大哥"
-          },
-          {
-            "bar": 11,
-            "beat": 3,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 1,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 12,
-            "beat": 1,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 1,
-                "fret": 1,
-                "tech": ""
-              }
-            ],
-            "chord": "Dm",
-            "stroke": "↓",
-            "lyric": "看上溜溜的她哟"
-          },
-          {
-            "bar": 12,
-            "beat": 3,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 3,
-                "tech": "v"
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 13,
-            "beat": 1,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 1,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": "Em",
-            "stroke": "↓",
-            "lyric": "月亮弯弯"
-          },
-          {
-            "bar": 13,
-            "beat": 3,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": "v"
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 14,
-            "beat": 1,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": ""
-              }
-            ],
-            "chord": "Am",
-            "stroke": "↓",
-            "lyric": "看上溜溜的她哟"
-          },
-          {
-            "bar": 14,
-            "beat": 3,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 2,
-                "tech": "v"
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      }
-    ],
-    "total_ms": 35000,
-    "stems": {
-      "lead": [
-        {
-          "ms": 0,
-          "midis": [
-            57
-          ],
-          "velocity": 0.76,
-          "dur_ms": 625
-        },
-        {
-          "ms": 625,
-          "midis": [
-            60
-          ],
-          "velocity": 0.57,
-          "dur_ms": 625
-        },
-        {
-          "ms": 1250,
-          "midis": [
-            64
-          ],
-          "velocity": 0.71,
-          "dur_ms": 625
-        },
-        {
-          "ms": 1875,
-          "midis": [
-            62
-          ],
-          "velocity": 0.65,
-          "dur_ms": 625
-        },
-        {
-          "ms": 2500,
-          "midis": [
-            60
-          ],
-          "velocity": 0.76,
-          "dur_ms": 625
-        },
-        {
-          "ms": 3125,
-          "midis": [
-            57
-          ],
-          "velocity": 0.57,
-          "dur_ms": 625
-        },
-        {
-          "ms": 3750,
-          "midis": [
-            52
-          ],
-          "velocity": 0.71,
-          "dur_ms": 625
-        },
-        {
-          "ms": 4375,
-          "midis": [
-            45
-          ],
-          "velocity": 0.71,
-          "dur_ms": 625
-        },
-        {
-          "ms": 5000,
-          "midis": [
-            60
-          ],
-          "velocity": 0.91,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 6250,
-          "midis": [
-            57
-          ],
-          "velocity": 0.9,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 7500,
-          "midis": [
-            65
-          ],
-          "velocity": 0.87,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 8750,
-          "midis": [
-            60
-          ],
-          "velocity": 0.77,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 10000,
-          "midis": [
-            60
-          ],
-          "velocity": 0.81,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 11250,
-          "midis": [
-            64
-          ],
-          "velocity": 0.82,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 12500,
-          "midis": [
-            64
-          ],
-          "velocity": 0.87,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 13750,
-          "midis": [
-            62
-          ],
-          "velocity": 0.86,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 15000,
-          "midis": [
-            60
-          ],
-          "velocity": 0.91,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 16250,
-          "midis": [
-            60
-          ],
-          "velocity": 0.9,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 17500,
-          "midis": [
-            65
-          ],
-          "velocity": 0.87,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 18750,
-          "midis": [
-            57
-          ],
-          "velocity": 0.77,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 20000,
-          "midis": [
-            64
-          ],
-          "velocity": 0.98,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 21250,
-          "midis": [
-            57
-          ],
-          "velocity": 0.98,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 22500,
-          "midis": [
-            60
-          ],
-          "velocity": 0.98,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 23750,
-          "midis": [
-            60
-          ],
-          "velocity": 0.98,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 25000,
-          "midis": [
-            60
-          ],
-          "velocity": 0.98,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 26250,
-          "midis": [
-            64
-          ],
-          "velocity": 0.98,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 27500,
-          "midis": [
-            65
-          ],
-          "velocity": 0.98,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 28750,
-          "midis": [
-            62
-          ],
-          "velocity": 0.92,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 30000,
-          "midis": [
-            64
-          ],
-          "velocity": 0.98,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 31250,
-          "midis": [
-            60
-          ],
-          "velocity": 0.98,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 32500,
-          "midis": [
-            60
-          ],
-          "velocity": 0.98,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 33750,
-          "midis": [
-            57
-          ],
-          "velocity": 0.98,
-          "dur_ms": 1250
-        }
-      ],
-      "guitar": [
-        {
-          "ms": 0.0,
-          "chord": "Am",
-          "midis": [
-            45
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1125,
-          "velocity": 0.565
-        },
-        {
-          "ms": 316.2,
-          "chord": "Am",
-          "midis": [
-            57
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.346
-        },
-        {
-          "ms": 620.8,
-          "chord": "Am",
-          "midis": [
-            60
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.417
-        },
-        {
-          "ms": 934.8,
-          "chord": "Am",
-          "midis": [
-            57
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.294
-        },
-        {
-          "ms": 1249.5,
-          "chord": "Am",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.473
-        },
-        {
-          "ms": 1566.2,
-          "chord": "Am",
-          "midis": [
-            57
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.295
-        },
-        {
-          "ms": 1874.0,
-          "chord": "Am",
-          "midis": [
-            60
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.473
-        },
-        {
-          "ms": 2189.0,
-          "chord": "Am",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.346
-        },
-        {
-          "ms": 2496.6,
-          "chord": "Am",
-          "midis": [
-            45
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1125,
-          "velocity": 0.553
-        },
-        {
-          "ms": 2814.8,
-          "chord": "Am",
-          "midis": [
-            57
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.322
-        },
-        {
-          "ms": 3127.6,
-          "chord": "Am",
-          "midis": [
-            60
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.463
-        },
-        {
-          "ms": 3437.7,
-          "chord": "Am",
-          "midis": [
-            57
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.34
-        },
-        {
-          "ms": 3751.7,
-          "chord": "Am",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.493
-        },
-        {
-          "ms": 4061.5,
-          "chord": "Am",
-          "midis": [
-            57
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.302
-        },
-        {
-          "ms": 4372.7,
-          "chord": "Am",
-          "midis": [
-            60
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.418
-        },
-        {
-          "ms": 4684.9,
-          "chord": "Am",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.36
-        },
-        {
-          "ms": 4998.2,
-          "chord": "Am",
-          "midis": [
-            45
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1125,
-          "velocity": 0.69
-        },
-        {
-          "ms": 5311.7,
-          "chord": "Am",
-          "midis": [
-            57
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.441
-        },
-        {
-          "ms": 5626.5,
-          "chord": "Am",
-          "midis": [
-            60
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.612
-        },
-        {
-          "ms": 5934.1,
-          "chord": "Am",
-          "midis": [
-            57
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.372
-        },
-        {
-          "ms": 6248.1,
-          "chord": "Am",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.652
-        },
-        {
-          "ms": 6559.1,
-          "chord": "Am",
-          "midis": [
-            57
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.396
-        },
-        {
-          "ms": 6871.4,
-          "chord": "Am",
-          "midis": [
-            60
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 555,
-          "velocity": 0.558
-        },
-        {
-          "ms": 7190.8,
-          "chord": "Am",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 254,
-          "velocity": 0.396
-        },
-        {
-          "ms": 7502.0,
-          "chord": "Dm",
-          "midis": [
-            50
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1125,
-          "velocity": 0.681
-        },
-        {
-          "ms": 7810.5,
-          "chord": "Dm",
-          "midis": [
-            62
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.371
-        },
-        {
-          "ms": 8121.6,
-          "chord": "Dm",
-          "midis": [
-            62
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.5
-        },
-        {
-          "ms": 8436.2,
-          "chord": "Dm",
-          "midis": [
-            62
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.392
-        },
-        {
-          "ms": 8748.0,
-          "chord": "Dm",
-          "midis": [
-            65
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.566
-        },
-        {
-          "ms": 9062.7,
-          "chord": "Dm",
-          "midis": [
-            62
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.365
-        },
-        {
-          "ms": 9370.6,
-          "chord": "Dm",
-          "midis": [
-            62
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 556,
-          "velocity": 0.559
-        },
-        {
-          "ms": 9691.2,
-          "chord": "Dm",
-          "midis": [
-            65
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 254,
-          "velocity": 0.382
-        },
-        {
-          "ms": 10001.7,
-          "chord": "Am",
-          "midis": [
-            45
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1125,
-          "velocity": 0.676
-        },
-        {
-          "ms": 10315.9,
-          "chord": "Am",
-          "midis": [
-            57
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.362
-        },
-        {
-          "ms": 10626.6,
-          "chord": "Am",
-          "midis": [
-            60
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.518
-        },
-        {
-          "ms": 10938.7,
-          "chord": "Am",
-          "midis": [
-            57
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.408
-        },
-        {
-          "ms": 11249.6,
-          "chord": "Am",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.624
-        },
-        {
-          "ms": 11565.0,
-          "chord": "Am",
-          "midis": [
-            57
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.409
-        },
-        {
-          "ms": 11875.7,
-          "chord": "Am",
-          "midis": [
-            60
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 551,
-          "velocity": 0.577
-        },
-        {
-          "ms": 12184.5,
-          "chord": "Am",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 260,
-          "velocity": 0.398
-        },
-        {
-          "ms": 12502.1,
-          "chord": "Em",
-          "midis": [
-            40
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1125,
-          "velocity": 0.67
-        },
-        {
-          "ms": 12816.1,
-          "chord": "Em",
-          "midis": [
-            55
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.38
-        },
-        {
-          "ms": 13124.8,
-          "chord": "Em",
-          "midis": [
-            59
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.541
-        },
-        {
-          "ms": 13437.1,
-          "chord": "Em",
-          "midis": [
-            55
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.376
-        },
-        {
-          "ms": 13748.8,
-          "chord": "Em",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.619
-        },
-        {
-          "ms": 14059.9,
-          "chord": "Em",
-          "midis": [
-            55
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.396
-        },
-        {
-          "ms": 14373.9,
-          "chord": "Em",
-          "midis": [
-            59
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 553,
-          "velocity": 0.574
-        },
-        {
-          "ms": 14691.6,
-          "chord": "Em",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 253,
-          "velocity": 0.406
-        },
-        {
-          "ms": 15000.1,
-          "chord": "Am",
-          "midis": [
-            45
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1125,
-          "velocity": 0.731
-        },
-        {
-          "ms": 15316.9,
-          "chord": "Am",
-          "midis": [
-            57
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.438
-        },
-        {
-          "ms": 15625.4,
-          "chord": "Am",
-          "midis": [
-            60
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.61
-        },
-        {
-          "ms": 15940.7,
-          "chord": "Am",
-          "midis": [
-            57
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.425
-        },
-        {
-          "ms": 16246.1,
-          "chord": "Am",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.664
-        },
-        {
-          "ms": 16558.5,
-          "chord": "Am",
-          "midis": [
-            57
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.398
-        },
-        {
-          "ms": 16877.3,
-          "chord": "Am",
-          "midis": [
-            60
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 550,
-          "velocity": 0.571
-        },
-        {
-          "ms": 17189.7,
-          "chord": "Am",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 255,
-          "velocity": 0.443
-        },
-        {
-          "ms": 17496.3,
-          "chord": "Dm",
-          "midis": [
-            50
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1125,
-          "velocity": 0.685
-        },
-        {
-          "ms": 17808.6,
-          "chord": "Dm",
-          "midis": [
-            62
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.353
-        },
-        {
-          "ms": 18128.0,
-          "chord": "Dm",
-          "midis": [
-            62
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.491
-        },
-        {
-          "ms": 18439.5,
-          "chord": "Dm",
-          "midis": [
-            62
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.357
-        },
-        {
-          "ms": 18753.4,
-          "chord": "Dm",
-          "midis": [
-            65
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.605
-        },
-        {
-          "ms": 19066.5,
-          "chord": "Dm",
-          "midis": [
-            62
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.38
-        },
-        {
-          "ms": 19378.3,
-          "chord": "Dm",
-          "midis": [
-            62
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 549,
-          "velocity": 0.502
-        },
-        {
-          "ms": 19684.1,
-          "chord": "Dm",
-          "midis": [
-            65
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 260,
-          "velocity": 0.4
-        },
-        {
-          "ms": 19996.1,
-          "chord": "Em",
-          "midis": [
-            40,
-            47,
-            52,
-            55,
-            59,
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1156,
-          "velocity": 0.914
-        },
-        {
-          "ms": 20621.1,
-          "chord": "Em",
-          "midis": [],
-          "upstroke": false,
-          "is_chuck": true,
-          "dur_ms": 156,
-          "velocity": 0.564
-        },
-        {
-          "ms": 20934.4,
-          "chord": "Em",
-          "midis": [
-            52,
-            55,
-            59,
-            64
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 594,
-          "velocity": 0.513
-        },
-        {
-          "ms": 21253.7,
-          "chord": "Em",
-          "midis": [
-            40,
-            47,
-            52,
-            55,
-            59,
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1138,
-          "velocity": 0.777
-        },
-        {
-          "ms": 21872.2,
-          "chord": "Em",
-          "midis": [],
-          "upstroke": false,
-          "is_chuck": true,
-          "dur_ms": 156,
-          "velocity": 0.559
-        },
-        {
-          "ms": 22184.8,
-          "chord": "Em",
-          "midis": [
-            52,
-            55,
-            59,
-            64
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 260,
-          "velocity": 0.55
-        },
-        {
-          "ms": 22495.8,
-          "chord": "Am",
-          "midis": [
-            45,
-            52,
-            57,
-            60,
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1156,
-          "velocity": 0.928
-        },
-        {
-          "ms": 23122.8,
-          "chord": "Am",
-          "midis": [],
-          "upstroke": false,
-          "is_chuck": true,
-          "dur_ms": 156,
-          "velocity": 0.544
-        },
-        {
-          "ms": 23440.4,
-          "chord": "Am",
-          "midis": [
-            52,
-            57,
-            60,
-            64
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 594,
-          "velocity": 0.582
-        },
-        {
-          "ms": 23749.0,
-          "chord": "Am",
-          "midis": [
-            45,
-            52,
-            57,
-            60,
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1156,
-          "velocity": 0.861
-        },
-        {
-          "ms": 24377.7,
-          "chord": "Am",
-          "midis": [],
-          "upstroke": false,
-          "is_chuck": true,
-          "dur_ms": 156,
-          "velocity": 0.604
-        },
-        {
-          "ms": 24690.1,
-          "chord": "Am",
-          "midis": [
-            52,
-            57,
-            60,
-            64
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 594,
-          "velocity": 0.568
-        },
-        {
-          "ms": 25004.4,
-          "chord": "Am",
-          "midis": [
-            45,
-            52,
-            57,
-            60,
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1156,
-          "velocity": 0.996
-        },
-        {
-          "ms": 25621.9,
-          "chord": "Am",
-          "midis": [],
-          "upstroke": false,
-          "is_chuck": true,
-          "dur_ms": 156,
-          "velocity": 0.575
-        },
-        {
-          "ms": 25938.1,
-          "chord": "Am",
-          "midis": [
-            52,
-            57,
-            60,
-            64
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 594,
-          "velocity": 0.608
-        },
-        {
-          "ms": 26247.7,
-          "chord": "Am",
-          "midis": [
-            45,
-            52,
-            57,
-            60,
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1144,
-          "velocity": 0.888
-        },
-        {
-          "ms": 26877.7,
-          "chord": "Am",
-          "midis": [],
-          "upstroke": false,
-          "is_chuck": true,
-          "dur_ms": 156,
-          "velocity": 0.618
-        },
-        {
-          "ms": 27185.7,
-          "chord": "Am",
-          "midis": [
-            52,
-            57,
-            60,
-            64
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 259,
-          "velocity": 0.51
-        },
-        {
-          "ms": 27496.4,
-          "chord": "Dm",
-          "midis": [
-            50,
-            57,
-            62,
-            65
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1156,
-          "velocity": 0.916
-        },
-        {
-          "ms": 28124.8,
-          "chord": "Dm",
-          "midis": [],
-          "upstroke": false,
-          "is_chuck": true,
-          "dur_ms": 156,
-          "velocity": 0.569
-        },
-        {
-          "ms": 28439.2,
-          "chord": "Dm",
-          "midis": [
-            50,
-            57,
-            62,
-            65
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 594,
-          "velocity": 0.505
-        },
-        {
-          "ms": 28754.2,
-          "chord": "Dm",
-          "midis": [
-            50,
-            57,
-            62,
-            65
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1138,
-          "velocity": 0.792
-        },
-        {
-          "ms": 29371.2,
-          "chord": "Dm",
-          "midis": [],
-          "upstroke": false,
-          "is_chuck": true,
-          "dur_ms": 156,
-          "velocity": 0.552
-        },
-        {
-          "ms": 29689.9,
-          "chord": "Dm",
-          "midis": [
-            50,
-            57,
-            62,
-            65
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 255,
-          "velocity": 0.518
-        },
-        {
-          "ms": 29843.6,
-          "chord": "Dm",
-          "midis": [
-            57,
-            62,
-            65
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 110,
-          "velocity": 0.442
-        },
-        {
-          "ms": 29997.2,
-          "chord": "Em",
-          "midis": [
-            40,
-            47,
-            52,
-            55,
-            59,
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1156,
-          "velocity": 0.922
-        },
-        {
-          "ms": 30627.3,
-          "chord": "Em",
-          "midis": [],
-          "upstroke": false,
-          "is_chuck": true,
-          "dur_ms": 156,
-          "velocity": 0.546
-        },
-        {
-          "ms": 30938.6,
-          "chord": "Em",
-          "midis": [
-            52,
-            55,
-            59,
-            64
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 594,
-          "velocity": 0.545
-        },
-        {
-          "ms": 31250.0,
-          "chord": "Em",
-          "midis": [
-            40,
-            47,
-            52,
-            55,
-            59,
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1142,
-          "velocity": 0.782
-        },
-        {
-          "ms": 31877.4,
-          "chord": "Em",
-          "midis": [],
-          "upstroke": false,
-          "is_chuck": true,
-          "dur_ms": 156,
-          "velocity": 0.557
-        },
-        {
-          "ms": 32190.0,
-          "chord": "Em",
-          "midis": [
-            52,
-            55,
-            59,
-            64
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 255,
-          "velocity": 0.516
-        },
-        {
-          "ms": 32499.6,
-          "chord": "Am",
-          "midis": [
-            45,
-            52,
-            57,
-            60,
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1156,
-          "velocity": 0.935
-        },
-        {
-          "ms": 33126.1,
-          "chord": "Am",
-          "midis": [],
-          "upstroke": false,
-          "is_chuck": true,
-          "dur_ms": 156,
-          "velocity": 0.586
-        },
-        {
-          "ms": 33440.0,
-          "chord": "Am",
-          "midis": [
-            52,
-            57,
-            60,
-            64
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 594,
-          "velocity": 0.533
-        },
-        {
-          "ms": 33746.4,
-          "chord": "Am",
-          "midis": [
-            45,
-            52,
-            57,
-            60,
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1145,
-          "velocity": 0.836
-        },
-        {
-          "ms": 34376.0,
-          "chord": "Am",
-          "midis": [],
-          "upstroke": false,
-          "is_chuck": true,
-          "dur_ms": 156,
-          "velocity": 0.604
-        },
-        {
-          "ms": 34690.3,
-          "chord": "Am",
-          "midis": [
-            52,
-            57,
-            60,
-            64
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 254,
-          "velocity": 0.493
-        }
-      ],
-      "bass": [
-        {
-          "ms": 0.0,
-          "midi": 45,
-          "velocity": 0.542,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 2501.0,
-          "midi": 45,
-          "velocity": 0.559,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 4999.1,
-          "midi": 45,
-          "velocity": 0.725,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 6251.1,
-          "midi": 52,
-          "velocity": 0.599,
-          "dur_ms": 1140
-        },
-        {
-          "ms": 7500.7,
-          "midi": 38,
-          "velocity": 0.66,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 8748.9,
-          "midi": 43,
-          "velocity": 0.545,
-          "dur_ms": 1143
-        },
-        {
-          "ms": 10000.4,
-          "midi": 45,
-          "velocity": 0.682,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 11250.3,
-          "midi": 52,
-          "velocity": 0.563,
-          "dur_ms": 1141
-        },
-        {
-          "ms": 12499.7,
-          "midi": 40,
-          "velocity": 0.703,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 13750.9,
-          "midi": 47,
-          "velocity": 0.581,
-          "dur_ms": 1141
-        },
-        {
-          "ms": 15000.5,
-          "midi": 45,
-          "velocity": 0.725,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 16249.9,
-          "midi": 52,
-          "velocity": 0.599,
-          "dur_ms": 1142
-        },
-        {
-          "ms": 17499.2,
-          "midi": 38,
-          "velocity": 0.66,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 18750.5,
-          "midi": 43,
-          "velocity": 0.545,
-          "dur_ms": 1141
-        },
-        {
-          "ms": 20001.3,
-          "midi": 40,
-          "velocity": 0.874,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 21249.6,
-          "midi": 47,
-          "velocity": 0.722,
-          "dur_ms": 1142
-        },
-        {
-          "ms": 22501.5,
-          "midi": 45,
-          "velocity": 0.902,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 23751.2,
-          "midi": 52,
-          "velocity": 0.745,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 25001.3,
-          "midi": 45,
-          "velocity": 0.929,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 26250.0,
-          "midi": 52,
-          "velocity": 0.768,
-          "dur_ms": 1142
-        },
-        {
-          "ms": 27500.7,
-          "midi": 38,
-          "velocity": 0.846,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 28750.5,
-          "midi": 43,
-          "velocity": 0.699,
-          "dur_ms": 1141
-        },
-        {
-          "ms": 30000.8,
-          "midi": 40,
-          "velocity": 0.874,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 31249.6,
-          "midi": 47,
-          "velocity": 0.722,
-          "dur_ms": 1142
-        },
-        {
-          "ms": 32500.4,
-          "midi": 45,
-          "velocity": 0.902,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 33748.9,
-          "midi": 52,
-          "velocity": 0.745,
-          "dur_ms": 1143
-        }
-      ],
-      "drums": [
-        {
-          "ms": 0.0,
-          "type": "rim",
-          "velocity": 0.56
-        },
-        {
-          "ms": 1250.0,
-          "type": "hihat",
-          "velocity": 0.44
-        },
-        {
-          "ms": 2500.0,
-          "type": "rim",
-          "velocity": 0.56
-        },
-        {
-          "ms": 3750.0,
-          "type": "hihat",
-          "velocity": 0.44
-        },
-        {
-          "ms": 5001.1,
-          "type": "kick",
-          "velocity": 0.748
-        },
-        {
-          "ms": 5625.2,
-          "type": "hihat",
-          "velocity": 0.488
-        },
-        {
-          "ms": 6250.9,
-          "type": "snare",
-          "velocity": 0.67
-        },
-        {
-          "ms": 6875.4,
-          "type": "hihat",
-          "velocity": 0.488
-        },
-        {
-          "ms": 7499.2,
-          "type": "kick",
-          "velocity": 0.682
-        },
-        {
-          "ms": 8123.9,
-          "type": "hihat",
-          "velocity": 0.445
-        },
-        {
-          "ms": 8750.5,
-          "type": "snare",
-          "velocity": 0.61
-        },
-        {
-          "ms": 9373.9,
-          "type": "hihat",
-          "velocity": 0.445
-        },
-        {
-          "ms": 9687.5,
-          "type": "rim",
-          "velocity": 0.68
-        },
-        {
-          "ms": 10000.5,
-          "type": "kick",
-          "velocity": 0.704
-        },
-        {
-          "ms": 10625.1,
-          "type": "hihat",
-          "velocity": 0.459
-        },
-        {
-          "ms": 11249.2,
-          "type": "snare",
-          "velocity": 0.63
-        },
-        {
-          "ms": 11875.0,
-          "type": "hihat",
-          "velocity": 0.459
-        },
-        {
-          "ms": 12501.3,
-          "type": "kick",
-          "velocity": 0.726
-        },
-        {
-          "ms": 13125.3,
-          "type": "hihat",
-          "velocity": 0.474
-        },
-        {
-          "ms": 13749.3,
-          "type": "snare",
-          "velocity": 0.65
-        },
-        {
-          "ms": 14376.0,
-          "type": "hihat",
-          "velocity": 0.474
-        },
-        {
-          "ms": 15001.1,
-          "type": "kick",
-          "velocity": 0.748
-        },
-        {
-          "ms": 15626.2,
-          "type": "hihat",
-          "velocity": 0.488
-        },
-        {
-          "ms": 16251.0,
-          "type": "snare",
-          "velocity": 0.67
-        },
-        {
-          "ms": 16874.9,
-          "type": "hihat",
-          "velocity": 0.488
-        },
-        {
-          "ms": 17499.9,
-          "type": "kick",
-          "velocity": 0.682
-        },
-        {
-          "ms": 18124.8,
-          "type": "hihat",
-          "velocity": 0.445
-        },
-        {
-          "ms": 18750.7,
-          "type": "snare",
-          "velocity": 0.61
-        },
-        {
-          "ms": 19375.8,
-          "type": "hihat",
-          "velocity": 0.445
-        },
-        {
-          "ms": 19687.5,
-          "type": "rim",
-          "velocity": 0.68
-        },
-        {
-          "ms": 19999.0,
-          "type": "kick",
-          "velocity": 0.902
-        },
-        {
-          "ms": 20312.5,
-          "type": "hihat",
-          "velocity": 0.437
-        },
-        {
-          "ms": 20624.0,
-          "type": "hihat",
-          "velocity": 0.589
-        },
-        {
-          "ms": 21248.7,
-          "type": "snare",
-          "velocity": 0.807
-        },
-        {
-          "ms": 21562.5,
-          "type": "hihat",
-          "velocity": 0.437
-        },
-        {
-          "ms": 21875.8,
-          "type": "hihat",
-          "velocity": 0.589
-        },
-        {
-          "ms": 22499.8,
-          "type": "kick",
-          "velocity": 0.931
-        },
-        {
-          "ms": 22812.5,
-          "type": "hihat",
-          "velocity": 0.451
-        },
-        {
-          "ms": 23124.2,
-          "type": "hihat",
-          "velocity": 0.608
-        },
-        {
-          "ms": 23751.1,
-          "type": "snare",
-          "velocity": 0.833
-        },
-        {
-          "ms": 24062.5,
-          "type": "hihat",
-          "velocity": 0.451
-        },
-        {
-          "ms": 24373.7,
-          "type": "hihat",
-          "velocity": 0.608
-        },
-        {
-          "ms": 25000.9,
-          "type": "kick",
-          "velocity": 0.959
-        },
-        {
-          "ms": 25312.5,
-          "type": "hihat",
-          "velocity": 0.465
-        },
-        {
-          "ms": 25625.7,
-          "type": "hihat",
-          "velocity": 0.626
-        },
-        {
-          "ms": 26249.8,
-          "type": "snare",
-          "velocity": 0.858
-        },
-        {
-          "ms": 26562.5,
-          "type": "hihat",
-          "velocity": 0.465
-        },
-        {
-          "ms": 26874.3,
-          "type": "hihat",
-          "velocity": 0.626
-        },
-        {
-          "ms": 27499.3,
-          "type": "kick",
-          "velocity": 0.874
-        },
-        {
-          "ms": 27812.5,
-          "type": "hihat",
-          "velocity": 0.423
-        },
-        {
-          "ms": 28126.1,
-          "type": "hihat",
-          "velocity": 0.57
-        },
-        {
-          "ms": 28750.9,
-          "type": "snare",
-          "velocity": 0.782
-        },
-        {
-          "ms": 29062.5,
-          "type": "hihat",
-          "velocity": 0.423
-        },
-        {
-          "ms": 29374.3,
-          "type": "hihat",
-          "velocity": 0.57
-        },
-        {
-          "ms": 29687.5,
-          "type": "rim",
-          "velocity": 0.68
-        },
-        {
-          "ms": 29843.8,
-          "type": "snare",
-          "velocity": 0.6
-        },
-        {
-          "ms": 29998.9,
-          "type": "kick",
-          "velocity": 0.902
-        },
-        {
-          "ms": 30312.5,
-          "type": "hihat",
-          "velocity": 0.437
-        },
-        {
-          "ms": 30625.3,
-          "type": "hihat",
-          "velocity": 0.589
-        },
-        {
-          "ms": 31250.1,
-          "type": "snare",
-          "velocity": 0.807
-        },
-        {
-          "ms": 31562.5,
-          "type": "hihat",
-          "velocity": 0.437
-        },
-        {
-          "ms": 31876.3,
-          "type": "hihat",
-          "velocity": 0.589
-        },
-        {
-          "ms": 32499.0,
-          "type": "kick",
-          "velocity": 0.931
-        },
-        {
-          "ms": 32812.5,
-          "type": "hihat",
-          "velocity": 0.451
-        },
-        {
-          "ms": 33124.6,
-          "type": "hihat",
-          "velocity": 0.608
-        },
-        {
-          "ms": 33751.3,
-          "type": "snare",
-          "velocity": 0.833
-        },
-        {
-          "ms": 34062.5,
-          "type": "hihat",
-          "velocity": 0.451
-        },
-        {
-          "ms": 34374.7,
-          "type": "hihat",
-          "velocity": 0.608
-        }
-      ]
-    },
-    "loudness_trim_db": -1.97
+    "loudness_trim_db": -1.15,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_honghegu",
     "title": "红河谷 Red River Valley",
     "artist": "北美传统民谣 (1896 公版)",
     "category": "经典金曲",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "North American traditional folk ballad《Red River Valley》(c.1896 print, Public Domain); Daishu Studio original guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "G",
@@ -12006,17 +9495,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.64
+    "loudness_trim_db": -1.64,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_house_rising_sun",
     "title": "House of the Rising Sun (日升之屋)",
     "artist": "美国传统民谣 (公版)",
     "category": "欧美经典",
-    "license": "Public Domain (公有领域经典 · L3逐音精修)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L3",
     "prefer_nylon": false,
-    "source_reference": "Traditional American Folk Ballad (Library of Congress Alan Lomax Archive, Public Domain)",
+    "source_reference": "Traditional American folk ballad (Library of Congress Alan Lomax Archive, pre-1923 folk tradition, Public Domain); Daishu Studio original guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Am",
@@ -15478,17 +12970,20 @@
         }
       ]
     },
-    "loudness_trim_db": 0.69
+    "loudness_trim_db": 0.69,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_bella_ciao",
     "title": "Bella Ciao (意大利传统民歌)",
     "artist": "意大利传统民歌 (公版)",
     "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Traditional Italian Mondina / folk melody《Bella Ciao》(19th-century folk tradition, Public Domain); Daishu Studio original guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Am",
@@ -17998,17 +15493,20 @@
         }
       ]
     },
-    "loudness_trim_db": -3.37
+    "loudness_trim_db": -3.37,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_korobeiniki_tetris",
     "title": "Korobeiniki (货郎歌 · 俄罗斯传统民歌)",
     "artist": "19世纪俄罗斯传统民歌 (公版)",
     "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "19th-century Russian folk melody《Korobeiniki》(1861 Nekrasov poem / traditional folk tune, Public Domain); Daishu Studio original guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Am",
@@ -20524,17 +18022,20 @@
         }
       ]
     },
-    "loudness_trim_db": -3.1
+    "loudness_trim_db": -3.1,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_canon_full",
     "title": "卡农 Canon in D (帕赫贝尔公版原曲)",
     "artist": "Johann Pachelbel (c.1680)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典 · L3逐音精修)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L3",
     "prefer_nylon": false,
-    "source_reference": "Johann Pachelbel《Canon and Gigue in D major》(c.1680) D大调原谱移调至C指法",
+    "source_reference": "Johann Pachelbel (1653-1706)《Canon and Gigue in D major》(c.1680, Public Domain); Daishu Studio original C-position guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "D",
@@ -24832,17 +22333,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.43
+    "loudness_trim_db": -2.43,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_romance_amor",
     "title": "爱的罗曼史 Romance de Amor",
     "artist": "西班牙传统古典吉他名曲 (公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典 · L3逐音精修)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L3",
     "prefer_nylon": true,
-    "source_reference": "Anonymous 19th-Century Spanish Guitar Study (Public Domain Classical Repertoire)",
+    "source_reference": "Anonymous 19th-century Spanish guitar study《Romance Anónimo》(Public Domain classical repertoire); Daishu Studio original guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Em",
@@ -28114,17 +25618,20 @@
         }
       ]
     },
-    "loudness_trim_db": 0.29
+    "loudness_trim_db": 0.29,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_greensleeves",
     "title": "绿袖子 Greensleeves",
     "artist": "16世纪英格兰传统民谣 (1580 公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典 · L3逐音精修)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L3",
     "prefer_nylon": true,
-    "source_reference": "1580 London Stationers' Register English Traditional Ballad / Mutopia Public Domain",
+    "source_reference": "1580 London Stationers' Register English traditional ballad《Greensleeves》(Public Domain); Daishu Studio original guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Am",
@@ -30609,17 +28116,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.09
+    "loudness_trim_db": -2.09,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_scarborough_fair",
     "title": "斯卡布罗集市 Scarborough Fair",
     "artist": "英格兰传统民谣 (公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": true,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Traditional English folk ballad《Scarborough Fair》(17th/19th-century Francis James Child Ballad #2, Public Domain); Daishu Studio original guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Bm",
@@ -32343,17 +29853,20 @@
         }
       ]
     },
-    "loudness_trim_db": 0.51
+    "loudness_trim_db": 0.51,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_ode_to_joy",
     "title": "欢乐颂 Ode to Joy",
     "artist": "贝多芬 (1824 公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": true,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Ludwig van Beethoven (1770-1827)《Symphony No. 9, Ode to Joy》(1824, Public Domain); Daishu Studio original guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "D",
@@ -34744,17 +32257,20 @@
         }
       ]
     },
-    "loudness_trim_db": -0.57
+    "loudness_trim_db": -0.57,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_fur_elise",
     "title": "致爱丽丝 Für Elise (吉他改编版)",
     "artist": "贝多芬 (1810 公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": true,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Ludwig van Beethoven (1770-1827)《Bagatelle No. 25 in A minor, WoO 59 (Für Elise)》(1810, Public Domain); Daishu Studio original guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Am",
@@ -36483,17 +33999,20 @@
         }
       ]
     },
-    "loudness_trim_db": 1.08
+    "loudness_trim_db": 1.08,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_bourree_em",
     "title": "E小调布列舞曲 Bourrée in Em",
     "artist": "巴赫 J.S. Bach (BWV 996 公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": true,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Johann Sebastian Bach (1685-1750)《Suite in E minor, BWV 996 - Bourrée》(c.1715, Public Domain); Daishu Studio original guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Em",
@@ -38889,17 +36408,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.54
+    "loudness_trim_db": -1.54,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_tarrega_adelita",
     "title": "阿德丽塔 Adelita (玛祖卡舞曲)",
     "artist": "塔雷加 F. Tárrega (公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": true,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Francisco Tárrega (1852-1909)《Adelita (Mazurka)》(c.1900, Public Domain); Daishu Studio original guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Em",
@@ -40623,17 +38145,20 @@
         }
       ]
     },
-    "loudness_trim_db": 0.21
+    "loudness_trim_db": 0.21,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_amazing_grace",
     "title": "奇异恩典 Amazing Grace",
     "artist": "John Newton (1779 公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": true,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "John Newton (1725-1807) lyrics (1779) & traditional melody《New Britain》(1835 William Walker Southern Harmony, Public Domain); Daishu Studio original guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "G",
@@ -42822,17 +40347,20 @@
         }
       ]
     },
-    "loudness_trim_db": -0.48
+    "loudness_trim_db": -0.48,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_auld_lang_syne_dropd",
     "title": "友谊地久天长 (Drop D 浑厚低音指弹)",
     "artist": "苏格兰传统民谣 (1788 公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": true,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Robert Burns (1759-1796) / traditional Scottish folk melody《Auld Lang Syne》(1788 Scots Musical Museum, Public Domain); Daishu Studio Drop-D guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_drop_d",
     "original_key": "D",
@@ -45872,17 +43400,20 @@
         }
       ]
     },
-    "loudness_trim_db": -0.62
+    "loudness_trim_db": -0.62,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "uku_twinkle",
     "title": "小星星 Twinkle Star (尤克双栖启蒙)",
     "artist": "传统民谣 (公版)",
     "category": "尤克里里专区",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "18th-century French melody《Ah! vous dirai-je, maman》(1761) / Jane Taylor lyrics (1806, Public Domain); Daishu Studio ukulele arrangement",
     "instrument": "ukulele",
     "tuning_id": "ukulele_standard",
     "original_key": "C",
@@ -48523,17 +46054,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.27
+    "loudness_trim_db": -1.27,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_horse_no_name_groove",
     "title": "Em-D6 两指沙漠律动练习",
     "artist": "Daishu Original Drill",
-    "category": "经典金曲",
-    "license": "Public Domain (公有领域经典)",
+    "category": "和弦转换练习",
+    "license": "Daishu Studio Original (Bundled Free)",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Daishu Studio Original Chord/Groove Practice Drill (Em-D6 两指沙漠律动练习) — authored in-house for DaishuTuner",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Em",
@@ -50465,17 +47999,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.42
+    "loudness_trim_db": -2.42,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_ten_little_indians",
     "title": "十个小印第安人 (双和弦儿歌)",
     "artist": "传统民谣 (公版)",
     "category": "经典金曲",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Septimus Winner (1827-1902)《Ten Little Injuns》(1868, Public Domain melody); Daishu Studio two-chord guitar beginner arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "C",
@@ -52301,17 +49838,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.32
+    "loudness_trim_db": -2.32,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_frere_jacques",
     "title": "两只老虎 / 雅克兄弟",
     "artist": "法国传统童谣 (公版)",
     "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "18th-century French traditional round《Frère Jacques》(c.1780, Public Domain); Daishu Studio guitar beginner arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "G",
@@ -54142,17 +51682,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.06
+    "loudness_trim_db": -2.06,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_skip_to_my_lou",
     "title": "跳到我这里 Skip to My Lou",
     "artist": "美国传统舞曲 (公版)",
     "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "19th-century American traditional play-party folk song《Skip to My Lou》(pre-1900, Public Domain); Daishu Studio guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "G",
@@ -55979,17 +53522,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.36
+    "loudness_trim_db": -2.36,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_three_chord_campfire",
     "title": "C-G-Am-Fmaj7 篝火四和弦巡游",
     "artist": "Daishu Original Drill",
-    "category": "经典金曲",
-    "license": "Public Domain (公有领域经典)",
+    "category": "和弦转换练习",
+    "license": "Daishu Studio Original (Bundled Free)",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Daishu Studio Original Chord/Groove Practice Drill (C-G-Am-Fmaj7 篝火四和弦巡游) — authored in-house for DaishuTuner",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "C",
@@ -57923,17 +55469,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.56
+    "loudness_trim_db": -1.56,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_g_canon_campfire",
     "title": "G-D-Em-C 阳光民谣推进",
     "artist": "Daishu Original Drill",
-    "category": "经典金曲",
-    "license": "Public Domain (公有领域经典)",
+    "category": "和弦转换练习",
+    "license": "Daishu Studio Original (Bundled Free)",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Daishu Studio Original Chord/Groove Practice Drill (G-D-Em-C 阳光民谣推进) — authored in-house for DaishuTuner",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "G",
@@ -59865,17 +57414,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.82
+    "loudness_trim_db": -1.82,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_d_a_g_country_road",
     "title": "G-C-D 乡村三和弦弹唱",
     "artist": "Daishu Original Drill",
-    "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "category": "和弦转换练习",
+    "license": "Daishu Studio Original (Bundled Free)",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Daishu Studio Original Chord/Groove Practice Drill (G-C-D 乡村三和弦弹唱) — authored in-house for DaishuTuner",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "G",
@@ -61812,17 +59364,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.14
+    "loudness_trim_db": -2.14,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_kumbaya",
     "title": "Kumbaya 篝火安魂民谣",
     "artist": "传统灵歌 (公版)",
     "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Early 20th-century Gullah traditional spiritual《Kumbaya》(Library of Congress 1926 archive, Public Domain); Daishu Studio guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "C",
@@ -63753,17 +61308,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.18
+    "loudness_trim_db": -1.18,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_mary_lamb_finger",
     "title": "玛丽有只小羊羔 (单音加和弦)",
     "artist": "传统儿歌 (公版)",
     "category": "经典金曲",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Sarah Josepha Hale (1830) / Lowell Mason melody《Mary Had a Little Lamb》(1830s, Public Domain); Daishu Studio guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "D",
@@ -65679,17 +63237,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.73
+    "loudness_trim_db": -1.73,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_yankee_doodle_gtr",
     "title": "扬基歌 Yankee Doodle (基础分解)",
     "artist": "美国传统民谣 (公版)",
     "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "18th-century American traditional song《Yankee Doodle》(c.1755-1780, Public Domain); Daishu Studio guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "C",
@@ -67622,17 +65183,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.85
+    "loudness_trim_db": -2.85,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_o_susanna",
     "title": "噢！苏珊娜 Oh! Susanna",
     "artist": "Stephen Foster (1848, 公版)",
     "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Stephen Foster (1826-1864)《Oh! Susanna》(1848, Public Domain); Daishu Studio guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "G",
@@ -69463,17 +67027,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.16
+    "loudness_trim_db": -2.16,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_camptown_races",
     "title": "坎普敦赛马 Camptown Races",
     "artist": "Stephen Foster (1850, 公版)",
     "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Stephen Foster (1826-1864)《Camptown Races》(1850, Public Domain); Daishu Studio guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "D",
@@ -71300,17 +68867,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.69
+    "loudness_trim_db": -2.69,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_a_d_e_rock_starter",
     "title": "A-D-E 开放摇滚三和弦",
     "artist": "Daishu Original Drill",
-    "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "category": "和弦转换练习",
+    "license": "Daishu Studio Original (Bundled Free)",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Daishu Studio Original Chord/Groove Practice Drill (A-D-E 开放摇滚三和弦) — authored in-house for DaishuTuner",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "A",
@@ -73243,17 +70813,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.49
+    "loudness_trim_db": -2.49,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_em_am_b7_minor_walk",
     "title": "Em-Am-B7 古典小调起步",
     "artist": "Daishu Original Drill",
-    "category": "经典金曲",
-    "license": "Public Domain (公有领域经典)",
+    "category": "和弦转换练习",
+    "license": "Daishu Studio Original (Bundled Free)",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Daishu Studio Original Chord/Groove Practice Drill (Em-Am-B7 古典小调起步) — authored in-house for DaishuTuner",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Em",
@@ -75189,17 +72762,20 @@
         }
       ]
     },
-    "loudness_trim_db": -0.83
+    "loudness_trim_db": -0.83,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_am_dm_e7_flamenco",
     "title": "Am-Dm-E7 小调分解进阶",
     "artist": "Daishu Original Drill",
-    "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "category": "和弦转换练习",
+    "license": "Daishu Studio Original (Bundled Free)",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Daishu Studio Original Chord/Groove Practice Drill (Am-Dm-E7 小调分解进阶) — authored in-house for DaishuTuner",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Am",
@@ -77132,17 +74708,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.63
+    "loudness_trim_db": -1.63,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_d_a_bm7_g_modern",
     "title": "D-A-Bm7-G 现代卡农进阶",
     "artist": "Daishu Original Drill",
-    "category": "经典金曲",
-    "license": "Public Domain (公有领域经典)",
+    "category": "和弦转换练习",
+    "license": "Daishu Studio Original (Bundled Free)",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Daishu Studio Original Chord/Groove Practice Drill (D-A-Bm7-G 现代卡农进阶) — authored in-house for DaishuTuner",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "D",
@@ -79068,17 +76647,20 @@
         }
       ]
     },
-    "loudness_trim_db": -0.87
+    "loudness_trim_db": -0.87,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_12bar_blues_a",
     "title": "12小节布鲁斯蓝调进阶 (A调)",
     "artist": "Daishu Original Drill",
-    "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "category": "和弦转换练习",
+    "license": "Daishu Studio Original (Bundled Free)",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Daishu Studio Original Chord/Groove Practice Drill (12小节布鲁斯蓝调进阶 (A调)) — authored in-house for DaishuTuner",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "A",
@@ -81011,17 +78593,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.14
+    "loudness_trim_db": -2.14,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_12bar_blues_e",
     "title": "12小节木吉他蓝调 (E调)",
     "artist": "Daishu Original Drill",
-    "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "category": "和弦转换练习",
+    "license": "Daishu Studio Original (Bundled Free)",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Daishu Studio Original Chord/Groove Practice Drill (12小节木吉他蓝调 (E调)) — authored in-house for DaishuTuner",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "E",
@@ -82958,17 +80543,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.94
+    "loudness_trim_db": -1.94,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_red_river_waltz",
     "title": "田纳西月夜华尔兹 (3/4分解)",
     "artist": "传统民谣 (公版)",
     "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Traditional North American folk melody theme (19th century, Public Domain); Daishu Studio 3/4 waltz arpeggio arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "C",
@@ -84329,17 +81917,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.74
+    "loudness_trim_db": -1.74,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_my_bonnie_34",
     "title": "邦妮跨过海洋 My Bonnie",
     "artist": "苏格兰传统民谣 (公版)",
     "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Traditional Scottish folk song《My Bonnie Lies over the Ocean》(19th century, Public Domain); Daishu Studio 3/4 guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "G",
@@ -85725,17 +83316,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.41
+    "loudness_trim_db": -2.41,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_danny_boy_ballad",
     "title": "伦敦德里小调 / 丹尼男孩",
     "artist": "爱尔兰传统民谣 (公版)",
     "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Frederic Weatherly (1913) & traditional Irish air《Londonderry Air》(1855 Petrie Collection, Public Domain); Daishu Studio guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "C",
@@ -87682,17 +85276,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.35
+    "loudness_trim_db": -1.35,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_shenandoah",
     "title": "谢南多亚河 Shenandoah",
     "artist": "美国传统河工民谣 (公版)",
     "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "19th-century American traditional river shanty《Shenandoah》(pre-1860, Public Domain); Daishu Studio guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "D",
@@ -89631,17 +87228,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.17
+    "loudness_trim_db": -1.17,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_whiskey_jar_folk",
     "title": "罐中威士忌 Folk 律动版",
     "artist": "爱尔兰传统民谣 (公版)",
     "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Traditional Irish folk ballad《Whiskey in the Jar》(18th/19th century Roud #363, Public Domain); Daishu Studio guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "G",
@@ -91576,17 +89176,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.82
+    "loudness_trim_db": -2.82,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_drunken_sailor_68",
     "title": "醉酒水手 6/8 航行变奏",
     "artist": "传统航海号子 (公版)",
     "category": "欧美经典",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "19th-century traditional sea shanty《Drunken Sailor》(c.1839, Public Domain); Daishu Studio 6/8 guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Am",
@@ -93352,17 +90955,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.2
+    "loudness_trim_db": -1.2,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_londonderry_68",
     "title": "海湾微风 6/8 分解练习曲",
     "artist": "Daishu Original Drill",
-    "category": "经典金曲",
-    "license": "Public Domain (公有领域经典)",
+    "category": "和弦转换练习",
+    "license": "Daishu Studio Original (Bundled Free)",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Daishu Studio Original Chord/Groove Practice Drill (海湾微风 6/8 分解练习曲) — authored in-house for DaishuTuner",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Em",
@@ -95131,17 +92737,20 @@
         }
       ]
     },
-    "loudness_trim_db": -0.06
+    "loudness_trim_db": -0.06,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_jasmine_dropd",
     "title": "采茶谣 / Drop D 东方五声练习",
     "artist": "浙江民间小调 (公版主题)",
     "category": "经典金曲",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Traditional Chinese Zhejiang pentatonic folk theme《采茶谣 / 五声音阶》(Public Domain traditional motif); Daishu Studio Drop-D arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_drop_d",
     "original_key": "D",
@@ -97069,17 +94678,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.33
+    "loudness_trim_db": -1.33,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_country_walk_slash",
     "title": "阶梯低音散步曲 (C-G/B-Am-Am/G)",
     "artist": "Daishu Original Drill",
-    "category": "经典金曲",
-    "license": "Public Domain (公有领域经典)",
+    "category": "和弦转换练习",
+    "license": "Daishu Studio Original (Bundled Free)",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Daishu Studio Original Chord/Groove Practice Drill (阶梯低音散步曲 (C-G/B-Am-Am/G)) — authored in-house for DaishuTuner",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "C",
@@ -99021,17 +96633,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.7
+    "loudness_trim_db": -1.7,
+    "source_type": "original_drill",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_fengyang_drum",
     "title": "凤阳花鼓 (东方大调切音)",
     "artist": "安徽传统民歌 (公版)",
     "category": "经典金曲",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Traditional Chinese Anhui folk song《凤阳花鼓》(Ming/Qing dynasty folk tradition, Public Domain); Daishu Studio guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "G",
@@ -100967,17 +98582,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.1
+    "loudness_trim_db": -2.1,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_bach_minuet_g",
     "title": "巴赫 G大调小步舞曲 BWV Anh.114",
     "artist": "J.S. Bach / Petzold (公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": true,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Christian Petzold (1677-1733) / J.S. Bach Notebook《Menuet in G major, BWV Anh. 114》(1725, Public Domain); Daishu Studio guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "G",
@@ -102275,17 +99893,20 @@
         }
       ]
     },
-    "loudness_trim_db": -0.93
+    "loudness_trim_db": -0.93,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_carulli_andante",
     "title": "卡路里 C大调行板练习曲",
     "artist": "Ferdinando Carulli (1770-1841, 公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": true,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Ferdinando Carulli (1770-1841)《Andante in C major, Op. 241》(c.1825, Public Domain); Daishu Studio guitar study edit",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "C",
@@ -104024,17 +101645,20 @@
         }
       ]
     },
-    "loudness_trim_db": 0.14
+    "loudness_trim_db": 0.14,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_sor_study_op60",
     "title": "索尔练习曲 Op.60 No.1",
     "artist": "Fernando Sor (1778-1839, 公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": true,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Fernando Sor (1778-1839)《Introduction à l'étude de la guitare, Op. 60 No. 1》(1836, Public Domain); Daishu Studio guitar study edit",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "C",
@@ -105781,17 +103405,20 @@
         }
       ]
     },
-    "loudness_trim_db": -0.06
+    "loudness_trim_db": -0.06,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_giuliani_arpeggio",
     "title": "朱利亚尼右手琶音练习曲 Op.1",
     "artist": "Mauro Giuliani (1781-1829, 公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": true,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Mauro Giuliani (1781-1829)《120 Arpeggi, Op. 1》(1812, Public Domain); Daishu Studio right-hand arpeggio study",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "C",
@@ -107530,17 +105157,20 @@
         }
       ]
     },
-    "loudness_trim_db": 0.14
+    "loudness_trim_db": 0.14,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_tarrega_lagrima",
     "title": "泪 Lagrima (前奏曲)",
     "artist": "Francisco Tarrega (1852-1909, 公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": true,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Francisco Tárrega (1852-1909)《Lágrima (Preludio)》(1891, Public Domain); Daishu Studio classical guitar study",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "E",
@@ -108821,17 +106451,20 @@
         }
       ]
     },
-    "loudness_trim_db": 0.89
+    "loudness_trim_db": 0.89,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_spanish_folia",
     "title": "西班牙福利亚舞曲主题 La Folia",
     "artist": "传统古典主题 (公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": true,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Traditional Iberian Renaissance/Baroque harmonic ground《La Folia》(15th/17th century, Public Domain); Daishu Studio classical guitar study",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Dm",
@@ -110096,17 +107729,20 @@
         }
       ]
     },
-    "loudness_trim_db": 0.72
+    "loudness_trim_db": 0.72,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_paganini_romance_e",
     "title": "帕格尼尼吉他浪漫曲主题",
     "artist": "Niccolo Paganini (1782-1840, 公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": true,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Niccolò Paganini (1782-1840)《Romanze in A minor / E-position guitar theme》(early 19th century, Public Domain); Daishu Studio guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "Am",
@@ -111851,17 +109487,20 @@
         }
       ]
     },
-    "loudness_trim_db": 0.52
+    "loudness_trim_db": 0.52,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_brahms_lullaby_nylon",
     "title": "勃拉姆斯摇篮曲 (古典尼龙改编)",
     "artist": "Johannes Brahms (1868, 公版)",
     "category": "古典指弹",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": true,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Johannes Brahms (1833-1897)《Wiegenlied, Op. 49 No. 4》(1868, Public Domain); Daishu Studio classical nylon guitar arrangement",
     "instrument": "guitar",
     "tuning_id": "guitar_standard",
     "original_key": "C",
@@ -113140,17 +110779,20 @@
         }
       ]
     },
-    "loudness_trim_db": 1.15
+    "loudness_trim_db": 1.15,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_uku_row_boat",
     "title": "划船歌 Row Row Row Your Boat (尤克里里)",
     "artist": "传统童谣 (公版)",
     "category": "尤克里里专区",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Eliphalet Oram Lyte (1881) traditional round《Row, Row, Row Your Boat》(Public Domain); Daishu Studio ukulele arrangement",
     "instrument": "ukulele",
     "tuning_id": "ukulele_standard",
     "original_key": "C",
@@ -115067,1382 +112709,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.96
-  },
-  {
-    "id": "pd_exp_uku_happy_birthday",
-    "title": "生日快乐歌 Happy Birthday (尤克里里)",
-    "artist": "传统民谣 (1893 主题, 公版)",
-    "category": "尤克里里专区",
-    "license": "Public Domain (公有领域经典)",
-    "quality_tier": "L2",
-    "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
-    "instrument": "ukulele",
-    "tuning_id": "ukulele_standard",
-    "original_key": "C",
-    "arranged_key": "C",
-    "capo": 0,
-    "bpm": 96,
-    "time_signature": "3/4",
-    "beats_per_bar": 3,
-    "difficulty": 1,
-    "difficulty_label": "新手必练",
-    "has_barre": true,
-    "chords": [
-      "C",
-      "G",
-      "F"
-    ],
-    "simplified_chords": [
-      "C",
-      "G",
-      "Fmaj7"
-    ],
-    "tags": [
-      "尤克里里专区",
-      "派对必弹",
-      "3/4三拍",
-      "尤克里里"
-    ],
-    "summary": "C 调原把位免变调夹 · 聚会万能必练！3/4 拍使用 C / G / F 三个尤克里里基础开放和弦",
-    "chordpro": "{title: 生日快乐歌 Happy Birthday (尤克里里)}\n{artist: 传统民谣 (1893 主题, 公版)}\n{key: C}\n{capo: 0}\n{tempo: 96}\n{time: 3/4}\n\n{section: 演奏指南 · C 调原把位免变调夹}\n💡 右手律动建议：聚会万能必练！3/4 拍使用 C / G / F 三个尤克里里基础开放和弦\n\n{section: 祝福前半句 A}\n[C]Happy birthday to you\n[G]Keep steady 3/4 beat\n[G]Happy birthday to you\n[C]Return home to C\n\n{section: 祝福高潮 B}\n[C]Raise the joyful song\n[F]Bright two-finger F\n[C]Lead cleanly   [G]into final bar\n[C]Big cheerful strum",
-    "alphatex": "\\title \"生日快乐歌 Happy Birthday (尤克里里)\"\n\\tempo 96\n.",
-    "tab_measures": [
-      {
-        "events": [
-          {
-            "bar": 1,
-            "beat": 1,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": "C",
-            "stroke": "↓",
-            "lyric": "前奏Riff"
-          },
-          {
-            "bar": 1,
-            "beat": 2,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": null,
-            "stroke": "",
-            "lyric": ""
-          },
-          {
-            "bar": 1,
-            "beat": 3,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 2,
-                "tech": ""
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 2,
-            "beat": 1,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": ""
-              }
-            ],
-            "chord": "C",
-            "stroke": "↓",
-            "lyric": ""
-          },
-          {
-            "bar": 2,
-            "beat": 2,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": null,
-            "stroke": "",
-            "lyric": ""
-          },
-          {
-            "bar": 2,
-            "beat": 3,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 3,
-            "beat": 1,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": ""
-              }
-            ],
-            "chord": "C",
-            "stroke": "↓",
-            "lyric": "Happy birthday"
-          },
-          {
-            "bar": 3,
-            "beat": 2,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 4,
-            "beat": 1,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 1,
-                "fret": 3,
-                "tech": ""
-              }
-            ],
-            "chord": "G",
-            "stroke": "↓",
-            "lyric": "Keep steady 3/"
-          },
-          {
-            "bar": 4,
-            "beat": 2,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 5,
-            "beat": 1,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 1,
-                "fret": 3,
-                "tech": "s"
-              }
-            ],
-            "chord": "G",
-            "stroke": "↓",
-            "lyric": "Happy birthday"
-          },
-          {
-            "bar": 5,
-            "beat": 2,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 2,
-                "tech": "v"
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 6,
-            "beat": 1,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": ""
-              }
-            ],
-            "chord": "C",
-            "stroke": "↓",
-            "lyric": "Return home to"
-          },
-          {
-            "bar": 6,
-            "beat": 2,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 7,
-            "beat": 1,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": ""
-              }
-            ],
-            "chord": "C",
-            "stroke": "↓",
-            "lyric": "Raise the joyf"
-          },
-          {
-            "bar": 7,
-            "beat": 2,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 8,
-            "beat": 1,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": ""
-              }
-            ],
-            "chord": "F",
-            "stroke": "↓",
-            "lyric": "Bright two-fin"
-          },
-          {
-            "bar": 8,
-            "beat": 2,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 9,
-            "beat": 1,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": "s"
-              }
-            ],
-            "chord": "C",
-            "stroke": "↓",
-            "lyric": "Lead cleanly i"
-          },
-          {
-            "bar": 9,
-            "beat": 2,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 2,
-                "tech": "v"
-              }
-            ],
-            "chord": "G",
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      },
-      {
-        "events": [
-          {
-            "bar": 10,
-            "beat": 1,
-            "dur": 1,
-            "notes": [
-              {
-                "string": 2,
-                "fret": 1,
-                "tech": ""
-              }
-            ],
-            "chord": "C",
-            "stroke": "↓",
-            "lyric": "Big cheerful s"
-          },
-          {
-            "bar": 10,
-            "beat": 2,
-            "dur": 2,
-            "notes": [
-              {
-                "string": 3,
-                "fret": 0,
-                "tech": ""
-              }
-            ],
-            "chord": null,
-            "stroke": "↑",
-            "lyric": ""
-          }
-        ]
-      }
-    ],
-    "total_ms": 18750,
-    "stems": {
-      "lead": [
-        {
-          "ms": 0,
-          "midis": [
-            60
-          ],
-          "velocity": 0.76,
-          "dur_ms": 625
-        },
-        {
-          "ms": 625,
-          "midis": [
-            60
-          ],
-          "velocity": 0.63,
-          "dur_ms": 625
-        },
-        {
-          "ms": 1250,
-          "midis": [
-            62
-          ],
-          "velocity": 0.71,
-          "dur_ms": 625
-        },
-        {
-          "ms": 1875,
-          "midis": [
-            65
-          ],
-          "velocity": 0.76,
-          "dur_ms": 625
-        },
-        {
-          "ms": 2500,
-          "midis": [
-            64
-          ],
-          "velocity": 0.63,
-          "dur_ms": 625
-        },
-        {
-          "ms": 3125,
-          "midis": [
-            60
-          ],
-          "velocity": 0.71,
-          "dur_ms": 625
-        },
-        {
-          "ms": 3750,
-          "midis": [
-            65
-          ],
-          "velocity": 0.91,
-          "dur_ms": 625
-        },
-        {
-          "ms": 4375,
-          "midis": [
-            60
-          ],
-          "velocity": 0.78,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 5625,
-          "midis": [
-            72
-          ],
-          "velocity": 0.87,
-          "dur_ms": 625
-        },
-        {
-          "ms": 6250,
-          "midis": [
-            60
-          ],
-          "velocity": 0.65,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 7500,
-          "midis": [
-            72
-          ],
-          "velocity": 0.81,
-          "dur_ms": 625
-        },
-        {
-          "ms": 8125,
-          "midis": [
-            62
-          ],
-          "velocity": 0.78,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 9375,
-          "midis": [
-            65
-          ],
-          "velocity": 0.87,
-          "dur_ms": 625
-        },
-        {
-          "ms": 10000,
-          "midis": [
-            60
-          ],
-          "velocity": 0.74,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 11250,
-          "midis": [
-            65
-          ],
-          "velocity": 0.98,
-          "dur_ms": 625
-        },
-        {
-          "ms": 11875,
-          "midis": [
-            60
-          ],
-          "velocity": 0.93,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 13125,
-          "midis": [
-            65
-          ],
-          "velocity": 0.98,
-          "dur_ms": 625
-        },
-        {
-          "ms": 13750,
-          "midis": [
-            60
-          ],
-          "velocity": 0.8,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 15000,
-          "midis": [
-            65
-          ],
-          "velocity": 0.96,
-          "dur_ms": 625
-        },
-        {
-          "ms": 15625,
-          "midis": [
-            62
-          ],
-          "velocity": 0.93,
-          "dur_ms": 1250
-        },
-        {
-          "ms": 16875,
-          "midis": [
-            65
-          ],
-          "velocity": 0.98,
-          "dur_ms": 625
-        },
-        {
-          "ms": 17500,
-          "midis": [
-            60
-          ],
-          "velocity": 0.89,
-          "dur_ms": 1250
-        }
-      ],
-      "guitar": [
-        {
-          "ms": 1.1,
-          "chord": "C",
-          "midis": [
-            67
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1125,
-          "velocity": 0.527
-        },
-        {
-          "ms": 314.6,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.312
-        },
-        {
-          "ms": 625.9,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.421
-        },
-        {
-          "ms": 936.5,
-          "chord": "C",
-          "midis": [
-            72
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.474
-        },
-        {
-          "ms": 1252.4,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.401
-        },
-        {
-          "ms": 1565.7,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.331
-        },
-        {
-          "ms": 1870.9,
-          "chord": "C",
-          "midis": [
-            67
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1125,
-          "velocity": 0.541
-        },
-        {
-          "ms": 2184.1,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.363
-        },
-        {
-          "ms": 2503.4,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.451
-        },
-        {
-          "ms": 2811.6,
-          "chord": "C",
-          "midis": [
-            72
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.482
-        },
-        {
-          "ms": 3121.4,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.342
-        },
-        {
-          "ms": 3439.5,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.349
-        },
-        {
-          "ms": 3751.5,
-          "chord": "C",
-          "midis": [
-            67
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1125,
-          "velocity": 0.691
-        },
-        {
-          "ms": 4063.2,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.421
-        },
-        {
-          "ms": 4378.7,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.572
-        },
-        {
-          "ms": 4686.2,
-          "chord": "C",
-          "midis": [
-            72
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.652
-        },
-        {
-          "ms": 4998.3,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 553,
-          "velocity": 0.477
-        },
-        {
-          "ms": 5316.3,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 253,
-          "velocity": 0.386
-        },
-        {
-          "ms": 5623.7,
-          "chord": "G",
-          "midis": [
-            67
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1125,
-          "velocity": 0.66
-        },
-        {
-          "ms": 5933.4,
-          "chord": "G",
-          "midis": [
-            67
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.421
-        },
-        {
-          "ms": 6250.5,
-          "chord": "G",
-          "midis": [
-            67
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.517
-        },
-        {
-          "ms": 6561.4,
-          "chord": "G",
-          "midis": [
-            71
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.546
-        },
-        {
-          "ms": 6878.1,
-          "chord": "G",
-          "midis": [
-            67
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.446
-        },
-        {
-          "ms": 7186.4,
-          "chord": "G",
-          "midis": [
-            67
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.365
-        },
-        {
-          "ms": 7502.8,
-          "chord": "G",
-          "midis": [
-            67
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1125,
-          "velocity": 0.682
-        },
-        {
-          "ms": 7808.7,
-          "chord": "G",
-          "midis": [
-            67
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.391
-        },
-        {
-          "ms": 8123.9,
-          "chord": "G",
-          "midis": [
-            67
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.56
-        },
-        {
-          "ms": 8439.3,
-          "chord": "G",
-          "midis": [
-            71
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.606
-        },
-        {
-          "ms": 8750.2,
-          "chord": "G",
-          "midis": [
-            67
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 552,
-          "velocity": 0.471
-        },
-        {
-          "ms": 9063.1,
-          "chord": "G",
-          "midis": [
-            67
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 257,
-          "velocity": 0.354
-        },
-        {
-          "ms": 9377.3,
-          "chord": "C",
-          "midis": [
-            67
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1125,
-          "velocity": 0.669
-        },
-        {
-          "ms": 9687.3,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.403
-        },
-        {
-          "ms": 9996.0,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.583
-        },
-        {
-          "ms": 10313.1,
-          "chord": "C",
-          "midis": [
-            72
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.561
-        },
-        {
-          "ms": 10624.8,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.49
-        },
-        {
-          "ms": 10934.2,
-          "chord": "C",
-          "midis": [
-            64
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 562,
-          "velocity": 0.368
-        },
-        {
-          "ms": 11253.9,
-          "chord": "C",
-          "midis": [
-            67,
-            60,
-            64,
-            72
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1156,
-          "velocity": 0.982
-        },
-        {
-          "ms": 11874.5,
-          "chord": "C",
-          "midis": [
-            67,
-            60,
-            64,
-            72
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 594,
-          "velocity": 0.582
-        },
-        {
-          "ms": 12498.0,
-          "chord": "C",
-          "midis": [
-            67,
-            60,
-            64,
-            72
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 554,
-          "velocity": 0.483
-        },
-        {
-          "ms": 13124.0,
-          "chord": "F",
-          "midis": [
-            69,
-            60,
-            65,
-            69
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1156,
-          "velocity": 0.873
-        },
-        {
-          "ms": 13749.9,
-          "chord": "F",
-          "midis": [
-            69,
-            60,
-            65,
-            69
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 594,
-          "velocity": 0.53
-        },
-        {
-          "ms": 14378.3,
-          "chord": "F",
-          "midis": [
-            69,
-            60,
-            65,
-            69
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 549,
-          "velocity": 0.472
-        },
-        {
-          "ms": 15001.1,
-          "chord": "C",
-          "midis": [
-            67,
-            60,
-            64,
-            72
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 551,
-          "velocity": 0.896
-        },
-        {
-          "ms": 15625.3,
-          "chord": "G",
-          "midis": [
-            67,
-            62,
-            67,
-            71
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 594,
-          "velocity": 0.498
-        },
-        {
-          "ms": 16246.8,
-          "chord": "G",
-          "midis": [
-            67,
-            62,
-            67,
-            71
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 555,
-          "velocity": 0.491
-        },
-        {
-          "ms": 16878.2,
-          "chord": "C",
-          "midis": [
-            67,
-            60,
-            64,
-            72
-          ],
-          "upstroke": false,
-          "is_chuck": false,
-          "dur_ms": 1156,
-          "velocity": 0.958
-        },
-        {
-          "ms": 17502.3,
-          "chord": "C",
-          "midis": [
-            67,
-            60,
-            64,
-            72
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 594,
-          "velocity": 0.514
-        },
-        {
-          "ms": 18121.0,
-          "chord": "C",
-          "midis": [
-            67,
-            60,
-            64,
-            72
-          ],
-          "upstroke": true,
-          "is_chuck": false,
-          "dur_ms": 556,
-          "velocity": 0.485
-        }
-      ],
-      "bass": [
-        {
-          "ms": 0.0,
-          "midi": 36,
-          "velocity": 0.542,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 1874.7,
-          "midi": 36,
-          "velocity": 0.559,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 3749.9,
-          "midi": 36,
-          "velocity": 0.725,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 5625.7,
-          "midi": 43,
-          "velocity": 0.66,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 7501.4,
-          "midi": 43,
-          "velocity": 0.682,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 9376.5,
-          "midi": 36,
-          "velocity": 0.703,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 11250.9,
-          "midi": 36,
-          "velocity": 0.929,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 13124.9,
-          "midi": 41,
-          "velocity": 0.846,
-          "dur_ms": 1188
-        },
-        {
-          "ms": 14998.9,
-          "midi": 36,
-          "velocity": 0.874,
-          "dur_ms": 553
-        },
-        {
-          "ms": 15625.6,
-          "midi": 43,
-          "velocity": 0.798,
-          "dur_ms": 1141
-        },
-        {
-          "ms": 16874.8,
-          "midi": 36,
-          "velocity": 0.902,
-          "dur_ms": 1188
-        }
-      ],
-      "drums": [
-        {
-          "ms": 0.0,
-          "type": "rim",
-          "velocity": 0.56
-        },
-        {
-          "ms": 1875.0,
-          "type": "rim",
-          "velocity": 0.56
-        },
-        {
-          "ms": 3749.0,
-          "type": "kick",
-          "velocity": 0.693
-        },
-        {
-          "ms": 4373.9,
-          "type": "hihat",
-          "velocity": 0.441
-        },
-        {
-          "ms": 4999.3,
-          "type": "rim",
-          "velocity": 0.441
-        },
-        {
-          "ms": 5626.0,
-          "type": "kick",
-          "velocity": 0.631
-        },
-        {
-          "ms": 6248.8,
-          "type": "hihat",
-          "velocity": 0.402
-        },
-        {
-          "ms": 6876.0,
-          "type": "rim",
-          "velocity": 0.402
-        },
-        {
-          "ms": 7499.5,
-          "type": "kick",
-          "velocity": 0.652
-        },
-        {
-          "ms": 8124.4,
-          "type": "hihat",
-          "velocity": 0.415
-        },
-        {
-          "ms": 8750.6,
-          "type": "rim",
-          "velocity": 0.415
-        },
-        {
-          "ms": 9374.1,
-          "type": "kick",
-          "velocity": 0.673
-        },
-        {
-          "ms": 10001.3,
-          "type": "hihat",
-          "velocity": 0.428
-        },
-        {
-          "ms": 10624.1,
-          "type": "rim",
-          "velocity": 0.428
-        },
-        {
-          "ms": 11249.1,
-          "type": "kick",
-          "velocity": 0.889
-        },
-        {
-          "ms": 11250.0,
-          "type": "crash",
-          "velocity": 0.768
-        },
-        {
-          "ms": 11874.8,
-          "type": "ride",
-          "velocity": 0.566
-        },
-        {
-          "ms": 12500.7,
-          "type": "hihat",
-          "velocity": 0.566
-        },
-        {
-          "ms": 13124.8,
-          "type": "kick",
-          "velocity": 0.81
-        },
-        {
-          "ms": 13751.3,
-          "type": "ride",
-          "velocity": 0.515
-        },
-        {
-          "ms": 14374.5,
-          "type": "hihat",
-          "velocity": 0.515
-        },
-        {
-          "ms": 15000.1,
-          "type": "kick",
-          "velocity": 0.836
-        },
-        {
-          "ms": 15626.3,
-          "type": "ride",
-          "velocity": 0.532
-        },
-        {
-          "ms": 16250.8,
-          "type": "hihat",
-          "velocity": 0.532
-        },
-        {
-          "ms": 16874.2,
-          "type": "kick",
-          "velocity": 0.862
-        },
-        {
-          "ms": 17501.0,
-          "type": "ride",
-          "velocity": 0.549
-        },
-        {
-          "ms": 18124.6,
-          "type": "hihat",
-          "velocity": 0.549
-        }
-      ]
-    },
-    "loudness_trim_db": -1.17
+    "loudness_trim_db": -1.96,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_uku_ode_to_joy",
     "title": "欢乐颂四弦琴版 (尤克里里)",
     "artist": "Beethoven (公版)",
     "category": "尤克里里专区",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Ludwig van Beethoven (1770-1827)《Ode to Joy》(1824, Public Domain); Daishu Studio ukulele arrangement",
     "instrument": "ukulele",
     "tuning_id": "ukulele_standard",
     "original_key": "C",
@@ -118359,17 +114639,20 @@
         }
       ]
     },
-    "loudness_trim_db": -1.55
+    "loudness_trim_db": -1.55,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_uku_jingle_bells",
     "title": "铃儿响叮当 Jingle Bells (尤克里里)",
     "artist": "James Pierpont (1857, 公版)",
     "category": "尤克里里专区",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "James Lord Pierpont (1822-1893)《Jingle Bells》(1857, Public Domain); Daishu Studio ukulele arrangement",
     "instrument": "ukulele",
     "tuning_id": "ukulele_standard",
     "original_key": "C",
@@ -120230,17 +116513,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.02
+    "loudness_trim_db": -2.02,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_uku_oh_susanna",
     "title": "噢苏珊娜尤克里里版",
     "artist": "Stephen Foster (1848, 公版)",
     "category": "尤克里里专区",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Stephen Foster (1826-1864)《Oh! Susanna》(1848, Public Domain); Daishu Studio ukulele arrangement",
     "instrument": "ukulele",
     "tuning_id": "ukulele_standard",
     "original_key": "C",
@@ -122157,17 +118443,20 @@
         }
       ]
     },
-    "loudness_trim_db": -2.11
+    "loudness_trim_db": -2.11,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   },
   {
     "id": "pd_exp_uku_aloha_oe",
     "title": "夏威夷珍重 Aloha Oe (尤克里里)",
     "artist": "Queen Lili'uokalani (1878, 公版)",
     "category": "尤克里里专区",
-    "license": "Public Domain (公有领域经典)",
+    "license": "Public Domain (公有领域) + Daishu Studio Original Arrangement",
     "quality_tier": "L2",
     "prefer_nylon": false,
-    "source_reference": "Public Domain Archive / Traditional Score",
+    "source_reference": "Queen Liliʻuokalani (1838-1917)《Aloha ʻOe》(1878, Public Domain); Daishu Studio ukulele arrangement",
     "instrument": "ukulele",
     "tuning_id": "ukulele_standard",
     "original_key": "C",
@@ -124084,6 +120373,9 @@
         }
       ]
     },
-    "loudness_trim_db": -0.8
+    "loudness_trim_db": -0.8,
+    "source_type": "builtin_pd",
+    "review_state": "VERIFIED",
+    "confidence_status": "VERIFIED"
   }
 ]

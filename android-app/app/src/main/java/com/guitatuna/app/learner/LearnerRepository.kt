@@ -68,7 +68,7 @@ class LearnerRepository(context: Context) {
         synchronized(lock) {
             val cur = load()
             val now = System.currentTimeMillis()
-            val today = LearnerEngine.formatDateUtc8(now)
+            val today = LearnerEngine.formatLocalDate(now)
             val nextLevel = selfLevel ?: cur.profile.selfLevel
             val nextProfile = cur.profile.copy(
                 selfLevel = nextLevel,
@@ -130,7 +130,7 @@ class LearnerRepository(context: Context) {
         synchronized(lock) {
             val cur = load()
             val now = System.currentTimeMillis()
-            val today = LearnerEngine.formatDateUtc8(now)
+            val today = LearnerEngine.formatLocalDate(now)
             val updated = LearnerEngine.updateSkillState(
                 current = cur.skills[skillId],
                 skillId = skillId,
@@ -183,7 +183,7 @@ class LearnerRepository(context: Context) {
             }
 
             val now = attempt.timestampMs
-            val today = LearnerEngine.formatDateUtc8(now)
+            val today = LearnerEngine.formatLocalDate(now)
             val nextSkills = LinkedHashMap(cur.skills)
 
             if (attempt.confidence >= 0.55) {
@@ -294,7 +294,7 @@ class LearnerRepository(context: Context) {
         synchronized(lock) {
             val cur = load()
             val now = System.currentTimeMillis()
-            val today = LearnerEngine.formatDateUtc8(now)
+            val today = LearnerEngine.formatLocalDate(now)
             val nextSkills = LinkedHashMap(cur.skills)
             skillIds.forEach { sid ->
                 nextSkills[sid] = LearnerEngine.updateSkillState(
@@ -350,7 +350,7 @@ class LearnerRepository(context: Context) {
         synchronized(lock) {
             val cur = load()
             val now = System.currentTimeMillis()
-            val today = LearnerEngine.formatDateUtc8(now)
+            val today = LearnerEngine.formatLocalDate(now)
             val minsToAdd = max(1, (durationSec / 60.0).roundToInt())
             val prevLog = cur.dailyLogs[today] ?: DailyLog(today, 0, 0, false)
             val dailyTarget = max(5, cur.profile.weeklyTargetMinutes / 5)

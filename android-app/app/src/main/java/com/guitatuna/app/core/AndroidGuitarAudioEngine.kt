@@ -128,6 +128,9 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
     private val masteringProcessor = MobileMasteringProcessor(sampleRate)
 
     @Volatile
+    private var guitarTimbreMode: Int = 0
+
+    @Volatile
     private var masterTrimDb: Float = 0f
 
     @Volatile
@@ -175,6 +178,7 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
     @Volatile
     private var isRecording = false
     private var recordThread: Thread? = null
+    private val micLock = Any()
 
     @Volatile
     private var recordedTakePcm: ShortArray? = null
@@ -227,6 +231,12 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
 
     override fun isSpeakerOptimizationEnabled(): Boolean = masteringProcessor.speakerOptimizationEnabled
 
+    override fun setGuitarTimbreMode(mode: Int) {
+        guitarTimbreMode = mode.coerceIn(0, 4)
+    }
+
+    override fun getGuitarTimbreMode(): Int = guitarTimbreMode
+
     override fun setMasterTrimDb(db: Float) {
         val clamped = db.coerceIn(-6f, 6f)
         masterTrimDb = clamped
@@ -234,6 +244,9 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
     }
 
     internal fun getMasterTrimDbForTest(): Float = masterTrimDb
+
+    internal fun isBackgroundAudioActiveForTest(): Boolean =
+        metronomeClock.running || songSequencer.running
 
     override fun prewarmSongAudio(song: SongItem, transpose: Int) {
         enqueueAsync {
@@ -934,12 +947,41 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
             val hz = 440.0 * 2.0.pow((clampedMidi - 69.0) / 12.0)
             val ch = if (isBass) 7 else stringNum.coerceIn(1, 6)
             val pan = if (isBass) 0.0f else (-0.20f + (6 - ch) * 0.07f).coerceIn(-0.25f, 0.22f)
+            // 按当前吉他音色模式微调拨弦温暖度：尼龙偏温润，清音/过载偏亮。
+            val effectiveWarmth = when (guitarTimbreMode) {
+                1 -> 0.35
+                3, 4 -> 0.14
+                else -> warmth
+            }
             val pcm = synthesizeStudioAcousticString(
                 hz,
                 durationSec,
                 gain.coerceIn(0.05, 0.95),
-                warmth.coerceIn(0.10, 0.48),
+                effectiveWarmth.coerceIn(0.10, 0.48),
                 isBass
+            )
+            enqueueVoice(pcm, pan, ch)
+        }
+    }
+
+    override fun pluckReferenceFrequency(
+        stringNum: Int,
+        freqHz: Double,
+        durationSec: Double,
+        gain: Double,
+        warmth: Double,
+        isBass: Boolean
+    ) {
+        enqueueAsync {
+            val ch = if (isBass) 7 else stringNum.coerceIn(1, 6)
+            val pan = if (isBass) 0.0f else (-0.20f + (6 - ch) * 0.07f).coerceIn(-0.25f, 0.22f)
+            val pcm = synthesizeStudioAcousticString(
+                freqHz = freqHz,
+                durationSec = durationSec,
+                gain = gain.coerceIn(0.05, 0.95),
+                toneWarmth = warmth.coerceIn(0.10, 0.48),
+                isBass = isBass,
+                exactPitch = true
             )
             enqueueVoice(pcm, pan, ch)
         }
@@ -1118,14 +1160,16 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
     override fun startMicrophoneStream(
         sr: Int,
         enableAec: Boolean,
+        onError: ((String) -> Unit)?,
         onPcmFrame: (ShortArray, Int) -> Unit
-    ): Boolean {
-        stopMicrophoneStream()
+    ): Boolean = synchronized(micLock) {
+        stopMicrophoneStreamLocked()
         val minBuf = AudioRecord.getMinBufferSize(
             sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
-        if (minBuf <= 0) return false
-        val record = createCompatibleAudioRecord(sr, max(minBuf * 2, 4096), preferVoiceComm = enableAec) ?: return false
+        if (minBuf <= 0) return@synchronized false
+        val record = createCompatibleAudioRecord(sr, max(minBuf * 2, 4096), preferVoiceComm = enableAec)
+            ?: return@synchronized false
 
         val aec: AcousticEchoCanceler? = if (enableAec && AcousticEchoCanceler.isAvailable()) {
             try {
@@ -1135,16 +1179,38 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
             }
         } else null
 
+        val startedOk = try {
+            record.startRecording()
+            record.recordingState == AudioRecord.RECORDSTATE_RECORDING
+        } catch (_: Throwable) {
+            false
+        }
+        if (!startedOk) {
+            try { aec?.release() } catch (_: Throwable) {}
+            try { record.stop() } catch (_: Throwable) {}
+            try { record.release() } catch (_: Throwable) {}
+            return@synchronized false
+        }
+
         isRecording = true
         recordThread = Thread({
             val readBuf = ShortArray(1024)
             try {
-                record.startRecording()
                 while (isRecording) {
                     val read = record.read(readBuf, 0, readBuf.size)
-                    if (read > 0) onPcmFrame(readBuf, read)
+                    if (read > 0) {
+                        onPcmFrame(readBuf, read)
+                    } else if (read < 0) {
+                        isRecording = false
+                        mainHandler?.post { onError?.invoke("mic_read_error_$read") }
+                        break
+                    }
                 }
             } catch (_: Throwable) {
+                if (isRecording) {
+                    isRecording = false
+                    mainHandler?.post { onError?.invoke("mic_exception") }
+                }
             } finally {
                 try {
                     aec?.release()
@@ -1160,21 +1226,32 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
             priority = Thread.MAX_PRIORITY
             start()
         }
-        return true
+        true
     }
 
     /**
      * 48kHz 原生高清练琴内录 + C++17 效果器染色录制（零阶梯混叠重采样，最长录制 25 秒）
      */
     @SuppressLint("MissingPermission")
-    override fun startFxPracticeRecorder(onLevelUpdate: (Float) -> Unit): Boolean {
-        stopMicrophoneStream()
+    override fun startFxPracticeRecorder(onLevelUpdate: (Float) -> Unit): Boolean = synchronized(micLock) {
+        stopMicrophoneStreamLocked()
         val sr = sampleRate // 48000Hz 1:1 对齐混音总线，回放零重采样失真
         val minBuf = AudioRecord.getMinBufferSize(
             sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
-        if (minBuf <= 0) return false
-        val record = createCompatibleAudioRecord(sr, max(minBuf * 2, 8192)) ?: return false
+        if (minBuf <= 0) return@synchronized false
+        val record = createCompatibleAudioRecord(sr, max(minBuf * 2, 8192)) ?: return@synchronized false
+        val startedOk = try {
+            record.startRecording()
+            record.recordingState == AudioRecord.RECORDSTATE_RECORDING
+        } catch (_: Throwable) {
+            false
+        }
+        if (!startedOk) {
+            try { record.stop() } catch (_: Throwable) {}
+            try { record.release() } catch (_: Throwable) {}
+            return@synchronized false
+        }
         recordedTakeSampleRate = sr
 
         isRecording = true
@@ -1184,7 +1261,6 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
             val maxSamples = sr * 25
             var captured = 0
             try {
-                record.startRecording()
                 while (isRecording && captured < maxSamples) {
                     val n = record.read(readBuf, 0, readBuf.size)
                     if (n > 0) {
@@ -1198,6 +1274,9 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
                         }
                         captured += n
                         onLevelUpdate(sqrt(sq / n).toFloat())
+                    } else if (n < 0) {
+                        isRecording = false
+                        break
                     }
                 }
             } catch (_: Throwable) {
@@ -1217,7 +1296,7 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
             priority = Thread.MAX_PRIORITY
             start()
         }
-        return true
+        true
     }
 
     override fun playLastRecordedTake() {
@@ -1227,13 +1306,29 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
         enqueueVoice(floats, 0.0f, 0)
     }
 
+    override fun onAppBackgrounded() {
+        stopSongPlayback()
+        stopMetronome()
+        stopMicrophoneStream()
+    }
+
     override fun stopMicrophoneStream() {
-        isRecording = false
-        try {
-            recordThread?.join(280)
-        } catch (_: Throwable) {
+        synchronized(micLock) {
+            stopMicrophoneStreamLocked()
         }
+    }
+
+    private fun stopMicrophoneStreamLocked() {
+        isRecording = false
+        val t = recordThread
         recordThread = null
+        if (t != null) {
+            try {
+                t.interrupt()
+                t.join(320)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     override fun readDiagnostics(): AudioEngineDiagnostics {
@@ -1253,7 +1348,7 @@ class AndroidGuitarAudioEngine : GuitarAudioEngine {
             activeVoices = voiceQueue.size,
             realSamplesActive = false,
             samplePackSource = "Kotlin Waveguide Synth",
-            guitarTimbreMode = 0,
+            guitarTimbreMode = guitarTimbreMode,
             outputRoute = if (isSpeakerOptimizationEnabled()) "Built-in Speaker" else "Headset / External",
             routeSource = "Kotlin AudioTrack Fallback",
             estimatedLatencyMs = (2048 * 1000.0) / sampleRate.toDouble()

@@ -96,6 +96,7 @@ bool OboeAudioDriver::start() {
         if (paused_.load(std::memory_order_acquire)) {
             if (stream_->requestStart() == oboe::Result::OK) {
                 paused_.store(false, std::memory_order_release);
+                controlCv_.notify_one();
                 return true;
             }
             return false;
@@ -117,6 +118,7 @@ bool OboeAudioDriver::start() {
     updateStreamDiagnosticsLocked(stream_);
     started_.store(true, std::memory_order_release);
     paused_.store(false, std::memory_order_release);
+    controlCv_.notify_one();
     return true;
 }
 
@@ -144,6 +146,7 @@ void OboeAudioDriver::resume() {
         if (stream_->requestStart() == oboe::Result::OK) {
             paused_.store(false, std::memory_order_release);
             updateStreamDiagnosticsLocked(stream_);
+            controlCv_.notify_one();
         }
     }
 }
@@ -179,11 +182,22 @@ void OboeAudioDriver::controlLoop() {
         bool doReconnect = false;
         {
             std::unique_lock<std::mutex> lk(controlMutex_);
-            controlCv_.wait_for(lk, std::chrono::milliseconds(80), [&]() {
+            auto hasControlWork = [&]() {
                 return workerExit_ ||
                        pendingBufferTune_.load(std::memory_order_acquire) ||
                        reconnectRequested_.load(std::memory_order_acquire);
-            });
+            };
+            const bool activeStream = started_.load(std::memory_order_acquire) &&
+                                      !paused_.load(std::memory_order_acquire);
+            if (activeStream) {
+                controlCv_.wait_for(lk, std::chrono::milliseconds(80), hasControlWork);
+            } else {
+                // Zero idle wakeups when Oboe stream is standby or paused in background
+                controlCv_.wait(lk, [&]() {
+                    return hasControlWork() ||
+                           (started_.load(std::memory_order_acquire) && !paused_.load(std::memory_order_acquire));
+                });
+            }
             if (workerExit_) {
                 return;
             }

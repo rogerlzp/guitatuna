@@ -1,0 +1,42 @@
+# GAB version-regression gate rules (W2-02-E)
+#
+# 预先声明的门禁规则：样本量/方向/阈值在测试开始前冻结，测试后禁止修改。
+# 规范：docs/评审记录/DaishuTuner-GAB-盲听与版本回归门禁-W2-02-E-20261210.md
+# 执行：python3 tools/gab/regression_gate.py \
+#         --baseline <baseline.json> --candidate <candidate.json> \
+#         --rules tools/gab/gate_rules.yaml --out gate-result.json
+#
+# 说明：
+#   * metric 必须与 tools/gab/guitar_quality.py 报告的指标键一致
+#     （含 pitch./attack./decay./timbre./polyphony. 前缀）。
+#   * direction: up=越高越好，down=越低越好。
+#   * min_improvement: 相对基线均值至少要改善的量（0 表示“没变差即可”）。
+#   * max_regression: 允许的最大恶化，超过即判 regressed（导致 FAIL）。
+#   * primary 指标须全部“改善且统计可解释（95% CI 不重叠）”才 PASS。
+#   * 改动本文件视为一次新门禁轮次，须记录原因（禁止事后调阈值）。
+#
+# 注意：以下阈值为占位示例，须在首个冻结基线就绪后按 W2-02-D 冻结子集重新声明。
+version: 1
+
+baseline:
+  require_same_dataset_version: true
+
+policy:
+  primary:
+    - metric: pitch.fundamental_error_cents
+      direction: down
+      min_improvement: 0.0
+      max_regression: 2.0
+    - metric: decay.slope_db_per_second
+      direction: up
+      min_improvement: 0.0
+      max_regression: 0.5
+  secondary:
+    - metric: timbre.octave_band_mean_abs_delta_db
+      direction: down
+      min_improvement: 0.0
+      max_regression: 0.5
+    - metric: attack.attack_time_ms
+      direction: down
+      min_improvement: 0.0
+      max_regression: 3.0

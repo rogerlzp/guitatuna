@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="daishu_instrument_nominations.xml" />
+    <exclude domain="sharedpref" path="daishu_reminder_meta.xml" />
+    <exclude domain="file" path="daishu_telemetry_queue.json" />
+    <exclude domain="file" path="ota_audio" />
+    <exclude domain="file" path="synced_catalog.json" />
+</full-backup-content>

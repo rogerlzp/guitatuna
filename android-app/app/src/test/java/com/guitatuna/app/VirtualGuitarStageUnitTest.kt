@@ -117,7 +117,7 @@ class VirtualGuitarStageUnitTest {
     @Test
     fun testStage3PlayAlongStepsAll60SongsAndWaitStepProgression() {
         val bundle = loadCatalog()
-        assertTrue("Expected >= 60 songs in catalog.json", bundle.songs.size >= 60)
+        assertTrue("Expected >= 58 songs in catalog.json", bundle.songs.size >= 58)
 
         val guitarTuning = bundle.tunings.first { it.id == "guitar_standard" }
         val ukuTuning = bundle.tunings.first { it.id == "ukulele_standard" }

@@ -1811,5 +1811,51 @@
       0.0
     ],
     "description": "C调二级小和弦"
+  },
+  {
+    "id": "guitar_Fm7",
+    "instrument": "guitar",
+    "symbol": "Fm7",
+    "name_zh": "F小七(半横按)",
+    "frets": [
+      -1,
+      -1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "fingers": [
+      0,
+      0,
+      1,
+      1,
+      1,
+      1
+    ],
+    "base_fret": 1,
+    "is_barre": false,
+    "simplified_to": null,
+    "midi_notes": [
+      51,
+      56,
+      60,
+      65
+    ],
+    "chroma": [
+      0.5,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.5,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "description": "食指轻按1-4弦1品，完整包含 F-Ab-C-Eb 四音，可替代 Fm 大横按"
   }
 ]

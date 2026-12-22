@@ -2,6 +2,9 @@ package com.guitatuna.app.core
 
 import com.guitatuna.app.data.SongItem
 
+/** 机读拦截码，与中文 blockReason 文案解耦，供 UI 分支与自动化断言使用。 */
+enum class TrustBlockCode { NO_SOURCE_TAB, NEEDS_REVIEW, NO_STEMS }
+
 /**
  * Single source of truth for DaishuTuner score-truthfulness and capability gating.
  * Shared across UI screens, playback compilers, audio engines, and follow-along engines
@@ -74,6 +77,23 @@ object ScoreTrustPolicy {
             !hasPlayableSourceTab(song) -> "缺少来源六线谱（NO_SOURCE_TAB），禁止公开发布。"
             needsReview(song) -> "待复核曲谱（NEEDS_REVIEW）禁止公开发布。"
             song.reviewState != "VERIFIED" -> "仅已人工核验（VERIFIED）的曲谱可公开发布。"
+            else -> null
+        }
+    }
+
+    fun playbackBlockCode(song: SongItem): TrustBlockCode? {
+        return when {
+            !hasPlayableSourceTab(song) -> TrustBlockCode.NO_SOURCE_TAB
+            needsReview(song) -> TrustBlockCode.NEEDS_REVIEW
+            !hasPlayableStems(song) -> TrustBlockCode.NO_STEMS
+            else -> null
+        }
+    }
+
+    fun followBlockCode(song: SongItem): TrustBlockCode? {
+        return when {
+            !hasPlayableSourceTab(song) -> TrustBlockCode.NO_SOURCE_TAB
+            needsReview(song) -> TrustBlockCode.NEEDS_REVIEW
             else -> null
         }
     }

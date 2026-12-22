@@ -116,7 +116,7 @@ public class ScoreTheoryEngine {
             if (ln.isEmpty()) continue;
 
             if (ln.startsWith("{") && ln.endsWith("}")) {
-                if (ln.toLowerCase().startsWith("{section:")) {
+                if (ln.toLowerCase(java.util.Locale.ROOT).startsWith("{section:")) {
                     String label = ln.substring(9, ln.length() - 1).trim();
                     blocks.add(new ScoreBlock(true, label, new ArrayList<>()));
                 }

@@ -54,12 +54,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.guitatuna.app.R
 import com.guitatuna.app.core.AutoTempoState
 import com.guitatuna.app.core.ChordDetectorEngine
 import com.guitatuna.app.core.GuitarAudioEngine
@@ -67,10 +72,11 @@ import com.guitatuna.app.core.HighwayHitState
 import com.guitatuna.app.core.NoteHighwayEngine
 import com.guitatuna.app.core.OnlineScoreFollower
 import com.guitatuna.app.core.OpsTelemetryClient
-import com.guitatuna.app.core.PosterAndHomeworkHelper
 import com.guitatuna.app.core.ScoreTheoryEngine
 import com.guitatuna.app.core.ScoreTrustPolicy
 import com.guitatuna.app.core.StemKind
+import com.guitatuna.app.core.TrustBlockCode
+import com.guitatuna.app.data.CatalogLocalization
 import com.guitatuna.app.data.CatalogRepository
 import com.guitatuna.app.data.ChordVoicing
 import com.guitatuna.app.data.SongItem
@@ -84,8 +90,6 @@ import com.guitatuna.app.learner.PracticeIssue
 import com.guitatuna.app.learner.PracticeLaunchConfig
 import com.guitatuna.app.core.AdaptiveArrangementEngine
 import com.guitatuna.app.core.BottleneckRecommendation
-import com.guitatuna.app.core.CoachPhrasingEngine
-import com.guitatuna.app.core.DiagnosisFacts
 import com.guitatuna.app.core.SongPlayLevel
 import com.guitatuna.app.core.TransitionBottleneckTracker
 import com.guitatuna.app.learner.PracticeMode
@@ -98,7 +102,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private fun hasExternalHeadsetConnected(audioManager: AudioManager?): Boolean {
-    if (audioManager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
+    if (audioManager == null) return false
     return try {
         val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         devices.any { dev ->
@@ -136,9 +140,17 @@ fun SongDetailScreen(
     onOpenInVirtualGuitar: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val localizedRootSuffix = " (${stringResource(R.string.play_level_root_suffix)})"
     val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    fun detectExternalRoute(): Boolean {
+        val diagRoute = audioEngine.readDiagnostics().outputRoute.lowercase()
+        if (diagRoute in setOf("wired", "bluetooth", "usb")) return true
+        if (diagRoute == "speaker") return false
+        return hasExternalHeadsetConnected(audioManager)
+    }
     var isHeadsetConnected by remember(audioManager) {
-        mutableStateOf(hasExternalHeadsetConnected(audioManager))
+        mutableStateOf(detectExternalRoute())
     }
     var autoMutedStemsByMic by remember { mutableStateOf<Set<String>>(emptySet()) }
     val lyricsScrollState = rememberScrollState()
@@ -150,10 +162,11 @@ fun SongDetailScreen(
     val chromaLookup = remember(chords) { CatalogRepository.buildChromaLookup(chords) }
     val homework = launchConfig?.homework
 
-    val fallbackSection = remember(song.id) {
+    val fullSectionLabel = stringResource(R.string.song_full_section)
+    val fallbackSection = remember(song.id, fullSectionLabel) {
         SongSection(
             sectionId = "sec_full",
-            label = "全曲",
+            label = fullSectionLabel,
             barStart = 1,
             barEnd = song.tabMeasures.size.coerceAtLeast(1),
             sectionSkills = emptyList(),
@@ -218,8 +231,22 @@ fun SongDetailScreen(
     var isPlaying by remember { mutableStateOf(false) }
     val canPlayBacking = remember(song) { ScoreTrustPolicy.canPlayMultiTrackBacking(song) }
     val canFollow = remember(song) { ScoreTrustPolicy.canRunNoteHighwayOrFollow(song) }
-    val playbackBlockReason = remember(song) { ScoreTrustPolicy.blockReasonForPlayback(song) }
-    val followBlockReason = remember(song) { ScoreTrustPolicy.blockReasonForFollow(song) }
+    val playbackBlockReason = remember(song) {
+        when (ScoreTrustPolicy.playbackBlockCode(song)) {
+            TrustBlockCode.NO_SOURCE_TAB -> context.getString(R.string.score_trust_no_tab)
+            TrustBlockCode.NEEDS_REVIEW -> context.getString(R.string.score_trust_needs_review)
+            TrustBlockCode.NO_STEMS -> context.getString(R.string.score_trust_no_stems)
+            null -> null
+        }
+    }
+    val followBlockReason = remember(song) {
+        when (ScoreTrustPolicy.followBlockCode(song)) {
+            TrustBlockCode.NO_SOURCE_TAB -> context.getString(R.string.score_trust_no_tab)
+            TrustBlockCode.NEEDS_REVIEW -> context.getString(R.string.score_trust_needs_review)
+            TrustBlockCode.NO_STEMS -> context.getString(R.string.score_trust_no_stems)
+            null -> null
+        }
+    }
     val showTrustCard = remember(song) {
         ScoreTrustPolicy.needsReview(song) || !ScoreTrustPolicy.hasPlayableSourceTab(song) || song.isPrivateImport
     }
@@ -275,19 +302,19 @@ fun SongDetailScreen(
             rawParsed
         } else {
             val mappedChords = rawParsed.usedChords.map {
-                AdaptiveArrangementEngine.simplifyChordForLevel(it, playLevel)
+                AdaptiveArrangementEngine.simplifyChordForLevel(it, playLevel, localizedRootSuffix)
             }.distinct()
             val mappedBlocks = rawParsed.blocks.map { block ->
                 val mappedTokens = block.tokens.map { tk ->
                     if (tk.displayChord.isBlank()) {
                         tk
                     } else {
-                        val disp = AdaptiveArrangementEngine.simplifyChordForLevel(tk.displayChord, playLevel)
+                        val disp = AdaptiveArrangementEngine.simplifyChordForLevel(tk.displayChord, playLevel, localizedRootSuffix)
                         val rawLookup = tk.lookupChord.ifBlank { tk.displayChord }
                         val lookup = if (playLevel == SongPlayLevel.L1_ROOT_PULSE) {
                             AdaptiveArrangementEngine.extractBassRoot(rawLookup)
                         } else {
-                            AdaptiveArrangementEngine.simplifyChordForLevel(rawLookup, playLevel)
+                            AdaptiveArrangementEngine.simplifyChordForLevel(rawLookup, playLevel, localizedRootSuffix)
                         }
                         ScoreTheoryEngine.TokenPair(disp, lookup, tk.lyric)
                     }
@@ -303,9 +330,11 @@ fun SongDetailScreen(
     var gameCombo by remember { mutableIntStateOf(0) }
     var gameHits by remember { mutableIntStateOf(0) }
     var gameTotal by remember { mutableIntStateOf(0) }
-    var gameFeedback by remember { mutableStateOf("准备就绪：开启麦克风，按节拍或「等你模式」弹响目标和弦") }
+    var gameFeedback by remember { mutableStateOf(context.getString(R.string.song_feedback_ready)) }
     var gameTimingBadge by remember { mutableStateOf("READY") }
-    var gameDiagTip by remember { mutableStateOf("仅在当前曲目和弦范围内校验，低置信信号不误报") }
+    var gameDiagTip by remember { mutableStateOf(context.getString(R.string.song_diag_default)) }
+    val chordTemporalSmoother = remember { ChordDetectorEngine.TemporalChordSmoother() }
+    var showEchoSoftAssist by remember { mutableStateOf(false) }
     var gameTargetChord by remember(song.id, shapeSemitones, simplify, playLevel, displayedKey) {
         mutableStateOf(
             AdaptiveArrangementEngine.simplifyChordForLevel(
@@ -313,7 +342,8 @@ fun SongDetailScreen(
                     currentSection.chords.firstOrNull() ?: song.chords.firstOrNull() ?: "C",
                     shapeSemitones, simplify, false, displayedKey
                 ),
-                playLevel
+                playLevel,
+                localizedRootSuffix
             )
         )
     }
@@ -330,9 +360,6 @@ fun SongDetailScreen(
         NoteHighwayEngine.buildSongHighway(song, loopStartBar, loopEndBar, shapeSemitones, simplify)
     }
     val highwayHitStates = remember { mutableStateMapOf<Int, HighwayHitState>() }
-    var highwayCurrentBeat by remember(loopStartBar, song.beatsPerBar) {
-        mutableDoubleStateOf((loopStartBar - 1) * song.beatsPerBar.toDouble())
-    }
     val scoredEvents = remember { mutableStateListOf<ScoredChordEvent>() }
     var lastAttemptResult by remember { mutableStateOf<PracticeAttempt?>(null) }
 
@@ -354,9 +381,20 @@ fun SongDetailScreen(
     var showCalibDialog by remember { mutableStateOf(false) }
     var pendingCalibAfterPermission by remember { mutableStateOf(false) }
     var calibRoute by remember { mutableStateOf(learnerState.calibration.audioRoute) }
+    LaunchedEffect(showCalibDialog) {
+        if (showCalibDialog) {
+            val diagRoute = audioEngine.readDiagnostics().outputRoute.lowercase()
+            calibRoute = when (diagRoute) {
+                "wired", "usb" -> "wired"
+                "bluetooth" -> "bluetooth"
+                "speaker" -> "speaker"
+                else -> learnerState.calibration.audioRoute
+            }
+        }
+    }
     var calibRunning by remember { mutableStateOf(false) }
     var calibSamples by remember { mutableStateOf(listOf<Int>()) }
-    var calibStatus by remember { mutableStateOf("点击开始后，跟随 4 声节拍清脆拍手或拨空弦即可") }
+    var calibStatus by remember { mutableStateOf(context.getString(R.string.song_calib_initial)) }
 
     // 1分钟专项小练习状态
     var activeDrillIssue by remember { mutableStateOf<PracticeIssue?>(null) }
@@ -431,6 +469,8 @@ fun SongDetailScreen(
         if (gameMicOn) {
             audioEngine.stopMicrophoneStream()
             gameMicOn = false
+            chordTemporalSmoother.reset()
+            showEchoSoftAssist = false
         }
         OpsTelemetryClient.track(
             "practice_attempt_scored",
@@ -480,6 +520,8 @@ fun SongDetailScreen(
         if (gameMicOn) {
             audioEngine.stopMicrophoneStream()
             gameMicOn = false
+            chordTemporalSmoother.reset()
+            showEchoSoftAssist = false
         }
         audioEngine.startMetronome(iss.drillBpm, 4) { b -> drillBeat = b }
         while (drillRunning && drillSecondsLeft > 0) {
@@ -489,37 +531,40 @@ fun SongDetailScreen(
         if (drillSecondsLeft <= 0 && drillRunning) {
             drillRunning = false
             audioEngine.stopMetronome()
-            val skillIds = iss.drillChords.map { LearnerEngine.chordSymbolToSkillId(it) }.toMutableList()
-            if (iss.drillChords.size >= 2) {
-                skillIds.add("change:${iss.drillChords[0]}>${iss.drillChords[1]}")
+            val hasMeasuredMicHits = gameTotal >= 2
+            val measuredAcc = if (hasMeasuredMicHits) {
+                (gameHits.toDouble() / gameTotal).coerceIn(0.15, 1.0)
+            } else {
+                0.0
             }
-            val nextState = learnerRepo.recordQuickDrillOrPitch(skillIds, result = 0.86, minutes = 1, entry = "drill")
+            val skillIds = if (hasMeasuredMicHits) {
+                iss.drillChords.map { LearnerEngine.chordSymbolToSkillId(it) }.toMutableList().apply {
+                    if (iss.drillChords.size >= 2) {
+                        add("change:${iss.drillChords[0]}>${iss.drillChords[1]}")
+                    }
+                }
+            } else {
+                emptyList()
+            }
+            val nextState = learnerRepo.recordQuickDrillOrPitch(
+                skillIds = skillIds,
+                result = measuredAcc,
+                minutes = 1,
+                entry = "drill"
+            )
             onLearnerStateChanged(nextState)
-            Toast.makeText(context, "✅ 1 分钟专项小练习已完成，技能掌握度已更新！", Toast.LENGTH_SHORT).show()
+            val msg = if (hasMeasuredMicHits) {
+                context.getString(R.string.song_drill_real_summary_fmt, (measuredAcc * 100).roundToInt())
+            } else {
+                context.getString(R.string.song_drill_no_audio_summary)
+            }
+            gameFeedback = msg
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
     LaunchedEffect(song.id, transpose) {
         audioEngine.prewarmSongAudio(song, transpose)
-    }
-
-    LaunchedEffect(isPlaying, speed, currentBar, currentBeat, practiceMode) {
-        if (practiceMode == PracticeMode.WAIT) {
-            val step = scoreFollower.currentStep()
-            if (step != null) {
-                highwayCurrentBeat = (step.bar - 1) * song.beatsPerBar + (step.beat - 1.0)
-            }
-            return@LaunchedEffect
-        }
-        if (!isPlaying) return@LaunchedEffect
-        val baseBeat = (currentBar - 1) * song.beatsPerBar + (currentBeat - 1).coerceAtLeast(0).toDouble()
-        val beatsPerSec = (song.bpm * speed.coerceAtLeast(0.4)) / 60.0
-        val startSliceMs = System.currentTimeMillis()
-        while (isPlaying) {
-            val elapsedSec = (System.currentTimeMillis() - startSliceMs) / 1000.0
-            highwayCurrentBeat = baseBeat + elapsedSec * beatsPerSec
-            delay(33L)
-        }
     }
 
     LaunchedEffect(isPlaying, canPlayBacking) {
@@ -530,7 +575,7 @@ fun SongDetailScreen(
         if (!canPlayBacking) {
             isPlaying = false
             audioEngine.stopSongPlayback()
-            gameFeedback = playbackBlockReason ?: "当前曲谱不可播放多轨伴奏"
+            gameFeedback = playbackBlockReason ?: context.getString(R.string.song_playback_unavailable)
             return@LaunchedEffect
         }
         lastBeatAnchorMs = System.currentTimeMillis()
@@ -561,7 +606,7 @@ fun SongDetailScreen(
             currentBeat = beat
             if (practiceMode != PracticeMode.WAIT && !rawChord.isNullOrEmpty()) {
                 val shapeChord = ScoreTheoryEngine.transformChord(rawChord, shapeSemitones, simplify, false, displayedKey)
-                gameTargetChord = AdaptiveArrangementEngine.simplifyChordForLevel(shapeChord, playLevel)
+                gameTargetChord = AdaptiveArrangementEngine.simplifyChordForLevel(shapeChord, playLevel, localizedRootSuffix)
             }
         }
     }
@@ -592,7 +637,7 @@ fun SongDetailScreen(
         hit: Boolean,
         played: String,
         timingTag: String = "PERFECT",
-        diag: String = "高置信校验通过",
+        diag: String = context.getString(R.string.song_diag_verified),
         confidence: Double = 0.86,
         offsetMs: Int = 0,
         changeLatencyMs: Int = 620,
@@ -632,14 +677,14 @@ fun SongDetailScreen(
             val pts = 100 + gameCombo * 15 + timingBonus
             gameScore += pts
             val tZh = when (timingTag) {
-                "EARLY" -> "⚡略抢拍"
-                "LATE" -> "⏳略拖拍"
-                else -> "🎯卡点精准"
+                "EARLY" -> context.getString(R.string.song_timing_early)
+                "LATE" -> context.getString(R.string.song_timing_late)
+                else -> context.getString(R.string.song_timing_perfect)
             }
-            gameFeedback = "$tZh · 命中 [$played] (+${pts}分)"
+            gameFeedback = context.getString(R.string.song_feedback_hit_fmt, tZh, played, pts)
         } else {
             gameCombo = 0
-            gameFeedback = "识别到 [$played]，当前目标为 [$gameTargetChord]"
+            gameFeedback = context.getString(R.string.song_feedback_detected_fmt, played, gameTargetChord)
         }
         val bn = bottleneckTracker.recordTransition(
             bar = currentBar,
@@ -654,10 +699,30 @@ fun SongDetailScreen(
         }
     }
 
+    fun muteAllBackingForMicFollow() {
+        listOf("guitar", "lead", "bass", "drums").forEach { stemMute[it] = true }
+        if (isPlaying) {
+            audioEngine.updateSongPlaybackParams(loopStartBar, loopEndBar, speed, transpose, currentMutedStems())
+        }
+        showEchoSoftAssist = false
+        gameDiagTip = context.getString(R.string.song_echo_mic_only_active)
+    }
+
+    fun stopGameMicStream() {
+        audioEngine.stopMicrophoneStream()
+        gameMicOn = false
+        chordTemporalSmoother.reset()
+        showEchoSoftAssist = false
+    }
+
     fun startGameMic() {
+        chordTemporalSmoother.reset()
+        showEchoSoftAssist = false
         var lastJudgedBar = -1
         var prevRms = 0.0
         var lastChordSwitchMs = System.currentTimeMillis()
+        var echoRejectStreak = 0
+        var smootherTargetKey = ""
         val beatMs = (60000.0 / (song.bpm * speed).coerceAtLeast(35.0)).toInt()
         val latencyMs = learnerState.calibration.roundTripLatencyMs
         val refBuf = FloatArray(16384)
@@ -673,7 +738,7 @@ fun SongDetailScreen(
             if (isPlaying) {
                 audioEngine.updateSongPlaybackParams(loopStartBar, loopEndBar, speed, transpose, currentMutedStems())
             }
-            gameDiagTip = "🛡️ Wave 4 外放参考谱减抗串音已启用：自动轻音吉他/主音（保留鼓+贝斯打拍），并从 Oboe 实时抽样抵消扬声器回声干扰"
+            gameDiagTip = context.getString(R.string.song_diag_speaker_sub)
         }
         OpsTelemetryClient.track(
             "practice_start",
@@ -683,7 +748,7 @@ fun SongDetailScreen(
         lastBeatAnchorMs = sessionStartedAtMs
         val soundingCandidates = parsedScore.usedChords
             .map { sym ->
-                val clean = sym.removeSuffix(" (根音)").trim()
+                val clean = sym.removeSuffix(" (根音)").removeSuffix(localizedRootSuffix).trim()
                 if (activeCapoShift != 0) {
                     ScoreTheoryEngine.transformChord(clean, activeCapoShift, false, false, soundingKey)
                 } else {
@@ -692,39 +757,65 @@ fun SongDetailScreen(
             }
             .distinct()
             .ifEmpty { song.chords }
-        val ok = audioEngine.startMicrophoneStream(22050, enableAec = !isHeadsetConnected) { pcm, len ->
+        val ok = audioEngine.startMicrophoneStream(
+            sr = 22050,
+            enableAec = !isHeadsetConnected,
+            onError = {
+                gameMicOn = false
+                gameFeedback = context.getString(R.string.song_mic_interrupted)
+            }
+        ) { pcm, len ->
             if (practiceMode != PracticeMode.WAIT && lastJudgedBar == currentBar) return@startMicrophoneStream
-            val cleanTargetShape = gameTargetChord.removeSuffix(" (根音)").trim()
+            val cleanTargetShape = gameTargetChord.removeSuffix(" (根音)").removeSuffix(localizedRootSuffix).trim()
             val soundingTargetChord = if (activeCapoShift != 0) {
                 ScoreTheoryEngine.transformChord(cleanTargetShape, activeCapoShift, false, false, soundingKey)
             } else {
                 cleanTargetShape
+            }
+            if (soundingTargetChord != smootherTargetKey) {
+                chordTemporalSmoother.reset()
+                smootherTargetKey = soundingTargetChord
             }
             val rawOffsetMs = NoteHighwayEngine.computeBeatPhaseOffsetMs(
                 System.currentTimeMillis(),
                 lastBeatAnchorMs,
                 beatMs
             )
+            val preferEn = context.resources.configuration.locales[0].language != "zh"
             val refLen = if (!isHeadsetConnected) audioEngine.readRecentReferencePcm(refBuf, refBuf.size) else 0
-            val verified = if (refLen > 0) {
+            val rawVerified = if (refLen > 0) {
                 ChordDetectorEngine.verifyTargetChordWithReference(
                     pcm, len, 22050, refBuf, refLen, audioEngine.referenceSampleRateHz(),
-                    soundingCandidates, chromaLookup, soundingTargetChord, rawOffsetMs, latencyMs, prevRms
+                    soundingCandidates, chromaLookup, soundingTargetChord, rawOffsetMs, latencyMs, prevRms,
+                    preferEn
                 )
             } else {
                 ChordDetectorEngine.verifyTargetChord(
                     pcm, len, 22050, soundingCandidates, chromaLookup,
-                    soundingTargetChord, rawOffsetMs, latencyMs, prevRms
+                    soundingTargetChord, rawOffsetMs, latencyMs, prevRms,
+                    preferEn
                 )
             }
-            prevRms = verified.rms
+            if (rawVerified.echoRejected) {
+                echoRejectStreak += 1
+                mainHandler.post {
+                    gameDiagTip = context.getString(R.string.song_echo_too_loud)
+                    if (echoRejectStreak >= 3 && !isHeadsetConnected) {
+                        showEchoSoftAssist = true
+                    }
+                }
+            } else {
+                echoRejectStreak = 0
+            }
+            val verified = chordTemporalSmoother.smooth(rawVerified, soundingTargetChord)
+            prevRms = rawVerified.rms
             if (!verified.silent && verified.confidence >= 0.62) {
                 val now = System.currentTimeMillis()
                 if (practiceMode == PracticeMode.WAIT) {
                     val stepBefore = scoreFollower.currentStep()
                     val adv = scoreFollower.onVerifiedChord(verified, now)
                     if (adv.advanced) {
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        mainHandler.post {
                             val stepBar = stepBefore?.bar ?: currentBar
                             highwayBlocks.firstOrNull { it.barIndex == stepBar - 1 }?.let { blk ->
                                 highwayHitStates[blk.id] = HighwayHitState.HIT_PERFECT
@@ -745,14 +836,20 @@ fun SongDetailScreen(
                             gameCombo += 1
                             gameScore += 120 + gameCombo * 15
                             gameTimingBadge = verified.timingTag
-                            gameFeedback = "✨ 等你模式命中！切换耗时 ${latMs}ms"
-                            gameDiagTip = if (adv.completed) "🎉 本段已完成，正在生成单点诊断！" else "请接着按 [${adv.currentTargetChord}]"
+                            gameFeedback = context.getString(R.string.song_wait_hit_fmt, latMs)
+                            gameDiagTip = if (adv.completed) {
+                                context.getString(R.string.song_wait_section_done)
+                            } else if (verified.diagnosisTip.isNotBlank()) {
+                                verified.diagnosisTip
+                            } else {
+                                context.getString(R.string.song_wait_next_prompt_fmt, adv.currentTargetChord ?: "")
+                            }
                             if (adv.completed) {
                                 finalizeSectionAttempt()
                             }
                         }
                     } else if (!verified.targetMatched && verified.hasOnset && stepBefore != null) {
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        mainHandler.post {
                             val bn = bottleneckTracker.recordTransition(
                                 bar = stepBefore.bar,
                                 fromChord = stepBefore.prevChord,
@@ -762,6 +859,14 @@ fun SongDetailScreen(
                                 totalBars = totalBars
                             )
                             if (bn != null) recommendedBottleneck = bn
+                            gameFeedback = context.getString(
+                                R.string.song_feedback_detected_fmt,
+                                verified.detectedChord.ifBlank { "?" },
+                                stepBefore.expectedChord
+                            )
+                            if (verified.diagnosisTip.isNotBlank()) {
+                                gameDiagTip = verified.diagnosisTip
+                            }
                         }
                     }
                 } else {
@@ -769,12 +874,17 @@ fun SongDetailScreen(
                     val lat = (now - lastChordSwitchMs).toInt().coerceIn(220, 3500)
                     lastChordSwitchMs = now
                     val confPct = (verified.confidence * 100).roundToInt()
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    val diagStr = if (verified.diagnosisTip.isNotBlank()) {
+                        verified.diagnosisTip
+                    } else {
+                        context.getString(R.string.song_diag_conf_latency_fmt, confPct, latencyMs)
+                    }
+                    mainHandler.post {
                         recordJudge(
                             hit = verified.targetMatched,
                             played = verified.detectedChord,
                             timingTag = verified.timingTag,
-                            diag = "置信度 ${confPct}% · 已补偿设备延迟 ${latencyMs}ms",
+                            diag = diagStr,
                             confidence = verified.confidence,
                             offsetMs = verified.calibratedOffsetMs,
                             changeLatencyMs = lat
@@ -785,7 +895,7 @@ fun SongDetailScreen(
         }
         gameMicOn = ok
         if (!ok) {
-            gameFeedback = "设备无可用麦克风，可点下方「模拟正确扫弦」体验流程与诊断"
+            gameFeedback = context.getString(R.string.song_mic_unavailable)
         }
     }
 
@@ -798,7 +908,7 @@ fun SongDetailScreen(
             if (runCalib) {
                 calibRunning = true
                 calibSamples = emptyList()
-                calibStatus = "校准中：听到提示音后请清脆拍手或拨响 1 弦（共 4 次）"
+                calibStatus = context.getString(R.string.song_calib_listening)
             } else {
                 startGameMic()
             }
@@ -810,10 +920,12 @@ fun SongDetailScreen(
         if (gameMicOn) {
             audioEngine.stopMicrophoneStream()
             gameMicOn = false
+            chordTemporalSmoother.reset()
+            showEchoSoftAssist = false
         }
         calibRunning = true
         calibSamples = emptyList()
-        calibStatus = "校准中：听到提示音后请清脆拍手或拨响 1 弦（共 4 次）"
+        calibStatus = context.getString(R.string.song_calib_listening)
     }
 
     LaunchedEffect(calibRunning) {
@@ -836,7 +948,7 @@ fun SongDetailScreen(
         }
         if (!ok) {
             calibRunning = false
-            calibStatus = "当前设备无法打开麦克风，请直接点「使用通路默认估值」"
+            calibStatus = context.getString(R.string.song_calib_no_mic)
             return@LaunchedEffect
         }
         for (round in 1..4) {
@@ -844,7 +956,7 @@ fun SongDetailScreen(
             lastPulseSentMs = System.currentTimeMillis()
             waitingEcho = true
             audioEngine.playDrumHit("accent")
-            calibStatus = "第 $round / 4 次校准音已发出，请拍手或拨弦..."
+            calibStatus = context.getString(R.string.song_calib_round_fmt, round)
             delay(850L)
             waitingEcho = false
             delay(200L)
@@ -870,7 +982,12 @@ fun SongDetailScreen(
             "calibration_complete",
             mapOf("route" to calibRoute, "round_trip_ms" to updated.calibration.roundTripLatencyMs, "measured_hits" to collected.size)
         )
-        calibStatus = "✅ 校准完成！往返延迟 ${updated.calibration.roundTripLatencyMs}ms（${if (collected.isNotEmpty()) "实测 ${collected.size} 次" else "通路默认"}）"
+        val calibSrc = if (collected.isNotEmpty()) {
+            context.getString(R.string.song_calib_measured_fmt, collected.size)
+        } else {
+            context.getString(R.string.song_calib_route_default_src)
+        }
+        calibStatus = context.getString(R.string.song_calib_done_fmt, updated.calibration.roundTripLatencyMs, calibSrc)
     }
 
     LaunchedEffect(gameMicOn, isHeadsetConnected) {
@@ -888,7 +1005,7 @@ fun SongDetailScreen(
                     audioEngine.updateSongPlaybackParams(loopStartBar, loopEndBar, speed, transpose, currentMutedStems())
                 }
             }
-            gameDiagTip = "🛡️ 外放排练模式：未检测到耳机，已自动静音伴奏吉他与主音轨（保留真实鼓+贝斯打拍），防外放串音干扰判分；插入耳机自动恢复全轨"
+            gameDiagTip = context.getString(R.string.song_diag_speaker_mode)
         } else if ((!gameMicOn || isHeadsetConnected) && autoMutedStemsByMic.isNotEmpty()) {
             autoMutedStemsByMic.forEach { stemKey -> stemMute[stemKey] = false }
             autoMutedStemsByMic = emptySet()
@@ -896,23 +1013,23 @@ fun SongDetailScreen(
                 audioEngine.updateSongPlaybackParams(loopStartBar, loopEndBar, speed, transpose, currentMutedStems())
             }
             gameDiagTip = if (isHeadsetConnected && gameMicOn) {
-                "🎧 已检测到耳机，自动恢复全轨伴奏并关闭通话回声处理以保留原声延音"
+                context.getString(R.string.song_diag_headset_restored)
             } else {
-                "已关闭麦克风监听，恢复完整四轨伴奏"
+                context.getString(R.string.song_diag_mic_stopped)
             }
         }
     }
 
     DisposableEffect(audioManager) {
         val am = audioManager
-        if (am != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        if (am != null) {
             val cb = object : AudioDeviceCallback() {
                 override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
-                    isHeadsetConnected = hasExternalHeadsetConnected(am)
+                    isHeadsetConnected = detectExternalRoute()
                 }
 
                 override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
-                    isHeadsetConnected = hasExternalHeadsetConnected(am)
+                    isHeadsetConnected = detectExternalRoute()
                 }
             }
             try {
@@ -930,8 +1047,34 @@ fun SongDetailScreen(
         }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                isPlaying = false
+                drillRunning = false
+                audioEngine.stopSongPlayback()
+                audioEngine.stopMetronome()
+                if (gameMicOn) {
+                    stopGameMicStream()
+                    gameFeedback = context.getString(R.string.song_mic_paused_bg)
+                } else {
+                    audioEngine.stopMicrophoneStream()
+                }
+                if (calibRunning) {
+                    calibRunning = false
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
+            mainHandler.removeCallbacksAndMessages(null)
             isPlaying = false
             calibRunning = false
             drillRunning = false
@@ -949,15 +1092,19 @@ fun SongDetailScreen(
                 audioEngine.stopMicrophoneStream()
                 showCalibDialog = false
             },
-            title = { Text("⏱️ 10 秒设备延迟校准") },
+            title = { Text(stringResource(R.string.song_calib_dialog_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "安卓外放/耳机与蓝牙的音频延迟差异很大，校准后「抢拍/拖拍」判定才真正可信：",
+                        stringResource(R.string.song_calib_dialog_desc),
                         fontSize = 12.sp
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("speaker" to "外放", "wired" to "有线耳机", "bluetooth" to "蓝牙耳机").forEach { (r, lbl) ->
+                        listOf(
+                            "speaker" to stringResource(R.string.song_route_speaker),
+                            "wired" to stringResource(R.string.song_route_wired),
+                            "bluetooth" to stringResource(R.string.song_route_bluetooth)
+                        ).forEach { (r, lbl) ->
                             val sel = calibRoute == r
                             Text(
                                 text = lbl,
@@ -989,7 +1136,7 @@ fun SongDetailScreen(
                         }
                     }
                 ) {
-                    Text(if (calibRunning) "校准中..." else "开始 4 拍实测")
+                    Text(stringResource(if (calibRunning) R.string.song_calib_running else R.string.song_calib_start_btn))
                 }
             },
             dismissButton = {
@@ -1006,14 +1153,14 @@ fun SongDetailScreen(
                         audioEngine.stopMicrophoneStream()
                         showCalibDialog = false
                     }) {
-                        Text("用通路默认值")
+                        Text(stringResource(R.string.song_calib_use_default))
                     }
                     TextButton(onClick = {
                         calibRunning = false
                         audioEngine.stopMicrophoneStream()
                         showCalibDialog = false
                     }) {
-                        Text("关闭")
+                        Text(stringResource(R.string.common_close))
                     }
                 }
             }
@@ -1039,7 +1186,7 @@ fun SongDetailScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "‹ 返回",
+                    text = stringResource(R.string.song_topbar_back),
                     color = Color(0xFF38BDF8),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
@@ -1047,8 +1194,9 @@ fun SongDetailScreen(
                         .clickable { onBack() }
                         .padding(vertical = 4.dp, horizontal = 2.dp)
                 )
+                val preferEnHeader = context.resources.configuration.locales[0].language != "zh"
                 Text(
-                    text = song.title,
+                    text = CatalogLocalization.songTitle(song, preferEnHeader),
                     color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -1064,7 +1212,7 @@ fun SongDetailScreen(
                 ) {
                     Text(
                         text = buildString {
-                            append("${displayedKey}调")
+                            append(stringResource(R.string.song_key_fmt, displayedKey))
                             if (effectiveCapo > 0) append(" · Capo${effectiveCapo}")
                             append(" · ${(song.bpm * speed).toInt()}")
                         },
@@ -1073,7 +1221,7 @@ fun SongDetailScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (showAdvancedDrawer) "⚙️ 收起" else "⚙️ 调性",
+                        text = stringResource(if (showAdvancedDrawer) R.string.song_drawer_hide else R.string.song_drawer_key),
                         color = if (showAdvancedDrawer) Color(0xFF042F2E) else Color(0xFFCBD5E1),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -1097,7 +1245,8 @@ fun SongDetailScreen(
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (showTrustCard) {
+                val showCompactTrust = !canPlayBacking || !canFollow || ScoreTrustPolicy.needsReview(song) || song.warnings.isNotEmpty()
+                if (showCompactTrust || (showTrustCard && showAdvancedDrawer)) {
                     val isBlocked = !canPlayBacking || !canFollow
                     val accentColor = if (isBlocked) Color(0xFFFBBF24) else Color(0xFF93C5FD)
                     val bgColor = if (isBlocked) Color(0x24F59E0B) else Color(0x203B82F6)
@@ -1111,13 +1260,13 @@ fun SongDetailScreen(
                     ) {
                         val shaShort = if (song.sourceSha256.length >= 12) song.sourceSha256.take(12) else song.sourceSha256
                         val meta = buildList {
-                            add("状态: ${song.reviewState}")
-                            add("谱源: ${song.arrangementStatus}")
-                            if (song.parserVersion.isNotBlank()) add("解析器: ${song.parserVersion}")
+                            add(context.getString(R.string.song_meta_status_fmt, song.reviewState))
+                            add(context.getString(R.string.song_meta_source_fmt, song.arrangementStatus))
+                            if (song.parserVersion.isNotBlank()) add(context.getString(R.string.song_meta_parser_fmt, song.parserVersion))
                             if (shaShort.isNotBlank()) add("SHA256: $shaShort")
                         }.joinToString(" · ")
                         Text(
-                            text = "🛡️ 曲谱可信度提示 · $meta",
+                            text = stringResource(R.string.song_trust_card_fmt, meta),
                             color = accentColor,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
@@ -1132,7 +1281,7 @@ fun SongDetailScreen(
                 }
                 if (homework != null) {
                     Text(
-                        text = "🎓 作业：${homework.teacherNote}",
+                        text = stringResource(R.string.song_homework_fmt, homework.teacherNote),
                         color = Color(0xFF93C5FD),
                         fontSize = 11.sp,
                         maxLines = 2,
@@ -1154,8 +1303,8 @@ fun SongDetailScreen(
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("⚠️ 需「${reqTuning?.name ?: song.tuningId}」", color = Color(0xFFFBBF24), fontSize = 11.sp)
-                        Text("去调音 ▸", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.song_need_tuning_fmt, reqTuning?.name ?: song.tuningId), color = Color(0xFFFBBF24), fontSize = 11.sp)
+                        Text(stringResource(R.string.song_go_tune_cta), color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -1166,10 +1315,10 @@ fun SongDetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     listOf(
-                        "lyrics" to "词谱",
-                        "tab" to "六线",
-                        "stems" to "伴奏",
-                        "game" to "跟弹"
+                        "lyrics" to stringResource(R.string.song_tab_lyrics),
+                        "tab" to stringResource(R.string.song_tab_tab),
+                        "stems" to stringResource(R.string.song_tab_stems),
+                        "game" to stringResource(R.string.song_tab_game)
                     ).forEach { (m, label) ->
                         val active = viewMode == m
                         Box(
@@ -1214,7 +1363,7 @@ fun SongDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("段落:", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                            Text(stringResource(R.string.song_drawer_section), color = Color(0xFF94A3B8), fontSize = 11.sp)
                             sections.forEach { sec ->
                                 val active = sec.sectionId == currentSection.sectionId
                                 Text(
@@ -1251,7 +1400,7 @@ fun SongDetailScreen(
                                         .padding(horizontal = 7.dp, vertical = 4.dp)
                                 )
                                 Text(
-                                    text = "${effectiveCapo}品",
+                                    text = stringResource(R.string.song_fret_num_fmt, effectiveCapo),
                                     fontSize = 10.sp,
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
@@ -1275,7 +1424,7 @@ fun SongDetailScreen(
                                     .border(1.dp, Color(0xFF263248), RoundedCornerShape(7.dp))
                             ) {
                                 Text(
-                                    text = "降调♭",
+                                    text = stringResource(R.string.song_transpose_flat),
                                     fontSize = 10.sp,
                                     color = Color(0xFF38BDF8),
                                     modifier = Modifier
@@ -1283,14 +1432,14 @@ fun SongDetailScreen(
                                         .padding(horizontal = 7.dp, vertical = 4.dp)
                                 )
                                 Text(
-                                    text = if (transpose == 0) "原调" else if (transpose > 0) "+$transpose" else "$transpose",
+                                    text = if (transpose == 0) stringResource(R.string.song_transpose_orig) else if (transpose > 0) "+$transpose" else "$transpose",
                                     fontSize = 10.sp,
                                     color = Color(0xFFFBBF24),
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 5.dp)
                                 )
                                 Text(
-                                    text = "升调♯",
+                                    text = stringResource(R.string.song_transpose_sharp),
                                     fontSize = 10.sp,
                                     color = Color(0xFF38BDF8),
                                     modifier = Modifier
@@ -1300,7 +1449,7 @@ fun SongDetailScreen(
                             }
 
                             Text(
-                                text = "级数谱",
+                                text = stringResource(R.string.song_degree_mode),
                                 fontSize = 10.sp,
                                 color = if (toDegree) Color(0xFF34D399) else Color(0xFFCBD5E1),
                                 modifier = Modifier
@@ -1312,7 +1461,7 @@ fun SongDetailScreen(
 
                             if (compiledPlan.capoShift > 0 && activeCapoShift != compiledPlan.capoShift) {
                                 Text(
-                                    text = "✨ 推荐 Capo ${compiledPlan.recommendedCapo}",
+                                    text = stringResource(R.string.song_rec_capo_fmt, compiledPlan.recommendedCapo),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF042F2E),
@@ -1332,7 +1481,7 @@ fun SongDetailScreen(
                             }
 
                             Text(
-                                text = "🎸 虚拟吉他试弹",
+                                text = stringResource(R.string.song_open_vg_btn),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFFFDE68A),
@@ -1351,11 +1500,17 @@ fun SongDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("本曲难度:", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                            Text(stringResource(R.string.song_drawer_level), color = Color(0xFF94A3B8), fontSize = 11.sp)
                             SongPlayLevel.entries.forEach { lv ->
                                 val active = playLevel == lv
+                                val lvLabelRes = when (lv) {
+                                    SongPlayLevel.L1_ROOT_PULSE -> R.string.play_level_l1_short
+                                    SongPlayLevel.L2_SIMPLE_OPEN_CHORD -> R.string.play_level_l2_short
+                                    SongPlayLevel.L3_STANDARD_RHYTHM -> R.string.play_level_l3_short
+                                    SongPlayLevel.L4_ORIGINAL_GROOVE -> R.string.play_level_l4_short
+                                }
                                 Text(
-                                    text = lv.shortLabel,
+                                    text = stringResource(lvLabelRes),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (active) Color(0xFF042F2E) else Color(0xFFCBD5E1),
@@ -1446,7 +1601,7 @@ fun SongDetailScreen(
                                             softWrap = false
                                         )
                                         Text(
-                                            text = "第 $currentBar/$totalBars 小节",
+                                            text = stringResource(R.string.song_bar_progress_fmt, currentBar, totalBars),
                                             color = Color(0xFF94A3B8),
                                             fontSize = 10.sp,
                                             maxLines = 1,
@@ -1456,7 +1611,7 @@ fun SongDetailScreen(
                                     }
                                 } else {
                                     Text(
-                                        text = "点下方「▶ 播放」自动滚屏跟弹 · 点和弦看指法",
+                                        text = stringResource(R.string.song_lyrics_hint),
                                         color = Color(0xFF94A3B8),
                                         fontSize = 11.sp,
                                         maxLines = 1,
@@ -1465,7 +1620,7 @@ fun SongDetailScreen(
                                     )
                                 }
                                 Text(
-                                    text = "🎸 手机弹",
+                                    text = stringResource(R.string.song_play_on_phone),
                                     color = Color(0xFFFDE68A),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -1494,11 +1649,14 @@ fun SongDetailScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text("${c.symbol} · ${c.nameZh}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                        Text("收起 ✕", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.clickable { selectedPopupChord = null })
+                                        val preferEnPopup = context.resources.configuration.locales[0].language != "zh"
+                                        Text("${c.symbol} · ${CatalogLocalization.chordName(c, preferEnPopup)}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(stringResource(R.string.song_collapse_x), color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.clickable { selectedPopupChord = null })
                                     }
+                                    val fretsStr = c.frets.joinToString(" ") { if (it < 0) "X" else it.toString() }
+                                    val fingersStr = c.fingers.joinToString(" ") { if (it == 0) "-" else it.toString() }
                                     Text(
-                                        text = "弦品(低→高): ${c.frets.joinToString(" ") { if (it < 0) "X" else it.toString() }}  |  指法: ${c.fingers.joinToString(" ") { if (it == 0) "-" else it.toString() }}",
+                                        text = stringResource(R.string.song_chord_frets_fingers_fmt, fretsStr, fingersStr),
                                         color = Color(0xFFFBBF24),
                                         fontSize = 11.sp,
                                         fontFamily = FontFamily.Monospace,
@@ -1518,11 +1676,11 @@ fun SongDetailScreen(
                                 parsedScore.blocks.forEach { block ->
                                     if (block.isSection) {
                                         val sectionHint = when {
-                                            block.sectionTitle.contains("前奏") || block.sectionTitle.equals("Intro", true) -> "先听伴奏 · 准备起拍"
-                                            block.sectionTitle.contains("主歌") || block.sectionTitle.equals("Verse", true) -> "进入弹唱"
-                                            block.sectionTitle.contains("副歌") || block.sectionTitle.equals("Chorus", true) -> "高潮 · 扫弦加强"
-                                            block.sectionTitle.contains("间奏") || block.sectionTitle.equals("Bridge", true) -> "纯琴过渡"
-                                            block.sectionTitle.contains("尾奏") || block.sectionTitle.equals("Outro", true) -> "渐弱收尾"
+                                            block.sectionTitle.contains("前奏") || block.sectionTitle.equals("Intro", true) -> stringResource(R.string.song_sec_intro)
+                                            block.sectionTitle.contains("主歌") || block.sectionTitle.equals("Verse", true) -> stringResource(R.string.song_sec_verse)
+                                            block.sectionTitle.contains("副歌") || block.sectionTitle.equals("Chorus", true) -> stringResource(R.string.song_sec_chorus)
+                                            block.sectionTitle.contains("间奏") || block.sectionTitle.equals("Bridge", true) -> stringResource(R.string.song_sec_bridge)
+                                            block.sectionTitle.contains("尾奏") || block.sectionTitle.equals("Outro", true) -> stringResource(R.string.song_sec_outro)
                                             else -> ""
                                         }
                                         Row(
@@ -1603,10 +1761,10 @@ fun SongDetailScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("🔁 循环区间: 第 $loopStartBar ~ $loopEndBar 小节", color = Color(0xFFFBBF24), fontSize = 12.sp)
+                                Text(stringResource(R.string.song_loop_range_fmt, loopStartBar, loopEndBar), color = Color(0xFFFBBF24), fontSize = 12.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        text = "切换A-B段",
+                                        text = stringResource(R.string.song_loop_switch_ab),
                                         color = Color(0xFF93C5FD),
                                         fontSize = 11.sp,
                                         modifier = Modifier
@@ -1622,7 +1780,7 @@ fun SongDetailScreen(
                                             .padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                     Text(
-                                        text = "全曲",
+                                        text = stringResource(R.string.song_full_section),
                                         color = Color(0xFF93C5FD),
                                         fontSize = 11.sp,
                                         modifier = Modifier
@@ -1649,13 +1807,13 @@ fun SongDetailScreen(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "🚫 暂不展示伪造六线谱",
+                                        text = stringResource(R.string.song_tab_blocked_title),
                                         color = Color(0xFFFBBF24),
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                     Text(
-                                        text = followBlockReason ?: "当前曲谱没有经过核验的来源六线谱，系统已拒绝自动伪造指法。请切回「词谱」查看歌词与和弦。",
+                                        text = followBlockReason ?: stringResource(R.string.song_tab_blocked_body),
                                         color = Color(0xFFE2E8F0),
                                         fontSize = 12.sp
                                     )
@@ -1674,7 +1832,8 @@ fun SongDetailScreen(
                                         val firstChord = measure.events.firstOrNull { !it.chord.isNullOrEmpty() }?.chord?.let {
                                             AdaptiveArrangementEngine.simplifyChordForLevel(
                                                 ScoreTheoryEngine.transformChord(it, shapeSemitones, simplify, toDegree, displayedKey),
-                                                playLevel
+                                                playLevel,
+                                                localizedRootSuffix
                                             )
                                         } ?: ""
 
@@ -1694,15 +1853,16 @@ fun SongDetailScreen(
                                                 modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
+                                                val chordBracket = if (firstChord.isNotEmpty()) "[$firstChord]" else ""
                                                 Text(
-                                                    text = "第 $barNum 小节 ${if (firstChord.isNotEmpty()) "[$firstChord]" else ""}",
+                                                    text = stringResource(R.string.song_tab_bar_fmt, barNum, chordBracket),
                                                     color = Color(0xFF94A3B8),
                                                     fontSize = 11.sp
                                                 )
                                                 val strokes = measure.events.mapNotNull { it.stroke.takeIf { s -> s.isNotEmpty() } }
                                                 if (strokes.isNotEmpty()) {
                                                     Text(
-                                                        text = "扫弦: ${strokes.joinToString(" ")}",
+                                                        text = stringResource(R.string.song_tab_strum_fmt, strokes.joinToString(" ")),
                                                         color = Color(0xFFFBBF24),
                                                         fontSize = 10.sp,
                                                         fontWeight = FontWeight.Bold
@@ -1775,14 +1935,14 @@ fun SongDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "🎛️ 四轨伴奏混音台（点按静音「吉他伴奏轨」用你的真琴合奏）",
+                                    text = stringResource(R.string.song_mixer_header),
                                     color = Color.White,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = if (speakerOpt) "🔊 手机外放增强" else "🎧 耳机监听模式",
+                                    text = stringResource(if (speakerOpt) R.string.song_speaker_opt_on else R.string.song_speaker_opt_off),
                                     color = Color(0xFF38BDF8),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -1798,10 +1958,10 @@ fun SongDetailScreen(
                                 )
                             }
                             listOf(
-                                "lead" to "🎵 主旋律轨 (Lead Melody)",
-                                "guitar" to "🎸 吉他伴奏轨 (Acoustic Backing)",
-                                "bass" to "🔊 贝斯低音轨 (Bassline)",
-                                "drums" to "🥁 鼓组节拍轨 (Drums & Groove)"
+                                "lead" to stringResource(R.string.song_stem_lead),
+                                "guitar" to stringResource(R.string.song_stem_guitar),
+                                "bass" to stringResource(R.string.song_stem_bass),
+                                "drums" to stringResource(R.string.song_stem_drums)
                             ).forEach { (key, name) ->
                                 val muted = stemMute[key] == true
                                 Row(
@@ -1817,7 +1977,7 @@ fun SongDetailScreen(
                                 ) {
                                     Text(name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        text = if (muted) "已静音 MUTE" else "发声中 ON",
+                                        text = stringResource(if (muted) R.string.song_stem_muted else R.string.song_stem_on),
                                         color = if (muted) Color(0xFFFB7185) else Color(0xFF34D399),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold
@@ -1848,8 +2008,8 @@ fun SongDetailScreen(
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 listOf(
-                                    PracticeMode.WAIT to "等你模式",
-                                    PracticeMode.FULL to "节拍跟弹"
+                                    PracticeMode.WAIT to stringResource(R.string.song_mode_wait),
+                                    PracticeMode.FULL to stringResource(R.string.song_mode_full)
                                 ).forEach { (pm, lbl) ->
                                     val active = practiceMode == pm
                                     Text(
@@ -1875,7 +2035,7 @@ fun SongDetailScreen(
 
                             val cal = learnerState.calibration
                             Text(
-                                text = if (cal.isCalibrated) "⏱ ${cal.roundTripLatencyMs}ms" else "⏱ 校准",
+                                text = if (cal.isCalibrated) "⏱ ${cal.roundTripLatencyMs}ms" else stringResource(R.string.song_calib_btn),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (cal.isCalibrated) Color(0xFF34D399) else Color(0xFFFBBF24),
@@ -1894,15 +2054,15 @@ fun SongDetailScreen(
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("$gameScore", color = Color(0xFF34D399), fontSize = 22.sp, fontWeight = FontWeight.Black)
-                                Text("总得分", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                                Text(stringResource(R.string.song_stat_score), color = Color(0xFF94A3B8), fontSize = 11.sp)
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("${gameCombo}x", color = Color(0xFF34D399), fontSize = 22.sp, fontWeight = FontWeight.Black)
-                                Text("连击Combo", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                                Text(stringResource(R.string.song_stat_combo), color = Color(0xFF94A3B8), fontSize = 11.sp)
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("$acc%", color = Color(0xFF34D399), fontSize = 22.sp, fontWeight = FontWeight.Black)
-                                Text("准确率", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                                Text(stringResource(R.string.song_stat_accuracy), color = Color(0xFF94A3B8), fontSize = 11.sp)
                             }
                         }
 
@@ -1917,22 +2077,27 @@ fun SongDetailScreen(
                                     .padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text("🚫 Note Highway 与跟弹判分已锁定", color = Color(0xFFFBBF24), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(stringResource(R.string.song_follow_locked_title), color = Color(0xFFFBBF24), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                                 Text(
-                                    text = followBlockReason ?: "缺少已核验的来源六线谱，已禁止进入跟弹判分。",
+                                    text = followBlockReason ?: stringResource(R.string.song_follow_locked_body),
                                     color = Color(0xFFE2E8F0),
                                     fontSize = 11.sp
                                 )
                             }
                             Spacer(modifier = Modifier.height(10.dp))
                         } else if (highwayBlocks.isNotEmpty()) {
-                            NoteHighwayView(
+                            SongDetailHighwaySection(
                                 blocks = highwayBlocks,
-                                currentBeat = highwayCurrentBeat,
                                 hitStates = highwayHitStates,
-                                lookaheadBeats = song.beatsPerBar.toDouble(),
-                                trackHeight = 68.dp,
+                                loopStartBar = loopStartBar,
+                                bpm = song.bpm,
                                 beatsPerBar = song.beatsPerBar,
+                                isPlaying = isPlaying,
+                                speed = speed,
+                                currentBar = currentBar,
+                                currentBeat = currentBeat,
+                                practiceMode = practiceMode,
+                                waitStep = scoreFollower.currentStep(),
                                 autoTempoState = autoTempoState,
                                 onToggleAutoTempo = {
                                     val nextEnabled = !autoTempoState.enabled
@@ -1941,7 +2106,7 @@ fun SongDetailScreen(
                                         AutoTempoState(
                                             enabled = true,
                                             currentSpeed = 0.70,
-                                            lastAdjustmentMessage = "Auto-Tempo 已开启（70% 起步，命中 ≥85% 自动提速）"
+                                            lastAdjustmentMessage = context.getString(R.string.song_auto_tempo_msg)
                                         )
                                     } else {
                                         AutoTempoState(enabled = false, currentSpeed = speed)
@@ -1955,8 +2120,8 @@ fun SongDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = if (practiceMode == PracticeMode.WAIT) "等你模式步进 ($waitStepText) · 第 $currentBar 小节"
-                                else "第 $currentBar 小节目标和弦",
+                                text = if (practiceMode == PracticeMode.WAIT) stringResource(R.string.song_wait_bar_prompt_fmt, waitStepText, currentBar)
+                                else stringResource(R.string.song_bar_target_chord_fmt, currentBar),
                                 color = Color(0xFF94A3B8),
                                 fontSize = 12.sp
                             )
@@ -1991,7 +2156,7 @@ fun SongDetailScreen(
                         ) {
                             if (practiceMode == PracticeMode.WAIT && gameNextChord != null) {
                                 Text(
-                                    text = "下一个：[$gameNextChord]",
+                                    text = stringResource(R.string.song_next_chord_fmt, gameNextChord ?: ""),
                                     color = Color(0xFF93C5FD),
                                     fontSize = 11.sp,
                                     maxLines = 1,
@@ -2007,8 +2172,99 @@ fun SongDetailScreen(
                             textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .padding(top = 4.dp)
-                                .heightIn(min = 34.dp)
+                                .heightIn(min = 24.dp)
                         )
+                        if (gameDiagTip.isNotBlank()) {
+                            Text(
+                                text = gameDiagTip,
+                                color = Color(0xFFCBD5E1),
+                                fontSize = 11.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF0B0F17))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                        if (showEchoSoftAssist && gameMicOn && !isHeadsetConnected) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF1E293B))
+                                    .border(1.dp, Color(0xFF64748B), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.song_echo_soft_body),
+                                    color = Color(0xFFE2E8F0),
+                                    fontSize = 11.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    TextButton(onClick = { muteAllBackingForMicFollow() }) {
+                                        Text(
+                                            text = stringResource(R.string.song_echo_mute_backing_action),
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF6EE7B7)
+                                        )
+                                    }
+                                    TextButton(onClick = {
+                                        showEchoSoftAssist = false
+                                        gameDiagTip = context.getString(R.string.song_echo_headphones_hint)
+                                    }) {
+                                        Text(
+                                            text = stringResource(R.string.song_echo_headphones_action),
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF93C5FD)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        recommendedBottleneck?.let { bn ->
+                            Text(
+                                text = stringResource(
+                                    R.string.song_bottleneck_cta_fmt,
+                                    bn.transitionKey.replace(">", " → "),
+                                    bn.missCount
+                                ),
+                                color = Color(0xFFFDE68A),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0x2AF59E0B))
+                                    .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        loopStartBar = bn.loopStartBar.coerceIn(1, totalBars)
+                                        loopEndBar = bn.loopEndBar.coerceIn(loopStartBar, totalBars)
+                                        speed = bn.recommendedSpeed
+                                        autoTempoState = AutoTempoState(
+                                            enabled = true,
+                                            currentSpeed = bn.recommendedSpeed,
+                                            lastAdjustmentMessage = context.getString(R.string.song_auto_tempo_msg)
+                                        )
+                                        recommendedBottleneck = null
+                                        bottleneckTracker.reset()
+                                        scoreFollower.reset()
+                                        syncWaitStepDisplay()
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            )
+                        }
                         Spacer(modifier = Modifier.height(12.dp))
 
                         Row(
@@ -2023,14 +2279,13 @@ fun SongDetailScreen(
                                     .background(if (gameMicOn) Color(0xFF10B981) else Color(0xFF1C2536))
                                     .clickable {
                                         if (!canFollow) {
-                                            val msg = followBlockReason ?: "当前曲谱已禁止进入跟弹判分"
+                                            val msg = followBlockReason ?: context.getString(R.string.song_follow_locked_body)
                                             gameFeedback = msg
                                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                             return@clickable
                                         }
                                         if (gameMicOn) {
-                                            audioEngine.stopMicrophoneStream()
-                                            gameMicOn = false
+                                            stopGameMicStream()
                                         } else if (!learnerState.calibration.isCalibrated) {
                                             showCalibDialog = true
                                         } else {
@@ -2045,7 +2300,7 @@ fun SongDetailScreen(
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
                             ) {
                                 Text(
-                                    text = if (gameMicOn) "🎙️ 真琴监听中" else "🎙️ 开启麦克风校验",
+                                    text = stringResource(if (gameMicOn) R.string.song_mic_active_btn else R.string.song_mic_idle_btn),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (gameMicOn) Color(0xFF042F2E) else Color.White,
@@ -2061,32 +2316,17 @@ fun SongDetailScreen(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Color(0xFF10B981))
                                     .clickable {
-                                        val lookupTarget = gameTargetChord.removeSuffix(" (根音)").trim()
+                                        val lookupTarget = gameTargetChord.removeSuffix(" (根音)").removeSuffix(localizedRootSuffix).trim()
                                         (chords.find { it.instrument == song.instrument && it.symbol == lookupTarget }
                                             ?: chords.find { it.symbol == lookupTarget })?.let {
                                             audioEngine.strumMidiNotes(it.midiNotes.map { m -> m + activeCapoShift }, 0.30)
                                         }
-                                        if (practiceMode == PracticeMode.WAIT) {
-                                            val adv = scoreFollower.confirmCurrentStep()
-                                            syncWaitStepDisplay()
-                                            gameHits += 1; gameTotal += 1; gameCombo += 1
-                                            gameScore += 120 + gameCombo * 15
-                                            gameFeedback = "✨ 已试听参考音 (${adv.recordedEvent?.changeLatencyMs ?: 520}ms)"
-                                            if (adv.completed) finalizeSectionAttempt()
-                                        } else {
-                                            recordJudge(
-                                                true,
-                                                gameTargetChord,
-                                                "PERFECT",
-                                                "参考音试听",
-                                                evidenceSource = EvidenceSource.SIMULATED
-                                            )
-                                        }
+                                        gameFeedback = context.getString(R.string.song_ref_diag)
                                     }
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
                             ) {
                                 Text(
-                                    text = "🔊 试听当前和弦",
+                                    text = stringResource(R.string.song_hear_chord_btn),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF042F2E),
@@ -2113,12 +2353,14 @@ fun SongDetailScreen(
                 val playLockedInWait = viewMode == "game" && practiceMode == PracticeMode.WAIT
                 val playBlockedByTrust = !canPlayBacking
                 Text(
-                    text = when {
-                        playBlockedByTrust -> "🚫 无来源谱/待复核"
-                        playLockedInWait -> "⏸ 等你模式步进中"
-                        isPlaying -> "⏸ 暂停伴奏"
-                        else -> "▶ 播放伴奏"
-                    },
+                    text = stringResource(
+                        when {
+                            playBlockedByTrust -> R.string.song_play_blocked
+                            playLockedInWait -> R.string.song_play_wait_locked
+                            isPlaying -> R.string.song_play_pause
+                            else -> R.string.song_play_start
+                        }
+                    ),
                     color = if (playBlockedByTrust || playLockedInWait) Color(0xFFCBD5E1) else Color(0xFF042F2E),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -2135,12 +2377,12 @@ fun SongDetailScreen(
                         .clickable {
                             if (playBlockedByTrust) {
                                 isPlaying = false
-                                val msg = playbackBlockReason ?: "当前曲谱不可播放多轨伴奏"
+                                val msg = playbackBlockReason ?: context.getString(R.string.song_playback_unavailable)
                                 gameFeedback = msg
                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                             } else if (playLockedInWait) {
                                 isPlaying = false
-                                gameFeedback = "等你模式下请先开启麦克风按拍弹响目标和弦，或切回「节拍跟弹」播放"
+                                gameFeedback = context.getString(R.string.song_wait_play_hint)
                             } else {
                                 isPlaying = !isPlaying
                             }
@@ -2174,4 +2416,52 @@ fun SongDetailScreen(
             }
         }
     }
+}
+
+@Composable
+private fun SongDetailHighwaySection(
+    blocks: List<com.guitatuna.app.core.HighwayNoteBlock>,
+    hitStates: Map<Int, HighwayHitState>,
+    loopStartBar: Int,
+    bpm: Int,
+    beatsPerBar: Int,
+    isPlaying: Boolean,
+    speed: Double,
+    currentBar: Int,
+    currentBeat: Int,
+    practiceMode: PracticeMode,
+    waitStep: OnlineScoreFollower.ScoreStep?,
+    autoTempoState: AutoTempoState,
+    onToggleAutoTempo: () -> Unit
+) {
+    var highwayCurrentBeat by remember(loopStartBar, beatsPerBar) {
+        mutableDoubleStateOf((loopStartBar - 1) * beatsPerBar.toDouble())
+    }
+    LaunchedEffect(isPlaying, speed, currentBar, currentBeat, practiceMode, waitStep) {
+        if (practiceMode == PracticeMode.WAIT) {
+            if (waitStep != null) {
+                highwayCurrentBeat = (waitStep.bar - 1) * beatsPerBar + (waitStep.beat - 1.0)
+            }
+            return@LaunchedEffect
+        }
+        if (!isPlaying) return@LaunchedEffect
+        val baseBeat = (currentBar - 1) * beatsPerBar + (currentBeat - 1).coerceAtLeast(0).toDouble()
+        val beatsPerSec = (bpm * speed.coerceAtLeast(0.4)) / 60.0
+        val startSliceMs = System.currentTimeMillis()
+        while (isPlaying) {
+            val elapsedSec = (System.currentTimeMillis() - startSliceMs) / 1000.0
+            highwayCurrentBeat = baseBeat + elapsedSec * beatsPerSec
+            delay(33L)
+        }
+    }
+    NoteHighwayView(
+        blocks = blocks,
+        currentBeat = highwayCurrentBeat,
+        hitStates = hitStates,
+        lookaheadBeats = beatsPerBar.toDouble(),
+        trackHeight = 68.dp,
+        beatsPerBar = beatsPerBar,
+        autoTempoState = autoTempoState,
+        onToggleAutoTempo = onToggleAutoTempo
+    )
 }

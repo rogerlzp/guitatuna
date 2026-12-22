@@ -9,14 +9,11 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.guitatuna.app.data.SongItem
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -123,6 +120,7 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     @Volatile
     private var isRecording = false
     private var recordThread: Thread? = null
+    private val micLock = Any()
 
     @Volatile
     private var recordedTakePcm: ShortArray? = null
@@ -195,7 +193,6 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
 
     private fun registerAudioRoutingDetector() {
         val am = audioManager ?: return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
         val cb = object : AudioDeviceCallback() {
             override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
                 syncRouteWithOutputDevice(am)
@@ -211,7 +208,6 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     }
 
     private fun syncRouteWithOutputDevice(am: AudioManager) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
         val candidates = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { dev ->
             OutputDeviceCandidate(
                 id = dev.id,
@@ -276,7 +272,10 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     }
 
     override fun onAppBackgrounded() {
-        if (songRunning || metronomeRunning || isRecording) return
+        stopMicrophoneStream()
+        // 退后台后没有前台服务保活，必须停掉节拍器与正在播放的歌曲，杜绝后台持续发声。
+        stopMetronome()
+        stopSongPlayback()
         mainHandler.removeCallbacks(transportPoller)
         pollerScheduled = false
         withReadHandle(Unit) { h ->
@@ -413,39 +412,7 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     }
 
     override fun syncOtaSamplePack(context: Context, studioBaseUrl: String): Result<String> {
-        return try {
-            val base = studioBaseUrl.trim().trimEnd('/')
-            val conn = (URL("$base/api/audio/sample-pack/download").openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 5000
-                readTimeout = 15000
-            }
-            val code = conn.responseCode
-            if (code != 200) {
-                return Result.failure(IllegalStateException("HTTP $code"))
-            }
-            val bytes = conn.inputStream.use { it.readBytes() }
-            if (bytes.size < 64) {
-                return Result.failure(IllegalStateException("OTA 音源包体积异常"))
-            }
-            val loaded = withReadHandle(false) { h ->
-                NativeGuitarEngineBridge.nativeLoadGbank(h, bytes)
-            }
-            if (!loaded) {
-                return Result.failure(IllegalArgumentException("CRC32 或 GBNK 格式校验失败，已自动回退原音源"))
-            }
-            val otaDir = File(context.applicationContext.filesDir, "ota_audio").apply { mkdirs() }
-            val tmpFile = File(otaDir, "active.gbank.tmp")
-            val finalFile = File(otaDir, "active.gbank")
-            tmpFile.writeBytes(bytes)
-            if (finalFile.exists()) finalFile.delete()
-            tmpFile.renameTo(finalFile)
-            samplePackSource = "OTA:active.gbank (${bytes.size / 1024} KB)"
-            val zones = readDiagnostics().loadedZones
-            Result.success("OTA 音源热更新成功：$zones 音区已就绪")
-        } catch (e: Throwable) {
-            Result.failure(e)
-        }
+        return Result.failure(UnsupportedOperationException("Offline-only build: OTA network downloads disabled"))
     }
 
     override fun syncHdSamplePack(
@@ -453,58 +420,7 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
         studioBaseUrl: String,
         onProgress: (Int) -> Unit
     ): Result<String> {
-        return try {
-            val base = studioBaseUrl.trim().trimEnd('/')
-            val conn = (URL("$base/api/audio/sample-pack/hd/download").openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 6000
-                readTimeout = 45000
-            }
-            val code = conn.responseCode
-            if (code != 200) {
-                return Result.failure(IllegalStateException("HTTP $code（请确认工作台服务已启动并已生成高清包）"))
-            }
-            val totalBytes = conn.contentLengthLong.coerceAtLeast(1L)
-            val baos = ByteArrayOutputStream()
-            val buf = ByteArray(16384)
-            var downloaded = 0L
-            var lastPct = -1
-            conn.inputStream.use { input ->
-                while (true) {
-                    val r = input.read(buf)
-                    if (r < 0) break
-                    baos.write(buf, 0, r)
-                    downloaded += r
-                    val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99)
-                    if (pct != lastPct) {
-                        lastPct = pct
-                        onProgress(pct)
-                    }
-                }
-            }
-            val bytes = baos.toByteArray()
-            if (bytes.size < 1024 * 1024) {
-                return Result.failure(IllegalStateException("高清音色包体积异常 (${bytes.size} bytes)"))
-            }
-            val loaded = withReadHandle(false) { h ->
-                NativeGuitarEngineBridge.nativeLoadGbank(h, bytes)
-            }
-            if (!loaded) {
-                return Result.failure(IllegalArgumentException("高清音色包 CRC32 或 GBNK 校验失败，已保持当前音源"))
-            }
-            val otaDir = File(context.applicationContext.filesDir, "ota_audio").apply { mkdirs() }
-            val tmpFile = File(otaDir, "active.gbank.tmp")
-            val finalFile = File(otaDir, "active.gbank")
-            tmpFile.writeBytes(bytes)
-            if (finalFile.exists()) finalFile.delete()
-            tmpFile.renameTo(finalFile)
-            samplePackSource = "HD:active.gbank (${bytes.size / (1024 * 1024)} MB)"
-            onProgress(100)
-            val zones = readDiagnostics().loadedZones
-            Result.success("高清音色扩展包已启用：$zones 音区（含电吉他双箱体采样）")
-        } catch (e: Throwable) {
-            Result.failure(e)
-        }
+        return Result.failure(UnsupportedOperationException("Offline-only build: OTA network downloads disabled"))
     }
 
     override fun clearOtaSamplePackAndRestoreBundled(context: Context): Result<String> {
@@ -765,6 +681,27 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
         }
     }
 
+    override fun pluckReferenceFrequency(
+        stringNum: Int,
+        freqHz: Double,
+        durationSec: Double,
+        gain: Double,
+        warmth: Double,
+        isBass: Boolean
+    ) {
+        if (!isNativeReady()) return
+        wakeForAudio()
+        val ch = if (isBass) 7 else stringNum.coerceIn(1, 6)
+        val safeGain = gain.toFloat().coerceIn(0.05f, 0.95f)
+        val safeWarmth = warmth.toFloat().coerceIn(0.08f, 0.55f)
+        withReadHandle(Unit) { h ->
+            NativeGuitarEngineBridge.nativePluckNote(
+                h, freqHz.toFloat(), durationSec.toFloat(), safeGain, safeWarmth,
+                ch, isBass = isBass, exactPitch = true
+            )
+        }
+    }
+
     override fun pluckLeadMidi(midi: Int, durationSec: Double, gain: Double) {
         if (!isNativeReady()) return
         wakeForAudio()
@@ -887,12 +824,14 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     override fun startMicrophoneStream(
         sr: Int,
         enableAec: Boolean,
+        onError: ((String) -> Unit)?,
         onPcmFrame: (ShortArray, Int) -> Unit
-    ): Boolean {
-        stopMicrophoneStream()
+    ): Boolean = synchronized(micLock) {
+        stopMicrophoneStreamLocked()
         val minBuf = AudioRecord.getMinBufferSize(sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        if (minBuf <= 0) return false
-        val record = createCompatibleAudioRecord(sr, max(minBuf * 2, 4096), preferVoiceComm = enableAec) ?: return false
+        if (minBuf <= 0) return@synchronized false
+        val record = createCompatibleAudioRecord(sr, max(minBuf * 2, 4096), preferVoiceComm = enableAec)
+            ?: return@synchronized false
         val aec: AcousticEchoCanceler? = if (enableAec && AcousticEchoCanceler.isAvailable()) {
             try {
                 AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true }
@@ -901,16 +840,38 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
             }
         } else null
 
+        val startedOk = try {
+            record.startRecording()
+            record.recordingState == AudioRecord.RECORDSTATE_RECORDING
+        } catch (_: Throwable) {
+            false
+        }
+        if (!startedOk) {
+            try { aec?.release() } catch (_: Throwable) {}
+            try { record.stop() } catch (_: Throwable) {}
+            try { record.release() } catch (_: Throwable) {}
+            return@synchronized false
+        }
+
         isRecording = true
         recordThread = Thread({
             val readBuf = ShortArray(1024)
             try {
-                record.startRecording()
                 while (isRecording) {
                     val read = record.read(readBuf, 0, readBuf.size)
-                    if (read > 0) onPcmFrame(readBuf, read)
+                    if (read > 0) {
+                        onPcmFrame(readBuf, read)
+                    } else if (read < 0) {
+                        isRecording = false
+                        mainHandler.post { onError?.invoke("mic_read_error_$read") }
+                        break
+                    }
                 }
             } catch (_: Throwable) {
+                if (isRecording) {
+                    isRecording = false
+                    mainHandler.post { onError?.invoke("mic_exception") }
+                }
             } finally {
                 try { aec?.release() } catch (_: Throwable) {}
                 try { record.stop() } catch (_: Throwable) {}
@@ -920,16 +881,27 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
             priority = Thread.MAX_PRIORITY
             start()
         }
-        return true
+        true
     }
 
     @SuppressLint("MissingPermission")
-    override fun startFxPracticeRecorder(onLevelUpdate: (Float) -> Unit): Boolean {
-        stopMicrophoneStream()
+    override fun startFxPracticeRecorder(onLevelUpdate: (Float) -> Unit): Boolean = synchronized(micLock) {
+        stopMicrophoneStreamLocked()
         val sr = 48000
         val minBuf = AudioRecord.getMinBufferSize(sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        if (minBuf <= 0) return false
-        val record = createCompatibleAudioRecord(sr, max(minBuf * 2, 8192)) ?: return false
+        if (minBuf <= 0) return@synchronized false
+        val record = createCompatibleAudioRecord(sr, max(minBuf * 2, 8192)) ?: return@synchronized false
+        val startedOk = try {
+            record.startRecording()
+            record.recordingState == AudioRecord.RECORDSTATE_RECORDING
+        } catch (_: Throwable) {
+            false
+        }
+        if (!startedOk) {
+            try { record.stop() } catch (_: Throwable) {}
+            try { record.release() } catch (_: Throwable) {}
+            return@synchronized false
+        }
         recordedTakeSampleRate = sr
 
         isRecording = true
@@ -939,7 +911,6 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
             val maxSamples = sr * 25
             var captured = 0
             try {
-                record.startRecording()
                 while (isRecording && captured < maxSamples) {
                     val n = record.read(readBuf, 0, readBuf.size)
                     if (n > 0) {
@@ -953,6 +924,9 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
                         }
                         captured += n
                         onLevelUpdate(sqrt(sq / n).toFloat())
+                    } else if (n < 0) {
+                        isRecording = false
+                        break
                     }
                 }
             } catch (_: Throwable) {
@@ -969,7 +943,7 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
             priority = Thread.MAX_PRIORITY
             start()
         }
-        return true
+        true
     }
 
     override fun playLastRecordedTake() {
@@ -1004,12 +978,22 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
     }
 
     override fun stopMicrophoneStream() {
-        isRecording = false
-        try {
-            recordThread?.join(280)
-        } catch (_: Throwable) {
+        synchronized(micLock) {
+            stopMicrophoneStreamLocked()
         }
+    }
+
+    private fun stopMicrophoneStreamLocked() {
+        isRecording = false
+        val t = recordThread
         recordThread = null
+        if (t != null) {
+            try {
+                t.interrupt()
+                t.join(320)
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     override fun shutdown() {
@@ -1018,12 +1002,10 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
         stopMicrophoneStream()
         mainHandler.removeCallbacks(transportPoller)
         pollerScheduled = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            deviceCallback?.let { cb ->
-                try {
-                    audioManager?.unregisterAudioDeviceCallback(cb)
-                } catch (_: Throwable) {
-                }
+        deviceCallback?.let { cb ->
+            try {
+                audioManager?.unregisterAudioDeviceCallback(cb)
+            } catch (_: Throwable) {
             }
         }
         deviceCallback = null
@@ -1042,6 +1024,48 @@ class NativeOboeAudioEngine(context: Context) : GuitarAudioEngine {
         }
         if (handleToDestroy != 0L) {
             NativeGuitarEngineBridge.nativeDestroy(handleToDestroy)
+        }
+    }
+
+    companion object {
+        @androidx.annotation.VisibleForTesting
+        internal fun atomicReplaceFile(
+            finalFile: File,
+            bytes: ByteArray,
+            renameAction: (File, File) -> Boolean = { src, dst -> src.renameTo(dst) }
+        ): Boolean {
+            val parent = finalFile.parentFile ?: return false
+            if (!parent.exists() && !parent.mkdirs()) return false
+            val tmpFile = File(parent, "${finalFile.name}.tmp")
+            val bakFile = File(parent, "${finalFile.name}.bak")
+            return try {
+                tmpFile.writeBytes(bytes)
+                var hadBackup = false
+                if (finalFile.exists()) {
+                    if (bakFile.exists() && !bakFile.delete()) {
+                        tmpFile.delete()
+                        return false
+                    }
+                    if (!renameAction(finalFile, bakFile)) {
+                        tmpFile.delete()
+                        return false
+                    }
+                    hadBackup = true
+                }
+                if (renameAction(tmpFile, finalFile)) {
+                    if (hadBackup) bakFile.delete()
+                    true
+                } else {
+                    if (hadBackup && bakFile.exists()) {
+                        renameAction(bakFile, finalFile)
+                    }
+                    tmpFile.delete()
+                    false
+                }
+            } catch (_: Throwable) {
+                runCatching { tmpFile.delete() }
+                false
+            }
         }
     }
 }

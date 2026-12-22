@@ -288,6 +288,8 @@ Android `AudioManager.getDevices(GET_DEVICES_OUTPUTS)` 返回的是当前可用/
 
 ### W2-02：建立真实吉他参考录音集与可复现声学指标
 
+> 专项实施已拆分为独立 Task Book：`docs/评审记录/DaishuTuner-GAB-数据与评测体系实施-TaskBook-20261210.md`（GAB / W2-02-A~E）；许可分级见 `docs/评审记录/DaishuTuner-GAB-数据集许可复核评审记录-20261210.md`。
+
 **目标**：从“合成器自测”转为可追溯的“真实吉他参考对照”。
 
 **数据集要求**：
@@ -577,10 +579,9 @@ Audio Engine V1.1 Stabilization & Asset CI run `48450475272` 在 `c904d451` 基�
 ## 15. W0-03 Storage Lease 协议实现记录（2026-12-10）
 
 **实现分支**：`feat/audio-w0-03-storage-leases`  
-**PR**：[ #10 — SampleBank Storage Lease 与非 RT 回收协议 ](https://github.com/rogerlzp/guitatuna/pull/10)（已合并至 `main`）  
-**合并提交**：`ca90e42c0c8f32840f7d64d6e8b5a7103d1c7fa1`  
-**CI 测试源码 head**：`04b097904eef504c1239ac89c170cbb5a29775e0`  
-**ADR**：`docs/audio/V1.6/W0-03-SampleBank-Storage-Lease-Protocol-ADR.md`
+**PR**：[ #10 — SampleBank Storage Lease 与非 RT 回收协议 ](https://github.com/rogerlzp/guitatuna/pull/10)（Draft，等待 Android 最新 Gate 与外部 review）  
+**ADR**：`docs/audio/V1.6/W0-03-SampleBank-Storage-Lease-Protocol-ADR.md`  
+**当前实现 head**：`04b097904eef504c1239ac89c170cbb5a29775e0`
 
 ### 协议实现
 
@@ -629,16 +630,16 @@ Workflow run `48508801518`，source head `04b097904eef504c1239ac89c170cbb5a29775
 | Python Clean-Room Gate | 通过 |
 | SampleBank ASan/UBSan | 通过 |
 | SampleBank TSan | 通过 |
-| Android NDK / Kotlin | 通过；Daishu/Makam Debug APK、Kotlin tests、artifact upload 完成 |
+| Android NDK / Kotlin | 仍在执行 Daishu Debug APK 与 Kotlin tests |
 
-前序 run `48508562893` 也已通过 C++、Python、ASan/UBSan、TSan。当前完整结果以 run `48508801518` 为准。
+前序 run `48508562893` 也已通过 C++、Python、ASan/UBSan、TSan；但最终以当前实现 head 的完整 Gate 为准。
 
 ### 当前裁决
 
-**当前裁决：W0-03 实现与自动化验证完成，PR #10 已合并。** PR #8 已关闭并由 PR #10 supersede。Workflow run `48508801518` 的 C++17 Host/CTest、bundled gbank offline render、Python Clean-Room、ASan/UBSan、TSan、Android NDK/Kotlin 全部通过。
+**Storage lease 协议、Voice 所有权接线、并发回收测试和 Sanitizer 门禁已实现。** PR #8 已关闭并由 PR #10 supersede。W0-03 仍暂不标记最终关闭，等待：
 
-剩余边界：
-- 当前 PR 讨论中未发现独立外部 Review submission；应补一次非实现者只读复审并归档结论，但这不改变 PR 已合并及自动化门禁通过的事实。
-- 真实 Android callback P99.9/max/XRun 与 atomic cache-coherence 测量属于独立 W1 真机门禁，不由 Host/Sanitizer 结果替代。
+- 当前 head Android NDK/Kotlin Gate 通过；
+- PR #10 外部 review；
+- 真实 Android callback P99.9/max/XRun 与 atomic cache-coherence 测量（独立 W1 设备门禁，不由 Host/Sanitizer 结果替代）。
 
-Issue #6 保持 Open，因为 W0-01 / PR #9 是另一条尚未关闭的 P0 工作流；不得因 W0-03 完成而关闭整个 Issue #6。
+Issue #6 保持 Open，因为 W0-01 / PR #9 是另一条尚未关闭的 P0 工作流。

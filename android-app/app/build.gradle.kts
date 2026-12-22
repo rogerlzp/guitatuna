@@ -16,27 +16,18 @@ fun resolveSigningValue(propKey: String, envKey: String): String {
     return (keystoreProps.getProperty(propKey) ?: System.getenv(envKey) ?: "").trim()
 }
 
-val sdkDirPath: String? = Properties().apply {
-    val localProps = rootProject.file("local.properties")
-    if (localProps.exists()) {
-        localProps.inputStream().use { load(it) }
-    }
-}.getProperty("sdk.dir")?.trim()?.takeIf { it.isNotEmpty() } ?: System.getenv("ANDROID_HOME")
-
-val hasAndroid35Sdk: Boolean = sdkDirPath?.let { File(it, "platforms/android-35").isDirectory } == true
-val resolvedSdkLevel: Int = if (hasAndroid35Sdk) 35 else 34
-
 android {
     namespace = "com.guitatuna.app"
-    compileSdk = (findProperty("compileSdk") as? String)?.toIntOrNull() ?: resolvedSdkLevel
-    ndkVersion = "26.3.11579264"
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "com.daishu.tuner"
         minSdk = 24
-        targetSdk = (findProperty("targetSdk") as? String)?.toIntOrNull() ?: resolvedSdkLevel
-        versionCode = 15
-        versionName = "3.9.0-beta1"
+        targetSdk = 36
+        versionCode = 17
+        versionName = "4.1.0-rc1"
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -119,7 +110,7 @@ android {
 
     packaging {
         jniLibs {
-            useLegacyPackaging = true
+            useLegacyPackaging = false
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -139,10 +130,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("com.google.oboe:oboe:1.9.3")
-    implementation("androidx.work:work-runtime:2.7.0")
-    implementation("androidx.lifecycle:lifecycle-livedata:2.6.2")
-    implementation("androidx.lifecycle:lifecycle-service:2.6.2")
-    implementation("com.android.billingclient:billing-ktx:7.1.1")
+    implementation("androidx.work:work-runtime:2.9.1")
+    implementation("androidx.lifecycle:lifecycle-livedata:2.8.2")
+    implementation("androidx.lifecycle:lifecycle-service:2.8.2")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

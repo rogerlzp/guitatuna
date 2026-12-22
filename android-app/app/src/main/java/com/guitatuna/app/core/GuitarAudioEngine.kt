@@ -98,6 +98,21 @@ interface GuitarAudioEngine {
     ) {
         if (isBass) playBassMidi(midi, durationSec, gain) else pluckMidi(midi, durationSec, gain)
     }
+    fun pluckReferenceFrequency(
+        stringNum: Int,
+        freqHz: Double,
+        durationSec: Double = 2.05,
+        gain: Double = 0.46,
+        warmth: Double = 0.22,
+        isBass: Boolean = false
+    ) {
+        pluckFrequency(
+            freqHz = freqHz,
+            durationSec = durationSec,
+            gain = gain,
+            brightness = (1.0 - (warmth / 28.0)).coerceIn(0.98, 0.998)
+        )
+    }
     fun pluckLeadMidi(midi: Int, durationSec: Double = 1.15, gain: Double = 0.36)
     fun playBassMidi(midi: Int, durationSec: Double = 1.25, gain: Double = 0.36)
     fun strumMidiNotes(midis: List<Int>, gain: Double = 0.28, upstroke: Boolean = false)
@@ -110,6 +125,7 @@ interface GuitarAudioEngine {
     fun startMicrophoneStream(
         sr: Int = 22050,
         enableAec: Boolean = false,
+        onError: ((String) -> Unit)? = null,
         onPcmFrame: (ShortArray, Int) -> Unit
     ): Boolean
     fun startFxPracticeRecorder(onLevelUpdate: (Float) -> Unit): Boolean
@@ -150,12 +166,22 @@ class SwitchableGuitarAudioEngine(
 
     init {
         if (OnDeviceChordCnnVerifier.getGlobalInstance() == null) {
-            try {
-                appContext.assets.open("models/chord_verifier_v1.gcnn").use { stream ->
+            val loadedV2 = try {
+                appContext.assets.open("models/chord_verifier_v2.gcnn").use { stream ->
                     OnDeviceChordCnnVerifier.installGlobalModel(stream)
+                    true
                 }
             } catch (_: Throwable) {
-                // Model asset optional; fall back cleanly to pure DSP verifier
+                false
+            }
+            if (!loadedV2) {
+                try {
+                    appContext.assets.open("models/chord_verifier_v1.gcnn").use { stream ->
+                        OnDeviceChordCnnVerifier.installGlobalModel(stream)
+                    }
+                } catch (_: Throwable) {
+                    // Model asset optional; fall back cleanly to pure DSP verifier
+                }
             }
         }
     }
@@ -241,6 +267,14 @@ class SwitchableGuitarAudioEngine(
         warmth: Double,
         isBass: Boolean
     ) = activeImpl.pluckString(stringNum, midi, durationSec, gain, warmth, isBass)
+    override fun pluckReferenceFrequency(
+        stringNum: Int,
+        freqHz: Double,
+        durationSec: Double,
+        gain: Double,
+        warmth: Double,
+        isBass: Boolean
+    ) = activeImpl.pluckReferenceFrequency(stringNum, freqHz, durationSec, gain, warmth, isBass)
     override fun pluckLeadMidi(midi: Int, durationSec: Double, gain: Double) = activeImpl.pluckLeadMidi(midi, durationSec, gain)
     override fun playBassMidi(midi: Int, durationSec: Double, gain: Double) = activeImpl.playBassMidi(midi, durationSec, gain)
     override fun strumMidiNotes(midis: List<Int>, gain: Double, upstroke: Boolean) =
@@ -250,8 +284,12 @@ class SwitchableGuitarAudioEngine(
     override fun playDrumHit(type: String) = activeImpl.playDrumHit(type)
     override fun generateSyntheticGuitarFrame(freqHz: Double, sr: Int, count: Int): ShortArray =
         activeImpl.generateSyntheticGuitarFrame(freqHz, sr, count)
-    override fun startMicrophoneStream(sr: Int, enableAec: Boolean, onPcmFrame: (ShortArray, Int) -> Unit): Boolean =
-        activeImpl.startMicrophoneStream(sr, enableAec, onPcmFrame)
+    override fun startMicrophoneStream(
+        sr: Int,
+        enableAec: Boolean,
+        onError: ((String) -> Unit)?,
+        onPcmFrame: (ShortArray, Int) -> Unit
+    ): Boolean = activeImpl.startMicrophoneStream(sr, enableAec, onError, onPcmFrame)
     override fun startFxPracticeRecorder(onLevelUpdate: (Float) -> Unit): Boolean =
         activeImpl.startFxPracticeRecorder(onLevelUpdate)
     override fun playLastRecordedTake() = activeImpl.playLastRecordedTake()

@@ -7,15 +7,21 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -25,7 +31,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,15 +41,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.guitatuna.app.BuildConfig
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.guitatuna.app.R
-import com.guitatuna.app.billing.EntitlementSnapshot
-import com.guitatuna.app.billing.FREE_MONTHLY_PRIVATE_IMPORT_LIMIT
 import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.data.CatalogBundle
+import com.guitatuna.app.data.CatalogLocalization
 import com.guitatuna.app.data.CatalogRepository
 import com.guitatuna.app.data.ChordVoicing
 import com.guitatuna.app.data.SongItem
@@ -53,11 +59,13 @@ import com.guitatuna.app.learner.LearnerState
 import com.guitatuna.app.learner.PracticeLaunchConfig
 import com.guitatuna.app.learner.PracticeMode
 import com.guitatuna.app.ui.ResponsiveSpec
+import com.guitatuna.app.ui.components.MenuDivider
+import com.guitatuna.app.ui.components.MenuSectionGroup
+import com.guitatuna.app.ui.components.SubPageTopBar
 
 private val SONG_PINYIN_ALIASES = mapOf(
     "pd_songbie" to "songbie sb changtingwai ctw lishutong lst",
     "pd_molihua" to "molihua mlh jasmine flower",
-    "pd_kangdingqingge" to "kangdingqingge kdqg sichuan",
     "pd_honghegu" to "honghegu hhg red river valley",
     "pd_house_rising_sun" to "rishengzhiwu rszw house of the rising sun",
     "pd_bella_ciao" to "bellaciao bc apyzh",
@@ -86,9 +94,6 @@ fun LibraryScreen(
     onCatalogSynced: (CatalogBundle) -> Unit,
     onOpenSongWithConfig: (SongItem, PracticeLaunchConfig) -> Unit,
     onOpenSongInVirtualGuitar: (SongItem) -> Unit = {},
-    entitlement: EntitlementSnapshot = EntitlementSnapshot(),
-    onOpenPaywall: (String) -> Unit = {},
-    onPrivateImportConsumed: () -> Unit = {},
     onOpenCourseHub: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -96,11 +101,6 @@ fun LibraryScreen(
     var catFilter by remember { mutableStateOf("全部") }
     var instFilter by remember { mutableStateOf("all") }
     var noBarreOnly by remember { mutableStateOf(false) }
-    var showChordFilter by remember { mutableStateOf(false) }
-    val selectedChords = remember { mutableStateListOf<String>() }
-
-    var showSyncDialog by remember { mutableStateOf(false) }
-    var studioUrl by remember { mutableStateOf("http://10.0.2.2:8765") }
 
     var showPasteDialog by remember { mutableStateOf(false) }
     var pasteTitle by remember { mutableStateOf("") }
@@ -108,45 +108,63 @@ fun LibraryScreen(
     var pasteBody by remember { mutableStateOf("") }
 
     val categories = listOf(
-        "全部", "经典金曲", "欧美经典", "古典指弹", "尤克里里专区", "我的导入"
+        "全部" to R.string.library_cat_all,
+        "和弦转换练习" to R.string.library_cat_chords,
+        "古典指弹" to R.string.library_cat_fingerstyle,
+        "经典金曲" to R.string.library_cat_classics,
+        "欧美经典" to R.string.library_cat_western,
+        "尤克里里专区" to R.string.library_cat_ukulele,
+        "我的导入" to R.string.library_cat_imports
     )
-    val commonChords = listOf("C", "G", "Am", "Em", "Fmaj7", "D", "Dm", "Cadd9", "Em7")
+    val featuredSongs = remember(songs) {
+        listOf("pd_canon_full", "pd_songbie", "pd_exp_three_chord_campfire")
+            .mapNotNull { id -> songs.firstOrNull { it.id == id } }
+    }
 
-    val knownChords = remember(learnerState.skills) { learnerState.knownChordSymbols() }
-
-    val filtered = songs.mapNotNull { song ->
-        if (catFilter != "全部" && song.category != catFilter) return@mapNotNull null
-        if (instFilter != "all" && song.instrument != instFilter) return@mapNotNull null
-        if (noBarreOnly && song.hasBarre && song.simplifiedChords.isEmpty()) return@mapNotNull null
-        val kw = keyword.trim().lowercase()
-        if (kw.isNotEmpty()) {
-            val pinyinAlias = SONG_PINYIN_ALIASES[song.id] ?: ""
-            val hay = "${song.title} ${song.artist} ${song.category} ${song.tags.joinToString(" ")} ${song.chords.joinToString(" ")} $pinyinAlias".lowercase()
-            if (!hay.contains(kw)) return@mapNotNull null
+    val filtered = remember(songs, catFilter, instFilter, noBarreOnly, keyword) {
+        songs.filter { song ->
+            if (catFilter != "全部" && song.category != catFilter) return@filter false
+            if (instFilter != "all" && song.instrument != instFilter) return@filter false
+            if (noBarreOnly && song.hasBarre && song.simplifiedChords.isEmpty()) return@filter false
+            val kw = keyword.trim().lowercase()
+            if (kw.isNotEmpty()) {
+                val pinyinAlias = SONG_PINYIN_ALIASES[song.id] ?: ""
+                val enTitle = CatalogLocalization.songTitle(song, true)
+                val enArtist = CatalogLocalization.songArtist(song, true)
+                val enCat = CatalogLocalization.songCategory(song, true)
+                val hay = "${song.title} $enTitle ${song.artist} $enArtist ${song.category} $enCat ${song.tags.joinToString(" ")} ${song.chords.joinToString(" ")} $pinyinAlias".lowercase()
+                if (!hay.contains(kw)) return@filter false
+            }
+            true
         }
-
-        val targetChords = song.simplifiedChords.ifEmpty { song.chords }
-        val missing = if (selectedChords.isEmpty()) emptyList() else targetChords.filter { it !in selectedChords }
-        val coverage = if (selectedChords.isEmpty() || targetChords.isEmpty()) {
-            1.0
-        } else {
-            (targetChords.size - missing.size).toDouble() / targetChords.size
-        }
-        if (selectedChords.isNotEmpty() && coverage < 0.5) return@mapNotNull null
-        Triple(song, missing, coverage)
-    }.let { list ->
-        if (selectedChords.isNotEmpty()) list.sortedByDescending { it.third } else list
     }
 
     if (showPasteDialog) {
-        AlertDialog(
+        Dialog(
             onDismissRequest = { showPasteDialog = false },
-            title = { Text(stringResource(R.string.library_paste_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF0B0F17))
+            ) {
+                SubPageTopBar(
+                    title = stringResource(R.string.library_paste_title),
+                    onBack = { showPasteDialog = false }
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = spec.horizontalPadding, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
-                        stringResource(R.string.library_paste_desc),
-                        fontSize = 11.sp
+                        text = stringResource(R.string.library_paste_desc),
+                        color = Color(0xFF94A3B8),
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp
                     )
                     OutlinedTextField(
                         value = pasteTitle,
@@ -165,411 +183,420 @@ fun LibraryScreen(
                     OutlinedTextField(
                         value = pasteBody,
                         onValueChange = { pasteBody = it },
-                        minLines = 4,
-                        maxLines = 7,
+                        minLines = 7,
+                        maxLines = 14,
                         label = { Text(stringResource(R.string.library_paste_body_label)) },
                         modifier = Modifier.fillMaxWidth()
                     )
                     TextButton(onClick = {
-                        pasteTitle = "送别 (自定义双行导谱示例)"
-                        pasteArtist = "李叔同 / J.P. Ordway (公版)"
-                        pasteBody = "Capo: 0\n选调: G  速度: 68\nEm7      Cadd9      G          D\n把你在网上找到的双行文本吉他谱粘贴进来\nEm7      Cadd9      G          D\n仅提取歌词与和弦并保存为私有草稿，不自动生成六线谱或伴奏"
+                        pasteTitle = context.getString(R.string.library_paste_sample_title)
+                        pasteArtist = context.getString(R.string.library_paste_sample_artist)
+                        pasteBody = context.getString(R.string.library_paste_sample_body)
                     }) {
                         Text(stringResource(R.string.library_paste_sample_btn), fontSize = 12.sp)
                     }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (pasteBody.isBlank()) {
-                        Toast.makeText(context, context.getString(R.string.library_paste_empty_toast), Toast.LENGTH_SHORT).show()
-                        return@TextButton
-                    }
-                    val newSong = CatalogRepository.importPastedWebTab(
-                        context = context,
-                        rawText = pasteBody,
-                        title = pasteTitle.ifBlank { "自定义导入热歌" },
-                        artist = pasteArtist.ifBlank { "本地导入" },
-                        chordCatalog = chords
-                    )
-                    onPrivateImportConsumed()
-                    val refreshed = CatalogRepository.loadCatalog(context)
-                    onCatalogSynced(refreshed)
-                    showPasteDialog = false
-                    pasteBody = ""
-                    onOpenSongWithConfig(
-                        newSong,
-                        PracticeLaunchConfig(entry = "import", initialSpeed = 0.75, initialMode = PracticeMode.SLOW)
-                    )
-                }) {
-                    Text(stringResource(R.string.library_paste_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPasteDialog = false }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
-        )
-    }
-
-    if (BuildConfig.ENABLE_DEV_TOOLS && showSyncDialog) {
-        AlertDialog(
-            onDismissRequest = { showSyncDialog = false },
-            title = { Text("热同步后台 Web 制谱工作台") },
-            text = {
-                Column {
-                    Text(
-                        "Android 模拟器默认填 http://10.0.2.2:8765；真机同一 Wi-Fi 请填电脑局域网 IP（如 http://192.168.1.x:8765）",
-                        fontSize = 12.sp
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = studioUrl,
-                        onValueChange = { studioUrl = it },
-                        singleLine = true,
-                        label = { Text("制谱服务地址") }
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showSyncDialog = false
-                    Thread {
-                        val res = CatalogRepository.syncFromStudioUrl(context, studioUrl)
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            res.onSuccess {
-                                val merged = CatalogRepository.loadCatalog(context)
-                                onCatalogSynced(merged)
-                                Toast.makeText(context, "已成功热同步 ${merged.songs.size} 首曲谱！", Toast.LENGTH_SHORT).show()
-                            }.onFailure { err ->
-                                Toast.makeText(context, "连接失败(${err.message})，当前使用内置公版曲库", Toast.LENGTH_LONG).show()
-                            }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TextButton(
+                            onClick = { showPasteDialog = false },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(stringResource(R.string.common_cancel), color = Color(0xFF94A3B8))
                         }
-                    }.start()
-                }) {
-                    Text("立即拉取")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSyncDialog = false }) {
-                    Text("取消")
+                        Text(
+                            text = stringResource(R.string.library_paste_confirm),
+                            color = Color(0xFF042F2E),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .weight(1.5f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF10B981))
+                                .clickable {
+                                    if (pasteBody.isBlank()) {
+                                        Toast.makeText(context, context.getString(R.string.library_paste_empty_toast), Toast.LENGTH_SHORT).show()
+                                        return@clickable
+                                    }
+                                    val newSong = CatalogRepository.importPastedWebTab(
+                                        context = context,
+                                        rawText = pasteBody,
+                                        title = pasteTitle.ifBlank { context.getString(R.string.library_paste_default_title) },
+                                        artist = pasteArtist.ifBlank { context.getString(R.string.library_paste_default_artist) },
+                                        chordCatalog = chords
+                                    )
+                                    val refreshed = CatalogRepository.loadCatalog(context)
+                                    onCatalogSynced(refreshed)
+                                    showPasteDialog = false
+                                    pasteBody = ""
+                                    onOpenSongWithConfig(
+                                        newSong,
+                                        PracticeLaunchConfig(entry = "import", initialSpeed = 0.75, initialMode = PracticeMode.SLOW)
+                                    )
+                                }
+                                .padding(vertical = 12.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
                 }
             }
-        )
+        }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = spec.horizontalPadding, vertical = 12.dp)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = spec.horizontalPadding, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // 搜索 + 导入按钮（直入主题，无课程/收费配额横幅）
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            OutlinedTextField(
-                value = keyword,
-                onValueChange = { keyword = it },
-                placeholder = { Text(stringResource(R.string.library_search_hint), fontSize = 12.sp) },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = stringResource(R.string.library_import_btn),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF34D399),
+        item(key = "library_search_filters") {
+            Column(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0x2E10B981))
-                    .border(1.dp, Color(0xFF10B981), RoundedCornerShape(10.dp))
-                    .clickable { showPasteDialog = true }
-                    .padding(horizontal = 10.dp, vertical = 14.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // 9大热门分类横向滑动歌单条
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            categories.forEach { cat ->
-                val active = catFilter == cat
-                Text(
-                    text = cat,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (active) Color.White else Color(0xFF94A3B8),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(if (active) Color(0xFF3B82F6) else Color(0xFF131A26))
-                        .border(
-                            1.dp,
-                            if (active) Color(0xFF3B82F6) else Color(0xFF1F2B3E),
-                            RoundedCornerShape(99.dp)
-                        )
-                        .clickable { catFilter = cat }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("all" to "全部乐器", "guitar" to "吉他谱", "ukulele" to "尤克里里").forEach { (k, lbl) ->
-                    val active = instFilter == k
+                    .widthIn(max = 720.dp)
+                    .fillMaxWidth()
+            ) {
+                // 搜索 + 导入按钮（直入主题，无课程/收费配额横幅）
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = keyword,
+                        onValueChange = { keyword = it },
+                        placeholder = { Text(stringResource(R.string.library_search_hint), fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
                     Text(
-                        text = lbl,
+                        text = stringResource(R.string.library_import_btn),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF34D399),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x2E10B981))
+                            .border(1.dp, Color(0xFF10B981), RoundedCornerShape(10.dp))
+                            .clickable { showPasteDialog = true }
+                            .padding(horizontal = 10.dp, vertical = 14.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // 分类横向滑动条
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    categories.forEach { (catKey, catLabelRes) ->
+                        val active = catFilter == catKey
+                        Text(
+                            text = stringResource(catLabelRes),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (active) Color.White else Color(0xFF94A3B8),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(if (active) Color(0xFF3B82F6) else Color(0xFF131A26))
+                                .border(
+                                    1.dp,
+                                    if (active) Color(0xFF3B82F6) else Color(0xFF1F2B3E),
+                                    RoundedCornerShape(99.dp)
+                                )
+                                .clickable { catFilter = catKey }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(
+                        "all" to R.string.library_inst_all,
+                        "guitar" to R.string.library_inst_guitar,
+                        "ukulele" to R.string.library_inst_ukulele
+                    ).forEach { (k, lblRes) ->
+                        val active = instFilter == k
+                        Text(
+                            text = stringResource(lblRes),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (active) Color(0xFF042F2E) else Color(0xFFE2E8F0),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (active) Color(0xFF10B981) else Color(0xFF1C2536))
+                                .clickable { instFilter = k }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    Text(
+                        text = "✨ ${stringResource(R.string.library_no_barre)}",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (active) Color(0xFF042F2E) else Color(0xFFE2E8F0),
+                        color = if (noBarreOnly) Color(0xFF042F2E) else Color(0xFFE2E8F0),
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) Color(0xFF10B981) else Color(0xFF1C2536))
-                            .clickable { instFilter = k }
+                            .background(if (noBarreOnly) Color(0xFF10B981) else Color(0xFF1C2536))
+                            .clickable { noBarreOnly = !noBarreOnly }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
-            }
 
-            Text(
-                text = "✨ 免横按友好",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (noBarreOnly) Color(0xFF042F2E) else Color(0xFFE2E8F0),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (noBarreOnly) Color(0xFF10B981) else Color(0xFF1C2536))
-                    .clickable { noBarreOnly = !noBarreOnly }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        if (filtered.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF131A26))
-                    .border(1.dp, Color(0xFF2B394F), RoundedCornerShape(14.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val queryLabel = keyword.trim().ifBlank { "当前筛选条件" }
-                Text(
-                    text = "没有找到「$queryLabel」的内置公版曲目",
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "我们不堆盗版流行曲库；你可以从网上复制任意双行歌词和弦谱，立即生成带 Lv.1–Lv.4 与伴奏的私有练琴谱（仅存本机）。",
-                    color = Color(0xFF94A3B8),
-                    fontSize = 11.sp
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (catFilter == "全部" && instFilter == "all" && keyword.isBlank() && !noBarreOnly && featuredSongs.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "📋 立即粘贴《${keyword.trim().ifBlank { "我想弹的歌" }}》导谱",
-                        color = Color(0xFF042F2E),
+                        text = "⭐ ${stringResource(R.string.library_featured_heading)}",
+                        color = Color(0xFF34D399),
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(Color(0xFF34D399))
-                            .clickable {
-                                if (keyword.isNotBlank()) pasteTitle = keyword.trim()
-                                showPasteDialog = true
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
                     )
-                    Text(
-                        text = "重置筛选",
-                        color = Color(0xFFCBD5E1),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(Color(0xFF1E293B))
-                            .clickable {
-                                keyword = ""
-                                catFilter = "全部"
-                                instFilter = "all"
-                                selectedChords.clear()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                    )
-                }
-            }
-        }
-
-        filtered.chunked(spec.songGridColumns).forEach { rowItems ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                rowItems.forEach { (song, _, _) ->
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF131A26))
-                            .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
-                            .clickable {
-                                onOpenSongWithConfig(
-                                    song,
-                                    PracticeLaunchConfig(entry = "library")
-                                )
-                            }
-                            .padding(14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(song.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
-                                Text("${song.artist} · ${song.category}", color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp))
-                            }
-                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (song.isPrivateImport) {
-                                    Text(
-                                        text = "🔒 私有草稿",
-                                        color = Color(0xFF93C5FD),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(99.dp))
-                                            .background(Color(0x283B82F6))
-                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    MenuSectionGroup {
+                        featuredSongs.forEachIndexed { idx, song ->
+                            if (idx > 0) MenuDivider(startIndent = 16.dp)
+                            LibrarySongListRow(
+                                song = song,
+                                onClick = {
+                                    onOpenSongWithConfig(
+                                        song,
+                                        PracticeLaunchConfig(entry = "library_featured")
                                     )
                                 }
-                                if (com.guitatuna.app.core.ScoreTrustPolicy.needsReview(song)) {
-                                    Text(
-                                        text = "⚠️ NEEDS_REVIEW",
-                                        color = Color(0xFFFBBF24),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(99.dp))
-                                            .background(Color(0x24F59E0B))
-                                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
-                                if (!com.guitatuna.app.core.ScoreTrustPolicy.hasPlayableSourceTab(song)) {
-                                    Text(
-                                        text = "📄 NO_SOURCE_TAB",
-                                        color = Color(0xFFCBD5E1),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(99.dp))
-                                            .background(Color(0xFF1E293B))
-                                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
-                                Text(
-                                    text = song.difficultyLabel,
-                                    color = Color(0xFF34D399),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(99.dp))
-                                        .background(Color(0x2810B981))
-                                        .padding(horizontal = 7.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = song.summary,
-                            color = Color(0xFFCBD5E1),
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(vertical = 7.dp)
-                        )
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "${if (song.instrument == "ukulele") "尤克里里" else "吉他"} · ${song.arrangedKey}调",
-                                color = Color(0xFF93C5FD),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0x283B82F6))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                            if (song.capo > 0) {
-                                Text(
-                                    text = "Capo ${song.capo}品",
-                                    color = Color(0xFFFBBF24),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0x28F59E0B))
-                                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                                )
-                            }
-                            Text("${song.bpm} BPM · ${song.timeSignature}", color = Color(0xFF94A3B8), fontSize = 11.sp)
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "🎼 看谱弹唱",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF34D399),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0x2210B981))
-                                    .padding(horizontal = 9.dp, vertical = 5.dp)
-                            )
-                            Text(
-                                text = "🎸 手机直接弹",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFDE68A),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0x28F59E0B))
-                                    .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(8.dp))
-                                    .clickable { onOpenSongInVirtualGuitar(song) }
-                                    .padding(horizontal = 9.dp, vertical = 5.dp)
                             )
                         }
                     }
                 }
-                repeat(spec.songGridColumns - rowItems.size) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
+
+                Spacer(modifier = Modifier.height(14.dp))
             }
         }
+
+        if (filtered.isEmpty()) {
+            item(key = "library_empty_state") {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 720.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF131A26))
+                        .border(1.dp, Color(0xFF2B394F), RoundedCornerShape(14.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val queryLabel = keyword.trim().ifBlank { stringResource(R.string.library_empty_default_query) }
+                    Text(
+                        text = stringResource(R.string.library_empty_title_fmt, queryLabel),
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = stringResource(R.string.library_empty_desc),
+                        color = Color(0xFF94A3B8),
+                        fontSize = 11.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val emptySongLabel = keyword.trim().ifBlank { stringResource(R.string.library_empty_default_song) }
+                        Text(
+                            text = stringResource(R.string.library_empty_paste_cta_fmt, emptySongLabel),
+                            color = Color(0xFF042F2E),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFF34D399))
+                                .clickable {
+                                    if (keyword.isNotBlank()) pasteTitle = keyword.trim()
+                                    showPasteDialog = true
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.library_reset_filter),
+                            color = Color(0xFFCBD5E1),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFF1E293B))
+                                .clickable {
+                                    keyword = ""
+                                    catFilter = "全部"
+                                    instFilter = "all"
+                                    noBarreOnly = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+        } else {
+            item(key = "library_all_header") {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 720.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.library_all_songs_heading),
+                        color = Color(0xFF94A3B8),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = stringResource(R.string.library_filter_count_fmt, filtered.size),
+                        color = Color(0xFF64748B),
+                        fontSize = 11.sp
+                    )
+                }
+            }
+            itemsIndexed(filtered, key = { _, song -> song.id }) { idx, song ->
+                val shape = when {
+                    filtered.size == 1 -> RoundedCornerShape(14.dp)
+                    idx == 0 -> RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
+                    idx == filtered.lastIndex -> RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp)
+                    else -> RoundedCornerShape(0.dp)
+                }
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 720.dp)
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(Color(0xFF131A26))
+                ) {
+                    if (idx > 0) MenuDivider(startIndent = 16.dp)
+                    LibrarySongListRow(
+                        song = song,
+                        onClick = {
+                            onOpenSongWithConfig(
+                                song,
+                                PracticeLaunchConfig(entry = "library")
+                            )
+                        }
+                    )
+                }
+            }
+            item(key = "library_footer_spacer") {
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibrarySongListRow(
+    song: SongItem,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    val preferEn = context.resources.configuration.locales[0].language != "zh"
+    val instLabel = stringResource(
+        if (song.instrument == "ukulele") R.string.library_inst_ukulele else R.string.library_inst_guitar
+    )
+    val barreLabel = stringResource(
+        if (song.hasBarre && song.simplifiedChords.isEmpty()) R.string.library_has_barre
+        else R.string.library_no_barre
+    )
+    val artistDisplay = CatalogLocalization.songArtist(song, preferEn)
+    val diffDisplay = CatalogLocalization.songDifficulty(song, preferEn)
+    val metaParts = buildList {
+        if (artistDisplay.isNotBlank()) add(artistDisplay)
+        add(stringResource(R.string.library_inst_key_fmt, instLabel, song.arrangedKey))
+        if (song.capo > 0) add(stringResource(R.string.tuner_capo_fret, song.capo))
+        if (song.totalMs > 0L) add("${song.totalMs / 1000L}s")
+        if (diffDisplay.isNotBlank()) add(diffDisplay)
+        add(barreLabel)
+    }.joinToString(" · ")
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = CatalogLocalization.songTitle(song, preferEn),
+                    color = Color(0xFFF8FAFC),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (song.isPrivateImport) {
+                    Text(
+                        text = stringResource(R.string.library_badge_private_draft),
+                        color = Color(0xFF93C5FD),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(Color(0x283B82F6))
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    )
+                } else if (com.guitatuna.app.core.ScoreTrustPolicy.needsReview(song)) {
+                    Text(
+                        text = stringResource(R.string.library_badge_needs_review),
+                        color = Color(0xFFFBBF24),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(Color(0x24F59E0B))
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    )
+                }
+            }
+            Text(
+                text = metaParts,
+                color = Color(0xFF94A3B8),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = song.difficultyLabel,
+            color = Color(0xFF34D399),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0x1E10B981))
+                .padding(horizontal = 7.dp, vertical = 3.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "›",
+            color = Color(0xFF64748B),
+            fontSize = 18.sp
+        )
     }
 }

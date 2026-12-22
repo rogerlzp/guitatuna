@@ -216,8 +216,10 @@ void AudioEngineCore::setSpeakerOptimization(bool enabled) noexcept {
 }
 
 void AudioEngineCore::setGuitarTimbreMode(uint8_t mode) noexcept {
+    const uint8_t clamped = std::min<uint8_t>(mode, static_cast<uint8_t>(TIMBRE_ELECTRIC_DRIVE));
+    requestedTimbreMode_.store(clamped, std::memory_order_relaxed);
     EngineCommand cmd = EngineCommand::makeEmpty(CmdType::SET_GUITAR_TIMBRE);
-    cmd.channel = mode;
+    cmd.channel = clamped;
     enqueueCommand(cmd);
 }
 

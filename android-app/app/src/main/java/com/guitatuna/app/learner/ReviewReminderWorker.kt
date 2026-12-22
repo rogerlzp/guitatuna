@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.guitatuna.app.MainActivity
+import com.guitatuna.app.R
 import com.guitatuna.app.core.OpsTelemetryClient
 
 /**
@@ -32,7 +33,7 @@ class ReviewReminderWorker(
         }
 
         val nowMs = System.currentTimeMillis()
-        val payload = ReviewReminderScheduler.buildReminderPayload(state, nowMs)
+        val payload = ReviewReminderScheduler.buildReminderPayload(applicationContext, state, nowMs)
 
         val canNotify = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(
             applicationContext,
@@ -45,10 +46,10 @@ class ReviewReminderWorker(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     val channel = NotificationChannel(
                         CHANNEL_ID,
-                        "练琴间隔复习提醒",
+                        applicationContext.getString(R.string.reminder_channel_name),
                         NotificationManager.IMPORTANCE_DEFAULT
                     ).apply {
-                        description = "根据 1/3/7/14 天记忆曲线提醒到期和弦与曲目断点续练"
+                        description = applicationContext.getString(R.string.reminder_channel_desc)
                     }
                     nm.createNotificationChannel(channel)
                 }
@@ -70,7 +71,7 @@ class ReviewReminderWorker(
                 )
 
                 val notif = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-                    .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                    .setSmallIcon(R.drawable.ic_tab_tuner)
                     .setContentTitle(payload.title)
                     .setContentText(payload.body)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(payload.body))
@@ -79,6 +80,7 @@ class ReviewReminderWorker(
                     .build()
 
                 nm.notify(NOTIF_ID, notif)
+                ReviewReminderScheduler.markReminderFiredToday(applicationContext, nowMs)
                 OpsTelemetryClient.track(
                     "reminder_notification_fired",
                     mapOf("due_skills" to payload.dueSkillCount, "has_resume" to (payload.targetSongId != null))
@@ -86,8 +88,13 @@ class ReviewReminderWorker(
             }
         }
 
-        // 调度下一次提醒（避开 22:00-08:00 静默窗）
-        ReviewReminderScheduler.syncSchedule(applicationContext, state, nowMs + 60_000L)
+        // 调度下一次提醒（避开 22:00-08:00 静默窗，且同日不再每 30 分钟连发）
+        ReviewReminderScheduler.syncSchedule(
+            context = applicationContext,
+            state = state,
+            nowMs = nowMs + 60_000L,
+            afterNotificationFired = true
+        )
         return Result.success()
     }
 
