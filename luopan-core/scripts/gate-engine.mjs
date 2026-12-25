@@ -159,6 +159,11 @@ check(
     'sunHorizontal', 'sunTimes', 'dayLengthMinutes', 'analyzeFloorPlan', 'wallSunlight', 'siteDaylightMinutes',
     'sunPath', 'floorPlanSectors', 'anchorSectors', 'wallSectors', 'planPolygonCentroid', 'trueBearingOf',
     'environmentNotes', 'ENVIRONMENT_CONVENTION', 'ENVIRONMENT_BOUNDARY', 'CROWDED_AREA_PER_PERSON_SQM',
+    // ③ 建筑环境化（sky 窗户日常测量端口）
+    'windowDirectSun', 'windowDirectSunWithUncertainty', 'createEmptyMask', 'maskFromBoxes',
+    'maskFromPolyline', 'sampleMask', 'offsetMask', 'boxFromBuilding',
+    'azElToVec', 'vecToAzEl', 'pixelToDir', 'dirToPixel', 'solarTermLocalDate',
+    'HORIZON_BIN_COUNT', 'GLASS_SURFACE_INCIDENCE_DEG', 'INDOOR_EFFECTIVE_INCIDENCE_DEG',
     // 风水结合（只排盘，不做吉凶）
     'bazhaiReading', 'mingGua', 'youNianOf', 'zhaiGua', 'palaceGroup', 'xuanKongChart', 'yuanYunOfYear', 'flyPlate', 'dragonYinYang',
     'FENGSHUI_GLOSSARY', 'glossaryEntry', 'GLOSSARY_CONVENTION',

@@ -40,6 +40,7 @@ export * from './compass/luopan.ts';
 export * from './wmm/wmm.ts';
 export * from './geo/floorplan.ts';
 export * from './geo/sun-path.ts';
+export * from './sky/index.ts';
 export * from './fengshui/sectors.ts';
 export * from './fengshui/environment.ts';
 export * from './fengshui/bazhai.ts';
