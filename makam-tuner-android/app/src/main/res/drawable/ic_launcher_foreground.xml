@@ -3,21 +3,59 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Deep Luthier Walnut base -->
     <path
-        android:fillColor="#0B1018"
+        android:fillColor="#1A100A"
         android:pathData="M0,0h108v108h-108z" />
+    <!-- Inner cedar soundboard rosette disc (within adaptive icon r<=33dp safe zone) -->
     <path
-        android:fillColor="#131B29"
-        android:strokeColor="#10B981"
-        android:strokeWidth="2.5"
-        android:pathData="M54,14 A40,40 0 1,1 53.99,14 Z" />
+        android:fillColor="#2A1910"
+        android:strokeColor="#C9A24D"
+        android:strokeWidth="2.2"
+        android:pathData="M54,23 A31,31 0 1,1 53.99,23 Z" />
+    <!-- Fine brass inlay ring -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#F59E0B"
-        android:strokeWidth="3.2"
-        android:strokeLineCap="round"
-        android:pathData="M28,58 Q41,30 54,54 T80,50" />
+        android:strokeColor="#8F6E2E"
+        android:strokeWidth="0.9"
+        android:pathData="M54,28 A26,26 0 1,1 53.99,28 Z" />
+    <!-- Over-tension lacquer warning arc (+15c..+50c on upper-right rim) -->
     <path
-        android:fillColor="#10B981"
-        android:pathData="M54,30 L58,38 L54,46 L50,38 Z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#C23B2B"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M65.5,31 A25.5,25.5 0 0,1 77.5,45.5" />
+    <!-- Microtonal scale ticks (top-left, center jade lock, top-right) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F3E6CA"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M34,47 L38,49 M41,37 L44,41 M67,37 L64,41" />
+    <!-- Center zero-cent Anatolian Jade lock diamond -->
+    <path
+        android:fillColor="#2F9E77"
+        android:pathData="M54,29 L57.2,33.5 L54,38 L50.8,33.5 Z" />
+    <!-- Turned brass precision needle -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#DFBF73"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:pathData="M54,67 L54,39" />
+    <!-- Brass pivot cap -->
+    <path
+        android:fillColor="#C9A24D"
+        android:pathData="M54,63 A4.8,4.8 0 1,1 53.99,63 Z" />
+    <path
+        android:fillColor="#1A100A"
+        android:pathData="M54,65.6 A2.2,2.2 0 1,1 53.99,65.6 Z" />
+    <!-- Subtle parchment microtonal acoustic wave -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F3E6CA"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M37,72 Q45.5,67 54,72 T71,72" />
 </vector>
