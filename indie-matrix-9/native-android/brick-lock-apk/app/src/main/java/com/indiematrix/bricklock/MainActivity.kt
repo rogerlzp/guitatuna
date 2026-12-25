@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,6 +34,7 @@ import com.indiematrix.bricklock.ui.screens.EmergencyUnlockDialog
 import com.indiematrix.bricklock.ui.screens.OnboardingScreen
 import com.indiematrix.bricklock.ui.theme.BrickLockTheme
 import com.indiematrix.bricklock.widget.BrickAppWidgetProvider
+import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.random.Random
 
@@ -41,9 +43,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var nfcController: NfcBrickController
 
     private val isPairingNfcState = mutableStateOf(false)
-    private val pendingNicknameState = mutableStateOf("玄关门禁卡 / 公交卡")
+    private val pendingNicknameState = mutableStateOf("玄关门禁卡 / 贴纸")
     private val nfcBannerState = mutableStateOf("")
     private val showUnlockDialogState = mutableStateOf(false)
+    private val pendingLockRequestState = mutableStateOf<Pair<Int, String>?>(null)
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -97,6 +100,11 @@ class MainActivity : ComponentActivity() {
                         latest.blockedPackages
                     )
                     BrickAppWidgetProvider.updateAllWidgets(this)
+                    val pendingReq = pendingLockRequestState.value
+                    if (isA11yEnabled && pendingReq != null && !latest.isBrickLocked) {
+                        pendingLockRequestState.value = null
+                        engageHardcoreLock(pendingReq.first, pendingReq.second)
+                    }
                 }
 
                 val lifecycleOwner = LocalLifecycleOwner.current
@@ -108,6 +116,29 @@ class MainActivity : ComponentActivity() {
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
                     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+
+                // 前台秒级检测限时锁到点自动退栓 & 10 分钟歇口气自动续锁
+                LaunchedEffect(repoState.isBrickLocked, repoState.pauseUntilEpochMs) {
+                    if (repoState.isBrickLocked) {
+                        while (true) {
+                            delay(1000L)
+                            val wasPaused = BrickLockRepository.state.value.pauseUntilEpochMs > 0L
+                            val stillLocked = BrickLockRepository.checkAndExpireTimedLockIfNeeded(this@MainActivity)
+                            if (!stillLocked) {
+                                MechanicalFeedback.playNfcUnlockSuccess(this@MainActivity)
+                                BrickForegroundService.stopGuardian(this@MainActivity)
+                                BrickAppWidgetProvider.updateAllWidgets(this@MainActivity)
+                                nfcBannerState.value = "到点已自动退栓开锁"
+                                break
+                            }
+                            if (wasPaused && BrickLockRepository.state.value.pauseUntilEpochMs == 0L) {
+                                MechanicalFeedback.playHeavyBoltLock(this@MainActivity)
+                                BrickAppWidgetProvider.updateAllWidgets(this@MainActivity)
+                                nfcBannerState.value = "10 分钟已到 · 门栓已自动合上"
+                            }
+                        }
+                    }
                 }
 
                 if (!repoState.hasCompletedOnboarding) {
@@ -142,7 +173,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onRefreshScan = {
                             refreshAllSystemStates()
-                            nfcBannerState.value = "✅ 已刷新本机已安装应用与今日屏幕使用时长"
+                            nfcBannerState.value = "已刷新本机应用与今日屏幕时长"
                         },
                         onToggleBlockedApp = { pkg ->
                             BrickLockRepository.toggleBlockedPackage(this, pkg)
@@ -158,10 +189,30 @@ class MainActivity : ComponentActivity() {
                                     .map { it.packageName }
                             BrickLockRepository.setBlockedPackages(this, merged)
                             usageScanResult = UsageStatsScanner.scanAppsAndTodayUsage(this, merged)
-                            nfcBannerState.value = "⚡ 已一键勾选常见短视频与手游黑名单包名"
+                            nfcBannerState.value = "已勾选常见短视频与手游应用"
                         },
                         onEngageLock = { durationMinutes, sceneLabel ->
                             engageHardcoreLock(durationMinutes, sceneLabel)
+                        },
+                        onStartBreather = {
+                            val started = BrickLockRepository.startTenMinuteBreather(this)
+                            if (started) {
+                                MechanicalFeedback.playBreatherLatch(this)
+                                BrickAppWidgetProvider.updateAllWidgets(this)
+                                nfcBannerState.value = "已先歇 10 分钟，到点自动续锁"
+                            } else {
+                                nfcBannerState.value = "本轮已用过 10 分钟歇口气"
+                            }
+                        },
+                        onResumeBreather = {
+                            MechanicalFeedback.playHeavyBoltLock(this)
+                            BrickLockRepository.resumeFromBreatherNow(this)
+                            BrickAppWidgetProvider.updateAllWidgets(this)
+                            nfcBannerState.value = "已重新合上门栓，继续专注"
+                        },
+                        onUpdatePledge = { newPledge ->
+                            BrickLockRepository.updateUserPledge(this, newPledge)
+                            nfcBannerState.value = "已将新誓言刻上黄铜铭牌"
                         },
                         onRequestUnlockModal = {
                             showUnlockDialogState.value = true
@@ -172,7 +223,8 @@ class MainActivity : ComponentActivity() {
                                 ?.appName ?: "抖音 / 短视频"
                             val previewIntent = Intent(this, LockInterceptActivity::class.java).apply {
                                 putExtra(LockInterceptActivity.EXTRA_BLOCKED_APP_NAME, sampleApp)
-                                putExtra(LockInterceptActivity.EXTRA_PREVIEW_MODE, !repoState.isBrickLocked)
+                                putExtra(LockInterceptActivity.EXTRA_PREVIEW_MODE, true)
+                                putExtra(LockInterceptActivity.EXTRA_INTERCEPT_MODE, LockInterceptActivity.MODE_APP_BLOCKED)
                             }
                             startActivity(previewIntent)
                         },
@@ -180,7 +232,7 @@ class MainActivity : ComponentActivity() {
                             pendingNicknameState.value = nickname
                             isPairingNfcState.value = enable
                             if (enable) {
-                                nfcBannerState.value = "📲 请将公交卡 / 门禁卡 / NFC 贴纸贴近手机背面读取物理 UID..."
+                                nfcBannerState.value = "请将公交卡 / 门禁卡 / 贴纸贴近手机背面..."
                             } else {
                                 nfcBannerState.value = ""
                             }
@@ -193,21 +245,21 @@ class MainActivity : ComponentActivity() {
                             BrickLockRepository.bindNfcToken(
                                 context = this,
                                 uidHex = virtualUid,
-                                techSummary = "VirtualBrick · Testing UID",
-                                nickname = nickname.ifBlank { "虚拟玄关断网砖" }
+                                techSummary = "VirtualKey · 测试信物",
+                                nickname = nickname.ifBlank { "虚拟玄关信物" }
                             )
                             isPairingNfcState.value = false
-                            nfcBannerState.value = "✅ 已绑定虚拟信物 UID [$virtualUid]"
+                            nfcBannerState.value = "已绑定测试信物 [$virtualUid]"
                         },
                         onUnbindToken = {
                             BrickLockRepository.unbindNfcToken(this)
                             isPairingNfcState.value = false
-                            nfcBannerState.value = "已解除 NFC 信物绑定"
+                            nfcBannerState.value = "已解除信物绑定"
                         },
                         onResetDetoxStreak = {
                             BrickLockRepository.resetDetoxStreakOnRelapse(this)
                             BrickAppWidgetProvider.updateAllWidgets(this)
-                            nfcBannerState.value = "戒断秒表已归零重计，此刻重新夺回前额叶控制权！"
+                            nfcBannerState.value = "连胜计时已归零重起，随时可以重新开始"
                         },
                         onPinHomeWidget = {
                             val requested = BrickAppWidgetProvider.requestPinWidgetToHome(this)
@@ -215,13 +267,13 @@ class MainActivity : ComponentActivity() {
                             if (requested) {
                                 Toast.makeText(
                                     this,
-                                    "请在系统弹窗中确认添加「BrickLock 戒断连胜小组件」",
+                                    "请在弹窗中确认添加「BrickLock 专注保险柜」小组件",
                                     Toast.LENGTH_SHORT
                                 ).show()
                             } else {
                                 Toast.makeText(
                                     this,
-                                    "当前桌面支持长按主屏幕空白处 → 微件/小组件 → 搜索 BrickLock 手动添加",
+                                    "长按桌面空白处 → 小组件 → 选择 BrickLock 添加",
                                     Toast.LENGTH_LONG
                                 ).show()
                             }
@@ -229,7 +281,7 @@ class MainActivity : ComponentActivity() {
                         onRefreshHomeWidget = {
                             BrickAppWidgetProvider.updateAllWidgets(this)
                             installedWidgets = BrickAppWidgetProvider.getInstalledWidgetCount(this)
-                            nfcBannerState.value = "🔄 已向桌面 BrickLock 小组件推送最新连胜与锁机状态"
+                            nfcBannerState.value = "已同步桌面小组件状态"
                         },
                         onReopenOnboarding = {
                             BrickLockRepository.reopenOnboarding(this)
@@ -242,13 +294,21 @@ class MainActivity : ComponentActivity() {
                             isNfcHardwareSupported = nfcController.isHardwareSupported,
                             isNfcEnabled = isNfcEnabled,
                             nfcStatusFeedback = nfcBannerState.value,
+                            onStartBreather = {
+                                if (BrickLockRepository.startTenMinuteBreather(this)) {
+                                    MechanicalFeedback.playBreatherLatch(this)
+                                    BrickAppWidgetProvider.updateAllWidgets(this)
+                                    nfcBannerState.value = "已先歇 10 分钟，到点自动续锁"
+                                }
+                                showUnlockDialogState.value = false
+                            },
                             onUnlockConfirmed = { reason ->
                                 MechanicalFeedback.playNfcUnlockSuccess(this)
                                 BrickLockRepository.unlockBrick(this)
                                 BrickForegroundService.stopGuardian(this)
                                 BrickAppWidgetProvider.updateAllWidgets(this)
                                 showUnlockDialogState.value = false
-                                nfcBannerState.value = "🔓 已通过「$reason」解除硬核封锁！"
+                                nfcBannerState.value = "已通过「$reason」退栓开锁"
                             },
                             onDismiss = {
                                 showUnlockDialogState.value = false
@@ -277,12 +337,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun engageHardcoreLock(durationMinutes: Int, sceneLabel: String) {
+        if (!BrickAccessibilityService.isAccessibilityEnabled(this)) {
+            pendingLockRequestState.value = durationMinutes to sceneLabel
+            val msg = "请先在系统设置开启「BrickLock 专注保险柜」无障碍守护，返回后自动开始落锁"
+            nfcBannerState.value = msg
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            BrickAccessibilityService.openAccessibilitySettings(this)
+            return
+        }
         isPairingNfcState.value = false
         MechanicalFeedback.playHeavyBoltLock(this)
         BrickLockRepository.engageBrickLock(this, durationMinutes, sceneLabel)
         requestNotificationAndStartGuardian()
         BrickAppWidgetProvider.updateAllWidgets(this)
-        nfcBannerState.value = "🧱 重型钢栓已落锁！后台守护服务与无障碍拦截盾已进入战斗状态。"
+        nfcBannerState.value = if (durationMinutes > 0) {
+            "铁栓已落锁 · $sceneLabel，到点自动退栓"
+        } else {
+            "铁栓已落锁 · 请轻碰玄关信物或经 3 秒冷静后开栓"
+        }
     }
 
     private fun requestNotificationAndStartGuardian() {
@@ -301,26 +373,27 @@ class MainActivity : ComponentActivity() {
     private fun onPhysicalNfcTagScanned(tag: ScannedNfcTag) {
         val currentState = BrickLockRepository.state.value
 
-        // 1. 若当前处于硬核锁机状态 -> 执行物理 NFC 信物开锁核验！
         if (currentState.isBrickLocked) {
             val boundUid = currentState.boundNfcUid
-            if (boundUid.isBlank() || boundUid.equals(tag.uidHex, ignoreCase = true)) {
+            if (boundUid.isNotBlank() && boundUid.equals(tag.uidHex, ignoreCase = true)) {
                 MechanicalFeedback.playNfcUnlockSuccess(this)
                 BrickLockRepository.unlockBrick(this)
                 BrickForegroundService.stopGuardian(this)
                 BrickAppWidgetProvider.updateAllWidgets(this)
                 showUnlockDialogState.value = false
+                nfcBannerState.value = "玄关信物 [${tag.uidHex}] 核验一致，铁栓已退"
+            } else if (boundUid.isBlank()) {
+                MechanicalFeedback.playInterceptWarning(this)
                 nfcBannerState.value =
-                    "🔓 物理 NFC 信物 [${tag.uidHex}] 核验通过！硬核断网锁已解除。"
+                    "当前为免绑卡试锁，未绑定实体信物；请等待倒计时结束，或通过「45 字手打 / 60 秒呼吸」退栓"
             } else {
                 MechanicalFeedback.playInterceptWarning(this)
                 nfcBannerState.value =
-                    "❌ 信物不匹配！检测到 [${tag.uidHex}]，请刷已绑定信物 [${currentState.boundNfcNickname} · $boundUid]"
+                    "信物不匹配：检测到 [${tag.uidHex}]，请轻碰 [${currentState.boundNfcNickname} · $boundUid]"
             }
             return
         }
 
-        // 2. 未锁机状态：若正在配对或尚未绑定任何卡，直接录入物理 UID 为专属玄关信物！
         if (isPairingNfcState.value || currentState.boundNfcUid.isBlank()) {
             MechanicalFeedback.playHeavyBoltLock(this)
             BrickLockRepository.bindNfcToken(
@@ -330,17 +403,13 @@ class MainActivity : ComponentActivity() {
                 nickname = pendingNicknameState.value
             )
             isPairingNfcState.value = false
-            nfcBannerState.value =
-                "✅ 物理 NFC 信物配对成功！UID [${tag.uidHex}] (${tag.techSummary})"
+            nfcBannerState.value = "玄关信物配对成功 · [${tag.uidHex}]"
         } else {
-            // 已绑定信物且未锁机时刷同一张卡 -> 一碰快捷落锁！
             if (currentState.boundNfcUid.equals(tag.uidHex, ignoreCase = true)) {
-                engageHardcoreLock(0, "NFC玄关一碰死锁")
-                nfcBannerState.value =
-                    "🔒 感应到专属玄关信物 [${tag.uidHex}] · 已一键触发硬核物理死锁！"
+                engageHardcoreLock(0, "玄关一碰落锁")
+                nfcBannerState.value = "感应到玄关信物，已一碰落锁"
             } else {
-                nfcBannerState.value =
-                    "ℹ️ 感应到 NFC 标签 [${tag.uidHex}]（如需更换绑定，请前往「玄关信物」开启配对）"
+                nfcBannerState.value = "扫到未绑定卡片 [${tag.uidHex}]，可在「玄关信物」更换"
             }
         }
     }

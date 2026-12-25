@@ -34,7 +34,8 @@
     </queries>
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:icon="@drawable/ic_brick_launcher"
         android:roundIcon="@drawable/ic_brick_launcher"
         android:label="@string/app_name"

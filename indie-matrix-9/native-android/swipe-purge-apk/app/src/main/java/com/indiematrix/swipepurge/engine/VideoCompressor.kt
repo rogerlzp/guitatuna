@@ -2,6 +2,8 @@ package com.indiematrix.swipepurge.engine
 
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaCodecList
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -39,6 +41,20 @@ data class VideoCompressResult(
     val message: String
 )
 
+data class VideoTranscodePlan(
+    val allowTranscode: Boolean,
+    val preferredMimeType: String,
+    val fallbackMimeType: String?,
+    val rejectReason: String = ""
+)
+
+private data class VideoMetadataProbe(
+    val width: Int,
+    val height: Int,
+    val mimeType: String?,
+    val colorTransfer: Int
+)
+
 /**
  * 纯离线 Media3 Transformer 视频瘦身压缩引擎（不删除原片！）：
  * 1. 严格串行互斥锁 + 独立 HandlerThread Looper 避免主线程卡顿与多任务争用硬编码器
@@ -58,7 +74,103 @@ object VideoCompressor {
     }
 
     /**
-     * Media3 1.4.1 兼容：根据视频宽高与目标短边计算 Presentation.createForHeight 的偶数高度（避免放大）。
+     * Normalizes encoded video dimensions using rotation metadata (90°/270° swaps width & height)
+     * so portrait clips recorded by mobile cameras are never squashed to the wrong target short side.
+     */
+    fun resolveDisplayDimensions(
+        encodedWidth: Int,
+        encodedHeight: Int,
+        rotationDegrees: Int
+    ): Pair<Int, Int> {
+        val normRot = ((rotationDegrees % 360) + 360) % 360
+        return if (normRot == 90 || normRot == 270) {
+            encodedHeight to encodedWidth
+        } else {
+            encodedWidth to encodedHeight
+        }
+    }
+
+    fun planVideoTranscode(
+        sourceMime: String?,
+        colorTransfer: Int,
+        hasHevcHardwareEncoder: Boolean
+    ): VideoTranscodePlan {
+        // MediaFormat.COLOR_TRANSFER_ST2084 = 6 (PQ), COLOR_TRANSFER_HLG = 7
+        val isHdr = colorTransfer == 6 || colorTransfer == 7
+        return when {
+            isHdr && !hasHevcHardwareEncoder -> VideoTranscodePlan(
+                allowTranscode = false,
+                preferredMimeType = MimeTypes.VIDEO_H265,
+                fallbackMimeType = null,
+                rejectReason = "该视频为 10-bit HDR 画质，当前设备不支持 HEVC 硬编码，为避免转码后色彩发灰已保留原片"
+            )
+            isHdr && hasHevcHardwareEncoder -> VideoTranscodePlan(
+                allowTranscode = true,
+                preferredMimeType = MimeTypes.VIDEO_H265,
+                fallbackMimeType = null
+            )
+            !isHdr && sourceMime.equals("video/hevc", ignoreCase = true) && hasHevcHardwareEncoder -> VideoTranscodePlan(
+                allowTranscode = true,
+                preferredMimeType = MimeTypes.VIDEO_H265,
+                fallbackMimeType = MimeTypes.VIDEO_H264
+            )
+            else -> VideoTranscodePlan(
+                allowTranscode = true,
+                preferredMimeType = MimeTypes.VIDEO_H264,
+                fallbackMimeType = null
+            )
+        }
+    }
+
+    private fun hasHardwareHevcEncoder(): Boolean {
+        return runCatching {
+            val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            codecList.codecInfos.any { info ->
+                info.isEncoder &&
+                    info.supportedTypes.any { it.equals(MimeTypes.VIDEO_H265, ignoreCase = true) } &&
+                    (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        info.isHardwareAccelerated
+                    } else {
+                        !info.name.startsWith("OMX.google.", ignoreCase = true) &&
+                            !info.name.startsWith("c2.android.", ignoreCase = true)
+                    })
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun probeVideoMetadata(
+        context: Context,
+        uri: Uri,
+        fallbackW: Int,
+        fallbackH: Int
+    ): VideoMetadataProbe {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                ?.toIntOrNull()?.takeIf { it > 0 } ?: fallbackW
+            val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.toIntOrNull()?.takeIf { it > 0 } ?: fallbackH
+            val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                ?.toIntOrNull() ?: 0
+            val (dispW, dispH) = resolveDisplayDimensions(w, h, rot)
+            val mime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+            val transfer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COLOR_TRANSFER)
+                    ?.toIntOrNull() ?: 0
+            } else {
+                0
+            }
+            VideoMetadataProbe(dispW, dispH, mime, transfer)
+        } catch (_: Throwable) {
+            VideoMetadataProbe(fallbackW, fallbackH, null, 0)
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    /**
+     * Media3 1.4.1 兼容：根据旋转归一化后的视频宽高与目标短边计算 Presentation.createForHeight 的偶数高度（避免放大）。
      */
     fun computeTargetHeightForShortSide(width: Int, height: Int, shortSidePx: Int): Int {
         if (width <= 0 || height <= 0 || shortSidePx <= 0) return shortSidePx.coerceAtLeast(2)
@@ -87,15 +199,47 @@ object VideoCompressor {
         val handler = Handler(thread.looper)
 
         try {
-            val targetHeight = computeTargetHeightForShortSide(item.width, item.height, preset.shortSidePx)
-            val transcodeError = runMedia3Transcode(
+            val probe = withContext(Dispatchers.IO) {
+                probeVideoMetadata(appCtx, item.contentUri, item.width, item.height)
+            }
+            val plan = planVideoTranscode(
+                sourceMime = probe.mimeType,
+                colorTransfer = probe.colorTransfer,
+                hasHevcHardwareEncoder = hasHardwareHevcEncoder()
+            )
+            if (!plan.allowTranscode) {
+                return@withLock VideoCompressResult(
+                    success = false,
+                    outputUri = null,
+                    originalBytes = item.sizeBytes,
+                    compressedBytes = 0L,
+                    savedBytes = 0L,
+                    message = plan.rejectReason
+                )
+            }
+
+            val targetHeight = computeTargetHeightForShortSide(probe.width, probe.height, preset.shortSidePx)
+            var transcodeError = runMedia3Transcode(
                 context = appCtx,
                 sourceUri = item.contentUri,
                 outputFile = tempFile,
                 targetHeightPx = targetHeight,
+                videoMimeType = plan.preferredMimeType,
                 handler = handler,
                 onProgress = onProgress
             )
+            if (transcodeError != null && plan.fallbackMimeType != null) {
+                runCatching { if (tempFile.exists()) tempFile.delete() }
+                transcodeError = runMedia3Transcode(
+                    context = appCtx,
+                    sourceUri = item.contentUri,
+                    outputFile = tempFile,
+                    targetHeightPx = targetHeight,
+                    videoMimeType = plan.fallbackMimeType,
+                    handler = handler,
+                    onProgress = onProgress
+                )
+            }
             if (transcodeError != null) {
                 return@withLock VideoCompressResult(
                     success = false,
@@ -172,6 +316,7 @@ object VideoCompressor {
         sourceUri: Uri,
         outputFile: File,
         targetHeightPx: Int,
+        videoMimeType: String,
         handler: Handler,
         onProgress: (Float) -> Unit
     ): String? = suspendCancellableCoroutine { cont ->
@@ -200,7 +345,7 @@ object VideoCompressor {
             runCatching {
                 val transformer = Transformer.Builder(context)
                     .setLooper(handler.looper)
-                    .setVideoMimeType(MimeTypes.VIDEO_H264)
+                    .setVideoMimeType(videoMimeType)
                     .addListener(object : Transformer.Listener {
                         override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                             handler.removeCallbacks(pollRunnable)

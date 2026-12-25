@@ -1,7 +1,7 @@
 <resources>
-    <string name="app_name">硬核断网锁 BrickLock</string>
-    <string name="accessibility_service_label">BrickLock 硬核断网拦截盾</string>
-    <string name="accessibility_service_description">用于在硬核锁机期间实时检测已勾选的短视频/游戏等黑洞应用窗口切换，并弹出物理 NFC 信物拦截盾保护专注力。BrickLock 绝不读取任何屏幕隐私文本或密码，所有数据 100% 离线存储在本地。</string>
-    <string name="widget_name">🧱 BrickLock 戒断连胜与锁机盾</string>
-    <string name="widget_description">实时展示多巴胺戒断连胜天数、前额叶修复进度与当前硬核锁机状态</string>
+    <string name="app_name">BrickLock 专注保险柜</string>
+    <string name="accessibility_service_label">BrickLock 专注守护服务</string>
+    <string name="accessibility_service_description">用于在落锁期间识别已勾选的常刷应用，并在你顺手点开或试图关闭守护时弹出 3 秒冷静摩擦页。绝不读取屏幕文字或密码，所有数据 100% 离线保存在本机。</string>
+    <string name="widget_name">BrickLock 专注连胜与门栓状态</string>
+    <string name="widget_description">实时展示清醒连胜天数、恢复阶段与当前保险柜门栓状态</string>
 </resources>

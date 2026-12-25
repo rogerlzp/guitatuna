@@ -451,21 +451,22 @@ class ImageAnalyzerTest {
     @Test
     fun preferenceLearner_recommendsSimilarJunkWithAntiOverfitAndShieldGuards() {
         val baseTs = 1_765_000_000_000L
+        val sandVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK
         val trashed1 = makeTestItem("t1", baseTs, status = PhotoStatus.TRASHED)
-            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(4))
+            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(4), embeddingVer = sandVer)
         val trashed2 = makeTestItem("t2", baseTs - 7_200_000L, status = PhotoStatus.TRASHED)
-            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(5))
+            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(5), embeddingVer = sandVer)
         val trashed3 = makeTestItem("t3", baseTs - 14_400_000L, status = PhotoStatus.TRASHED)
-            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(18))
+            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(18), embeddingVer = sandVer)
 
         val pendingSimilar1 = makeTestItem("p_junk1", baseTs - 20_000_000L)
-            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(28))
+            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(28), embeddingVer = sandVer)
         val pendingSimilar2 = makeTestItem("p_junk2", baseTs - 25_000_000L)
-            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(29))
+            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(29), embeddingVer = sandVer)
         val pendingProtected = makeTestItem("p_shield", baseTs - 30_000_000L)
-            .copy(isProtectedDoc = true, embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(28))
+            .copy(isProtectedDoc = true, embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(28), embeddingVer = sandVer)
         val pendingUnrelated = makeTestItem("p_scenic", baseTs - 35_000_000L)
-            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(11))
+            .copy(embeddingInt8 = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(11), embeddingVer = sandVer)
 
         val rec = PreferenceLearner.recommendSimilarJunk(
             listOf(trashed1, trashed2, trashed3, pendingSimilar1, pendingSimilar2, pendingProtected, pendingUnrelated)
@@ -476,5 +477,208 @@ class ImageAnalyzerTest {
         assertTrue(recIds.contains("p_junk2"))
         assertFalse(recIds.contains("p_shield"))
         assertFalse(recIds.contains("p_scenic"))
+    }
+
+    @Test
+    fun videoDuplicateGrouping_elects4kCameraOriginalAsCanonicalAndProtectsFromBatchTrash() {
+        val baseTs = 1_765_000_000_000L
+        val v4kCamera = makeTestItem("v_4k", baseTs, sizeBytes = 180_000_000L, mediaType = MediaType.VIDEO)
+            .copy(
+                width = 3840,
+                height = 2160,
+                relativePath = "DCIM/Camera/",
+                durationMs = 100_000L,
+                videoHash0 = 0x3C7E_FF81L,
+                videoHash1 = 0x3C7E_FF83L,
+                videoHash2 = 0x1C7E_FF81L,
+                videoAnalyzed = true
+            )
+        val vWxCompressed = makeTestItem("v_wx", baseTs + 60_000L, sizeBytes = 42_000_000L, mediaType = MediaType.VIDEO)
+            .copy(
+                width = 1280,
+                height = 720,
+                relativePath = "Pictures/WeiXin/",
+                durationMs = 99_000L,
+                videoHash0 = 0x3C7E_FF80L,
+                videoHash1 = 0x3C7E_FF82L,
+                videoHash2 = 0x1C7E_FF83L,
+                videoAnalyzed = true
+            )
+        val grouped = VideoIntelligenceEngine.groupVisualDuplicateVideos(listOf(vWxCompressed, v4kCamera))
+            .associateBy { it.id }
+
+        assertEquals(2, grouped["v_4k"]?.videoDupGroupSize)
+        assertTrue(grouped["v_4k"]?.isCanonicalInVideoDup == true)
+        assertTrue(grouped["v_4k"]?.isProtectedFromBatchTrash == true)
+        assertFalse(grouped["v_wx"]?.isCanonicalInVideoDup == true)
+        assertFalse(grouped["v_wx"]?.isProtectedFromBatchTrash == true)
+    }
+
+    @Test
+    fun videoDuplicateGrouping_preventsTransitiveChainingDrift() {
+        val baseTs = 1_765_000_000_000L
+        // Non-zero base hash so va isn't filtered out as blank frames.
+        // A->B mean hamming = 7 (<=8), B->C mean hamming = 7 (<=8), A->C mean hamming = 14 (>8)
+        val va = makeTestItem("va", baseTs, mediaType = MediaType.VIDEO).copy(
+            durationMs = 60_000L, videoHash0 = 0x10000L, videoHash1 = 0x10000L, videoHash2 = 0x10000L, videoAnalyzed = true
+        )
+        val vb = makeTestItem("vb", baseTs - 1_000L, mediaType = MediaType.VIDEO).copy(
+            durationMs = 59_500L, videoHash0 = 0x1007FL, videoHash1 = 0x1007FL, videoHash2 = 0x1007FL, videoAnalyzed = true
+        )
+        val vc = makeTestItem("vc", baseTs - 2_000L, mediaType = MediaType.VIDEO).copy(
+            durationMs = 59_000L, videoHash0 = 0x13FFFL, videoHash1 = 0x13FFFL, videoHash2 = 0x13FFFL, videoAnalyzed = true
+        )
+        val grouped = VideoIntelligenceEngine.groupVisualDuplicateVideos(listOf(va, vb, vc))
+            .associateBy { it.id }
+        assertNotNull(grouped["va"]?.videoDupGroupId)
+        assertEquals(grouped["va"]?.videoDupGroupId, grouped["vb"]?.videoDupGroupId)
+        assertNull(grouped["vc"]?.videoDupGroupId)
+    }
+
+    @Test
+    fun filterOnThisDay_handlesCrossMonthNewYearBoundaryAndRejectsYesterdayDec31() {
+        val jan1_2027 = Calendar.getInstance().apply {
+            set(2027, Calendar.JANUARY, 1, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val yesterdayDec31_2026 = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 31, 18, 0, 0)
+        }.timeInMillis
+        val priorYearDec30_2025 = Calendar.getInstance().apply {
+            set(2025, Calendar.DECEMBER, 30, 12, 0, 0)
+        }.timeInMillis
+        val priorYearJan3_2025 = Calendar.getInstance().apply {
+            set(2025, Calendar.JANUARY, 3, 12, 0, 0)
+        }.timeInMillis
+
+        assertFalse(MediaStoreScanner.isOnThisDayTimestamp(yesterdayDec31_2026, jan1_2027))
+        assertTrue(MediaStoreScanner.isOnThisDayTimestamp(priorYearDec30_2025, jan1_2027))
+        assertTrue(MediaStoreScanner.isOnThisDayTimestamp(priorYearJan3_2025, jan1_2027))
+
+        val filtered = MediaStoreScanner.filterOnThisDay(
+            listOf(
+                makeTestItem("yesterday", yesterdayDec31_2026),
+                makeTestItem("dec30_2025", priorYearDec30_2025),
+                makeTestItem("jan3_2025", priorYearJan3_2025)
+            ),
+            jan1_2027
+        ).map { it.id }.toSet()
+        assertEquals(setOf("dec30_2025", "jan3_2025"), filtered)
+    }
+
+    @Test
+    fun embeddingVersionIsolation_preventsCrossSpaceComparisonBetweenLiteRtV2AndFallback() {
+        val emb = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(0)
+        assertFalse(
+            OnDeviceEmbeddingEngine.areCompatibleEmbeddings(
+                OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT, emb,
+                OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK, emb
+            )
+        )
+        assertFalse(
+            OnDeviceEmbeddingEngine.areCompatibleEmbeddings(
+                OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT, emb,
+                OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT_V1, emb
+            )
+        )
+        assertFalse(OnDeviceEmbeddingEngine.areCompatibleEmbeddings(0, emb, 0, emb))
+        assertTrue(
+            OnDeviceEmbeddingEngine.areCompatibleEmbeddings(
+                OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT, emb,
+                OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT, emb
+            )
+        )
+
+        // Identical bytes but incompatible embeddingVer must NOT rescue a 14-bit dHash pair
+        val baseTs = 1_765_000_000_000L
+        val p1 = makeTestItem("p1", baseTs, dHash = 0x0000_0000_0000_0001L)
+            .copy(embeddingInt8 = emb, embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT)
+        val p2 = makeTestItem("p2", baseTs - 3_000L, dHash = 0x0000_0000_0000_7FFFL)
+            .copy(embeddingInt8 = emb, embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK)
+        assertFalse(ImageAnalyzer.areBurstSimilar(p1, p2))
+    }
+
+    @Test
+    fun embeddingCenteredSignProjection_removesPositiveDcBiasAndPreservesSimilarity() {
+        // Two orthogonal patterns shifted by a large positive DC offset (simulating Hard-Swish bias)
+        val vA = FloatArray(1024) { i -> 10.0f + if (i % 2 == 0) 1.0f else -1.0f }
+        val vANear = FloatArray(1024) { i -> 10.0f + if (i % 2 == 0) 0.95f else -0.95f }
+        val vB = FloatArray(1024) { i -> 10.0f + if ((i / 2) % 2 == 0) 1.0f else -1.0f }
+
+        val qA = OnDeviceEmbeddingEngine.projectAndQuantizeL2ToInt8(vA, 128)
+        val qANear = OnDeviceEmbeddingEngine.projectAndQuantizeL2ToInt8(vANear, 128)
+        val qB = OnDeviceEmbeddingEngine.projectAndQuantizeL2ToInt8(vB, 128)
+
+        val simSame = OnDeviceEmbeddingEngine.cosineSimilarityInt8(qA, qANear)
+        val simOrtho = OnDeviceEmbeddingEngine.cosineSimilarityInt8(qA, qB)
+        assertTrue("Expected near cosine > 0.95, got $simSame", simSame > 0.95f)
+        assertTrue("Expected orthogonal cosine < 0.35 after DC removal, got $simOrtho", kotlin.math.abs(simOrtho) < 0.35f)
+    }
+
+    @Test
+    fun videoCompressor_resolveDisplayDimensionsSwaps90And270PortraitVideos() {
+        val (w90, h90) = VideoCompressor.resolveDisplayDimensions(3840, 2160, 90)
+        assertEquals(2160, w90)
+        assertEquals(3840, h90)
+        assertEquals(1920, VideoCompressor.computeTargetHeightForShortSide(w90, h90, 1080))
+
+        val (w270, h270) = VideoCompressor.resolveDisplayDimensions(1920, 1080, 270)
+        assertEquals(1080, w270)
+        assertEquals(1920, h270)
+        assertEquals(1280, VideoCompressor.computeTargetHeightForShortSide(w270, h270, 720))
+
+        val (w0, h0) = VideoCompressor.resolveDisplayDimensions(3840, 2160, 0)
+        assertEquals(3840, w0)
+        assertEquals(2160, h0)
+    }
+
+    @Test
+    fun screenshotShield_sanitizesProtectedOcrForPersistenceAndTightensDateExpiry() {
+        assertEquals("", ScreenshotShieldClassifier.sanitizeOcrForPersistence("助记词 apple banana", isProtected = true))
+        val scrubbed = ScreenshotShieldClassifier.sanitizeOcrForPersistence("卡号 6222021234567890123 取件码 8492", isProtected = false)
+        assertFalse(scrubbed.contains("6222021234567890123"))
+        assertTrue(scrubbed.contains("[已脱敏]"))
+
+        val now = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 23, 12, 0, 0)
+        }.timeInMillis
+        // Ordinary note mentioning a past date without disposable category or validity keyword must NOT be flagged
+        val diary = ScreenshotShieldClassifier.classifyDisposable("2025-05-01 旅行备忘录 买机票", "", now, now)
+        assertFalse(diary.isDisposable)
+        assertFalse(diary.isExpired)
+    }
+
+    @Test
+    fun preferenceLearner_isolatesEmbeddingVersionsAndSkipsProtectedBatchItems() {
+        val baseTs = 1_765_000_000_000L
+        val junkEmb = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(4)
+        val t1 = makeTestItem("t1", baseTs, status = PhotoStatus.TRASHED)
+            .copy(embeddingInt8 = junkEmb, embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT)
+        val t2 = makeTestItem("t2", baseTs - 7_200_000L, status = PhotoStatus.TRASHED)
+            .copy(embeddingInt8 = junkEmb, embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT)
+        val t3 = makeTestItem("t3", baseTs - 14_400_000L, status = PhotoStatus.TRASHED)
+            .copy(embeddingInt8 = junkEmb, embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT)
+
+        val compat1 = makeTestItem("c1", baseTs - 20_000_000L)
+            .copy(embeddingInt8 = junkEmb, embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT)
+        val compat2 = makeTestItem("c2", baseTs - 21_000_000L)
+            .copy(embeddingInt8 = junkEmb, embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT)
+        val wrongVer = makeTestItem("wv", baseTs - 22_000_000L)
+            .copy(embeddingInt8 = junkEmb, embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK)
+        val bestFrame = makeTestItem("bf", baseTs - 23_000_000L)
+            .copy(embeddingInt8 = junkEmb, embeddingVer = OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT, isBestInGroup = true)
+
+        val rec = PreferenceLearner.recommendSimilarJunk(listOf(t1, t2, t3, compat1, compat2, wrongVer, bestFrame))
+        assertNotNull(rec)
+        val ids = rec!!.candidates.map { it.id }.toSet()
+        assertEquals(setOf("c1", "c2"), ids)
+    }
+
+    @Test
+    fun sandboxGenerator_produces33ItemsWithExpectedMetadata() {
+        val sandbox = MediaStoreScanner.generateSandbox24Photos()
+        assertEquals(33, sandbox.size)
+        assertTrue(sandbox.any { it.mediaType == MediaType.VIDEO })
+        assertTrue(sandbox.any { it.isScreenshot })
     }
 }

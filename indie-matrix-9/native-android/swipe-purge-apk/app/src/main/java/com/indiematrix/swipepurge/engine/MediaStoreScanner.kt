@@ -1,7 +1,9 @@
 package com.indiematrix.swipepurge.engine
 
+import android.Manifest
 import android.content.ContentUris
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -21,6 +23,7 @@ import android.os.StatFs
 import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
+import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
 import com.indiematrix.swipepurge.model.DeviceStorageInfo
 import com.indiematrix.swipepurge.model.MediaType
@@ -40,6 +43,22 @@ import kotlin.math.min
 import kotlin.math.sin
 
 object MediaStoreScanner {
+
+    @Volatile
+    var lastTotalMediaInStore: Int = 0
+
+    private data class RawMediaRecord(
+        val mediaId: Long,
+        val displayName: String,
+        val timestampMs: Long,
+        val modSec: Long,
+        val sizeBytes: Long,
+        val width: Int,
+        val height: Int,
+        val durationMs: Long,
+        val bucketName: String,
+        val relPath: String
+    )
 
     private val bitmapCache: LruCache<String, Bitmap> by lazy {
         val maxMemKb = (Runtime.getRuntime().maxMemory() / 1024L).toInt()
@@ -69,28 +88,310 @@ object MediaStoreScanner {
         }
     }
 
+    fun hasImageReadPermission(context: Context): Boolean {
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) ==
+                    PackageManager.PERMISSION_GRANTED ||
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                    ) == PackageManager.PERMISSION_GRANTED
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
+            else -> {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
+        }
+    }
+
+    fun hasVideoReadPermission(context: Context): Boolean {
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) ==
+                    PackageManager.PERMISSION_GRANTED ||
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                    ) == PackageManager.PERMISSION_GRANTED
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VIDEO) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
+            else -> {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
+        }
+    }
+
     /**
-     * 真机 MediaStore 系统级全盘相册 + 视频扫描引擎：
-     * 1. 同时扫描 Images 与 Video（含时长、体积、分辨率、DATE_MODIFIED）
-     * 2. API 30+ 自动过滤系统回收站内项目 (IS_TRASHED = 0)
-     * 3. 合并按拍摄时间倒序返回，上限提升至 5000 项以覆盖多年旧相册
+     * 真机 MediaStore 系统级相册 + 视频扫描引擎（v3.3.0）：
+     * 1. 图片与视频独立配额（防止大量照片饿死大视频扫描）
+     * 2. 精确按权限查询对应表（兼容 API 33/34 单类授权）
+     * 3. 排序改用 DATE_TAKEN DESC, DATE_ADDED DESC，防止导入旧图打乱时间线
+     * 4. contentUri 直接基于查询集合 collection 构造，消除 VOLUME_EXTERNAL 混用
      */
+    private fun resolveCursorRowLimit(context: Context): Int {
+        return runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            if (am == null) return@runCatching 50_000
+            val info = android.app.ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            if (am.isLowRamDevice || info.availMem < 400L * 1024L * 1024L) 20_000 else 50_000
+        }.getOrDefault(50_000)
+    }
+
     suspend fun scanSystemGallery(
         context: Context,
-        maxScanCount: Int = 5000
+        maxImageCount: Int = 6000,
+        maxVideoCount: Int = 2000
     ): List<PhotoItem> = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
-        val images = queryMediaCollection(resolver, isVideo = false, maxCount = maxScanCount)
-        val remaining = (maxScanCount - images.size).coerceAtLeast(500)
-        val videos = queryMediaCollection(resolver, isVideo = true, maxCount = remaining)
-        (images + videos).sortedByDescending { it.dateTimestampMs }.take(maxScanCount)
+        val cursorLimit = resolveCursorRowLimit(context)
+        val (images, imgTotalRows) = if (hasImageReadPermission(context) && maxImageCount > 0) {
+            queryMediaCollectionWithCount(
+                resolver = resolver,
+                isVideo = false,
+                maxCount = maxImageCount,
+                maxCursorRows = cursorLimit
+            )
+        } else {
+            emptyList<PhotoItem>() to 0
+        }
+        val (videos, vidTotalRows) = if (hasVideoReadPermission(context) && maxVideoCount > 0) {
+            queryMediaCollectionWithCount(
+                resolver = resolver,
+                isVideo = true,
+                maxCount = maxVideoCount,
+                maxCursorRows = cursorLimit
+            )
+        } else {
+            emptyList<PhotoItem>() to 0
+        }
+        lastTotalMediaInStore = imgTotalRows + vidTotalRows
+        (images + videos).sortedByDescending { it.dateTimestampMs }
+    }
+
+    /**
+     * 全历史「历史上的今天」极速游标扫描：
+     * 在构造 PhotoItem 之前先按真实跨月 ±2 天区间筛选，突破 1500/2400 首屏配额截断，
+     * 可覆盖多年 50,000 条历史记录而耗时极低。
+     */
+    suspend fun scanOnThisDayGallery(
+        context: Context,
+        nowMs: Long = System.currentTimeMillis(),
+        maxCursorRowsPerTable: Int = 50_000
+    ): List<PhotoItem> = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val images = if (hasImageReadPermission(context)) {
+            queryMediaCollection(
+                resolver = resolver,
+                isVideo = false,
+                maxCount = 500,
+                maxCursorRows = maxCursorRowsPerTable,
+                timestampFilter = { ts -> isOnThisDayTimestamp(ts, nowMs) }
+            )
+        } else {
+            emptyList()
+        }
+        val videos = if (hasVideoReadPermission(context)) {
+            queryMediaCollection(
+                resolver = resolver,
+                isVideo = true,
+                maxCount = 200,
+                maxCursorRows = maxCursorRowsPerTable,
+                timestampFilter = { ts -> isOnThisDayTimestamp(ts, nowMs) }
+            )
+        } else {
+            emptyList()
+        }
+        (images + videos).sortedByDescending { it.dateTimestampMs }
+    }
+
+    suspend fun queryItemsByIds(
+        context: Context,
+        mediaStoreIds: List<Long>,
+        isVideo: Boolean
+    ): List<PhotoItem> = withContext(Dispatchers.IO) {
+        if (mediaStoreIds.isEmpty()) return@withContext emptyList()
+        val hasPermission = if (isVideo) hasVideoReadPermission(context) else hasImageReadPermission(context)
+        if (!hasPermission) return@withContext emptyList()
+
+        val resolver = context.contentResolver
+        val collection: Uri = if (isVideo) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            } else {
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            }
+        } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            } else {
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            }
+        }
+
+        val projectionList = mutableListOf(
+            MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.DATE_TAKEN,
+            MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.WIDTH,
+            MediaStore.MediaColumns.HEIGHT,
+            MediaStore.MediaColumns.BUCKET_DISPLAY_NAME
+        )
+        if (isVideo) {
+            projectionList.add(MediaStore.Video.Media.DURATION)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            projectionList.add(MediaStore.MediaColumns.RELATIVE_PATH)
+        } else {
+            @Suppress("DEPRECATION")
+            projectionList.add(MediaStore.MediaColumns.DATA)
+        }
+        val projection = projectionList.toTypedArray()
+        val ymFmt = SimpleDateFormat("yyyy-MM", Locale.US)
+        val monthLabelFmt = SimpleDateFormat("yyyy年MM月", Locale.CHINA)
+        val fullDateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        val trashedClause = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            " AND ${MediaStore.MediaColumns.IS_TRASHED} = 0"
+        } else {
+            ""
+        }
+
+        val result = ArrayList<PhotoItem>()
+        val idChunks = mediaStoreIds.distinct().chunked(400)
+        for (idChunk in idChunks) {
+            if (idChunk.isEmpty()) continue
+            val placeholders = idChunk.joinToString(",") { "?" }
+            val selection = "${MediaStore.MediaColumns._ID} IN ($placeholders)$trashedClause"
+            val selectionArgs = idChunk.map { it.toString() }.toTypedArray()
+            try {
+                val cursor = resolver.query(collection, projection, selection, selectionArgs, null)
+                cursor?.use { c ->
+                    val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                    val nameCol = c.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                    val dateTakenCol = c.getColumnIndex(MediaStore.MediaColumns.DATE_TAKEN)
+                    val dateAddedCol = c.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
+                    val dateModCol = c.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+                    val sizeCol = c.getColumnIndex(MediaStore.MediaColumns.SIZE)
+                    val widthCol = c.getColumnIndex(MediaStore.MediaColumns.WIDTH)
+                    val heightCol = c.getColumnIndex(MediaStore.MediaColumns.HEIGHT)
+                    val bucketCol = c.getColumnIndex(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME)
+                    val durCol = if (isVideo) c.getColumnIndex(MediaStore.Video.Media.DURATION) else -1
+                    val pathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        c.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        c.getColumnIndex(MediaStore.MediaColumns.DATA)
+                    }
+
+                    while (c.moveToNext()) {
+                        val takenMs = if (dateTakenCol >= 0) c.getLong(dateTakenCol) else 0L
+                        val addedSec = if (dateAddedCol >= 0) c.getLong(dateAddedCol) else 0L
+                        val modSec = if (dateModCol >= 0) c.getLong(dateModCol) else addedSec
+                        val timestampMs = when {
+                            takenMs > 946684800000L -> takenMs
+                            addedSec > 946684800L -> addedSec * 1000L
+                            else -> System.currentTimeMillis()
+                        }
+
+                        val mediaId = c.getLong(idCol)
+                        val contentUri = ContentUris.withAppendedId(collection, mediaId)
+                        val defaultExt = if (isVideo) "VID_$mediaId.mp4" else "IMG_$mediaId.jpg"
+                        val rawName = if (nameCol >= 0) c.getString(nameCol) else null
+                        val displayName = rawName?.takeIf { it.isNotBlank() } ?: defaultExt
+
+                        val fallbackSize = if (isVideo) 18_500_000L else 1_850_000L
+                        val sizeBytes = (if (sizeCol >= 0) c.getLong(sizeCol) else 0L)
+                            .let { if (it > 0L) it else fallbackSize }
+                        val width = (if (widthCol >= 0) c.getInt(widthCol) else 0)
+                            .let { if (it > 0) it else 1080 }
+                        val height = (if (heightCol >= 0) c.getInt(heightCol) else 0)
+                            .let { if (it > 0) it else 1920 }
+                        val durationMs = if (isVideo && durCol >= 0) c.getLong(durCol).coerceAtLeast(0L) else 0L
+
+                        val bucketName = (if (bucketCol >= 0) c.getString(bucketCol) else null).orEmpty()
+                        val relPath = (if (pathCol >= 0) c.getString(pathCol) else null)
+                            ?.takeIf { it.isNotBlank() }
+                            ?: bucketName.ifBlank { "DCIM/Camera/" }
+
+                        val dateObj = Date(timestampMs)
+                        val yearMonth = ymFmt.format(dateObj)
+                        val monthLabel = monthLabelFmt.format(dateObj)
+                        val dateFormatted = fullDateFmt.format(dateObj)
+
+                        val combinedLower = "$relPath/$bucketName/$displayName".lowercase(Locale.ROOT)
+                        val isScreenshot = !isVideo && (
+                            combinedLower.contains("screenshot") ||
+                                combinedLower.contains("screen_shot") ||
+                                combinedLower.contains("截屏") ||
+                                combinedLower.contains("截图")
+                            )
+
+                        val idPrefix = if (isVideo) "vid" else "img"
+                        result.add(
+                            PhotoItem(
+                                id = "${idPrefix}_$mediaId",
+                                mediaStoreId = mediaId,
+                                contentUri = contentUri,
+                                displayName = displayName,
+                                yearMonth = yearMonth,
+                                monthLabel = monthLabel,
+                                dateFormatted = dateFormatted,
+                                dateTimestampMs = timestampMs,
+                                sizeBytes = sizeBytes,
+                                width = width,
+                                height = height,
+                                relativePath = relPath,
+                                isScreenshot = isScreenshot,
+                                isSandbox = false,
+                                mediaType = if (isVideo) MediaType.VIDEO else MediaType.IMAGE,
+                                durationMs = durationMs,
+                                dateModifiedSec = modSec
+                            )
+                        )
+                    }
+                }
+            } catch (_: SecurityException) {
+                continue
+            } catch (_: Throwable) {
+                continue
+            }
+        }
+        result
     }
 
     private fun queryMediaCollection(
         resolver: android.content.ContentResolver,
         isVideo: Boolean,
-        maxCount: Int
-    ): List<PhotoItem> {
+        maxCount: Int,
+        maxCursorRows: Int = maxCount,
+        timestampFilter: ((Long) -> Boolean)? = null
+    ): List<PhotoItem> = queryMediaCollectionWithCount(
+        resolver = resolver,
+        isVideo = isVideo,
+        maxCount = maxCount,
+        maxCursorRows = maxCursorRows,
+        timestampFilter = timestampFilter
+    ).first
+
+    private fun queryMediaCollectionWithCount(
+        resolver: android.content.ContentResolver,
+        isVideo: Boolean,
+        maxCount: Int,
+        maxCursorRows: Int = maxCount,
+        timestampFilter: ((Long) -> Boolean)? = null
+    ): Pair<List<PhotoItem>, Int> {
         val result = ArrayList<PhotoItem>()
         val collection: Uri = if (isVideo) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -127,16 +428,12 @@ object MediaStoreScanner {
             projectionList.add(MediaStore.MediaColumns.DATA)
         }
 
-        val sortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+        val sortOrder = "${MediaStore.MediaColumns.DATE_TAKEN} DESC, ${MediaStore.MediaColumns.DATE_ADDED} DESC"
+        val fallbackSortOrder = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
         val projection = projectionList.toTypedArray()
         val ymFmt = SimpleDateFormat("yyyy-MM", Locale.US)
         val monthLabelFmt = SimpleDateFormat("yyyy年MM月", Locale.CHINA)
         val fullDateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
-        val baseExternalUri = if (isVideo) {
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        } else {
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        }
 
         val selectionPrimary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             "${MediaStore.MediaColumns.IS_TRASHED} = 0"
@@ -144,15 +441,55 @@ object MediaStoreScanner {
             null
         }
 
-        fun runQuery(selection: String?): android.database.Cursor? {
-            return resolver.query(collection, projection, selection, null, sortOrder)
+        fun runQuery(selection: String?, order: String): android.database.Cursor? {
+            return resolver.query(collection, projection, selection, null, order)
         }
 
+        fun buildPhotoItem(rec: RawMediaRecord): PhotoItem {
+            val contentUri = ContentUris.withAppendedId(collection, rec.mediaId)
+            val dateObj = Date(rec.timestampMs)
+            val yearMonth = ymFmt.format(dateObj)
+            val monthLabel = monthLabelFmt.format(dateObj)
+            val dateFormatted = fullDateFmt.format(dateObj)
+            val combinedLower = "${rec.relPath}/${rec.bucketName}/${rec.displayName}".lowercase(Locale.ROOT)
+            val isScreenshot = !isVideo && (
+                combinedLower.contains("screenshot") ||
+                    combinedLower.contains("screen_shot") ||
+                    combinedLower.contains("截屏") ||
+                    combinedLower.contains("截图")
+                )
+            val idPrefix = if (isVideo) "vid" else "img"
+            return PhotoItem(
+                id = "${idPrefix}_${rec.mediaId}",
+                mediaStoreId = rec.mediaId,
+                contentUri = contentUri,
+                displayName = rec.displayName,
+                yearMonth = yearMonth,
+                monthLabel = monthLabel,
+                dateFormatted = dateFormatted,
+                dateTimestampMs = rec.timestampMs,
+                sizeBytes = rec.sizeBytes,
+                width = rec.width,
+                height = rec.height,
+                relativePath = rec.relPath,
+                isScreenshot = isScreenshot,
+                isSandbox = false,
+                mediaType = if (isVideo) MediaType.VIDEO else MediaType.IMAGE,
+                durationMs = rec.durationMs,
+                dateModifiedSec = rec.modSec
+            )
+        }
+
+        var totalSeenRows = 0
         try {
             val cursor = try {
-                runQuery(selectionPrimary)
+                runQuery(selectionPrimary, sortOrder)
             } catch (_: IllegalArgumentException) {
-                runQuery(null)
+                try {
+                    runQuery(null, sortOrder)
+                } catch (_: IllegalArgumentException) {
+                    runQuery(null, fallbackSortOrder)
+                }
             }
             cursor?.use { c ->
                 val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
@@ -172,101 +509,181 @@ object MediaStoreScanner {
                     c.getColumnIndex(MediaStore.MediaColumns.DATA)
                 }
 
-                while (c.moveToNext() && result.size < maxCount) {
-                    val mediaId = c.getLong(idCol)
-                    val contentUri = ContentUris.withAppendedId(baseExternalUri, mediaId)
-                    val defaultExt = if (isVideo) "VID_$mediaId.mp4" else "IMG_$mediaId.jpg"
-                    val rawName = if (nameCol >= 0) c.getString(nameCol) else null
-                    val displayName = rawName?.takeIf { it.isNotBlank() } ?: defaultExt
+                if (timestampFilter != null) {
+                    while (c.moveToNext() && result.size < maxCount && totalSeenRows < maxCursorRows) {
+                        totalSeenRows++
+                        val takenMs = if (dateTakenCol >= 0) c.getLong(dateTakenCol) else 0L
+                        val addedSec = if (dateAddedCol >= 0) c.getLong(dateAddedCol) else 0L
+                        val modSec = if (dateModCol >= 0) c.getLong(dateModCol) else addedSec
+                        val timestampMs = when {
+                            takenMs > 946684800000L -> takenMs
+                            addedSec > 946684800L -> addedSec * 1000L
+                            else -> System.currentTimeMillis()
+                        }
+                        if (!timestampFilter(timestampMs)) continue
 
-                    val takenMs = if (dateTakenCol >= 0) c.getLong(dateTakenCol) else 0L
-                    val addedSec = if (dateAddedCol >= 0) c.getLong(dateAddedCol) else 0L
-                    val modSec = if (dateModCol >= 0) c.getLong(dateModCol) else addedSec
-                    val timestampMs = when {
-                        takenMs > 946684800000L -> takenMs
-                        addedSec > 946684800L -> addedSec * 1000L
-                        else -> System.currentTimeMillis()
+                        val mediaId = c.getLong(idCol)
+                        val defaultExt = if (isVideo) "VID_$mediaId.mp4" else "IMG_$mediaId.jpg"
+                        val rawName = if (nameCol >= 0) c.getString(nameCol) else null
+                        val displayName = rawName?.takeIf { it.isNotBlank() } ?: defaultExt
+                        val fallbackSize = if (isVideo) 18_500_000L else 1_850_000L
+                        val sizeBytes = (if (sizeCol >= 0) c.getLong(sizeCol) else 0L)
+                            .let { if (it > 0L) it else fallbackSize }
+                        val width = (if (widthCol >= 0) c.getInt(widthCol) else 0)
+                            .let { if (it > 0) it else 1080 }
+                        val height = (if (heightCol >= 0) c.getInt(heightCol) else 0)
+                            .let { if (it > 0) it else 1920 }
+                        val durationMs = if (isVideo && durCol >= 0) c.getLong(durCol).coerceAtLeast(0L) else 0L
+                        val bucketName = (if (bucketCol >= 0) c.getString(bucketCol) else null).orEmpty()
+                        val relPath = (if (pathCol >= 0) c.getString(pathCol) else null)
+                            ?.takeIf { it.isNotBlank() }
+                            ?: bucketName.ifBlank { "DCIM/Camera/" }
+
+                        result.add(
+                            buildPhotoItem(
+                                RawMediaRecord(
+                                    mediaId = mediaId,
+                                    displayName = displayName,
+                                    timestampMs = timestampMs,
+                                    modSec = modSec,
+                                    sizeBytes = sizeBytes,
+                                    width = width,
+                                    height = height,
+                                    durationMs = durationMs,
+                                    bucketName = bucketName,
+                                    relPath = relPath
+                                )
+                            )
+                        )
                     }
+                } else {
+                    // Single forward pass over Cursor without moveToPosition backward seeks
+                    val rawRecords = ArrayList<RawMediaRecord>(minOf(maxCount * 2, 4096))
+                    val selectorRows = ArrayList<RawCursorRow>(minOf(maxCount * 2, 4096))
+                    val nowFallback = System.currentTimeMillis()
+                    while (c.moveToNext() && totalSeenRows < maxCursorRows) {
+                        val rowIdx = totalSeenRows
+                        totalSeenRows++
+                        val takenMs = if (dateTakenCol >= 0) c.getLong(dateTakenCol) else 0L
+                        val addedSec = if (dateAddedCol >= 0) c.getLong(dateAddedCol) else 0L
+                        val modSec = if (dateModCol >= 0) c.getLong(dateModCol) else addedSec
+                        val timestampMs = when {
+                            takenMs > 946684800000L -> takenMs
+                            addedSec > 946684800L -> addedSec * 1000L
+                            else -> nowFallback
+                        }
+                        val mediaId = c.getLong(idCol)
+                        val defaultExt = if (isVideo) "VID_$mediaId.mp4" else "IMG_$mediaId.jpg"
+                        val rawName = if (nameCol >= 0) c.getString(nameCol) else null
+                        val displayName = rawName?.takeIf { it.isNotBlank() } ?: defaultExt
+                        val fallbackSize = if (isVideo) 18_500_000L else 1_850_000L
+                        val sizeBytes = (if (sizeCol >= 0) c.getLong(sizeCol) else 0L)
+                            .let { if (it > 0L) it else fallbackSize }
+                        val width = (if (widthCol >= 0) c.getInt(widthCol) else 0)
+                            .let { if (it > 0) it else 1080 }
+                        val height = (if (heightCol >= 0) c.getInt(heightCol) else 0)
+                            .let { if (it > 0) it else 1920 }
+                        val durationMs = if (isVideo && durCol >= 0) c.getLong(durCol).coerceAtLeast(0L) else 0L
+                        val bucketName = (if (bucketCol >= 0) c.getString(bucketCol) else null).orEmpty()
+                        val relPath = (if (pathCol >= 0) c.getString(pathCol) else null)
+                            ?.takeIf { it.isNotBlank() }
+                            ?: bucketName.ifBlank { "DCIM/Camera/" }
 
-                    val fallbackSize = if (isVideo) 18_500_000L else 1_850_000L
-                    val sizeBytes = (if (sizeCol >= 0) c.getLong(sizeCol) else 0L)
-                        .let { if (it > 0L) it else fallbackSize }
-                    val width = (if (widthCol >= 0) c.getInt(widthCol) else 0)
-                        .let { if (it > 0) it else 1080 }
-                    val height = (if (heightCol >= 0) c.getInt(heightCol) else 0)
-                        .let { if (it > 0) it else 1920 }
-                    val durationMs = if (isVideo && durCol >= 0) c.getLong(durCol).coerceAtLeast(0L) else 0L
-
-                    val bucketName = (if (bucketCol >= 0) c.getString(bucketCol) else null).orEmpty()
-                    val relPath = (if (pathCol >= 0) c.getString(pathCol) else null)
-                        ?.takeIf { it.isNotBlank() }
-                        ?: bucketName.ifBlank { "DCIM/Camera/" }
-
-                    val dateObj = Date(timestampMs)
-                    val yearMonth = ymFmt.format(dateObj)
-                    val monthLabel = monthLabelFmt.format(dateObj)
-                    val dateFormatted = fullDateFmt.format(dateObj)
-
-                    val combinedLower = "$relPath/$bucketName/$displayName".lowercase(Locale.ROOT)
-                    val isScreenshot = !isVideo && (
-                        combinedLower.contains("screenshot") ||
-                            combinedLower.contains("screen_shot") ||
-                            combinedLower.contains("截屏") ||
-                            combinedLower.contains("截图")
+                        rawRecords.add(
+                            RawMediaRecord(
+                                mediaId = mediaId,
+                                displayName = displayName,
+                                timestampMs = timestampMs,
+                                modSec = modSec,
+                                sizeBytes = sizeBytes,
+                                width = width,
+                                height = height,
+                                durationMs = durationMs,
+                                bucketName = bucketName,
+                                relPath = relPath
+                            )
                         )
-
-                    val idPrefix = if (isVideo) "vid" else "img"
-                    result.add(
-                        PhotoItem(
-                            id = "${idPrefix}_$mediaId",
-                            mediaStoreId = mediaId,
-                            contentUri = contentUri,
-                            displayName = displayName,
-                            yearMonth = yearMonth,
-                            monthLabel = monthLabel,
-                            dateFormatted = dateFormatted,
-                            dateTimestampMs = timestampMs,
-                            sizeBytes = sizeBytes,
-                            width = width,
-                            height = height,
-                            relativePath = relPath,
-                            isScreenshot = isScreenshot,
-                            isSandbox = false,
-                            mediaType = if (isVideo) MediaType.VIDEO else MediaType.IMAGE,
-                            durationMs = durationMs,
-                            dateModifiedSec = modSec
+                        selectorRows.add(
+                            RawCursorRow(
+                                index = rowIdx,
+                                mediaId = mediaId,
+                                sizeBytes = sizeBytes,
+                                timestampMs = timestampMs
+                            )
                         )
-                    )
+                    }
+                    val chosen = if (isVideo) {
+                        GalleryCandidateSelector.selectOptimalVideoIndices(selectorRows, maxCount)
+                    } else {
+                        GalleryCandidateSelector.selectOptimalImageIndices(selectorRows, maxCount)
+                    }
+                    for (recIdx in rawRecords.indices) {
+                        if (recIdx in chosen) {
+                            result.add(buildPhotoItem(rawRecords[recIdx]))
+                        }
+                    }
                 }
             }
         } catch (_: SecurityException) {
-            return emptyList()
+            return emptyList<PhotoItem>() to totalSeenRows
         } catch (_: Throwable) {
-            return result
+            return result to totalSeenRows
         }
 
-        return result
+        return result to totalSeenRows
     }
 
     /**
-     * 怀旧留存钩子：筛选「历史上的今天」（往年同一月且日期相近 ±2 天内的待处理回忆）
+     * Precomputes the cross-month/leap-year ±2 day (MONTH, DAY_OF_MONTH) window once
+     * so callers scanning thousands of items never allocate a Calendar per photo.
+     */
+    fun buildOnThisDayMonthDaySet(
+        nowMs: Long = System.currentTimeMillis()
+    ): Set<Pair<Int, Int>> {
+        val validMonthDays = HashSet<Pair<Int, Int>>(6)
+        for (offset in -2..2) {
+            val c = Calendar.getInstance().apply {
+                timeInMillis = nowMs
+                add(Calendar.DAY_OF_YEAR, offset)
+            }
+            validMonthDays.add(c.get(Calendar.MONTH) to c.get(Calendar.DAY_OF_MONTH))
+        }
+        if ((Calendar.FEBRUARY to 28) in validMonthDays) {
+            validMonthDays.add(Calendar.FEBRUARY to 29)
+        }
+        return validMonthDays
+    }
+
+    /**
+     * 纯 Kotlin 跨月/跨年/闰年「历史上的今天」时间戳判定：
+     * - 至少早于当前约 10 个月（300 天），确保 1 月 1 日绝不会把昨天 12 月 31 日误判为往年今日
+     * - 真实日历 ±2 天窗口自动覆盖跨月边界（1/1 ↔ 12/30–31、3/1 ↔ 2/27–29）
+     */
+    fun isOnThisDayTimestamp(
+        itemTimestampMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (nowMs - itemTimestampMs < 300L * 86_400_000L) return false
+        val validMonthDays = buildOnThisDayMonthDaySet(nowMs)
+        val itemCal = Calendar.getInstance().apply { timeInMillis = itemTimestampMs }
+        return (itemCal.get(Calendar.MONTH) to itemCal.get(Calendar.DAY_OF_MONTH)) in validMonthDays
+    }
+
+    /**
+     * 怀旧留存钩子：筛选「历史上的今天」（往年同一月日 ±2 天跨月窗口内的待处理回忆）
      */
     fun filterOnThisDay(
         photos: List<PhotoItem>,
         nowMs: Long = System.currentTimeMillis()
     ): List<PhotoItem> {
-        val todayCal = Calendar.getInstance().apply { timeInMillis = nowMs }
-        val todayYear = todayCal.get(Calendar.YEAR)
-        val todayMonth = todayCal.get(Calendar.MONTH)
-        val todayDay = todayCal.get(Calendar.DAY_OF_MONTH)
-        val cal = Calendar.getInstance()
+        val validMonthDays = buildOnThisDayMonthDaySet(nowMs)
+        val itemCal = Calendar.getInstance()
+        val minAgeMs = 300L * 86_400_000L
         return photos.filter { item ->
             if (item.status != PhotoStatus.PENDING) return@filter false
-            cal.timeInMillis = item.dateTimestampMs
-            val y = cal.get(Calendar.YEAR)
-            val m = cal.get(Calendar.MONTH)
-            val d = cal.get(Calendar.DAY_OF_MONTH)
-            y < todayYear && m == todayMonth && abs(d - todayDay) <= 2
+            if (nowMs - item.dateTimestampMs < minAgeMs) return@filter false
+            itemCal.timeInMillis = item.dateTimestampMs
+            (itemCal.get(Calendar.MONTH) to itemCal.get(Calendar.DAY_OF_MONTH)) in validMonthDays
         }
     }
 
@@ -297,15 +714,22 @@ object MediaStoreScanner {
         photo: PhotoItem,
         targetMaxSide: Int = 720
     ): Bitmap? = withContext(Dispatchers.IO) {
-        val bucketSide = if (targetMaxSide <= 256) 256 else 800
+        val bucketSide = when {
+            targetMaxSide <= 360 -> 256
+            targetMaxSide <= 960 -> 800
+            else -> 1600
+        }
         val cacheKey = "${photo.id}_$bucketSide"
         bitmapCache.get(cacheKey)?.let { cached ->
             if (!cached.isRecycled) return@withContext cached
         }
 
         val loaded: Bitmap? = if (photo.isSandbox) {
-            val w = if (bucketSide <= 256) 180 else 540
-            val h = if (bucketSide <= 256) 240 else 720
+            val (w, h) = when (bucketSide) {
+                256 -> 180 to 240
+                800 -> 540 to 720
+                else -> 900 to 1200
+            }
             renderSandboxBitmap(photo.sandboxSceneIndex, w, h)
         } else {
             val uri = photo.contentUri ?: return@withContext null
@@ -364,7 +788,7 @@ object MediaStoreScanner {
         mediaType: MediaType
     ): Bitmap? {
         val resolver = context.contentResolver
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && (maxSide <= 960 || mediaType == MediaType.VIDEO)) {
             try {
                 return resolver.loadThumbnail(uri, Size(maxSide, maxSide), null)
             } catch (_: Throwable) {

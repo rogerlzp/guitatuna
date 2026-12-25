@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.LubanScrew" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#160F0A</item>
+        <item name="android:navigationBarColor">#160F0A</item>
+        <item name="android:windowBackground">#160F0A</item>
+    </style>
+</resources>

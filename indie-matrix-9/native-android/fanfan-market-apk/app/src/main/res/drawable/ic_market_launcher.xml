@@ -1,0 +1,36 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Warm cream store backdrop -->
+    <path
+        android:fillColor="#FFF2D6"
+        android:pathData="M0,0h108v108h-108z" />
+    <!-- Retro red-and-cream awning base -->
+    <path
+        android:fillColor="#E14B3B"
+        android:pathData="M16,22h76v16a8,8 0 0,1 -8,8h-60a8,8 0 0,1 -8,-8z" />
+    <path
+        android:fillColor="#FFF8EB"
+        android:pathData="M29,22h12v18h-12zM53,22h12v18h-12zM77,22h11v18h-11z" />
+    <!-- Woven bamboo basket -->
+    <path
+        android:fillColor="#E7B16A"
+        android:strokeColor="#9B5C34"
+        android:strokeWidth="3"
+        android:pathData="M24,52h60l-6,32a8,8 0 0,1 -8,6h-32a8,8 0 0,1 -8,-6z" />
+    <path
+        android:fillColor="#C88742"
+        android:pathData="M20,48h68a4,4 0 0,1 0,8h-68a4,4 0 0,1 0,-8z" />
+    <!-- Geometric nostalgic snack tokens peeking from basket -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M39,40m-9,0a9,9 0 1,0 18,0a9,9 0 1,0 -18,0" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M56,38m-10,0a10,10 0 1,0 20,0a10,10 0 1,0 -20,0" />
+    <path
+        android:fillColor="#EC4899"
+        android:pathData="M71,41m-8,0a8,8 0 1,0 16,0a8,8 0 1,0 -16,0" />
+</vector>

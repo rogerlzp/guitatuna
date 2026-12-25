@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,7 +52,6 @@ import com.indiematrix.swipepurge.engine.MediaStoreScanner
 import com.indiematrix.swipepurge.model.PhotoItem
 import com.indiematrix.swipepurge.model.StorageFormatter
 import com.indiematrix.swipepurge.ui.theme.NeonPalette
-import java.util.Locale
 
 @Composable
 fun BurstCompareWorkspace(
@@ -59,6 +59,8 @@ fun BurstCompareWorkspace(
     onResolveBurstGroup: (keepItems: List<PhotoItem>, trashItems: List<PhotoItem>) -> Unit,
     onResolveAllBest: (keepItems: List<PhotoItem>, trashItems: List<PhotoItem>) -> Unit,
     onInspectPhoto: (PhotoItem) -> Unit,
+    canUndo: Boolean = false,
+    onUndo: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val groups = remember(burstPhotos) {
@@ -83,63 +85,83 @@ fun BurstCompareWorkspace(
     val totalTrashAll = remember(groups) { groups.flatMap { g -> g.second.filter { !it.isBestInGroup } } }
     val totalReclaimAll = remember(totalTrashAll) { totalTrashAll.sumOf { it.sizeBytes } }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (groups.isNotEmpty() && totalTrashAll.isNotEmpty()) {
-            item(key = "burst_summary_header") {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = NeonPalette.DeepSurface,
-                    border = BorderStroke(1.2.dp, NeonPalette.ElectricViolet.copy(alpha = 0.7f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+    Column(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (groups.isNotEmpty() && totalTrashAll.isNotEmpty()) {
+                item(key = "burst_summary_header") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = NeonPalette.DeepSurface,
+                        border = BorderStroke(1.2.dp, NeonPalette.ElectricViolet.copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                             Text(
-                                text = "👯 共 ${groups.size} 组连拍 · 点选可微调保留项",
+                                text = "🎞️ 共 ${groups.size} 组连拍 · 每组挑 1 张留，其余移入待删",
                                 color = Color.White,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 13.sp
                             )
                             Text(
-                                text = "默认保留每组「👑 AI最佳」，其余 ${totalTrashAll.size} 张可释放 ${StorageFormatter.formatSize(totalReclaimAll)}",
+                                text = "默认保留每组「👑 推荐」，其余 ${totalTrashAll.size} 张可释放 ${StorageFormatter.formatSize(totalReclaimAll)}",
                                 color = NeonPalette.TextMuted,
                                 fontSize = 10.5.sp
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = { onResolveAllBest(totalKeepAll, totalTrashAll) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = NeonPalette.PurgeRose),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "⚡ 全部留最佳",
-                                color = Color.White,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.ExtraBold
                             )
                         }
                     }
                 }
             }
+
+            items(groups, key = { "burst_group_${it.first}" }) { (gid, members, _) ->
+                BurstGroupCard(
+                    groupId = gid,
+                    members = members,
+                    onResolveGroup = onResolveBurstGroup,
+                    onInspectPhoto = onInspectPhoto
+                )
+            }
         }
 
-        items(groups, key = { "burst_group_${it.first}" }) { (gid, members, _) ->
-            BurstGroupCard(
-                groupId = gid,
-                members = members,
-                onResolveGroup = onResolveBurstGroup,
-                onInspectPhoto = onInspectPhoto
-            )
+        if (groups.isNotEmpty() && totalTrashAll.isNotEmpty()) {
+            Surface(
+                color = NeonPalette.DeepSurface,
+                border = BorderStroke(1.dp, NeonPalette.CardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (canUndo && onUndo != null) {
+                        OutlinedButton(onClick = onUndo) {
+                            Text("↩ 撤回")
+                        }
+                    }
+                    Button(
+                        onClick = { onResolveAllBest(totalKeepAll, totalTrashAll) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = NeonPalette.PurgeRose),
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "全部留最佳 (+${StorageFormatter.formatSize(totalReclaimAll)})",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -153,6 +175,8 @@ fun ExactDuplicateWorkspace(
     onResolveDupGroup: (keepItems: List<PhotoItem>, trashItems: List<PhotoItem>) -> Unit,
     onResolveAllDups: (keepItems: List<PhotoItem>, trashItems: List<PhotoItem>) -> Unit,
     onInspectPhoto: (PhotoItem) -> Unit,
+    canUndo: Boolean = false,
+    onUndo: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val groups = remember(dupPhotos) {
@@ -176,25 +200,21 @@ fun ExactDuplicateWorkspace(
     val allTrash = remember(groups) { groups.flatMap { g -> g.second.filter { !it.isCanonicalInDup } } }
     val allSaveBytes = remember(allTrash) { allTrash.sumOf { it.sizeBytes } }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        if (groups.isNotEmpty() && allTrash.isNotEmpty()) {
-            item(key = "dup_summary_header") {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = NeonPalette.DeepSurface,
-                    border = BorderStroke(1.2.dp, NeonPalette.KeepEmerald.copy(alpha = 0.7f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+    Column(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (groups.isNotEmpty() && allTrash.isNotEmpty()) {
+                item(key = "dup_summary_header") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = NeonPalette.DeepSurface,
+                        border = BorderStroke(1.2.dp, NeonPalette.KeepEmerald.copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                             Text(
                                 text = "📋 发现 ${groups.size} 组字节完全相同文件",
                                 color = Color.White,
@@ -202,121 +222,195 @@ fun ExactDuplicateWorkspace(
                                 fontSize = 13.sp
                             )
                             Text(
-                                text = "已通过 SHA-256 严格校验 · 可无痛释放 ${StorageFormatter.formatSize(allSaveBytes)}",
+                                text = "保留每份原件，其余副本可释放 ${StorageFormatter.formatSize(allSaveBytes)}",
                                 color = NeonPalette.TextMuted,
                                 fontSize = 10.5.sp
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = { onResolveAllDups(allKeep, allTrash) },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = NeonPalette.KeepEmerald),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "一键清副本",
-                                color = Color.White,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
                 }
             }
+
+            items(groups, key = { "dup_group_${it.first}" }) { (gid, members, saveBytes) ->
+                val keepList = members.filter { it.isCanonicalInDup }
+                val trashList = members.filter { !it.isCanonicalInDup }
+                DupGroupCard(
+                    groupId = gid,
+                    members = members,
+                    saveBytes = saveBytes,
+                    keepList = keepList,
+                    trashList = trashList,
+                    onResolveDupGroup = onResolveDupGroup,
+                    onInspectPhoto = onInspectPhoto
+                )
+            }
         }
 
-        items(groups, key = { "dup_group_${it.first}" }) { (gid, members, saveBytes) ->
-            val keepList = members.filter { it.isCanonicalInDup }
-            val trashList = members.filter { !it.isCanonicalInDup }
+        if (allTrash.isNotEmpty()) {
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = NeonPalette.CardSurface,
+                color = NeonPalette.DeepSurface,
                 border = BorderStroke(1.dp, NeonPalette.CardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "重复组 #$gid · ${members.size} 份完全一致",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        )
-                        Text(
-                            text = "可省 ${StorageFormatter.formatSize(saveBytes)}",
-                            color = NeonPalette.KeepEmerald,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp
-                        )
-                    }
-
-                    members.forEach { item ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(NeonPalette.DeepSurface)
-                                .border(
-                                    1.dp,
-                                    if (item.isCanonicalInDup) NeonPalette.KeepEmerald.copy(alpha = 0.7f) else NeonPalette.PurgeRose.copy(alpha = 0.45f),
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .clickable { onInspectPhoto(item) }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.displayName,
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${item.relativePath} · ${StorageFormatter.formatSize(item.sizeBytes)}",
-                                    color = NeonPalette.TextMuted,
-                                    fontSize = 10.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (item.isCanonicalInDup) "保留原件" else "重复副本",
-                                color = if (item.isCanonicalInDup) NeonPalette.KeepEmerald else NeonPalette.PurgeRose,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                    if (canUndo && onUndo != null) {
+                        OutlinedButton(onClick = onUndo) {
+                            Text("↩ 撤回")
                         }
                     }
-
                     Button(
-                        onClick = { onResolveDupGroup(keepList, trashList) },
+                        onClick = { onResolveAllDups(allKeep, allTrash) },
+                        enabled = allTrash.isNotEmpty(),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = NeonPalette.PurgeRose),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(40.dp)
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "保留 1 份原件 · 移走 ${trashList.size} 份重复副本",
+                            text = "一键清全部副本 (+${StorageFormatter.formatSize(allSaveBytes)})",
                             color = Color.White,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DupGroupCard(
+    groupId: Int,
+    members: List<PhotoItem>,
+    saveBytes: Long,
+    keepList: List<PhotoItem>,
+    trashList: List<PhotoItem>,
+    onResolveDupGroup: (keepItems: List<PhotoItem>, trashItems: List<PhotoItem>) -> Unit,
+    onInspectPhoto: (PhotoItem) -> Unit
+) {
+    val context = LocalContext.current
+    val hero = members.first()
+    var heroThumb by remember(hero.id) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(hero.id) {
+        heroThumb = MediaStoreScanner.loadBitmapForPhoto(context, hero, targetMaxSide = 256)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = NeonPalette.CardSurface,
+        border = BorderStroke(1.dp, NeonPalette.CardBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val bmp = heroThumb
+                Box(
+                    modifier = Modifier
+                        .size(60.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(NeonPalette.DeepSurface)
+                        .border(1.dp, NeonPalette.CardBorder, RoundedCornerShape(12.dp))
+                        .clickable { onInspectPhoto(hero) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (bmp != null && !bmp.isRecycled) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = hero.displayName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "重复组 #$groupId · ${members.size} 份完全一致",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        text = "可省 ${StorageFormatter.formatSize(saveBytes)}",
+                        color = NeonPalette.KeepEmerald,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            members.forEach { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(NeonPalette.DeepSurface)
+                        .border(
+                            1.dp,
+                            if (item.isCanonicalInDup) NeonPalette.KeepEmerald.copy(alpha = 0.7f) else NeonPalette.PurgeRose.copy(alpha = 0.45f),
+                            RoundedCornerShape(10.dp)
+                        )
+                        .clickable { onInspectPhoto(item) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.displayName,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${item.relativePath} · ${StorageFormatter.formatSize(item.sizeBytes)}",
+                            color = NeonPalette.TextMuted,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (item.isCanonicalInDup) "保留原件" else "重复副本",
+                        color = if (item.isCanonicalInDup) NeonPalette.KeepEmerald else NeonPalette.PurgeRose,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Button(
+                onClick = { onResolveDupGroup(keepList, trashList) },
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = NeonPalette.PurgeRose),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+            ) {
+                Text(
+                    text = "保留 1 份原件 · 移走 ${trashList.size} 份重复副本",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
@@ -450,158 +544,118 @@ private fun BurstThumbCard(
         shape = RoundedCornerShape(14.dp),
         color = NeonPalette.DeepSurface,
         border = BorderStroke(if (isKeep) 2.2.dp else 1.6.dp, borderCol),
-        modifier = Modifier
-            .width(138.dp)
-            .aspectRatio(0.78f)
-            .clickable(onClick = onToggleKeep)
+        modifier = Modifier.width(138.dp)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            val bmp = thumb
-            if (bmp != null && !bmp.isRecycled) {
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = photo.displayName,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.78f)
+                    .clickable(onClick = onInspect)
+            ) {
+                val bmp = thumb
+                if (bmp != null && !bmp.isRecycled) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = photo.displayName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
 
-            if (!isKeep) {
+                if (!isKeep) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(NeonPalette.PurgeRose.copy(alpha = 0.24f))
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(NeonPalette.PurgeRose.copy(alpha = 0.24f))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.55f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.55f)
+                                )
+                            )
+                        )
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .padding(7.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    when {
+                        photo.isBestInGroup -> {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xE6065F46))
+                                    .border(1.dp, NeonPalette.KeepEmerald, CircleShape)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "推荐",
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                        photo.faceCount > 0 && photo.eyesOpenProb in 0f..0.499f -> {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xE6881337))
+                                    .border(1.dp, NeonPalette.PurgeRose, CircleShape)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "闭眼",
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                        else -> Spacer(modifier = Modifier.width(1.dp))
+                    }
+                }
+
+                Text(
+                    text = StorageFormatter.formatSize(photo.sizeBytes),
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(7.dp)
                 )
             }
 
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Black.copy(alpha = 0.55f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.78f)
-                            )
-                        )
-                    )
-            )
-
-            Row(
-                modifier = Modifier
                     .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .padding(7.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp))
+                    .background(borderCol.copy(alpha = 0.92f))
+                    .clickable(onClick = onToggleKeep),
+                contentAlignment = Alignment.Center
             ) {
-                if (photo.isBestInGroup) {
-                    val bestLabel = when {
-                        photo.faceCount > 0 && photo.eyesOpenProb >= 0.50f -> "👑 睁眼微笑最佳"
-                        photo.faceCount == 0 && photo.aestheticScore >= 0f -> "✨ 构图最佳"
-                        else -> "👑 AI最佳"
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color(0xE6065F46))
-                            .border(1.dp, NeonPalette.KeepEmerald, CircleShape)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = bestLabel,
-                            color = Color.White,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                } else if (photo.faceCount > 0 && photo.eyesOpenProb in 0f..0.499f) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color(0xE6881337))
-                            .border(1.dp, NeonPalette.PurgeRose, CircleShape)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "😑 疑似闭眼",
-                            color = Color.White,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                } else {
-                    Spacer(modifier = Modifier.width(1.dp))
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .clickable(onClick = onInspect),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("🔍", fontSize = 10.sp)
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .padding(7.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = StorageFormatter.formatSize(photo.sizeBytes),
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    val metricLabel = if (photo.faceCount > 0) {
-                        if (photo.eyesOpenProb in 0f..0.449f) {
-                            "😑 闭眼"
-                        } else {
-                            val sm = if (photo.smileProb >= 0f) (photo.smileProb * 100).toInt() else 0
-                            val ey = if (photo.eyesOpenProb >= 0f) (photo.eyesOpenProb * 100).toInt() else 0
-                            "😊$sm%·👁$ey%"
-                        }
-                    } else {
-                        String.format(Locale.US, "质 %.0f", photo.qualityScore)
-                    }
-                    Text(
-                        text = metricLabel,
-                        color = if (photo.faceCount > 0 && photo.eyesOpenProb in 0f..0.449f) {
-                            NeonPalette.PurgeRose
-                        } else {
-                            NeonPalette.TextSecondary
-                        },
-                        fontSize = 9.5.sp,
-                        fontWeight = if (photo.faceCount > 0) FontWeight.Bold else FontWeight.Normal
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(borderCol.copy(alpha = 0.92f))
-                        .padding(vertical = 3.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (isKeep) "💚 保留" else "🗑️ 清理",
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
+                Text(
+                    text = if (isKeep) "💚 保留" else "🗑️ 清理",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
             }
         }
     }

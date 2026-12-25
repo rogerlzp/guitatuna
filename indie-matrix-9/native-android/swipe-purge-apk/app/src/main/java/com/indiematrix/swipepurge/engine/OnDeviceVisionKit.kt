@@ -139,6 +139,11 @@ object OnDeviceVisionKit {
         }.getOrDefault("")
     }
 
+    fun close() {
+        runCatching { faceDetector.close() }
+        runCatching { chineseRecognizer.close() }
+    }
+
     private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { cont ->
         addOnSuccessListener { result ->
             if (cont.isActive) cont.resume(result)

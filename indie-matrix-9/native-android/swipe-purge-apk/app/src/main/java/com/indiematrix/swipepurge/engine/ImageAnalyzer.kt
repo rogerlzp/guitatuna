@@ -81,7 +81,8 @@ object ImageAnalyzer {
 
         if (videoDelta.isNotEmpty() || pendingIndices.isEmpty()) {
             val clustered = clusterSimilarBursts(working)
-            onBatchAnalyzed(clustered, videoDelta, 0, pendingIndices.size)
+            applyClusterSnapshot(working, clustered)
+            onBatchAnalyzed(working.toList(), videoDelta, 0, pendingIndices.size)
             if (pendingIndices.isEmpty()) return@withContext
         }
 
@@ -89,8 +90,59 @@ object ImageAnalyzer {
         var done = 0
         var embeddedThisRun = 0
         val safeBatch = batchSize.coerceAtLeast(1)
+        val chunks = pendingIndices.chunked(safeBatch)
 
-        pendingIndices.chunked(safeBatch).forEach { chunk ->
+        suspend fun runOcrPass(targetIndices: List<Int>) {
+            if (targetIndices.isEmpty()) return
+            for (ocrChunk in targetIndices.chunked(20)) {
+                val ocrDelta = ArrayList<PhotoItem>(ocrChunk.size)
+                for (idx in ocrChunk) {
+                    val item = working[idx]
+                    if (item.ocrAnalyzed) continue
+                    val ocrText: String
+                    val ocrSucceeded: Boolean
+                    if (item.isSandbox) {
+                        ocrText = sandboxMockOcrText(item.sandboxSceneIndex)
+                        ocrSucceeded = true
+                    } else {
+                        val bmp = MediaStoreScanner.loadBitmapForPhoto(context, item, targetMaxSide = 800)
+                        if (bmp != null && !bmp.isRecycled) {
+                            ocrText = OnDeviceVisionKit.recognizeScreenshotText(bmp)
+                            ocrSucceeded = true
+                        } else {
+                            ocrText = ""
+                            ocrSucceeded = false
+                        }
+                    }
+                    // Fail-closed: never mark ocrAnalyzed = true if bitmap failed to load
+                    if (!ocrSucceeded) continue
+                    val shield = ScreenshotShieldClassifier.classify(ocrText, item.displayName)
+                    val radar = ScreenshotShieldClassifier.classifyDisposable(
+                        ocrText = ocrText,
+                        displayName = item.displayName,
+                        photoTimestampMs = item.dateTimestampMs
+                    )
+                    val sanitizedOcr = ScreenshotShieldClassifier.sanitizeOcrForPersistence(ocrText, shield.isProtected)
+                    val updatedItem = item.copy(
+                        isProtectedDoc = shield.isProtected,
+                        protectedReason = if (shield.isProtected) "${shield.category}·${shield.matchedKeyword}" else "",
+                        ocrText = sanitizedOcr,
+                        isDisposableExpired = radar.isExpired,
+                        disposableReason = if (radar.isDisposable) radar.reason else "",
+                        ocrAnalyzed = true
+                    )
+                    working[idx] = updatedItem
+                    ocrDelta.add(updatedItem)
+                }
+                if (ocrDelta.isNotEmpty()) {
+                    val clusteredAfterOcr = clusterSimilarBursts(working)
+                    applyClusterSnapshot(working, clusteredAfterOcr)
+                    onBatchAnalyzed(working.toList(), ocrDelta, done, total)
+                }
+            }
+        }
+
+        chunks.forEachIndexed { chunkIdx, chunk ->
             val delta = ArrayList<PhotoItem>(chunk.size)
             for (idx in chunk) {
                 val item = working[idx]
@@ -104,19 +156,23 @@ object ImageAnalyzer {
                 val sharpness: Float
                 val quality: Float
                 val aesthetic: Float
+                var isDocLike = false
                 var emb = item.embeddingInt8
                 var embVer = item.embeddingVer
 
                 if (sampleBmp != null && !sampleBmp.isRecycled) {
                     dHash = computeDHash64(sampleBmp)
-                    val (sharp, qual) = computeQualityMetrics(sampleBmp)
+                    val (sharp, qual, docHint) = analyzeQualityAndDocHint(sampleBmp)
                     sharpness = sharp
                     quality = qual
+                    isDocLike = !item.isScreenshot && docHint
                     aesthetic = computeAestheticScore(sampleBmp)
                     if (item.isSandbox) {
                         emb = OnDeviceEmbeddingEngine.computeSandboxSyntheticEmbedding(item.sandboxSceneIndex)
                         embVer = OnDeviceEmbeddingEngine.MODEL_VERSION_FALLBACK
-                    } else if (embVer <= 0 && embeddedThisRun < FOREGROUND_EMBED_LIMIT) {
+                    } else if (embVer in 0 until OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT &&
+                        embeddedThisRun < FOREGROUND_EMBED_LIMIT
+                    ) {
                         val out = OnDeviceEmbeddingEngine.extractEmbedding(context, sampleBmp)
                         emb = out.embedding
                         embVer = out.version
@@ -144,51 +200,38 @@ object ImageAnalyzer {
                     embeddingInt8 = emb,
                     embeddingVer = embVer,
                     isBlurry = isBlurry,
+                    isSuspectedDocPhoto = isDocLike,
                     analyzed = true
                 )
                 working[idx] = updatedItem
                 delta.add(updatedItem)
                 done++
             }
-            val clustered = clusterSimilarBursts(working)
-            onBatchAnalyzed(clustered, delta, done, total)
+            val shouldRecluster = chunkIdx == 0 || chunkIdx == chunks.lastIndex || (chunkIdx % 4 == 0)
+            if (shouldRecluster) {
+                val clustered = clusterSimilarBursts(working)
+                applyClusterSnapshot(working, clustered)
+            }
+            onBatchAnalyzed(working.toList(), delta, done, total)
+
+            // Prioritize screenshot OCR shield right after the first 24-item batch
+            if (chunkIdx == 0) {
+                val earlyScreenshots = working.indices.filter { idx ->
+                    val it = working[idx]
+                    it.mediaType == MediaType.IMAGE && it.isScreenshot && !it.ocrAnalyzed
+                }.take(160)
+                runOcrPass(earlyScreenshots)
+            }
         }
 
-        // Phase B: Offline ML Kit Chinese OCR Screenshot Shield + Disposable Expiry Radar
-        val screenshotTargets = working.indices.filter { idx ->
+        // Phase B: Remaining screenshots + blurry suspected document photos (camera shots of IDs/invoices/contracts)
+        val remainingOcrTargets = working.indices.filter { idx ->
             val it = working[idx]
-            it.mediaType == MediaType.IMAGE && it.isScreenshot && !it.ocrAnalyzed
-        }
-        if (screenshotTargets.isNotEmpty()) {
-            val ocrDelta = ArrayList<PhotoItem>(screenshotTargets.size)
-            for (idx in screenshotTargets) {
-                val item = working[idx]
-                val ocrText = if (item.isSandbox) {
-                    sandboxMockOcrText(item.sandboxSceneIndex)
-                } else {
-                    val bmp = MediaStoreScanner.loadBitmapForPhoto(context, item, targetMaxSide = 800)
-                    if (bmp != null && !bmp.isRecycled) OnDeviceVisionKit.recognizeScreenshotText(bmp) else ""
-                }
-                val shield = ScreenshotShieldClassifier.classify(ocrText, item.displayName)
-                val radar = ScreenshotShieldClassifier.classifyDisposable(
-                    ocrText = ocrText,
-                    displayName = item.displayName,
-                    photoTimestampMs = item.dateTimestampMs
-                )
-                val updatedItem = item.copy(
-                    isProtectedDoc = shield.isProtected,
-                    protectedReason = if (shield.isProtected) "${shield.category}·${shield.matchedKeyword}" else "",
-                    ocrText = ocrText.take(4096),
-                    isDisposableExpired = radar.isExpired,
-                    disposableReason = if (radar.isDisposable) radar.reason else "",
-                    ocrAnalyzed = true
-                )
-                working[idx] = updatedItem
-                ocrDelta.add(updatedItem)
-            }
-            val clusteredAfterOcr = clusterSimilarBursts(working)
-            onBatchAnalyzed(clusteredAfterOcr, ocrDelta, total, total)
-        }
+            it.mediaType == MediaType.IMAGE &&
+                !it.ocrAnalyzed &&
+                (it.isScreenshot || (it.isSuspectedDocPhoto && it.isBlurry))
+        }.take(80)
+        runOcrPass(remainingOcrTargets)
 
         // Phase C: Offline ML Kit ACCURATE Face Detection ONLY for multi-photo burst groups
         val clusteredNow = clusterSimilarBursts(working)
@@ -350,11 +393,35 @@ object ImageAnalyzer {
     }
 
     /**
-     * 中心加权拉普拉斯清晰度 + 曝光均衡综合评分：
-     * - 中心 60%×60% 主体区域占 65% 权重，降低背景散景/树叶噪点误判
-     * - 过暗 (<28) 或过曝 (>238) 画面在 qualityScore 中适当降权
+     * Pure Kotlin heuristic identifying paper/screen document photos from luminance and saturation.
+     */
+    fun isLikelyDocumentLumaAndSat(luma255: FloatArray, sat01: FloatArray): Boolean {
+        val n = minOf(luma255.size, sat01.size)
+        if (n < 64) return false
+        var bright = 0
+        var dark = 0
+        var satSum = 0.0
+        for (i in 0 until n) {
+            val l = luma255[i]
+            if (l > 172f) bright++
+            else if (l < 92f) dark++
+            satSum += sat01[i].toDouble()
+        }
+        val brightRatio = bright.toFloat() / n.toFloat()
+        val darkRatio = dark.toFloat() / n.toFloat()
+        val meanSat = satSum / n.toDouble()
+        return brightRatio >= 0.45f && darkRatio in 0.015f..0.40f && meanSat <= 0.18
+    }
+
+    /**
+     * 中心加权拉普拉斯清晰度 + 曝光均衡综合评分（单次遍历同时产出文档翻拍初筛提示）
      */
     fun computeQualityMetrics(source: Bitmap): Pair<Float, Float> {
+        val (sharp, qual, _) = analyzeQualityAndDocHint(source)
+        return sharp to qual
+    }
+
+    private fun analyzeQualityAndDocHint(source: Bitmap): Triple<Float, Float, Boolean> {
         val side = 128
         val scaled = if (source.width == side && source.height == side) {
             source
@@ -369,6 +436,7 @@ object ImageAnalyzer {
         }
 
         val gray = FloatArray(side * side)
+        val sat = FloatArray(side * side)
         var lumaSum = 0.0
         for (i in pixels.indices) {
             val c = pixels[i]
@@ -378,7 +446,11 @@ object ImageAnalyzer {
             val l = 0.299f * r + 0.587f * g + 0.114f * b
             gray[i] = l
             lumaSum += l
+            val maxC = maxOf(r, maxOf(g, b))
+            val minC = minOf(r, minOf(g, b))
+            sat[i] = if (maxC > 0) (maxC - minC).toFloat() / maxC.toFloat() else 0f
         }
+        val isDocLike = isLikelyDocumentLumaAndSat(gray, sat)
         val meanLuma = lumaSum / pixels.size
 
         var globalSum = 0.0
@@ -413,7 +485,7 @@ object ImageAnalyzer {
             }
         }
 
-        if (globalCount == 0) return 50f to 50f
+        if (globalCount == 0) return Triple(50f, 50f, isDocLike)
         val gMean = globalSum / globalCount
         val gVar = (globalSumSq / globalCount - gMean * gMean).coerceAtLeast(0.0)
         val gSharp = (sqrt(gVar).toFloat() * 1.65f).coerceIn(1.0f, 99.5f)
@@ -432,7 +504,7 @@ object ImageAnalyzer {
             else -> 1.0f
         }
         val weightedQuality = ((cSharp * 0.65f + gSharp * 0.35f) * exposurePenalty).coerceIn(1.0f, 99.5f)
-        return gSharp to weightedQuality
+        return Triple(gSharp, weightedQuality, isDocLike)
     }
 
     /**
@@ -587,16 +659,40 @@ object ImageAnalyzer {
      * - 都有向量时：dHash<=10 且 cos>=0.80（防同布局异物误聚） OR cos>=0.90 且 dHash<=18（拯救跨角度连拍）
      * - 无向量时：退化为严格 dHash<=10
      */
+    fun isSemanticBurstMatch(hamming: Int, cosine: Float?, embeddingVer: Int): Boolean {
+        if (cosine == null) return hamming <= SIMILAR_HAMMING_THRESHOLD
+        val t = EmbeddingThresholds.forVersion(embeddingVer)
+        return (hamming <= t.hybridMaxHamming && cosine >= t.hybridMinCosine) ||
+            (cosine >= t.rescueMinCosine && hamming <= t.rescueMaxHamming)
+    }
+
     fun areBurstSimilar(a: PhotoItem, b: PhotoItem): Boolean {
         val h = hammingDistance(a.dHash, b.dHash)
-        val embA = a.embeddingInt8?.bytes
-        val embB = b.embeddingInt8?.bytes
-        return if (embA != null && embB != null && embA.size == embB.size && embA.isNotEmpty()) {
-            val cos = OnDeviceEmbeddingEngine.cosineSimilarityInt8(embA, embB)
-            (h <= SIMILAR_HAMMING_THRESHOLD && cos >= SEMANTIC_HYBRID_MIN_COSINE) ||
-                (cos >= SEMANTIC_RESCUE_COSINE && h <= 18)
+        return if (OnDeviceEmbeddingEngine.areCompatibleEmbeddings(
+                a.embeddingVer,
+                a.embeddingInt8,
+                b.embeddingVer,
+                b.embeddingInt8
+            )
+        ) {
+            val cos = OnDeviceEmbeddingEngine.cosineSimilarityInt8(
+                a.embeddingInt8!!.bytes,
+                b.embeddingInt8!!.bytes
+            )
+            isSemanticBurstMatch(h, cos, a.embeddingVer)
         } else {
-            h <= SIMILAR_HAMMING_THRESHOLD
+            isSemanticBurstMatch(h, null, 0)
+        }
+    }
+
+    /**
+     * Copies cluster metadata from [clustered] back into [working] by index so partial
+     * recluster intervals retain burst group fields between Phase A chunks.
+     */
+    fun applyClusterSnapshot(working: MutableList<PhotoItem>, clustered: List<PhotoItem>) {
+        val n = min(working.size, clustered.size)
+        for (i in 0 until n) {
+            working[i] = clustered[i]
         }
     }
 

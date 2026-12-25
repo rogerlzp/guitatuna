@@ -1,6 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+val keystoreProps = Properties().apply {
+    val propsFile = rootProject.file("keystore/keystore.properties")
+    if (propsFile.exists()) {
+        propsFile.inputStream().use { load(it) }
+    }
 }
 
 android {
@@ -19,14 +28,21 @@ android {
     }
 
     val releaseKeystore = file("../keystore/bricklock-release.jks")
+    val releaseStorePassword = System.getenv("BRICKLOCK_STORE_PASSWORD") ?: keystoreProps.getProperty("storePassword") ?: ""
+    val releaseKeyAlias = System.getenv("BRICKLOCK_KEY_ALIAS") ?: keystoreProps.getProperty("keyAlias") ?: ""
+    val releaseKeyPassword = System.getenv("BRICKLOCK_KEY_PASSWORD") ?: keystoreProps.getProperty("keyPassword") ?: ""
+    val hasReleaseSigning = releaseKeystore.exists() &&
+        releaseStorePassword.isNotEmpty() &&
+        releaseKeyAlias.isNotEmpty() &&
+        releaseKeyPassword.isNotEmpty()
 
     signingConfigs {
-        if (releaseKeystore.exists()) {
+        if (hasReleaseSigning) {
             create("release") {
                 storeFile = releaseKeystore
-                storePassword = System.getenv("BRICKLOCK_STORE_PASSWORD") ?: ""
-                keyAlias = System.getenv("BRICKLOCK_KEY_ALIAS") ?: ""
-                keyPassword = System.getenv("BRICKLOCK_KEY_PASSWORD") ?: ""
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
                 enableV1Signing = true
                 enableV2Signing = true
                 enableV3Signing = true
@@ -37,10 +53,10 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = if (releaseKeystore.exists()) {
+            signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
-                signingConfigs.getByName("debug")
+                null
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

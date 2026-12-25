@@ -38,7 +38,7 @@ import com.indiematrix.swipepurge.model.StorageFormatter
 import com.indiematrix.swipepurge.ui.theme.NeonPalette
 
 /**
- * v3.0 极简单屏欢迎页（彻底移除 3 步营销痛点问卷与价格锚定）：
+ * v3.3 极简单屏欢迎页（彻底移除 3 步营销痛点问卷与价格锚定）：
  * - 直接呈现本机可用空间状态
  * - 3 条清晰透明的事实承诺（零联网 / 永久免费不限次 / 默认 30 天回收站）
  * - 一键开始整理或进入沙盒体验
@@ -86,7 +86,7 @@ fun OnboardingScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "SwipePurge v3.0 · 离线纯净整理工具",
+                        text = "SwipePurge v3.6 · 离线相册整理工具",
                         color = NeonPalette.TextMuted,
                         fontSize = 12.sp
                     )
@@ -148,8 +148,8 @@ fun OnboardingScreen(
                 )
                 CalmPillarRow(
                     icon = "🛡️",
-                    title = "默认移入系统 30 天回收站",
-                    desc = "不删错任何重要凭证与人像；压缩视频前先生成并校验副本，原片完好不动。"
+                    title = "删除前先进待删区确认",
+                    desc = "Android 11 及以上默认移入系统 30 天回收站；常见证件票据截图默认保护，压缩视频保留原片。"
                 )
                 CalmPillarRow(
                     icon = "✨",
@@ -185,7 +185,7 @@ fun OnboardingScreen(
                     .height(48.dp)
             ) {
                 Text(
-                    text = "先用 30 项示例相册体验",
+                    text = "先用 33 项示例相册体验",
                     color = NeonPalette.TextSecondary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium

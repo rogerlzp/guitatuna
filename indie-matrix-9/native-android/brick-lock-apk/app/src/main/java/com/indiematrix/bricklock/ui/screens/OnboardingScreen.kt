@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,11 +60,10 @@ fun OnboardingScreen(
         )
     }
 
-    // 每年按 16 小时清醒时间折算被吞噬的整日清醒生命
     val yearlyHours = (dailyHours * 365f).roundToInt()
     val yearlyWakefulDays = (yearlyHours / 16f).roundToInt()
     val tenYearWakefulYears = (dailyHours * 365f * 10f) / (16f * 365f)
-    val desensitizeScore = (32 + dailyHours * 7.2f + selectedPoints.size * 4.5f)
+    val distractionScore = (32 + dailyHours * 7.2f + selectedPoints.size * 4.5f)
         .roundToInt()
         .coerceIn(38, 97)
 
@@ -71,43 +72,44 @@ fun OnboardingScreen(
             .fillMaxSize()
             .background(ObsidianBg)
             .statusBarsPadding()
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp)
+            .padding(horizontal = 18.dp, vertical = 18.dp)
     ) {
         Surface(
-            color = BrickGold.copy(alpha = 0.16f),
-            shape = RoundedCornerShape(99.dp),
-            border = BorderStroke(1.dp, BrickGold.copy(alpha = 0.6f))
+            color = BrickGold.copy(alpha = 0.14f),
+            shape = RoundedCornerShape(3.dp),
+            border = BorderStroke(1.dp, BrickGold.copy(alpha = 0.65f))
         ) {
             Text(
-                text = "🧱 BRICKLOCK NATIVE v2.0 · 多巴胺神经痛点诊断",
+                text = "BRICKLOCK // 每日屏幕损耗评估",
                 color = BrickGoldBright,
+                fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
             )
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
         Text(
-            text = "为什么软件限额永远锁不住你？",
+            text = "为什么软件限额总锁不住？",
             color = SteelTextPrimary,
-            fontSize = 24.sp,
+            fontSize = 23.sp,
             fontWeight = FontWeight.ExtraBold
         )
         Text(
-            text = "因为“再看15分钟”按钮就在屏幕里。BrickLock 将解锁钥匙绑定到玄关实体 NFC 卡，用真实物理空间距离切断廉价多巴胺回路。",
+            text = "因为「再看 15 分钟」就在屏幕里。先用免配对 15 分钟试锁感受清静，之后再把钥匙挪到玄关卡片上。",
             color = SteelTextSecondary,
             fontSize = 13.sp,
             lineHeight = 20.sp,
-            modifier = Modifier.padding(top = 6.dp, bottom = 18.dp)
+            modifier = Modifier.padding(top = 6.dp, bottom = 16.dp)
         )
 
-        // 1. 痛点勾选
         IndustrialCard {
             Text(
-                text = "1. 勾选最困扰你的失控场景（可多选）",
+                text = "1. 最常让你停不下来的场景",
                 color = BrickGoldBright,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
@@ -127,7 +129,7 @@ fun OnboardingScreen(
                                 selectedPoints + option
                             }
                         },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(3.dp),
                     color = if (checked) BrickGold.copy(alpha = 0.16f) else ObsidianElevated,
                     border = BorderStroke(1.dp, if (checked) BrickGold else SteelBorder)
                 ) {
@@ -136,9 +138,10 @@ fun OnboardingScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (checked) "▣" else "▢",
+                            text = if (checked) "[x]" else "[ ]",
                             color = if (checked) BrickGoldBright else SteelTextSecondary,
-                            fontSize = 15.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
@@ -155,7 +158,6 @@ fun OnboardingScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 2. 每日刷手机损耗滑杆
         IndustrialCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -163,7 +165,7 @@ fun OnboardingScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "2. 每日被无意义滑动吞噬时长",
+                    text = "2. 每天无意识刷屏时长",
                     color = BrickGoldBright,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
@@ -191,10 +193,9 @@ fun OnboardingScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 3. 触目惊心的前额叶损耗账单
         IndustrialCard(borderColor = BrickCrimson.copy(alpha = 0.65f)) {
             Text(
-                text = "⚠️ 算法黑洞生命折算报告",
+                text = "屏幕时间折算账单",
                 color = BrickCrimson,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.ExtraBold
@@ -207,19 +208,19 @@ fun OnboardingScreen(
             ) {
                 DiagMetricBox(
                     value = "${yearlyWakefulDays}天",
-                    label = "每年吞噬清醒生命",
+                    label = "每年清醒时长",
                     highlight = BrickAmber,
                     modifier = Modifier.weight(1f)
                 )
                 DiagMetricBox(
                     value = String.format(Locale.US, "%.1f年", tenYearWakefulYears),
-                    label = "未来10年流失人生",
+                    label = "十年累计流失",
                     highlight = BrickCrimson,
                     modifier = Modifier.weight(1f)
                 )
                 DiagMetricBox(
-                    value = "${desensitizeScore}%",
-                    label = "前额叶脱敏指数",
+                    value = "${distractionScore}%",
+                    label = "走神频繁度",
                     highlight = BrickGoldBright,
                     modifier = Modifier.weight(1f)
                 )
@@ -227,17 +228,17 @@ fun OnboardingScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "处方建议：开启「无障碍系统级拦截盾」+ 绑定一张放在玄关/客厅的「实体 NFC 门禁/公交卡」，睡前与专注时段彻底物理断联。",
+                text = "建议先回主柜「一键试锁 15 分钟」体验放下手机，觉得顺手再绑定一张玄关门禁卡。",
                 color = SteelTextSecondary,
                 fontSize = 12.sp,
                 lineHeight = 18.sp
             )
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
         GoldPrimaryButton(
-            text = "🧱 铸造我的物理断网锁 · 进入系统主控台",
+            text = "返回铸铁保险柜",
             onClick = { onComplete(dailyHours, selectedPoints) }
         )
 

@@ -3,7 +3,6 @@ package com.indiematrix.swipepurge.engine
 import com.indiematrix.swipepurge.model.PhotoItem
 import com.indiematrix.swipepurge.model.PhotoStatus
 import kotlin.math.abs
-import kotlin.math.sqrt
 
 data class PreferenceRecommendation(
     val candidates: List<PhotoItem>,
@@ -13,17 +12,16 @@ data class PreferenceRecommendation(
 )
 
 /**
- * 端侧在线偏好学习引擎（Wave B，纯 Kotlin 零依赖）：
- * - 当用户连续移入回收站 ≥3 张视觉相近照片时，计算 L2 归一化垃圾箱原型质心
+ * 端侧在线偏好学习引擎（v3.3.0，纯 Kotlin 零依赖）：
+ * - 取最近 20 张非受保护 TRASHED 照片计算 L2 归一化垃圾箱原型质心（防历史偏好漂移）
+ * - 严格按 embeddingVer 分组隔离，严禁跨模型版本混算余弦相似度
  * - 防过拟合：要求来自 ≥2 个不同连拍组或跨度 ≥1 小时（防止删 1 组连拍误推整库）
- * - 护盾 & 留存负反馈：严格排除受保护文档、连拍最佳帧以及与 KEPT/FAVORITE 过于接近的照片
+ * - 护盾 & 留存负反馈：严格排除受保护文档、连拍最佳帧、原件及与 KEPT/FAVORITE 过于接近的照片
  */
 object PreferenceLearner {
 
     const val MIN_TRASHED_TRIGGERS = 3
-    private const val MIN_JUNK_COSINE = 0.84f
-    private const val MAX_KEEP_COSINE = 0.86f
-    private const val MIN_MARGIN_OVER_KEEP = 0.06f
+    private const val MAX_RECENT_TRASHED_WINDOW = 20
     private const val MAX_RECOMMENDATIONS = 30
     private const val MIN_TIME_SPAN_MS = 60L * 60L * 1000L
 
@@ -31,13 +29,33 @@ object PreferenceLearner {
         photos: List<PhotoItem>,
         dismissedIds: Set<String> = emptySet()
     ): PreferenceRecommendation? {
-        val trashed = photos.filter {
-            it.status == PhotoStatus.TRASHED &&
-                !it.isProtectedDoc &&
-                it.embeddingInt8 != null &&
-                it.embeddingInt8.bytes.isNotEmpty()
-        }
-        if (trashed.size < MIN_TRASHED_TRIGGERS) return null
+        val recentTrashed = photos
+            .filter {
+                it.status == PhotoStatus.TRASHED &&
+                    !it.isProtectedDoc &&
+                    it.embeddingVer != 0 &&
+                    it.embeddingInt8 != null &&
+                    it.embeddingInt8.bytes.isNotEmpty()
+            }
+            .sortedByDescending { maxOf(it.dateModifiedSec * 1000L, it.dateTimestampMs) }
+            .take(MAX_RECENT_TRASHED_WINDOW)
+
+        if (recentTrashed.size < MIN_TRASHED_TRIGGERS) return null
+
+        // Select the largest compatible embedding version bucket (prefer LiteRT v2 on ties)
+        val versionEntry = recentTrashed
+            .groupBy { it.embeddingVer }
+            .entries
+            .filter { it.value.size >= MIN_TRASHED_TRIGGERS }
+            .maxWithOrNull(
+                compareBy<Map.Entry<Int, List<PhotoItem>>> { it.value.size }
+                    .thenBy { it.key == OnDeviceEmbeddingEngine.MODEL_VERSION_LITERT }
+                    .thenBy { it.key }
+            ) ?: return null
+
+        val targetVer = versionEntry.key
+        val trashed = versionEntry.value
+        val t = EmbeddingThresholds.forVersion(targetVer)
 
         // Anti-overfit: require diversity across groups or time (unless pure sandbox demo)
         val distinctGroupBuckets = trashed.map { it.similarGroupId ?: it.id.hashCode() }.toSet().size
@@ -60,28 +78,31 @@ object PreferenceLearner {
 
         val keepVectors = photos.mapNotNull {
             if ((it.status == PhotoStatus.KEPT || it.status == PhotoStatus.FAVORITE) &&
-                it.embeddingInt8 != null && it.embeddingInt8.bytes.size == dim
+                it.embeddingVer == targetVer &&
+                it.embeddingInt8 != null &&
+                it.embeddingInt8.bytes.size == dim
             ) it.embeddingInt8.bytes else null
         }
 
         val scored = ArrayList<Pair<PhotoItem, Float>>()
         for (cand in photos) {
             if (cand.status != PhotoStatus.PENDING) continue
-            if (cand.isProtectedDoc || cand.isBestInGroup) continue
+            if (cand.isProtectedFromBatchTrash) continue
             if (dismissedIds.contains(cand.id)) continue
+            if (cand.embeddingVer != targetVer) continue
             val emb = cand.embeddingInt8?.bytes ?: continue
             if (emb.size != dim) continue
 
             val cosJunk = OnDeviceEmbeddingEngine.cosineSimilarityInt8(emb, centroidBytes)
-            if (cosJunk < MIN_JUNK_COSINE) continue
+            if (cosJunk < t.junkMinCosine) continue
 
             var maxKeep = 0f
             for (kv in keepVectors) {
                 val c = OnDeviceEmbeddingEngine.cosineSimilarityInt8(emb, kv)
                 if (c > maxKeep) maxKeep = c
             }
-            if (maxKeep >= MAX_KEEP_COSINE) continue
-            if (keepVectors.isNotEmpty() && cosJunk < maxKeep + MIN_MARGIN_OVER_KEEP) continue
+            if (maxKeep >= t.keepMaxCosine) continue
+            if (keepVectors.isNotEmpty() && cosJunk < maxKeep + t.junkMarginOverKeep) continue
 
             scored.add(cand to cosJunk)
         }
@@ -98,20 +119,33 @@ object PreferenceLearner {
     }
 
     /**
-     * 离线「以图搜图 / 找相似图」：基于 128 维 Int8 余弦相似度返回 Top-K。
+     * 离线「以图搜图 / 找相似图」：严格隔离 embeddingVer 后计算 128 维 Int8 余弦相似度返回 Top-K。
      */
     fun findVisuallySimilar(
         anchor: PhotoItem,
         photos: List<PhotoItem>,
         topK: Int = 20,
-        minCosine: Float = 0.72f
+        minCosine: Float = -1f
     ): List<Pair<PhotoItem, Float>> {
         val anchorBytes = anchor.embeddingInt8?.bytes ?: return emptyList()
-        if (anchorBytes.isEmpty()) return emptyList()
+        if (anchor.embeddingVer == 0 || anchorBytes.isEmpty()) return emptyList()
+        val threshold = if (minCosine < 0f) {
+            EmbeddingThresholds.forVersion(anchor.embeddingVer).similarSearchMinCosine
+        } else {
+            minCosine
+        }
         return photos.asSequence()
-            .filter { it.id != anchor.id && it.embeddingInt8 != null && it.embeddingInt8.bytes.size == anchorBytes.size }
+            .filter {
+                it.id != anchor.id &&
+                    OnDeviceEmbeddingEngine.areCompatibleEmbeddings(
+                        anchor.embeddingVer,
+                        anchor.embeddingInt8,
+                        it.embeddingVer,
+                        it.embeddingInt8
+                    )
+            }
             .map { it to OnDeviceEmbeddingEngine.cosineSimilarityInt8(anchorBytes, it.embeddingInt8!!.bytes) }
-            .filter { it.second >= minCosine }
+            .filter { it.second >= threshold }
             .sortedByDescending { it.second }
             .take(topK)
             .toList()

@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>榫卯打螺丝 · 鲁班古建营造司 Screw &amp; Mortise Jam</title>
+  <link rel="stylesheet" href="../../sdk/matrix-factory-sdk.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="desktop-stage">
+    <main class="phone-shell" id="phoneShell">
+      <!-- 顶部 28px 安全区装饰条 -->
+      <div class="safe-top-bar" aria-hidden="true">
+        <span class="safe-brand" data-i18n="safe_brand">鲁班营造司 · MORTISE &amp; PAVILION</span>
+      </div>
+
+      <!-- 顶部 HUD 导航栏 -->
+      <header class="hud-header">
+        <button class="hud-btn hud-levels-btn" id="btnOpenLevels" type="button" title="关卡图谱" data-i18n-title="btn_levels_title">
+          <span class="btn-icon">☰</span>
+          <span data-i18n="btn_levels">选关</span>
+        </button>
+
+        <div class="hud-title-box">
+          <div class="hud-level-row">
+            <span class="level-pill" id="hudLevelText">第 1 关</span>
+            <span class="boss-tag hidden" id="hudBossTag">难关</span>
+            <span class="score-pill" id="hudScoreText">0分</span>
+          </div>
+          <div class="hud-subtitle" id="hudChapterText">初窥榫卯 · 爽快拆板</div>
+        </div>
+
+        <div class="hud-actions">
+          <button class="hud-icon-btn hud-lang-btn" id="btnLang" type="button" title="Switch Language / 切换语言" data-i18n-title="btn_lang_title" aria-label="Switch Language">EN</button>
+          <button class="hud-icon-btn" id="btnHelp" type="button" title="玩法说明" data-i18n-title="btn_help_title" aria-label="玩法说明">?</button>
+          <button class="hud-icon-btn" id="btnSound" type="button" title="音效开关" data-i18n-title="btn_sound_title" aria-label="音效开关">音</button>
+          <button class="hud-icon-btn" id="btnRestart" type="button" title="重玩本关" data-i18n-title="btn_restart_title" aria-label="重玩本关">↻</button>
+        </div>
+      </header>
+
+      <!-- 混合休闲局外养成与云排行入口横栏 -->
+      <div class="meta-bar">
+        <div class="meta-res-group" title="拆螺丝与通关掉落金丝楠木、秘传图纸与赏银" data-i18n-title="meta_res_title">
+          <span class="res-chip">楠<b id="hudWoodCount">0</b></span>
+          <span class="res-chip">图<b id="hudBlueprintCount">0</b></span>
+          <span class="res-chip">银<b id="hudCoinCount">0</b></span>
+        </div>
+
+        <div class="meta-entry-group">
+          <button class="meta-entry-btn meta-courtyard-btn" id="btnOpenCourtyard" type="button">
+            <span data-i18n="meta_courtyard">古建工坊</span>
+            <span class="meta-pct-badge" id="hudCourtyardPct">0%</span>
+            <span class="upgrade-dot hidden" id="courtyardRedDot"></span>
+          </button>
+          <button class="meta-entry-btn meta-rank-btn" id="btnOpenRank" type="button" title="全服大师闯关云排行榜" data-i18n-title="meta_rank_title">
+            <span data-i18n="meta_rank">大师榜</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 核心 Canvas 游戏舞台 -->
+      <section class="canvas-stage" id="canvasStage">
+        <canvas id="gameCanvas" width="390" height="608"></canvas>
+
+        <!-- 鲁班神锤瞄准模式浮层提示 -->
+        <div class="hammer-banner hidden" id="hammerBanner">
+          <span class="hammer-pulse">锤</span>
+          <span data-i18n="hammer_banner">神锤已就绪：点击任意挡路木板直接敲碎！</span>
+        </div>
+
+        <!-- 轻提示 Toast -->
+        <div class="game-toast hidden" id="gameToast"></div>
+      </section>
+
+      <!-- 底部常驻三大 IAA 激励道具栏 -->
+      <footer class="prop-dock">
+        <button class="prop-btn" id="btnPropExpand" type="button">
+          <span class="ad-badge" id="badgeExpand">免费</span>
+          <span class="prop-emoji">+</span>
+          <span class="prop-name" data-i18n="prop_expand_name">扩充孔位</span>
+          <span class="prop-sub" id="subExpand">当前 5/7 孔</span>
+        </button>
+
+        <button class="prop-btn prop-btn-featured" id="btnPropHammer" type="button">
+          <span class="ad-badge" id="badgeHammer">免费</span>
+          <span class="prop-emoji">锤</span>
+          <span class="prop-name" data-i18n="prop_hammer_name">鲁班神锤</span>
+          <span class="prop-sub" id="subHammer">敲碎任意木板</span>
+        </button>
+
+        <button class="prop-btn" id="btnPropClear" type="button">
+          <span class="ad-badge" id="badgeClear" data-i18n="badge_ad_free">免费</span>
+          <span class="prop-emoji">清</span>
+          <span class="prop-name" data-i18n="prop_clear_name">清空暂存</span>
+          <span class="prop-sub" data-i18n="prop_clear_sub">移至场外托盘</span>
+        </button>
+      </footer>
+
+      <div class="cn-compliance-bar" id="cnComplianceBar">
+        <span class="cn-age-pill">适龄 8+</span>
+        <span>《健康游戏忠告》抵制不良游戏，拒绝盗版游戏；适度游戏益脑，沉迷游戏伤身。</span>
+      </div>
+
+      <!-- 卡位危机 / 硬失败弹窗（每关限 1次广告复活 + 1次金币复活） -->
+      <div class="modal-backdrop hidden" id="crisisModal">
+        <div class="modal-card crisis-card">
+          <div class="crisis-header-badge" id="crisisBadge">备用孔位已满</div>
+          <h2 class="modal-title" id="crisisTitle">备用孔已满 · 复活继续？</h2>
+          <p class="crisis-desc" id="crisisDesc">当前真实进度 0% · 场上剩余 0 块木板</p>
+
+          <div class="zeigarnik-bar-wrap">
+            <div class="zeigarnik-bar-fill" id="crisisProgressBar" style="width: 0%"></div>
+            <span class="zeigarnik-bar-label" id="crisisProgressLabel">本关真实完成度 0%</span>
+          </div>
+
+          <p class="crisis-revive-quota" id="crisisReviveQuota">本关剩余复活次数：广告 1/1 · 赏银 1/1</p>
+
+          <div class="modal-btn-stack">
+            <button class="cta-btn cta-primary" id="btnCrisisClear" type="button">
+              <span>看短片复活（清空暂存）· 限1次</span>
+            </button>
+            <button class="cta-btn cta-coin" id="btnCrisisCoinRevive" type="button">
+              <span>90 赏银复活（清空暂存）· 限1次</span>
+            </button>
+            <button class="cta-link-btn" id="btnCrisisRestart" type="button">
+              ↻ 放弃复活并重开本关
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 胜利通关结算弹窗（含楠木&图纸掉落与双倍激励） -->
+      <div class="modal-backdrop hidden" id="winModal">
+        <div class="modal-card win-card">
+          <div class="win-crown">成</div>
+          <h2 class="modal-title" id="winTitle">巧夺天工 · 完美拆解！</h2>
+          <div class="win-stars" id="winStars">★★★</div>
+          <p class="win-stats" id="winStats">用时 8.2 秒 · 拆解 3 块榫板 · 封箱 3 盒</p>
+
+          <div class="win-loot-panel">
+            <div class="win-loot-title" id="winLootTitle">营造司通关掉落</div>
+            <div class="win-loot-items">
+              <div class="loot-pill"><span data-i18n="win_loot_wood">金丝楠木</span><b id="winLootWood">+15</b></div>
+              <div class="loot-pill"><span data-i18n="win_loot_bp">秘传图纸</span><b id="winLootBp">+1</b></div>
+              <div class="loot-pill"><span data-i18n="win_loot_coins">营造赏银</span><b id="winLootCoins">+35</b></div>
+            </div>
+          </div>
+
+          <div class="win-knowledge-card" id="winKnowledgeCard">
+            <div class="wk-head">
+              <span class="wk-badge" id="wkCategory">古建知识卡</span>
+              <strong class="wk-title" id="wkTitle">燕尾榫</strong>
+              <span class="wk-era" id="wkEra">新石器·河姆渡一脉</span>
+            </div>
+            <p class="wk-summary" id="wkSummary">梯形榫头外大内小，越拉越紧，是木构抗拉防脱的灵魂结构。</p>
+          </div>
+
+          <div class="modal-btn-stack">
+            <button class="cta-btn cta-primary" id="btnWinDoubleLoot" type="button">
+              <span>看短片双倍领取 ×2</span>
+            </button>
+            <button class="cta-btn cta-gold" id="btnNextLevel" type="button">
+              <span>下一关 ▶</span>
+            </button>
+            <div class="win-sub-links">
+              <button class="cta-link-btn cta-link-highlight" id="btnWinCourtyard" type="button">
+                古建工坊修缮
+              </button>
+              <button class="cta-link-btn" id="btnWinLevels" type="button" data-i18n="win_levels_btn">
+                ☰ 选关列表
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 鲁班古建营造司（Courtyard Meta-Game 全景修缮弹窗） -->
+      <div class="modal-backdrop hidden" id="courtyardModal">
+        <div class="modal-card courtyard-card">
+          <div class="level-modal-head">
+            <div class="cy-head-left">
+              <h3 data-i18n="cy_title">鲁班古建营造司</h3>
+              <span class="cy-progress-pill" id="cyProgressText">修缮进度 0% (0/6阶)</span>
+            </div>
+            <button class="close-icon-btn" id="btnCloseCourtyard" type="button" aria-label="关闭">✕</button>
+          </div>
+
+          <!-- 实时矢量分层绘制古建筑全景舞台 -->
+          <div class="cy-panorama-wrap">
+            <canvas id="courtyardCanvas" width="320" height="184"></canvas>
+            <div class="cy-res-float">
+              <span>木 <b id="cyWoodText">0</b></span>
+              <span>图 <b id="cyBpText">0</b></span>
+              <span>币 <b id="cyCoinText">0</b></span>
+            </div>
+          </div>
+
+          <!-- 当前已激活的永久局内被动增益汇总 -->
+          <div class="cy-buff-banner" id="cyBuffSummary">
+            点亮古建部件，永久解锁开局赏银、连击加成与每日免费神锤！
+          </div>
+
+          <!-- 6 大营造阶段切换丸 -->
+          <div class="cy-stage-tabs" id="cyStageTabs"></div>
+
+          <!-- 选中阶段详情与修缮操作卡 -->
+          <div class="cy-stage-detail" id="cyStageDetail">
+            <div class="cy-detail-top">
+              <span class="cy-stage-badge" id="cyDetailBadge">第 1 阶 · 待修缮</span>
+              <span class="cy-stage-cost" id="cyDetailCost">消耗: 木 18 · 图 1</span>
+            </div>
+            <h4 class="cy-detail-name" id="cyDetailName">1. 青石须弥座地基</h4>
+            <p class="cy-detail-buff" id="cyDetailBuff">永久增益：每关开局额外奖励金币 +30</p>
+          </div>
+
+          <div class="cy-action-row">
+            <button class="cta-btn cta-gold" id="btnUpgradeStage" type="button">
+              <span>立即修缮点亮本阶</span>
+            </button>
+            <button class="cy-pack-btn" id="btnBuyWoodPack" type="button" title="消耗赏银采购楠木与图纸">
+              80币 购建材包 (+16木 +1图)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 🏆 全网真实大师闯关云排行榜弹窗 -->
+      <div class="modal-backdrop hidden" id="rankModal">
+        <div class="modal-card rank-card">
+          <div class="level-modal-head">
+            <div class="cy-head-left">
+              <h3 data-i18n="rank_title">大师闯关排行榜</h3>
+              <span class="cy-progress-pill" id="rankCloudStatus">同步中…</span>
+            </div>
+            <button class="close-icon-btn" id="btnCloseRank" type="button" aria-label="关闭">✕</button>
+          </div>
+
+          <!-- 自定义匠师昵称 -->
+          <div class="rank-profile-bar">
+            <input
+              type="text"
+              id="rankNicknameInput"
+              class="rank-nick-input"
+              maxlength="14"
+              placeholder="输入你的鲁班匠师名号"
+              data-i18n-placeholder="rank_nick_placeholder"
+            />
+            <button class="rank-save-btn" id="btnSaveNickname" type="button" data-i18n="rank_save_btn">保存上榜</button>
+          </div>
+
+          <div class="rank-my-strip" id="rankMyStrip">
+            我的战绩：第 1 关 · 古建 0/6 阶
+          </div>
+
+          <div class="rank-list" id="rankList"></div>
+        </div>
+      </div>
+
+      <!-- 520关分段选关弹窗（严格按通关解锁进度开放） -->
+      <div class="modal-backdrop hidden" id="levelModal">
+        <div class="modal-card level-card">
+          <div class="level-modal-head">
+            <h3 id="levelModalTitle">榫卯图谱 · 520关</h3>
+            <button class="close-icon-btn" id="btnCloseLevels" type="button" aria-label="关闭">✕</button>
+          </div>
+          <p class="level-debug-tip" id="levelUnlockSummary">已解锁至第 1 / 520 关 · 每关均经求解器验证必可解</p>
+
+          <div class="level-page-bar">
+            <button class="page-nav-btn" id="btnLevelPrevPage" type="button" data-i18n="level_prev_page">◀ 上一页</button>
+            <span class="page-range-label" id="levelPageLabel">第 1 – 50 关</span>
+            <button class="page-nav-btn" id="btnLevelNextPage" type="button" data-i18n="level_next_page">下一页 ▶</button>
+          </div>
+
+          <div class="level-grid" id="levelGrid"></div>
+        </div>
+      </div>
+
+      <!-- 极简 3 步图解玩法说明弹窗 -->
+      <div class="modal-backdrop hidden" id="helpModal">
+        <div class="modal-card help-card">
+          <div class="level-modal-head">
+            <h3 data-i18n="help_title">30秒看懂怎么玩</h3>
+            <button class="close-icon-btn" id="btnCloseHelp" type="button" aria-label="关闭">✕</button>
+          </div>
+          <div class="help-step-list">
+            <div class="help-step-item">
+              <div class="help-step-num">1</div>
+              <div class="help-step-body">
+                <strong data-i18n="help_s1_title">点螺丝 → 装进顶部同色盒子</strong>
+                <p data-i18n-html="help_s1_desc">看顶部大盒子是什么颜色，直接<strong>点击</strong>木板上同颜色的螺丝；装满 3 颗自动封箱，拆光所有木板就过关！</p>
+              </div>
+            </div>
+            <div class="help-step-item">
+              <div class="help-step-num">2</div>
+              <div class="help-step-body">
+                <strong data-i18n="help_s2_title">先拆上层板 · 单钉会摆动</strong>
+                <p data-i18n-html="help_s2_desc">带虚线发暗的螺丝被上层木板压住了，点不了；先把上面的木板拆掉。木板只剩 1 颗钉时会像钟摆一样摆开！</p>
+              </div>
+            </div>
+            <div class="help-step-item">
+              <div class="help-step-num">3</div>
+              <div class="help-step-body">
+                <strong data-i18n="help_s3_title">中间 5 个圆孔是暂存区</strong>
+                <p data-i18n-html="help_s3_desc">和当前盒子不同色的螺丝会先存进中间 5 个圆孔；轮到同色盒子时自动飞上去。注意：<strong>5 孔塞满就失败</strong>！</p>
+              </div>
+            </div>
+          </div>
+          <button class="cta-btn cta-gold" id="btnHelpGotIt" type="button">
+            <span data-i18n="help_got_it">明白了，马上开拆 ▶</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 内置 3 秒趣味模拟激励视频广告播放器 -->
+      <div class="ad-overlay hidden" id="adModal">
+        <div class="ad-top-bar">
+          <div class="ad-timer-pill">
+            <span class="ad-live-dot"></span>
+            <span id="adCountdownText">激励广告 · 3s 后发奖</span>
+          </div>
+          <button class="ad-skip-btn" id="btnAdSkip" type="button" data-i18n="ad_skip">⏩ 跳过直接领奖</button>
+        </div>
+
+        <div class="ad-stage-card">
+          <div class="ad-tag" data-i18n="ad_tag">模拟趣味激励视频 · 实时回传 BI 大盘</div>
+          <div class="ad-hero-anim" id="adHeroEmoji">榫卯工坊</div>
+          <h3 class="ad-headline" id="adHeadline">《鲁班大师速成班》</h3>
+          <p class="ad-slogan" id="adSlogan">开局一把小木锤，千年榫卯全靠敲！智商 +180！</p>
+          <div class="ad-reward-preview" id="adRewardPreview">即将发放奖励：清空暂存</div>
+          <div class="ad-progress-track">
+            <div class="ad-progress-fill" id="adProgressBar"></div>
+          </div>
+        </div>
+
+        <button class="ad-cancel-btn" id="btnAdCancel" type="button" data-i18n="ad_cancel">✕ 关闭并放弃本次道具</button>
+      </div>
+    </main>
+  </div>
+
+  <script src="../../sdk/matrix-factory-sdk.js"></script>
+  <script src="vendor/planck.min.js"></script>
+  <script src="physics.js"></script>
+  <script src="falling-physics.js"></script>
+  <script src="level-pack-v1.js"></script>
+  <script src="level-generator.js"></script>
+  <script src="i18n.js"></script>
+  <script src="levels.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

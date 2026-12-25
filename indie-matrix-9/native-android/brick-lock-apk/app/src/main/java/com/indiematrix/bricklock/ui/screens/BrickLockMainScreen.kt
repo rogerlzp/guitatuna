@@ -30,6 +30,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -51,9 +53,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +67,7 @@ import com.indiematrix.bricklock.data.BrickLockRepository
 import com.indiematrix.bricklock.data.BrickLockState
 import com.indiematrix.bricklock.data.ScannedAppItem
 import com.indiematrix.bricklock.data.UsageScanResult
+import com.indiematrix.bricklock.ui.theme.BrassNameplateCard
 import com.indiematrix.bricklock.ui.theme.BrickAmber
 import com.indiematrix.bricklock.ui.theme.BrickCrimson
 import com.indiematrix.bricklock.ui.theme.BrickEmerald
@@ -77,14 +82,21 @@ import com.indiematrix.bricklock.ui.theme.SteelBorder
 import com.indiematrix.bricklock.ui.theme.SteelTextMuted
 import com.indiematrix.bricklock.ui.theme.SteelTextPrimary
 import com.indiematrix.bricklock.ui.theme.SteelTextSecondary
+import com.indiematrix.bricklock.ui.theme.VaultGlyph
+import com.indiematrix.bricklock.ui.theme.VaultGlyphKind
+import com.indiematrix.bricklock.ui.theme.VelvetLiner
+import com.indiematrix.bricklock.ui.theme.VelvetLinerDeep
 import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
-enum class MainNavTab(val emoji: String, val label: String) {
-    SHIELD("🧱", "断网锁盾"),
-    APPS("📊", "屏幕黑洞"),
-    NFC("🏷️", "玄关信物"),
-    DETOX("🧠", "戒断组件")
+enum class MainNavTab(val glyph: VaultGlyphKind, val label: String) {
+    SHIELD(VaultGlyphKind.VAULT_WHEEL, "保险柜"),
+    APPS(VaultGlyphKind.APP_GRID, "常刷应用"),
+    NFC(VaultGlyphKind.NFC_PLAQUE, "玄关信物"),
+    DETOX(VaultGlyphKind.STREAK_DIAL, "连胜记录")
 }
 
 private data class LockPresetOption(
@@ -94,10 +106,10 @@ private data class LockPresetOption(
 )
 
 private val LOCK_PRESETS = listOf(
-    LockPresetOption(0, "玄关物理死锁", "无限期 · 仅刷卡可解"),
-    LockPresetOption(25, "番茄冲刺 25m", "高密度短时心流"),
-    LockPresetOption(60, "深度心流 60m", "沉浸编码/阅读"),
-    LockPresetOption(480, "整夜安眠 8h", "切断深夜短视频")
+    LockPresetOption(15, "15 分钟试锁", "免配对 · 到点自动开"),
+    LockPresetOption(25, "25 分钟专注", "短时收心"),
+    LockPresetOption(60, "60 分钟深潜", "整块读写"),
+    LockPresetOption(0, "玄关信物锁", "轻碰卡片才开栓")
 )
 
 @Composable
@@ -118,6 +130,9 @@ fun BrickLockMainScreen(
     onToggleBlockedApp: (String) -> Unit,
     onSelectDefaultBlackholes: () -> Unit,
     onEngageLock: (durationMinutes: Int, sceneLabel: String) -> Unit,
+    onStartBreather: () -> Unit,
+    onResumeBreather: () -> Unit,
+    onUpdatePledge: (String) -> Unit,
     onRequestUnlockModal: () -> Unit,
     onPreviewInterceptShield: () -> Unit,
     onToggleNfcPairingMode: (Boolean, String) -> Unit,
@@ -138,6 +153,12 @@ fun BrickLockMainScreen(
         }
     }
 
+    val remBreatherSec = BrickLockRepository.computeRemainingBreatherSeconds(
+        state.pauseUntilEpochMs,
+        nowEpochMs
+    )
+    val isPaused = state.isBrickLocked && remBreatherSec > 0L
+
     Scaffold(
         containerColor = ObsidianBg,
         topBar = {
@@ -154,18 +175,22 @@ fun BrickLockMainScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("🧱", fontSize = 20.sp)
+                        VaultGlyph(
+                            kind = if (state.isBrickLocked && !isPaused) VaultGlyphKind.BOLT_LOCK else VaultGlyphKind.VAULT_WHEEL,
+                            tint = BrickGoldBright,
+                            size = 20.dp
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "BRICKLOCK · 硬核断网锁",
+                                text = "BRICKLOCK · 专注保险柜",
                                 color = BrickGoldBright,
-                                fontSize = 15.sp,
+                                fontSize = 14.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = 0.6.sp
                             )
                             Text(
-                                text = "v2.0 原生系统级完全体 · 离线隐私零上传",
+                                text = "铸铁机械锁 · 离线本机保存",
                                 color = SteelTextMuted,
                                 fontSize = 10.sp
                             )
@@ -173,16 +198,31 @@ fun BrickLockMainScreen(
                     }
 
                     Surface(
-                        color = if (state.isBrickLocked) BrickAmber.copy(alpha = 0.2f) else BrickEmerald.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(99.dp),
+                        color = when {
+                            isPaused -> ObsidianElevated
+                            state.isBrickLocked -> VelvetLiner
+                            else -> ObsidianSurface
+                        },
+                        shape = RoundedCornerShape(3.dp),
                         border = BorderStroke(
                             1.dp,
-                            if (state.isBrickLocked) BrickAmber else BrickEmerald
+                            when {
+                                isPaused -> BrickAmber
+                                state.isBrickLocked -> BrickGold
+                                else -> SteelBorder
+                            }
                         )
                     ) {
                         Text(
-                            text = if (state.isBrickLocked) "🔒 硬核封锁中" else "🛡️ 待命守护中",
-                            color = if (state.isBrickLocked) BrickAmber else BrickEmerald,
+                            text = when {
+                                isPaused -> "歇口气"
+                                state.isBrickLocked -> "已落锁"
+                                else -> "待命中"
+                            },
+                            color = when {
+                                isPaused || state.isBrickLocked -> BrickGoldBright
+                                else -> SteelTextSecondary
+                            },
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -193,8 +233,8 @@ fun BrickLockMainScreen(
                 if (nfcBannerMessage.isNotBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Surface(
-                        color = BrickGold.copy(alpha = 0.18f),
-                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF261E12),
+                        shape = RoundedCornerShape(3.dp),
                         border = BorderStroke(1.dp, BrickGold),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -212,7 +252,7 @@ fun BrickLockMainScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f)
                             )
-                            Text("✕", color = SteelTextSecondary, fontSize = 12.sp)
+                            Text("×", color = SteelTextSecondary, fontSize = 14.sp)
                         }
                     }
                 }
@@ -238,21 +278,25 @@ fun BrickLockMainScreen(
                                 .weight(1f)
                                 .padding(horizontal = 3.dp)
                                 .clickable { selectedTab = tab },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (active) BrickGold.copy(alpha = 0.18f) else Color.Transparent,
-                            border = if (active) BorderStroke(1.dp, BrickGold.copy(alpha = 0.65f)) else null
+                            shape = RoundedCornerShape(3.dp),
+                            color = if (active) Color(0xFF282012) else Color.Transparent,
+                            border = if (active) BorderStroke(1.dp, BrickGold) else null
                         ) {
                             Column(
                                 modifier = Modifier.padding(vertical = 7.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text(text = tab.emoji, fontSize = 17.sp)
+                                VaultGlyph(
+                                    kind = tab.glyph,
+                                    tint = if (active) BrickGoldBright else SteelTextMuted,
+                                    size = 18.dp
+                                )
                                 Text(
                                     text = tab.label,
                                     color = if (active) BrickGoldBright else SteelTextSecondary,
                                     fontSize = 11.sp,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    modifier = Modifier.padding(top = 2.dp)
+                                    modifier = Modifier.padding(top = 3.dp)
                                 )
                             }
                         }
@@ -270,6 +314,8 @@ fun BrickLockMainScreen(
                 MainNavTab.SHIELD -> ShieldConsoleTab(
                     state = state,
                     nowEpochMs = nowEpochMs,
+                    isPaused = isPaused,
+                    remBreatherSec = remBreatherSec,
                     isAccessibilityEnabled = isAccessibilityEnabled,
                     hasUsagePermission = usageScan.hasUsagePermission,
                     isNfcHardwareSupported = isNfcHardwareSupported,
@@ -279,6 +325,9 @@ fun BrickLockMainScreen(
                     onSwitchToNfcTab = { selectedTab = MainNavTab.NFC },
                     onSwitchToAppsTab = { selectedTab = MainNavTab.APPS },
                     onEngageLock = onEngageLock,
+                    onStartBreather = onStartBreather,
+                    onResumeBreather = onResumeBreather,
+                    onUpdatePledge = onUpdatePledge,
                     onRequestUnlockModal = onRequestUnlockModal,
                     onPreviewInterceptShield = onPreviewInterceptShield
                 )
@@ -321,6 +370,8 @@ fun BrickLockMainScreen(
 private fun ShieldConsoleTab(
     state: BrickLockState,
     nowEpochMs: Long,
+    isPaused: Boolean,
+    remBreatherSec: Long,
     isAccessibilityEnabled: Boolean,
     hasUsagePermission: Boolean,
     isNfcHardwareSupported: Boolean,
@@ -330,14 +381,20 @@ private fun ShieldConsoleTab(
     onSwitchToNfcTab: () -> Unit,
     onSwitchToAppsTab: () -> Unit,
     onEngageLock: (durationMinutes: Int, sceneLabel: String) -> Unit,
+    onStartBreather: () -> Unit,
+    onResumeBreather: () -> Unit,
+    onUpdatePledge: (String) -> Unit,
     onRequestUnlockModal: () -> Unit,
     onPreviewInterceptShield: () -> Unit
 ) {
     var selectedPresetIndex by remember { mutableIntStateOf(0) }
+    var showEditPledge by remember { mutableStateOf(false) }
+    var pledgeDraft by remember(state.userPledge) { mutableStateOf(state.userPledge) }
+
     val pulse = rememberInfiniteTransition(label = "vaultPulse")
     val ringScale by pulse.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.06f,
+        initialValue = 0.92f,
+        targetValue = 1.04f,
         animationSpec = infiniteRepeatable(
             animation = tween(1800, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -345,113 +402,149 @@ private fun ShieldConsoleTab(
         label = "vaultScale"
     )
 
+    if (showEditPledge) {
+        AlertDialog(
+            onDismissRequest = { showEditPledge = false },
+            containerColor = ObsidianSurface,
+            shape = RoundedCornerShape(4.dp),
+            title = {
+                Text("刻写黄铜铭牌誓言", color = BrickGoldBright, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                OutlinedTextField(
+                    value = pledgeDraft,
+                    onValueChange = { if (it.length <= 48) pledgeDraft = it },
+                    singleLine = false,
+                    minLines = 2,
+                    label = { Text("最多 48 字，停 3 秒时给你看", fontSize = 11.sp) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = BrickGold,
+                        unfocusedBorderColor = SteelBorder,
+                        focusedTextColor = SteelTextPrimary,
+                        unfocusedTextColor = SteelTextPrimary
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onUpdatePledge(pledgeDraft)
+                        showEditPledge = false
+                    }
+                ) {
+                    Text("刻上铭牌", color = BrickGoldBright, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditPledge = false }) {
+                    Text("取消", color = SteelTextSecondary)
+                }
+            }
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        // 1. 系统级权限矩阵卡片
-        IndustrialCard(contentPadding = PaddingValues(13.dp)) {
-            Text(
-                text = "⚙️ 系统级防沉迷引擎就绪状态",
-                color = SteelTextSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                PermissionPill(
-                    title = "无障碍拦截盾",
-                    statusText = if (isAccessibilityEnabled) "已激活 ✓" else "点击开启 ›",
-                    isReady = isAccessibilityEnabled,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenAccessibilitySettings
-                )
-                PermissionPill(
-                    title = "屏幕使用时长",
-                    statusText = if (hasUsagePermission) "真实读取 ✓" else "授权读取 ›",
-                    isReady = hasUsagePermission,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenUsageSettings
-                )
-                PermissionPill(
-                    title = "玄关NFC信物",
-                    statusText = when {
-                        state.boundNfcUid.isNotBlank() -> "已绑卡 ✓"
-                        isNfcHardwareSupported && isNfcEnabled -> "去绑卡 ›"
-                        isNfcHardwareSupported -> "NFC未开 ›"
-                        else -> "兜底模式 ›"
-                    },
-                    isReady = state.boundNfcUid.isNotBlank(),
-                    modifier = Modifier.weight(1f),
-                    onClick = onSwitchToNfcTab
-                )
+        // 1. 黄铜铭牌誓言（点击可改写）
+        BrassNameplateCard(
+            pledge = state.userPledge,
+            modifier = Modifier.clickable {
+                pledgeDraft = state.userPledge
+                showEditPledge = true
             }
-        }
+        )
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // 2. 中央重型机械断网锁核心
+        // 2. 铸铁保险柜主门板
         if (!state.isBrickLocked) {
             IndustrialCard(
-                borderColor = BrickGold.copy(alpha = 0.55f),
-                contentPadding = PaddingValues(18.dp)
+                borderColor = BrickGold.copy(alpha = 0.72f),
+                contentPadding = PaddingValues(16.dp)
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    // 铸铁轮盘徽记
                     Box(
-                        modifier = Modifier.size(132.dp),
+                        modifier = Modifier.size(116.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
+                            val r = size.minDimension / 2f
                             drawCircle(
-                                color = BrickGold.copy(alpha = 0.12f),
-                                radius = size.minDimension / 2f
+                                color = Color(0xFF12110F),
+                                radius = r
                             )
                             drawCircle(
-                                color = BrickGold.copy(alpha = 0.65f),
-                                radius = size.minDimension * 0.42f,
-                                style = Stroke(width = 2.5.dp.toPx())
+                                color = BrickGold,
+                                radius = r * 0.90f,
+                                style = Stroke(width = 2.dp.toPx())
                             )
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("🧱", fontSize = 36.sp)
-                            Text(
-                                text = "READY",
-                                color = BrickGoldBright,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.5.sp
+                            drawCircle(
+                                color = SteelBorder,
+                                radius = r * 0.72f,
+                                style = Stroke(width = 1.dp.toPx())
                             )
+                            // 8 根轮盘刻度
+                            for (i in 0 until 8) {
+                                val rad = (i * 45.0) * PI / 180.0
+                                val inner = r * 0.74f
+                                val outer = r * 0.88f
+                                drawLine(
+                                    color = BrickGold.copy(alpha = 0.65f),
+                                    start = Offset(
+                                        center.x + (inner * cos(rad)).toFloat(),
+                                        center.y + (inner * sin(rad)).toFloat()
+                                    ),
+                                    end = Offset(
+                                        center.x + (outer * cos(rad)).toFloat(),
+                                        center.y + (outer * sin(rad)).toFloat()
+                                    ),
+                                    strokeWidth = 1.6.dp.toPx()
+                                )
+                            }
                         }
+                        VaultGlyph(
+                            kind = VaultGlyphKind.VAULT_WHEEL,
+                            tint = BrickGoldBright,
+                            size = 44.dp
+                        )
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "选择硬核锁机场景与钢栓模式",
+                        text = "先试一次放下手机",
                         color = SteelTextPrimary,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "当前已上膛封锁 ${state.blockedPackages.size} 款黑洞应用 · 锁死后前台秒级拦截",
+                        text = "免绑卡 · 已选 ${state.blockedPackages.size} 款常刷应用",
                         color = SteelTextSecondary,
                         fontSize = 12.sp,
                         modifier = Modifier
-                            .padding(top = 4.dp)
+                            .padding(top = 3.dp)
                             .clickable { onSwitchToAppsTab() }
                     )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // 2x2 场景矩阵
+                // 首日免配对核心动作：一键试锁 15 分钟
+                GoldPrimaryButton(
+                    text = "一键试锁 15 分钟（免配对 · 到点自动开）",
+                    onClick = { onEngageLock(BrickLockRepository.TRIAL_LOCK_MINUTES, "试锁 15 分钟") }
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 2x2 时长挡位
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (rowIdx in 0 until 2) {
                         Row(
@@ -466,24 +559,24 @@ private fun ShieldConsoleTab(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clickable { selectedPresetIndex = idx },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (selected) BrickGold.copy(alpha = 0.18f) else ObsidianElevated,
+                                    shape = RoundedCornerShape(3.dp),
+                                    color = if (selected) Color(0xFF2A2112) else ObsidianElevated,
                                     border = BorderStroke(
                                         1.dp,
                                         if (selected) BrickGold else SteelBorder
                                     )
                                 ) {
-                                    Column(modifier = Modifier.padding(11.dp)) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
                                         Text(
                                             text = preset.title,
                                             color = if (selected) BrickGoldBright else SteelTextPrimary,
-                                            fontSize = 13.sp,
+                                            fontSize = 12.5.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
                                             text = preset.subtitle,
                                             color = SteelTextSecondary,
-                                            fontSize = 11.sp,
+                                            fontSize = 10.5.sp,
                                             modifier = Modifier.padding(top = 2.dp)
                                         )
                                     }
@@ -493,120 +586,176 @@ private fun ShieldConsoleTab(
                     }
                 }
 
-                if (!isAccessibilityEnabled) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Surface(
-                        color = BrickAmber.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, BrickAmber.copy(alpha = 0.6f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenAccessibilitySettings() }
+                val chosen = LOCK_PRESETS[selectedPresetIndex]
+                if (selectedPresetIndex != 0) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = { onEngageLock(chosen.minutes, chosen.title) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, BrickGold)
                     ) {
                         Text(
-                            text = "💡 强烈建议先点击开启「BrickLock 无障碍拦截盾」，锁机后一旦点开抖音/游戏将毫秒级弹出全屏黑金拦截盾！",
-                            color = BrickAmber,
-                            fontSize = 11.sp,
-                            lineHeight = 17.sp,
-                            modifier = Modifier.padding(10.dp)
+                            text = "按「${chosen.title}」落锁",
+                            color = BrickGoldBright,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                val chosen = LOCK_PRESETS[selectedPresetIndex]
-                GoldPrimaryButton(
-                    text = "🔒 落下重型断网钢栓 · 立即锁死",
-                    onClick = { onEngageLock(chosen.minutes, chosen.title) }
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedButton(
-                    onClick = onPreviewInterceptShield,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, SteelBorder)
+                // 进阶物理信物入口（不阻断首日试锁）
+                Surface(
+                    color = ObsidianElevated,
+                    shape = RoundedCornerShape(3.dp),
+                    border = BorderStroke(1.dp, SteelBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSwitchToNfcTab() }
                 ) {
-                    Text(
-                        text = "⚡ 演练全屏黑金拦截盾效果 (LockInterceptActivity)",
-                        color = SteelTextSecondary,
-                        fontSize = 12.sp
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            VaultGlyph(
+                                kind = VaultGlyphKind.NFC_PLAQUE,
+                                tint = BrickGold,
+                                size = 18.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = if (state.boundNfcUid.isNotBlank()) {
+                                        "已绑玄关信物 · ${state.boundNfcNickname}"
+                                    } else {
+                                        "进阶：绑定玄关信物 · 解锁真物理隔离"
+                                    },
+                                    color = SteelTextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (state.boundNfcUid.isNotBlank()) {
+                                        state.boundNfcUid
+                                    } else {
+                                        "公交卡 / 门禁卡 / 贴纸均可，放在客厅或玄关"
+                                    },
+                                    color = SteelTextMuted,
+                                    fontSize = 10.5.sp
+                                )
+                            }
+                        }
+                        Text("›", color = BrickGoldBright, fontSize = 18.sp)
+                    }
                 }
             }
         } else {
-            // 已处于硬核锁机状态
+            // 已落锁：绒布内衬保险柜内腔
             val elapsedSec = ((nowEpochMs - state.lockStartEpochMs).coerceAtLeast(0L)) / 1000L
-            val hh = elapsedSec / 3600L
-            val mm = (elapsedSec % 3600L) / 60L
-            val ss = elapsedSec % 60L
+            val displaySec = if (state.lockDurationMinutes > 0) {
+                ((state.lockDurationMinutes * 60L) - elapsedSec).coerceAtLeast(0L)
+            } else {
+                elapsedSec
+            }
+            val hh = displaySec / 3600L
+            val mm = (displaySec % 3600L) / 60L
+            val ss = displaySec % 60L
 
             IndustrialCard(
-                borderColor = BrickAmber,
-                backgroundColor = Color(0xFF151310),
+                borderColor = BrickGold,
+                backgroundColor = if (isPaused) ObsidianElevated else VelvetLiner,
                 contentPadding = PaddingValues(18.dp)
             ) {
+                if (isPaused) {
+                    val pMin = remBreatherSec / 60L
+                    val pSec = remBreatherSec % 60L
+                    Surface(
+                        color = Color(0xFF2B2212),
+                        shape = RoundedCornerShape(3.dp),
+                        border = BorderStroke(1.dp, BrickGoldBright),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                VaultGlyph(
+                                    kind = VaultGlyphKind.BREATHER_PAUSE,
+                                    tint = BrickGoldBright,
+                                    size = 18.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = String.format(Locale.US, "歇口气中 · %02d:%02d 后自动落锁", pMin, pSec),
+                                    color = BrickGoldBright,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = "立即续锁",
+                                color = SteelTextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { onResumeBreather() }
+                            )
+                        }
+                    }
+                }
+
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(
-                        modifier = Modifier.size(148.dp),
+                        modifier = Modifier.size(144.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            val r = (size.minDimension / 2f) * ringScale
+                            val r = (size.minDimension / 2f) * if (isPaused) 0.94f else ringScale
                             drawCircle(
-                                color = BrickAmber.copy(alpha = 0.16f),
+                                color = VelvetLinerDeep,
                                 radius = r
                             )
                             drawCircle(
                                 color = BrickGoldBright,
-                                radius = r * 0.78f,
-                                style = Stroke(width = 3.dp.toPx())
+                                radius = r * 0.84f,
+                                style = Stroke(width = 2.5.dp.toPx())
                             )
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("🔒", fontSize = 30.sp)
+                            VaultGlyph(
+                                kind = if (isPaused) VaultGlyphKind.BREATHER_PAUSE else VaultGlyphKind.BOLT_LOCK,
+                                tint = BrickGoldBright,
+                                size = 26.dp
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = String.format(Locale.US, "%02d:%02d:%02d", hh, mm, ss),
-                                color = BrickGoldBright,
-                                fontSize = 20.sp,
+                                color = SteelTextPrimary,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 21.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                text = state.lockSceneLabel,
-                                color = BrickAmber,
+                                text = if (state.lockDurationMinutes > 0) "剩余 · ${state.lockSceneLabel}" else "已守住 · ${state.lockSceneLabel}",
+                                color = BrickGoldBright,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "🧱 硬核物理断网钢栓已落锁！",
-                        color = SteelTextPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-
-                    val subLine = if (state.lockDurationMinutes > 0) {
-                        val remainMin = (state.lockDurationMinutes - (elapsedSec / 60L).toInt()).coerceAtLeast(0)
-                        "定时防沉迷剩余约 $remainMin 分钟 · 或前往玄关触碰物理 NFC 信物提前开锁"
-                    } else {
-                        "无限期玄关物理死锁中 · 请直接将手机背部贴近已绑定的物理 NFC 卡秒解"
-                    }
-                    Text(
-                        text = subLine,
-                        color = SteelTextSecondary,
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 18.sp,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
 
                     Spacer(modifier = Modifier.height(14.dp))
 
@@ -615,18 +764,18 @@ private fun ShieldConsoleTab(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         StatMiniCard(
-                            value = "${state.blockedPackages.size}款",
-                            label = "封锁黑洞应用",
+                            value = "${state.blockedPackages.size} 款",
+                            label = "已拦应用",
                             modifier = Modifier.weight(1f)
                         )
                         StatMiniCard(
-                            value = "${state.todayInterceptCount}次",
-                            label = "今日拦截冲动",
+                            value = "${state.todayInterceptCount} 次",
+                            label = "今日拦下",
                             modifier = Modifier.weight(1f)
                         )
                         StatMiniCard(
-                            value = "${state.totalInterceptCount}次",
-                            label = "累计守护拦截",
+                            value = "${state.totalInterceptCount} 次",
+                            label = "累计守住",
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -634,64 +783,83 @@ private fun ShieldConsoleTab(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     GoldPrimaryButton(
-                        text = "🔓 触碰玄关 NFC 信物 / 紧急清醒解锁",
-                        containerColor = BrickAmber,
+                        text = "申请开栓（玄关信物 / 冷静核验）",
                         onClick = onRequestUnlockModal
                     )
 
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    OutlinedButton(
-                        onClick = onPreviewInterceptShield,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, SteelBorder)
-                    ) {
-                        Text(
-                            text = "🛡️ 查看全屏黑金拦截盾界面",
-                            color = SteelTextSecondary,
-                            fontSize = 12.sp
-                        )
+                    if (!isPaused && state.pauseUsedCount < 1) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = onStartBreather,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp),
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(1.dp, BrickGold),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ObsidianBg,
+                                contentColor = BrickGoldBright
+                            )
+                        ) {
+                            Text("先歇 10 分钟（到点自动续锁）", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
-        // 3. 生理级微行动替代处方卡片
-        val actionIndex = ((nowEpochMs / 20_000L) % BrickLockRepository.MICRO_ACTIONS.size).toInt()
-        val microAction = BrickLockRepository.MICRO_ACTIONS[actionIndex]
-        IndustrialCard {
-            Text(
-                text = "🧬 神经科学 · 即刻打断手痒微行动",
-                color = BrickGoldBright,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
+        // 3. 系统守护状态（退居主操作之下）
+        IndustrialCard(contentPadding = PaddingValues(13.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PermissionPill(
+                    title = "无障碍守护",
+                    statusText = if (isAccessibilityEnabled) "已开启" else "去开启 ›",
+                    isReady = isAccessibilityEnabled,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenAccessibilitySettings
+                )
+                PermissionPill(
+                    title = "时长统计",
+                    statusText = if (hasUsagePermission) "已授权" else "去授权 ›",
+                    isReady = hasUsagePermission,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenUsageSettings
+                )
+                PermissionPill(
+                    title = "玄关信物",
+                    statusText = when {
+                        state.boundNfcUid.isNotBlank() -> "已配对"
+                        isNfcHardwareSupported && isNfcEnabled -> "可选配 ›"
+                        isNfcHardwareSupported -> "NFC关 ›"
+                        else -> "免卡可用"
+                    },
+                    isReady = state.boundNfcUid.isNotBlank(),
+                    modifier = Modifier.weight(1f),
+                    onClick = onSwitchToNfcTab
+                )
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.Top) {
-                Text(microAction.emoji, fontSize = 24.sp)
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = microAction.title,
-                        color = SteelTextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = microAction.description,
-                        color = SteelTextSecondary,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        modifier = Modifier.padding(top = 3.dp)
-                    )
-                }
+            OutlinedButton(
+                onClick = onPreviewInterceptShield,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(3.dp),
+                border = BorderStroke(1.dp, SteelBorder)
+            ) {
+                Text(
+                    text = "预览 3 秒冷静摩擦页",
+                    color = SteelTextSecondary,
+                    fontSize = 12.sp
+                )
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(18.dp))
     }
 }
 
@@ -704,7 +872,7 @@ private fun UsageScannerTab(
     onToggleBlockedApp: (String) -> Unit,
     onSelectDefaultBlackholes: () -> Unit
 ) {
-    var filterMode by remember { mutableIntStateOf(0) } // 0=全部, 1=已封锁, 2=本机已装
+    var filterMode by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
 
     val filteredApps = remember(usageScan.apps, state.blockedPackages, filterMode, searchQuery) {
@@ -735,34 +903,26 @@ private fun UsageScannerTab(
     ) {
         item {
             IndustrialCard(
-                borderColor = if (usageScan.hasUsagePermission) BrickEmerald.copy(alpha = 0.6f) else BrickGold.copy(alpha = 0.7f)
+                borderColor = if (usageScan.hasUsagePermission) BrickEmerald.copy(alpha = 0.65f) else BrickGold.copy(alpha = 0.65f)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (usageScan.hasUsagePermission) {
-                                "✅ 已连接 Android UsageStats 真实时长引擎"
-                            } else {
-                                "📊 屏幕使用时长权限未开启（当前显示逼真演示排行兜底）"
-                            },
-                            color = if (usageScan.hasUsagePermission) BrickEmerald else BrickGoldBright,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        val hrs = usageScan.totalTodayScreenMinutes / 60
-                        val mins = usageScan.totalTodayScreenMinutes % 60
-                        Text(
-                            text = "今日累计屏幕消耗：${hrs}小时 ${mins}分 · 已扫描本机应用 ${usageScan.installedCount} 款",
-                            color = SteelTextSecondary,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
-                }
+                Text(
+                    text = if (usageScan.hasUsagePermission) {
+                        "已读取本机今日真实屏幕时长"
+                    } else {
+                        "尚未授权时长统计（当前显示参考示例）"
+                    },
+                    color = if (usageScan.hasUsagePermission) BrickEmerald else BrickGoldBright,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                val hrs = usageScan.totalTodayScreenMinutes / 60
+                val mins = usageScan.totalTodayScreenMinutes % 60
+                Text(
+                    text = "今日累计：${hrs} 小时 ${mins} 分 · 本机应用 ${usageScan.installedCount} 款",
+                    color = SteelTextSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -772,26 +932,26 @@ private fun UsageScannerTab(
                 ) {
                     if (!usageScan.hasUsagePermission) {
                         GoldPrimaryButton(
-                            text = "一键跳转授权读取真实屏幕时长 ›",
+                            text = "授权读取真实屏幕时长 ›",
                             onClick = onOpenUsageSettings,
                             modifier = Modifier.weight(1f)
                         )
                     } else {
                         OutlinedButton(
                             onClick = onRefreshScan,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, BrickGold.copy(alpha = 0.6f)),
+                            shape = RoundedCornerShape(3.dp),
+                            border = BorderStroke(1.dp, BrickGold),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("🔄 刷新今日真实分钟数", color = BrickGoldBright, fontSize = 12.sp)
+                            Text("刷新今日分钟数", color = BrickGoldBright, fontSize = 12.sp)
                         }
                         OutlinedButton(
                             onClick = onSelectDefaultBlackholes,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(3.dp),
                             border = BorderStroke(1.dp, SteelBorder),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("⚡ 勾选常见黑洞包名", color = SteelTextPrimary, fontSize = 12.sp)
+                            Text("勾选常刷应用", color = SteelTextPrimary, fontSize = 12.sp)
                         }
                     }
                 }
@@ -805,7 +965,7 @@ private fun UsageScannerTab(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 placeholder = {
-                    Text("搜索应用名称或包名 (如 aweme / bilibili / 王者)...", fontSize = 12.sp)
+                    Text("搜索应用名或包名...", fontSize = 12.sp)
                 },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = BrickGold,
@@ -828,13 +988,13 @@ private fun UsageScannerTab(
                     modifier = Modifier.weight(1f)
                 )
                 FilterTabChip(
-                    text = "已封锁 (${state.blockedPackages.size})",
+                    text = "已锁 (${state.blockedPackages.size})",
                     selected = filterMode == 1,
                     onClick = { filterMode = 1 },
                     modifier = Modifier.weight(1f)
                 )
                 FilterTabChip(
-                    text = "本机已装 (${usageScan.installedCount})",
+                    text = "已装 (${usageScan.installedCount})",
                     selected = filterMode == 2,
                     onClick = { filterMode = 2 },
                     modifier = Modifier.weight(1f)
@@ -844,7 +1004,7 @@ private fun UsageScannerTab(
             if (state.isBrickLocked) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "🔒 提示：锁机期间仅允许新增封锁应用，禁止移除已封锁黑名单！",
+                    text = "落锁期间只允许新增应用，不可移除已锁名单。",
                     color = BrickAmber,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
@@ -854,7 +1014,6 @@ private fun UsageScannerTab(
 
         items(filteredApps, key = { it.packageName }) { app ->
             val isBlocked = app.packageName in state.blockedPackages
-            // 锁机期间禁止取消勾选逃避封锁，只允许新加入黑名单
             val canToggle = !state.isBrickLocked || !isBlocked
             AppUsageRowCard(
                 item = app,
@@ -869,9 +1028,7 @@ private fun UsageScannerTab(
             )
         }
 
-        item {
-            Spacer(modifier = Modifier.height(16.dp))
-        }
+        item { Spacer(modifier = Modifier.height(16.dp)) }
     }
 }
 
@@ -887,38 +1044,50 @@ private fun AppUsageRowCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = canToggle) { onToggle() },
-        shape = RoundedCornerShape(14.dp),
-        color = if (isBlocked) Color(0xFF171612) else ObsidianSurface,
+        shape = RoundedCornerShape(4.dp),
+        color = if (isBlocked) Color(0xFF231D15) else ObsidianSurface,
         border = BorderStroke(
             1.dp,
-            if (isBlocked) BrickGold.copy(alpha = 0.55f) else SteelBorder
+            if (isBlocked) BrickGold.copy(alpha = 0.6f) else SteelBorder
         )
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = item.emoji, fontSize = 22.sp)
+                Surface(
+                    shape = RoundedCornerShape(3.dp),
+                    color = ObsidianElevated,
+                    border = BorderStroke(1.dp, if (isBlocked) BrickGold else SteelBorder)
+                ) {
+                    Text(
+                        text = item.category.take(2),
+                        color = if (isBlocked) BrickGoldBright else SteelTextSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 7.dp)
+                    )
+                }
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = item.appName,
                             color = SteelTextPrimary,
-                            fontSize = 14.sp,
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Surface(
-                            color = if (item.isInstalledOnDevice) BrickEmerald.copy(alpha = 0.16f) else SteelBorder,
-                            shape = RoundedCornerShape(4.dp)
+                            color = if (item.isInstalledOnDevice) Color(0xFF232920) else ObsidianElevated,
+                            shape = RoundedCornerShape(2.dp)
                         ) {
                             Text(
-                                text = if (item.isInstalledOnDevice) "本机已装" else "预置包名",
-                                color = if (item.isInstalledOnDevice) BrickEmerald else SteelTextSecondary,
+                                text = if (item.isInstalledOnDevice) "已装" else "预置",
+                                color = if (item.isInstalledOnDevice) BrickEmerald else SteelTextMuted,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
@@ -936,10 +1105,10 @@ private fun AppUsageRowCard(
 
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = if (item.isDemoUsage) "演示 ${item.todayMinutes}m" else "今日 ${item.todayMinutes}m",
+                        text = if (item.isDemoUsage) "示例 ${item.todayMinutes}m" else "今日 ${item.todayMinutes}m",
                         color = if (item.todayMinutes >= 45) BrickAmber else BrickGoldBright,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
                     )
                     Switch(
                         checked = isBlocked,
@@ -960,11 +1129,11 @@ private fun AppUsageRowCard(
                 progress = { ratio },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(99.dp)),
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(1.dp)),
                 color = if (isBlocked) BrickGold else SteelTextMuted,
                 trackColor = ObsidianElevated,
-                strokeCap = StrokeCap.Round
+                strokeCap = StrokeCap.Square
             )
         }
     }
@@ -982,13 +1151,13 @@ private fun NfcBrickTokenTab(
     onUnbindToken: () -> Unit
 ) {
     var nicknameInput by remember(state.boundNfcNickname) {
-        mutableStateOf(state.boundNfcNickname.ifBlank { "玄关门禁卡 / 公交卡" })
+        mutableStateOf(state.boundNfcNickname.ifBlank { "玄关门禁卡 / 贴纸" })
     }
 
     val radarPulse = rememberInfiniteTransition(label = "nfcRadar")
     val radarRadius by radarPulse.animateFloat(
-        initialValue = 0.65f,
-        targetValue = 1.05f,
+        initialValue = 0.68f,
+        targetValue = 1.02f,
         animationSpec = infiniteRepeatable(
             animation = tween(1300, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
@@ -1002,27 +1171,26 @@ private fun NfcBrickTokenTab(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        // 1. 本机 NFC 硬件状态诊断卡
         IndustrialCard {
             Text(
-                text = "📡 本机物理 NFC 读卡器硬件诊断",
+                text = "本机 NFC 感应状态（可选进阶）",
                 color = BrickGoldBright,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             val hwDesc = when {
                 isNfcHardwareSupported && isNfcEnabled ->
-                    "✅ 硬件就绪 · NfcAdapter ReaderMode 已激活（支持读取公交卡 / 门禁卡 / 校园卡 / NTAG 贴纸物理十六进制 UID）"
+                    "感应已就绪：可绑定任意公交卡、门禁卡或 NFC 贴纸的物理编号。"
                 isNfcHardwareSupported && !isNfcEnabled ->
-                    "⚠️ 本机具备 NFC 芯片，但系统 NFC 开关已关闭，请先开启系统 NFC"
+                    "本机支持 NFC，但系统开关未开。打开后即可绑卡。"
                 else ->
-                    "ℹ️ 当前设备未配备物理 NFC 芯片，已自动启用虚拟信物配对与 45 字清醒誓言兜底锁"
+                    "本机无 NFC 芯片，仍可正常使用 15 分钟试锁与 45 字手打。"
             }
             Text(
                 text = hwDesc,
-                color = if (isNfcHardwareSupported && isNfcEnabled) BrickEmerald else BrickAmber,
+                color = if (isNfcHardwareSupported && isNfcEnabled) BrickEmerald else SteelTextSecondary,
                 fontSize = 12.sp,
                 lineHeight = 18.sp
             )
@@ -1030,7 +1198,7 @@ private fun NfcBrickTokenTab(
             if (isNfcHardwareSupported && !isNfcEnabled) {
                 Spacer(modifier = Modifier.height(10.dp))
                 GoldPrimaryButton(
-                    text = "前往系统设置打开 NFC 开关 ›",
+                    text = "去系统设置打开 NFC",
                     onClick = onOpenNfcSettings
                 )
             }
@@ -1038,7 +1206,6 @@ private fun NfcBrickTokenTab(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 2. 当前已绑定玄关断网砖信物卡片
         IndustrialCard(
             borderColor = if (state.boundNfcUid.isNotBlank()) BrickGold else SteelBorder
         ) {
@@ -1048,21 +1215,22 @@ private fun NfcBrickTokenTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "🏷️ 专属玄关断网砖信物档案",
+                    text = "玄关信物档案",
                     color = SteelTextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Surface(
-                    color = if (state.boundNfcUid.isNotBlank()) BrickGold.copy(alpha = 0.2f) else ObsidianElevated,
-                    shape = RoundedCornerShape(99.dp)
+                    color = if (state.boundNfcUid.isNotBlank()) Color(0xFF2B2212) else ObsidianElevated,
+                    shape = RoundedCornerShape(3.dp),
+                    border = BorderStroke(1.dp, if (state.boundNfcUid.isNotBlank()) BrickGold else SteelBorder)
                 ) {
                     Text(
-                        text = if (state.boundNfcUid.isNotBlank()) "已绑定专属 UID" else "未绑定指定卡",
+                        text = if (state.boundNfcUid.isNotBlank()) "已绑定" else "未绑定",
                         color = if (state.boundNfcUid.isNotBlank()) BrickGoldBright else SteelTextSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                     )
                 }
             }
@@ -1072,28 +1240,28 @@ private fun NfcBrickTokenTab(
             if (state.boundNfcUid.isNotBlank()) {
                 Surface(
                     color = ObsidianElevated,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, BrickGold.copy(alpha = 0.45f)),
+                    shape = RoundedCornerShape(3.dp),
+                    border = BorderStroke(1.dp, BrickGold.copy(alpha = 0.5f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = "信物名称：${state.boundNfcNickname}",
+                            text = "名称：${state.boundNfcNickname}",
                             color = SteelTextPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "物理 UID：${state.boundNfcUid}",
+                            text = "编号：${state.boundNfcUid}",
                             color = BrickGoldBright,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.sp
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold
                         )
                         if (state.boundNfcTech.isNotBlank()) {
                             Text(
-                                text = "协议栈：${state.boundNfcTech}",
+                                text = "协议：${state.boundNfcTech}",
                                 color = SteelTextSecondary,
                                 fontSize = 11.sp,
                                 modifier = Modifier.padding(top = 3.dp)
@@ -1108,21 +1276,21 @@ private fun NfcBrickTokenTab(
                     OutlinedButton(
                         onClick = onUnbindToken,
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, BrickCrimson.copy(alpha = 0.6f))
+                        shape = RoundedCornerShape(3.dp),
+                        border = BorderStroke(1.dp, BrickCrimson.copy(alpha = 0.7f))
                     ) {
-                        Text("解除当前 NFC 信物绑定", color = BrickCrimson, fontSize = 12.sp)
+                        Text("解除信物绑定", color = BrickCrimson, fontSize = 12.sp)
                     }
                 } else {
                     Text(
-                        text = "🔒 硬核锁机生效期间，信物档案已物理防篡改锁定，无法解绑或更换卡号！",
+                        text = "落锁期间信物已锁定，不可解绑或更换。",
                         color = BrickAmber,
                         fontSize = 11.sp
                     )
                 }
             } else {
                 Text(
-                    text = "把一张闲置公交卡、小区门禁卡、酒店房卡或 ¥1 元 NFC 贴纸贴在玄关鞋柜或客厅冰箱上，在下方一碰录入它的物理 UID。锁机后你必须真正起身走到玄关刷这张卡才能解锁！",
+                    text = "把一张闲置公交卡或门禁卡贴在玄关门后。绑好后落锁，必须起身走过去轻碰那张卡才能退栓。",
                     color = SteelTextSecondary,
                     fontSize = 12.sp,
                     lineHeight = 19.sp
@@ -1132,13 +1300,12 @@ private fun NfcBrickTokenTab(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 3. 感应配对雷达区
         if (!state.isBrickLocked) {
             IndustrialCard(
                 borderColor = if (isPairingNfc) BrickGoldBright else SteelBorder
             ) {
                 Text(
-                    text = "⚡ 一碰录入实体 NFC 卡序列号",
+                    text = "贴卡绑定实体信物",
                     color = BrickGoldBright,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
@@ -1150,7 +1317,7 @@ private fun NfcBrickTokenTab(
                     onValueChange = { nicknameInput = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("给这张玄关信物起个名字", fontSize = 12.sp) },
+                    label = { Text("信物位置备注", fontSize = 12.sp) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = BrickGold,
                         unfocusedBorderColor = SteelBorder,
@@ -1163,25 +1330,25 @@ private fun NfcBrickTokenTab(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(150.dp),
+                            .height(142.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Canvas(modifier = Modifier.size(135.dp)) {
+                        Canvas(modifier = Modifier.size(128.dp)) {
                             val r = (size.minDimension / 2f) * radarRadius
                             drawCircle(
-                                color = BrickGold.copy(alpha = (1.1f - radarRadius).coerceIn(0.08f, 0.45f)),
+                                color = BrickGold.copy(alpha = (1.1f - radarRadius).coerceIn(0.1f, 0.5f)),
                                 radius = r,
-                                style = Stroke(width = 3.dp.toPx())
-                            )
-                            drawCircle(
-                                color = BrickGold.copy(alpha = 0.2f),
-                                radius = size.minDimension * 0.28f
+                                style = Stroke(width = 2.5.dp.toPx())
                             )
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("📲", fontSize = 30.sp)
+                            VaultGlyph(
+                                kind = VaultGlyphKind.NFC_PLAQUE,
+                                tint = BrickGoldBright,
+                                size = 32.dp
+                            )
                             Text(
-                                text = "请将实体 NFC 卡片贴近手机背面...",
+                                text = "请把卡片贴近手机背面...",
                                 color = BrickGoldBright,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1195,7 +1362,7 @@ private fun NfcBrickTokenTab(
 
                 if (isNfcHardwareSupported && isNfcEnabled) {
                     GoldPrimaryButton(
-                        text = if (isPairingNfc) "取消感应等待" else "🏷️ 开启 NFC 感应 · 贴卡绑定专属 UID",
+                        text = if (isPairingNfc) "取消贴卡等待" else "开始贴卡绑定",
                         containerColor = if (isPairingNfc) BrickAmber else BrickGold,
                         onClick = { onToggleNfcPairingMode(!isPairingNfc, nicknameInput) }
                     )
@@ -1205,11 +1372,11 @@ private fun NfcBrickTokenTab(
                 OutlinedButton(
                     onClick = { onBindVirtualToken(nicknameInput) },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(3.dp),
                     border = BorderStroke(1.dp, SteelBorder)
                 ) {
                     Text(
-                        text = "🧪 手头暂无实体卡？生成测试用虚拟信物 UID",
+                        text = "手头暂无卡片 · 生成测试编号",
                         color = SteelTextSecondary,
                         fontSize = 12.sp
                     )
@@ -1249,12 +1416,13 @@ private fun DetoxAndWidgetTab(
         AlertDialog(
             onDismissRequest = { confirmRelapseReset = false },
             containerColor = ObsidianSurface,
+            shape = RoundedCornerShape(4.dp),
             title = {
-                Text("坦白破戒并重置戒断秒表？", color = SteelTextPrimary, fontWeight = FontWeight.Bold)
+                Text("确认重置清醒连胜？", color = SteelTextPrimary, fontWeight = FontWeight.Bold)
             },
             text = {
                 Text(
-                    "诚实面对失控是重塑前额叶的第一步。历史最高连胜时长将被保留，当前连胜秒表将从 00:00:00 重新起跑。",
+                    "最高记录会保留下来，当前计时会从 00:00:00 重新开始。",
                     color = SteelTextSecondary,
                     fontSize = 13.sp
                 )
@@ -1266,7 +1434,7 @@ private fun DetoxAndWidgetTab(
                         onResetDetoxStreak()
                     }
                 ) {
-                    Text("确认重置连胜", color = BrickCrimson, fontWeight = FontWeight.Bold)
+                    Text("确认重置", color = BrickCrimson, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1283,7 +1451,6 @@ private fun DetoxAndWidgetTab(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        // 1. Quittr 式多巴胺戒断连胜秒表
         IndustrialCard(borderColor = BrickGold.copy(alpha = 0.65f)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1291,7 +1458,7 @@ private fun DetoxAndWidgetTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "🔥 多巴胺戒断清醒连胜秒表",
+                    text = "清醒连胜计时器",
                     color = BrickGoldBright,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
@@ -1323,7 +1490,7 @@ private fun DetoxAndWidgetTab(
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "当前修复：${activeMilestone.title} ($stagePct%)",
+                text = "当前：${activeMilestone.title} ($stagePct%)",
                 color = SteelTextPrimary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
@@ -1333,11 +1500,11 @@ private fun DetoxAndWidgetTab(
                 progress = { stagePct / 100f },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(7.dp)
-                    .clip(RoundedCornerShape(99.dp)),
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(1.dp)),
                 color = BrickGold,
                 trackColor = ObsidianElevated,
-                strokeCap = StrokeCap.Round
+                strokeCap = StrokeCap.Square
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -1348,12 +1515,12 @@ private fun DetoxAndWidgetTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "累计专注锁机：${state.accumulatedLockedMinutes} 分钟 · 最高记录：${maxOf(state.bestDetoxHours, totalElapsedHours.toInt())}h",
+                    text = "累计落锁：${state.accumulatedLockedMinutes} 分钟 · 最高：${maxOf(state.bestDetoxHours, totalElapsedHours.toInt())}h",
                     color = SteelTextSecondary,
                     fontSize = 11.sp
                 )
                 Text(
-                    text = "破戒重置",
+                    text = "重置计时",
                     color = BrickCrimson,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -1364,21 +1531,20 @@ private fun DetoxAndWidgetTab(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 2. 原生 Android 桌面小组件卡片 (BrickAppWidgetProvider)
-        IndustrialCard(borderColor = BrickEmerald.copy(alpha = 0.55f)) {
+        IndustrialCard(borderColor = SteelBorder) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "📲 原生 Android 主屏幕桌面小组件",
+                    text = "桌面小组件",
                     color = BrickGoldBright,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = if (installedWidgetCount > 0) "桌面已挂载 ${installedWidgetCount} 个 ✓" else "待添加至桌面",
+                    text = if (installedWidgetCount > 0) "已添加 $installedWidgetCount 个" else "未添加",
                     color = if (installedWidgetCount > 0) BrickEmerald else SteelTextSecondary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
@@ -1387,11 +1553,10 @@ private fun DetoxAndWidgetTab(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 1:1 桌面小组件黑金预览图
             Surface(
-                color = Color(0xFF101218),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.5.dp, BrickGold.copy(alpha = 0.6f)),
+                color = ObsidianBg,
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(1.2.dp, BrickGold.copy(alpha = 0.7f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -1401,27 +1566,27 @@ private fun DetoxAndWidgetTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "🧱 BRICKLOCK · 硬核断网锁",
-                            color = BrickGold,
+                            text = "BRICKLOCK · 专注保险柜",
+                            color = BrickGoldBright,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = if (state.isBrickLocked) "🔒 硬核封锁中" else "🛡️ 待命守护中",
-                            color = if (state.isBrickLocked) BrickAmber else BrickEmerald,
+                            text = if (state.isBrickLocked) "已落锁" else "待命中",
+                            color = if (state.isBrickLocked) BrickGoldBright else SteelTextSecondary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = String.format(Locale.CHINA, "戒断连胜 %d 天 %02d 小时", days, hours),
+                        text = String.format(Locale.CHINA, "清醒连胜 %d 天 %02d 小时", days, hours),
                         color = SteelTextPrimary,
-                        fontSize = 18.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "阶段 $stageIdx/5 · 累计拦截 ${state.totalInterceptCount} 次",
+                        text = "阶段 $stageIdx/5 · 累计守住 ${state.totalInterceptCount} 次",
                         color = SteelTextSecondary,
                         fontSize = 11.sp,
                         modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
@@ -1430,8 +1595,8 @@ private fun DetoxAndWidgetTab(
                         progress = { stagePct / 100f },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(99.dp)),
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(1.dp)),
                         color = BrickGold,
                         trackColor = ObsidianElevated
                     )
@@ -1445,29 +1610,28 @@ private fun DetoxAndWidgetTab(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 GoldPrimaryButton(
-                    text = "📌 一键固定到桌面",
+                    text = "固定到桌面",
                     onClick = onPinHomeWidget,
                     modifier = Modifier.weight(1.3f)
                 )
                 OutlinedButton(
                     onClick = onRefreshHomeWidget,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(4.dp),
                     border = BorderStroke(1.dp, SteelBorder),
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
+                        .height(50.dp)
                 ) {
-                    Text("🔄 同步小组件", color = SteelTextPrimary, fontSize = 12.sp)
+                    Text("同步状态", color = SteelTextPrimary, fontSize = 12.sp)
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 3. 大脑前额叶 5 阶段神经修复路线图
         IndustrialCard {
             Text(
-                text = "🧠 大脑前额叶皮层 90 天恢复阶段",
+                text = "90 天专注养成里程碑",
                 color = BrickGoldBright,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
@@ -1486,15 +1650,16 @@ private fun DetoxAndWidgetTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${if (unlocked) "✅" else "⏳"} ${milestone.title}",
+                            text = milestone.title,
                             color = if (unlocked) BrickEmerald else SteelTextPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = "${itemPct}%",
+                            text = "$itemPct%",
                             color = if (unlocked) BrickEmerald else BrickGoldBright,
+                            fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -1502,7 +1667,7 @@ private fun DetoxAndWidgetTab(
                     Text(
                         text = milestone.description,
                         color = SteelTextSecondary,
-                        fontSize = 11.sp,
+                        fontSize = 11.5.sp,
                         lineHeight = 16.sp,
                         modifier = Modifier.padding(top = 3.dp, bottom = 5.dp)
                     )
@@ -1510,8 +1675,8 @@ private fun DetoxAndWidgetTab(
                         progress = { itemPct / 100f },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(99.dp)),
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(1.dp)),
                         color = if (unlocked) BrickEmerald else BrickGold,
                         trackColor = ObsidianElevated
                     )
@@ -1522,10 +1687,10 @@ private fun DetoxAndWidgetTab(
             OutlinedButton(
                 onClick = onReopenOnboarding,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(3.dp),
                 border = BorderStroke(1.dp, SteelBorder)
             ) {
-                Text("🩺 重新查看多巴胺痛点诊断账单", color = SteelTextSecondary, fontSize = 12.sp)
+                Text("评估每日屏幕损耗", color = SteelTextSecondary, fontSize = 12.sp)
             }
         }
 
@@ -1543,11 +1708,11 @@ private fun PermissionPill(
 ) {
     Surface(
         modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
-        color = if (isReady) BrickEmerald.copy(alpha = 0.13f) else ObsidianElevated,
+        shape = RoundedCornerShape(3.dp),
+        color = if (isReady) Color(0xFF21261E) else ObsidianElevated,
         border = BorderStroke(
             1.dp,
-            if (isReady) BrickEmerald.copy(alpha = 0.6f) else BrickGold.copy(alpha = 0.45f)
+            if (isReady) BrickEmerald.copy(alpha = 0.65f) else SteelBorder
         )
     ) {
         Column(
@@ -1581,9 +1746,9 @@ private fun StatMiniCard(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
-        color = ObsidianElevated,
-        border = BorderStroke(1.dp, SteelBorder)
+        shape = RoundedCornerShape(3.dp),
+        color = ObsidianBg.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, BrickGold.copy(alpha = 0.4f))
     ) {
         Column(
             modifier = Modifier.padding(vertical = 9.dp, horizontal = 6.dp),
@@ -1592,7 +1757,8 @@ private fun StatMiniCard(
             Text(
                 text = value,
                 color = BrickGoldBright,
-                fontSize = 15.sp,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 14.5.sp,
                 fontWeight = FontWeight.ExtraBold
             )
             Text(
@@ -1615,8 +1781,8 @@ private fun FilterTabChip(
 ) {
     Surface(
         modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(9.dp),
-        color = if (selected) BrickGold.copy(alpha = 0.2f) else ObsidianSurface,
+        shape = RoundedCornerShape(3.dp),
+        color = if (selected) Color(0xFF282012) else ObsidianSurface,
         border = BorderStroke(1.dp, if (selected) BrickGold else SteelBorder)
     ) {
         Text(
@@ -1634,8 +1800,8 @@ private fun FilterTabChip(
 private fun StopwatchUnitBox(number: String, unit: String) {
     Surface(
         color = ObsidianElevated,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, BrickGold.copy(alpha = 0.45f))
+        shape = RoundedCornerShape(3.dp),
+        border = BorderStroke(1.dp, BrickGold.copy(alpha = 0.5f))
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
@@ -1644,6 +1810,7 @@ private fun StopwatchUnitBox(number: String, unit: String) {
             Text(
                 text = number,
                 color = BrickGoldBright,
+                fontFamily = FontFamily.Monospace,
                 fontSize = 23.sp,
                 fontWeight = FontWeight.ExtraBold
             )

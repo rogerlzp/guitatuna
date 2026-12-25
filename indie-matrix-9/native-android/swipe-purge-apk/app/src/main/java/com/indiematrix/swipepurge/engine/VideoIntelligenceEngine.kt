@@ -61,7 +61,7 @@ object VideoIntelligenceEngine {
             val h12 = ImageAnalyzer.hammingDistance(frameHashes[1], frameHashes[2])
             val h02 = ImageAnalyzer.hammingDistance(frameHashes[0], frameHashes[2])
             val maxPair = maxOf(h01, maxOf(h12, h02))
-            if (maxPair <= 2 && frameLumas.average() < 32.0) {
+            if (maxPair <= 2 && frameLumas.average() < 36.0) {
                 return true to "暗场几乎静止（疑似误触）"
             }
         }
@@ -69,65 +69,94 @@ object VideoIntelligenceEngine {
     }
 
     /**
-     * 纯 Kotlin：按时长误差 ≤6% 且三帧平均汉明距离 ≤8 聚类跨二次压缩的视觉重复视频。
+     * 纯 Kotlin：反链式星形/完整连接聚类跨二次压缩的视觉重复视频，并为每组选举唯一保留原件 (`isCanonicalInVideoDup`)。
+     * - 时长误差 ≤6% 且三帧平均汉明距离 ≤8
+     * - 小簇 (≤3) 要求 100% 互相匹配，大簇要求匹配锚点及 ≥75% 既有成员，消除传递闭包串组
+     * - 原件优先序：高分辨率 -> DCIM/Camera 路径 -> 更大码率/体积 -> 更早拍摄时间
      */
     fun groupVisualDuplicateVideos(items: List<PhotoItem>): List<PhotoItem> {
-        val working = items.map { it.copy(videoDupGroupId = null) }.toMutableList()
+        val working = items.map {
+            it.copy(
+                videoDupGroupId = null,
+                videoDupGroupSize = 1,
+                isCanonicalInVideoDup = false
+            )
+        }.toMutableList()
+
         val videoIndices = working.indices.filter { idx ->
             val it = working[idx]
             it.mediaType == MediaType.VIDEO &&
                 it.videoAnalyzed &&
                 (it.videoHash0 != 0L || it.videoHash1 != 0L || it.videoHash2 != 0L)
-        }
+        }.sortedByDescending { working[it].durationMs }
+
         if (videoIndices.size < 2) return working
 
-        val parent = IntArray(videoIndices.size) { it }
-        fun find(x: Int): Int {
-            var cur = x
-            while (parent[cur] != cur) {
-                parent[cur] = parent[parent[cur]]
-                cur = parent[cur]
-            }
-            return cur
-        }
-        fun union(a: Int, b: Int) {
-            val ra = find(a)
-            val rb = find(b)
-            if (ra != rb) parent[rb] = ra
-        }
+        val clusters = ArrayList<MutableList<Int>>()
+        for (idx in videoIndices) {
+            val cand = working[idx]
+            var matchedCluster: MutableList<Int>? = null
+            var bestMeanH = Double.MAX_VALUE
 
-        for (i in videoIndices.indices) {
-            val a = working[videoIndices[i]]
-            for (j in (i + 1) until videoIndices.size) {
-                val b = working[videoIndices[j]]
-                val maxDur = max(a.durationMs, b.durationMs).coerceAtLeast(1L)
-                val durRatio = abs(a.durationMs - b.durationMs).toDouble() / maxDur.toDouble()
-                if (durRatio > DUP_DURATION_TOLERANCE) continue
-
-                val meanH = (
-                    ImageAnalyzer.hammingDistance(a.videoHash0, b.videoHash0) +
-                        ImageAnalyzer.hammingDistance(a.videoHash1, b.videoHash1) +
-                        ImageAnalyzer.hammingDistance(a.videoHash2, b.videoHash2)
-                    ) / 3.0
-                if (meanH <= DUP_MEAN_HAMMING_THRESHOLD) {
-                    union(i, j)
+            for (group in clusters) {
+                val anchor = working[group.first()]
+                val anchorH = meanVideoHamming(cand, anchor) ?: continue
+                val requiredMatches = if (group.size <= 3) group.size else ((group.size * 3) + 3) / 4
+                val matchCount = group.count { memberIdx -> meanVideoHamming(cand, working[memberIdx]) != null }
+                if (matchCount >= requiredMatches && anchorH < bestMeanH) {
+                    bestMeanH = anchorH
+                    matchedCluster = group
                 }
             }
-        }
 
-        val clusters = HashMap<Int, MutableList<Int>>()
-        for (i in videoIndices.indices) {
-            clusters.getOrPut(find(i)) { mutableListOf() }.add(videoIndices[i])
+            if (matchedCluster != null) {
+                matchedCluster.add(idx)
+            } else {
+                clusters.add(mutableListOf(idx))
+            }
         }
 
         var nextGid = 1
-        for (group in clusters.values.filter { it.size >= 2 }) {
+        for (group in clusters.filter { it.size >= 2 }) {
             val gid = nextGid++
+            val canonicalIdx = group.maxWithOrNull(
+                compareBy<Int> { working[it].width.toLong() * working[it].height.toLong() }
+                    .thenBy { videoPathPriority(working[it].relativePath) }
+                    .thenBy { working[it].sizeBytes }
+                    .thenBy { -working[it].dateTimestampMs }
+            ) ?: group.first()
+
             for (idx in group) {
-                working[idx] = working[idx].copy(videoDupGroupId = gid)
+                working[idx] = working[idx].copy(
+                    videoDupGroupId = gid,
+                    videoDupGroupSize = group.size,
+                    isCanonicalInVideoDup = (idx == canonicalIdx)
+                )
             }
         }
         return working
+    }
+
+    private fun meanVideoHamming(a: PhotoItem, b: PhotoItem): Double? {
+        val maxDur = max(a.durationMs, b.durationMs).coerceAtLeast(1L)
+        val durRatio = abs(a.durationMs - b.durationMs).toDouble() / maxDur.toDouble()
+        if (durRatio > DUP_DURATION_TOLERANCE) return null
+
+        val meanH = (
+            ImageAnalyzer.hammingDistance(a.videoHash0, b.videoHash0) +
+                ImageAnalyzer.hammingDistance(a.videoHash1, b.videoHash1) +
+                ImageAnalyzer.hammingDistance(a.videoHash2, b.videoHash2)
+            ) / 3.0
+        return if (meanH <= DUP_MEAN_HAMMING_THRESHOLD) meanH else null
+    }
+
+    private fun videoPathPriority(relativePath: String): Int {
+        val p = relativePath.lowercase(java.util.Locale.ROOT)
+        return when {
+            p.contains("dcim/camera") -> 3
+            p.contains("weixin") || p.contains("wechat") || p.contains("download") -> 1
+            else -> 2
+        }
     }
 
     suspend fun analyzeVideoFrames(context: Context, item: PhotoItem): VideoFrameAnalysis =

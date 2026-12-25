@@ -15,14 +15,14 @@ val keystoreProps = Properties().apply {
 
 android {
     namespace = "com.indiematrix.swipepurge"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.indiematrix.swipepurge"
         minSdk = 24
-        targetSdk = 34
-        versionCode = 32
-        versionName = "3.2.0"
+        targetSdk = 35
+        versionCode = 37
+        versionName = "3.6.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -51,13 +51,15 @@ android {
                 keyPassword = releaseKeyPassword
                 enableV1Signing = true
                 enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
@@ -99,6 +101,10 @@ android {
     androidResources {
         noCompress += "tflite"
     }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {

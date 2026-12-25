@@ -10,26 +10,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 object NeonPalette {
-    val ObsidianBg = Color(0xFF090714)
-    val DeepSurface = Color(0xFF120E24)
-    val CardSurface = Color(0xFF1A1433)
-    val CardElevated = Color(0xFF241C44)
-    val CardBorder = Color(0xFF362A63)
+    // Darkroom Lightbox Palette (achromatic neutral dark + warm photo paper + safelight sage + terracotta)
+    // Property names retained for backward compatibility across UI components.
+    val ObsidianBg = Color(0xFF121212)
+    val DeepSurface = Color(0xFF1A1A1A)
+    val CardSurface = Color(0xFF222222)
+    val CardElevated = Color(0xFF2C2C2C)
+    val CardBorder = Color(0xFF3A3A3A)
 
-    val ElectricViolet = Color(0xFF8B5CF6)
-    val NeonPurple = Color(0xFFA855F7)
-    val IndigoGlow = Color(0xFF6366F1)
-    val NeonMagenta = Color(0xFFEC4899)
-    val CyberCyan = Color(0xFF06B6D4)
+    val ElectricViolet = Color(0xFF3E6A50)
+    val NeonPurple = Color(0xFF528768)
+    val IndigoGlow = Color(0xFF24332A)
+    val NeonMagenta = Color(0xFFD48C46)
+    val CyberCyan = Color(0xFFD8CFC0)
 
-    val PurgeRose = Color(0xFFF43F5E)
-    val PurgeRoseDark = Color(0xFFBE123C)
-    val KeepEmerald = Color(0xFF10B981)
-    val StarAmber = Color(0xFFF59E0B)
+    val PurgeRose = Color(0xFFC84B31)
+    val PurgeRoseDark = Color(0xFF9C3723)
+    val KeepEmerald = Color(0xFF457D5B)
+    val StarAmber = Color(0xFFD9A441)
 
-    val TextPrimary = Color(0xFFF8FAFC)
-    val TextSecondary = Color(0xFFC4B5FD)
-    val TextMuted = Color(0xFF94A3B8)
+    val TextPrimary = Color(0xFFF3EEE6)
+    val TextSecondary = Color(0xFFC9C2B8)
+    val TextMuted = Color(0xFF8E8880)
 }
 
 private val SwipePurgeDarkColorScheme = darkColorScheme(

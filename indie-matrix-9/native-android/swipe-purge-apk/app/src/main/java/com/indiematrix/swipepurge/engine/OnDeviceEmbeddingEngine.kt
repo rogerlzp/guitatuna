@@ -16,18 +16,21 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * 端侧离线 128 维 Int8 图像向量引擎（Wave B）：
- * - 主引擎：LiteRT 1.0.1 CPU XNNPACK + 内置 MobileNetV3-Small (`assets/mobilenet_v3_small.tflite`, ~3.9MB)
+ * 端侧离线 128 维 Int8 图像向量引擎（v3.3.0）：
+ * - 主引擎：LiteRT 1.0.1 CPU XNNPACK + 内置 MobileNetV3-Small (`assets/mobilenet_v3_small.tflite`)
  * - 零拷贝 MappedByteBuffer 加载（依赖 build.gradle.kts 中 `noCompress += "tflite"`）
- * - 输出经确定性块均值压缩至 128 维 -> L2 归一化 -> Int8 量化（每张图仅占 128 字节！）
- * - 降级方案：模型加载异常或低内存时自动回退至纯 Kotlin 128 维空间 HSV + 边缘方向直方图
+ * - v2 投影升级：样本去均值（消除 Hard-Swish 偏正 DC 分量）+ 固定种子 ±1 正交符号投影 -> 128d Int8
+ * - 并发安全：Interpreter 获取与推理在同一锁域内执行，复用 DirectByteBuffer 消除每帧 602KB 抖动
+ * - 跨空间隔离：提供 `areCompatibleEmbeddings`，严禁 LiteRT(v2/v1) 与 HSV 降级(-1) 混算余弦
  */
 object OnDeviceEmbeddingEngine {
 
     const val EMBEDDING_DIM = 128
-    const val MODEL_VERSION_LITERT = 1
+    const val MODEL_VERSION_LITERT_V1 = 1
+    const val MODEL_VERSION_LITERT = 2
     const val MODEL_VERSION_FALLBACK = -1
     private const val MODEL_ASSET_NAME = "mobilenet_v3_small.tflite"
+    private const val PROJECTION_SEED = 0x9E3779B9L
 
     @Volatile
     private var interpreter: Interpreter? = null
@@ -35,30 +38,55 @@ object OnDeviceEmbeddingEngine {
     @Volatile
     private var initAttempted = false
 
+    private var reusableInputBuf: ByteBuffer? = null
+    private var reusableOutputBuf: ByteBuffer? = null
+    private var reusablePixels: IntArray? = null
+    private var reusableRaw: FloatArray? = null
+
     private val lock = Any()
+
+    // Cached deterministic permutation & Rademacher sign tables keyed by source dim
+    @Volatile
+    private var cachedProjectionTable: ProjectionTable? = null
+
+    private class ProjectionTable(
+        val srcDim: Int,
+        val perm: IntArray,
+        val signs: FloatArray
+    )
 
     data class EmbeddingOutput(
         val embedding: Int8Embedding,
         val version: Int
     )
 
-    private fun ensureInterpreter(context: Context): Interpreter? {
-        val existing = interpreter
-        if (existing != null) return existing
+    /**
+     * Strict embedding space compatibility guard: never compare vectors across model versions.
+     */
+    fun areCompatibleEmbeddings(
+        verA: Int,
+        embA: Int8Embedding?,
+        verB: Int,
+        embB: Int8Embedding?
+    ): Boolean {
+        if (verA == 0 || verA != verB) return false
+        val a = embA?.bytes ?: return false
+        val b = embB?.bytes ?: return false
+        return a.isNotEmpty() && a.size == b.size
+    }
+
+    private fun ensureInterpreterLocked(context: Context): Interpreter? {
+        interpreter?.let { return it }
         if (initAttempted) return null
-        synchronized(lock) {
-            interpreter?.let { return it }
-            if (initAttempted) return null
-            initAttempted = true
-            return runCatching {
-                val modelBuffer = loadMappedModel(context.applicationContext, MODEL_ASSET_NAME)
-                val opts = Interpreter.Options().apply {
-                    setNumThreads(2)
-                    setUseXNNPACK(true)
-                }
-                Interpreter(modelBuffer, opts).also { interpreter = it }
-            }.getOrNull()
-        }
+        initAttempted = true
+        return runCatching {
+            val modelBuffer = loadMappedModel(context.applicationContext, MODEL_ASSET_NAME)
+            val opts = Interpreter.Options().apply {
+                setNumThreads(2)
+                setUseXNNPACK(true)
+            }
+            Interpreter(modelBuffer, opts).also { interpreter = it }
+        }.getOrNull()
     }
 
     private fun loadMappedModel(context: Context, assetName: String): MappedByteBuffer {
@@ -71,11 +99,18 @@ object OnDeviceEmbeddingEngine {
         }
     }
 
+    /**
+     * Releases native LiteRT resources and reusable direct buffers. Call only under memory pressure.
+     */
     fun close() {
         synchronized(lock) {
             runCatching { interpreter?.close() }
             interpreter = null
             initAttempted = false
+            reusableInputBuf = null
+            reusableOutputBuf = null
+            reusablePixels = null
+            reusableRaw = null
         }
     }
 
@@ -83,12 +118,12 @@ object OnDeviceEmbeddingEngine {
         if (source.isRecycled) {
             return EmbeddingOutput(Int8Embedding(ByteArray(EMBEDDING_DIM)), MODEL_VERSION_FALLBACK)
         }
-        val interp = ensureInterpreter(context)
-        if (interp != null) {
-            val litertOut = runCatching { runLiteRtInference(interp, source) }.getOrNull()
-            if (litertOut != null) {
-                return EmbeddingOutput(Int8Embedding(litertOut), MODEL_VERSION_LITERT)
-            }
+        val litertOut: ByteArray? = synchronized(lock) {
+            val interp = ensureInterpreterLocked(context) ?: return@synchronized null
+            runCatching { runLiteRtInferenceLocked(interp, source) }.getOrNull()
+        }
+        if (litertOut != null) {
+            return EmbeddingOutput(Int8Embedding(litertOut), MODEL_VERSION_LITERT)
         }
         return EmbeddingOutput(
             Int8Embedding(computeFallbackVisualEmbedding(source)),
@@ -96,49 +131,62 @@ object OnDeviceEmbeddingEngine {
         )
     }
 
-    private fun runLiteRtInference(interp: Interpreter, source: Bitmap): ByteArray {
-        synchronized(lock) {
-            val inputTensor = interp.getInputTensor(0)
-            val inputShape = inputTensor.shape() // e.g. [1, 224, 224, 3]
-            val height = inputShape.getOrElse(1) { 224 }.coerceAtLeast(32)
-            val width = inputShape.getOrElse(2) { 224 }.coerceAtLeast(32)
+    private fun runLiteRtInferenceLocked(interp: Interpreter, source: Bitmap): ByteArray {
+        val inputTensor = interp.getInputTensor(0)
+        val inputShape = inputTensor.shape() // [1, 224, 224, 3]
+        val height = inputShape.getOrElse(1) { 224 }.coerceAtLeast(32)
+        val width = inputShape.getOrElse(2) { 224 }.coerceAtLeast(32)
 
-            val outputTensor = interp.getOutputTensor(0)
-            val outCount = outputTensor.numElements().coerceAtLeast(EMBEDDING_DIM)
+        val outputTensor = interp.getOutputTensor(0)
+        val outCount = outputTensor.numElements().coerceAtLeast(EMBEDDING_DIM)
 
-            val scaled = if (source.width == width && source.height == height) {
-                source
-            } else {
-                Bitmap.createScaledBitmap(source, width, height, true)
-            }
-            val pixels = IntArray(width * height)
-            scaled.getPixels(pixels, 0, width, 0, 0, width, height)
-            if (scaled !== source) scaled.recycle()
+        val pixelCount = width * height
+        val pixels = reusablePixels?.takeIf { it.size == pixelCount }
+            ?: IntArray(pixelCount).also { reusablePixels = it }
 
-            val inputBuf = ByteBuffer.allocateDirect(width * height * 3 * 4)
+        val inputBytesNeeded = pixelCount * 3 * 4
+        val inputBuf = reusableInputBuf?.takeIf { it.capacity() == inputBytesNeeded }
+            ?: ByteBuffer.allocateDirect(inputBytesNeeded)
                 .order(ByteOrder.nativeOrder())
-            // MediaPipe MobileNetV3 float32 feature_vector normalizes RGB pixels to [0.0, 1.0]
-            for (c in pixels) {
-                val r = ((c shr 16) and 0xFF) / 255f
-                val g = ((c shr 8) and 0xFF) / 255f
-                val b = (c and 0xFF) / 255f
-                inputBuf.putFloat(r)
-                inputBuf.putFloat(g)
-                inputBuf.putFloat(b)
-            }
-            inputBuf.rewind()
+                .also { reusableInputBuf = it }
+        inputBuf.clear()
 
-            val outputBuf = ByteBuffer.allocateDirect(outCount * 4)
+        val outputBytesNeeded = outCount * 4
+        val outputBuf = reusableOutputBuf?.takeIf { it.capacity() == outputBytesNeeded }
+            ?: ByteBuffer.allocateDirect(outputBytesNeeded)
                 .order(ByteOrder.nativeOrder())
-            interp.run(inputBuf, outputBuf)
-            outputBuf.rewind()
+                .also { reusableOutputBuf = it }
+        outputBuf.clear()
 
-            val raw = FloatArray(outCount)
-            for (i in 0 until outCount) {
-                raw[i] = outputBuf.float
-            }
-            return quantizeL2ToInt8(raw, EMBEDDING_DIM)
+        val raw = reusableRaw?.takeIf { it.size == outCount }
+            ?: FloatArray(outCount).also { reusableRaw = it }
+
+        val scaled = if (source.width == width && source.height == height) {
+            source
+        } else {
+            Bitmap.createScaledBitmap(source, width, height, true)
         }
+        scaled.getPixels(pixels, 0, width, 0, 0, width, height)
+        if (scaled !== source) scaled.recycle()
+
+        // MediaPipe MobileNetV3 float32 feature_vector normalizes RGB pixels to [0.0, 1.0]
+        for (c in pixels) {
+            val r = ((c shr 16) and 0xFF) / 255f
+            val g = ((c shr 8) and 0xFF) / 255f
+            val b = (c and 0xFF) / 255f
+            inputBuf.putFloat(r)
+            inputBuf.putFloat(g)
+            inputBuf.putFloat(b)
+        }
+        inputBuf.rewind()
+
+        interp.run(inputBuf, outputBuf)
+        outputBuf.rewind()
+
+        for (i in 0 until outCount) {
+            raw[i] = outputBuf.float
+        }
+        return projectAndQuantizeL2ToInt8(raw, EMBEDDING_DIM)
     }
 
     /**
@@ -208,27 +256,60 @@ object OnDeviceEmbeddingEngine {
                 raw[baseIdx + 7] = (rSum - bSum) * inv
             }
         }
-        return quantizeL2ToInt8(raw, EMBEDDING_DIM)
+        return projectAndQuantizeL2ToInt8(raw, EMBEDDING_DIM)
+    }
+
+    private fun getProjectionTable(srcDim: Int): ProjectionTable {
+        cachedProjectionTable?.let { if (it.srcDim == srcDim) return it }
+        var state = PROJECTION_SEED xor (srcDim.toLong() * 0x517CC1B727220A95L)
+        fun nextLong(): Long {
+            state += -7046029254386353131L
+            var z = state
+            z = (z xor (z ushr 30)) * -4658895280553007687L
+            z = (z xor (z ushr 27)) * -7723592293110705685L
+            return z xor (z ushr 31)
+        }
+
+        val perm = IntArray(srcDim) { it }
+        for (i in srcDim - 1 downTo 1) {
+            val j = ((nextLong() ushr 1) % (i + 1)).toInt()
+            val tmp = perm[i]
+            perm[i] = perm[j]
+            perm[j] = tmp
+        }
+        val signs = FloatArray(srcDim) { if ((nextLong() and 1L) == 0L) 1f else -1f }
+        return ProjectionTable(srcDim, perm, signs).also { cachedProjectionTable = it }
     }
 
     /**
-     * 纯 Kotlin：将任意维度浮点特征确定性压缩至 targetDim，L2 归一化后量化为 Int8 [-127, 127]。
+     * v2 确定性去均值 + 固定种子 ±1 正交符号随机投影（CountSketch）+ L2 归一化 + Int8 量化：
+     * - 先减样本均值消除 MobileNetV3 Hard-Swish 偏正 DC 偏置，防止不相关照片余弦虚高
+     * - 通过确定性置换 + Rademacher ±1 符号累加将任意维度均匀压缩至 targetDim
      */
-    fun quantizeL2ToInt8(raw: FloatArray, targetDim: Int = EMBEDDING_DIM): ByteArray {
+    fun projectAndQuantizeL2ToInt8(raw: FloatArray, targetDim: Int = EMBEDDING_DIM): ByteArray {
         val out = FloatArray(targetDim)
         if (raw.isEmpty()) return ByteArray(targetDim)
+
+        var meanSum = 0.0
+        for (v in raw) meanSum += v.toDouble()
+        val mean = (meanSum / raw.size).toFloat()
+
         if (raw.size == targetDim) {
-            raw.copyInto(out)
+            for (i in raw.indices) out[i] = raw[i] - mean
         } else if (raw.size > targetDim) {
-            for (i in 0 until targetDim) {
-                val start = (i * raw.size) / targetDim
-                val end = (((i + 1) * raw.size) / targetDim).coerceAtLeast(start + 1)
-                var sum = 0f
-                for (j in start until end) sum += raw[j]
-                out[i] = sum / (end - start)
+            val table = getProjectionTable(raw.size)
+            val counts = IntArray(targetDim)
+            for (j in raw.indices) {
+                val bucket = (j * targetDim) / raw.size
+                out[bucket] += (raw[table.perm[j]] - mean) * table.signs[j]
+                counts[bucket]++
+            }
+            for (b in 0 until targetDim) {
+                val c = counts[b]
+                if (c > 0) out[b] /= sqrt(c.toFloat())
             }
         } else {
-            for (i in raw.indices) out[i] = raw[i]
+            for (i in raw.indices) out[i] = raw[i] - mean
         }
 
         var normSq = 0.0
@@ -242,6 +323,13 @@ object OnDeviceEmbeddingEngine {
             bytes[i] = (out[i] * invNorm).roundToInt().coerceIn(-127, 127).toByte()
         }
         return bytes
+    }
+
+    /**
+     * Backward-compatible entry point delegating to v2 centered orthogonal sign projection.
+     */
+    fun quantizeL2ToInt8(raw: FloatArray, targetDim: Int = EMBEDDING_DIM): ByteArray {
+        return projectAndQuantizeL2ToInt8(raw, targetDim)
     }
 
     /**
@@ -268,7 +356,7 @@ object OnDeviceEmbeddingEngine {
     /**
      * 为沙盒演示生成结构合理的确定性 128 维向量：
      * - 连拍组内（0..2、8..10、14..16）余弦相似度 ~0.93–0.98
-     * - 短命垃圾截屏/促销群图集群（4, 5, 18, 22, 23）共享高相似特征，便于演示「删 3 张自动找同类」
+     * - 短命垃圾截屏/促销群图集群（4, 5, 18, 28, 29）共享高相似特征，便于演示「删 3 张自动找同类」
      */
     fun computeSandboxSyntheticEmbedding(sceneIndex: Int): Int8Embedding {
         val baseCluster = when (sceneIndex) {
@@ -287,6 +375,6 @@ object OnDeviceEmbeddingEngine {
             val noise = if (baseCluster < 100) sin((i * 1.13 + sceneIndex * 2.1)).toFloat() * (0.09f + jitter * 0.25f) else 0f
             vec[i] = baseVal + noise
         }
-        return Int8Embedding(quantizeL2ToInt8(vec, EMBEDDING_DIM))
+        return Int8Embedding(projectAndQuantizeL2ToInt8(vec, EMBEDDING_DIM))
     }
 }

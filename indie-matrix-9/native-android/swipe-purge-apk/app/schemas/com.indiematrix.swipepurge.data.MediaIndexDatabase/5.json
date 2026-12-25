@@ -1,0 +1,280 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 5,
+    "identityHash": "d0710e46c158d745ca1f44c348167774",
+    "entities": [
+      {
+        "tableName": "media_index",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `mediaStoreId` INTEGER, `mediaType` TEXT NOT NULL, `isSandbox` INTEGER NOT NULL, `dateModifiedSec` INTEGER NOT NULL, `sizeBytes` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, `dHash` INTEGER NOT NULL, `dHashHex` TEXT NOT NULL, `sharpnessScore` REAL NOT NULL, `qualityScore` REAL NOT NULL, `isBlurry` INTEGER NOT NULL, `analyzed` INTEGER NOT NULL, `faceCount` INTEGER NOT NULL, `eyesOpenProb` REAL NOT NULL, `smileProb` REAL NOT NULL, `faceScore` REAL NOT NULL, `faceSharpness` REAL NOT NULL, `facePosePenalty` REAL NOT NULL, `faceAnalyzed` INTEGER NOT NULL, `isProtectedDoc` INTEGER NOT NULL, `protectedReason` TEXT NOT NULL, `ocrAnalyzed` INTEGER NOT NULL, `headHashHex` TEXT NOT NULL, `fullHashHex` TEXT NOT NULL, `compressedOutputUri` TEXT NOT NULL, `compressedSizeBytes` INTEGER NOT NULL, `aestheticScore` REAL NOT NULL, `ocrText` TEXT NOT NULL, `isDisposableExpired` INTEGER NOT NULL, `disposableReason` TEXT NOT NULL, `videoHash0` INTEGER NOT NULL, `videoHash1` INTEGER NOT NULL, `videoHash2` INTEGER NOT NULL, `isAccidentalClip` INTEGER NOT NULL, `accidentalReason` TEXT NOT NULL, `videoAnalyzed` INTEGER NOT NULL, `embeddingBlob` BLOB, `embeddingVer` INTEGER NOT NULL, `status` TEXT NOT NULL, `systemTrashedAtMs` INTEGER NOT NULL, `updatedAtMs` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mediaStoreId",
+            "columnName": "mediaStoreId",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "mediaType",
+            "columnName": "mediaType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isSandbox",
+            "columnName": "isSandbox",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dateModifiedSec",
+            "columnName": "dateModifiedSec",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sizeBytes",
+            "columnName": "sizeBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "durationMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dHash",
+            "columnName": "dHash",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dHashHex",
+            "columnName": "dHashHex",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sharpnessScore",
+            "columnName": "sharpnessScore",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "qualityScore",
+            "columnName": "qualityScore",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isBlurry",
+            "columnName": "isBlurry",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "analyzed",
+            "columnName": "analyzed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "faceCount",
+            "columnName": "faceCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "eyesOpenProb",
+            "columnName": "eyesOpenProb",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "smileProb",
+            "columnName": "smileProb",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "faceScore",
+            "columnName": "faceScore",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "faceSharpness",
+            "columnName": "faceSharpness",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "facePosePenalty",
+            "columnName": "facePosePenalty",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "faceAnalyzed",
+            "columnName": "faceAnalyzed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isProtectedDoc",
+            "columnName": "isProtectedDoc",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "protectedReason",
+            "columnName": "protectedReason",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ocrAnalyzed",
+            "columnName": "ocrAnalyzed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "headHashHex",
+            "columnName": "headHashHex",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fullHashHex",
+            "columnName": "fullHashHex",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "compressedOutputUri",
+            "columnName": "compressedOutputUri",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "compressedSizeBytes",
+            "columnName": "compressedSizeBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "aestheticScore",
+            "columnName": "aestheticScore",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ocrText",
+            "columnName": "ocrText",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isDisposableExpired",
+            "columnName": "isDisposableExpired",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "disposableReason",
+            "columnName": "disposableReason",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "videoHash0",
+            "columnName": "videoHash0",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "videoHash1",
+            "columnName": "videoHash1",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "videoHash2",
+            "columnName": "videoHash2",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isAccidentalClip",
+            "columnName": "isAccidentalClip",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accidentalReason",
+            "columnName": "accidentalReason",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "videoAnalyzed",
+            "columnName": "videoAnalyzed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "embeddingBlob",
+            "columnName": "embeddingBlob",
+            "affinity": "BLOB",
+            "notNull": false
+          },
+          {
+            "fieldPath": "embeddingVer",
+            "columnName": "embeddingVer",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "systemTrashedAtMs",
+            "columnName": "systemTrashedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtMs",
+            "columnName": "updatedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd0710e46c158d745ca1f44c348167774')"
+    ]
+  }
+}

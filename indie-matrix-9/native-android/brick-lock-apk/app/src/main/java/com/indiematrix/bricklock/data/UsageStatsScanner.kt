@@ -170,7 +170,7 @@ object UsageStatsScanner {
                     packageName = pkg,
                     appName = label,
                     category = preset?.category ?: "本机已装应用",
-                    emoji = preset?.emoji ?: "📱",
+                    emoji = preset?.emoji ?: "APP",
                     todayMinutes = minutes,
                     isInstalledOnDevice = true,
                     isBlocked = pkg in blockedPackages,

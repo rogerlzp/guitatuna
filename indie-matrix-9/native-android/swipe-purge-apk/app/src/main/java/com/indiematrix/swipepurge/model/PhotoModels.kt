@@ -104,6 +104,8 @@ data class PhotoItem(
     val isAccidentalClip: Boolean = false,
     val accidentalReason: String = "",
     val videoDupGroupId: Int? = null,
+    val videoDupGroupSize: Int = 1,
+    val isCanonicalInVideoDup: Boolean = false,
     val videoAnalyzed: Boolean = false,
     // Wave B: Non-portrait composition/aesthetic score + 128-d Int8 LiteRT visual embedding
     val aestheticScore: Float = -1f,
@@ -129,8 +131,28 @@ data class PhotoItem(
     val isBestInGroup: Boolean = false,
     // Interactive review state
     val status: PhotoStatus = PhotoStatus.PENDING,
-    val checkedInTrash: Boolean = true
-)
+    val checkedInTrash: Boolean = true,
+    val systemTrashedAtMs: Long = 0L,
+    // In-memory hint for camera photos resembling documents/receipts (not persisted in Room v5)
+    val isSuspectedDocPhoto: Boolean = false
+) {
+    val isProtectedFromBatchTrash: Boolean
+        get() = isProtectedDoc || isBestInGroup || isCanonicalInDup || isCanonicalInVideoDup
+
+    val requiresOcrBeforeBatchTrash: Boolean
+        get() = (isScreenshot || isSuspectedDocPhoto) && !ocrAnalyzed
+
+    val isEligibleForOneTapBatchTrash: Boolean
+        get() = !isProtectedFromBatchTrash && !requiresOcrBeforeBatchTrash
+
+    val isAlreadySlimmedVideo: Boolean
+        get() = mediaType == MediaType.VIDEO && (
+            compressedSizeBytes > 0L ||
+                compressedOutputUri.isNotBlank() ||
+                displayName.endsWith("_1080p.mp4", ignoreCase = true) ||
+                displayName.endsWith("_720p.mp4", ignoreCase = true)
+            )
+}
 
 data class MonthBucket(
     val yearMonth: String,

@@ -81,26 +81,36 @@ class BrickAppWidgetProvider : AppWidgetProvider() {
             val days = totalHours / 24L
             val remHours = totalHours % 24L
 
-            val (stageIndex, stagePct, milestone) = BrickLockRepository.computeNeuroProgress(
+            val (stageIndex, stagePct, _) = BrickLockRepository.computeNeuroProgress(
                 state.detoxStartEpochMs,
                 now
             )
 
             val views = RemoteViews(context.packageName, R.layout.widget_brick_lock)
 
-            // 1. 锁机状态徽章
-            if (state.isBrickLocked) {
+            // 1. 门栓状态徽章
+            val pauseRemainSec = BrickLockRepository.computeRemainingBreatherSeconds(state.pauseUntilEpochMs, now)
+            if (state.isBrickLocked && pauseRemainSec > 0L) {
+                val pauseMin = ((pauseRemainSec + 59L) / 60L).toInt().coerceAtLeast(1)
+                views.setTextViewText(R.id.widget_lock_badge, "歇口气 · ${pauseMin}m")
+                views.setTextColor(R.id.widget_lock_badge, Color.parseColor("#C8A458"))
+                views.setInt(
+                    R.id.widget_lock_badge,
+                    "setBackgroundResource",
+                    R.drawable.bg_widget_badge_locked
+                )
+            } else if (state.isBrickLocked) {
                 val lockMin = ((now - state.lockStartEpochMs).coerceAtLeast(0L) / 60_000L).toInt()
-                views.setTextViewText(R.id.widget_lock_badge, "🔒 硬核封锁中 · ${lockMin}m")
-                views.setTextColor(R.id.widget_lock_badge, Color.parseColor("#FBBF24"))
+                views.setTextViewText(R.id.widget_lock_badge, "已落锁 · ${lockMin}m")
+                views.setTextColor(R.id.widget_lock_badge, Color.parseColor("#C8A458"))
                 views.setInt(
                     R.id.widget_lock_badge,
                     "setBackgroundResource",
                     R.drawable.bg_widget_badge_locked
                 )
             } else {
-                views.setTextViewText(R.id.widget_lock_badge, "🛡️ 待命守护中")
-                views.setTextColor(R.id.widget_lock_badge, Color.parseColor("#34D399"))
+                views.setTextViewText(R.id.widget_lock_badge, "待命中")
+                views.setTextColor(R.id.widget_lock_badge, Color.parseColor("#9C9488"))
                 views.setInt(
                     R.id.widget_lock_badge,
                     "setBackgroundResource",
@@ -108,17 +118,16 @@ class BrickAppWidgetProvider : AppWidgetProvider() {
                 )
             }
 
-            // 2. 戒断连胜主读数
+            // 2. 清醒连胜主读数
             views.setTextViewText(
                 R.id.widget_streak_main,
-                String.format(Locale.CHINA, "戒断连胜 %d 天 %02d 小时", days, remHours)
+                String.format(Locale.CHINA, "清醒连胜 %d 天 %02d 小时", days, remHours)
             )
 
-            // 3. 前额叶修复阶段与拦截统计
-            val shortStage = milestone.title.substringAfter("· ").take(10)
+            // 3. 恢复阶段与守住统计
             views.setTextViewText(
                 R.id.widget_sub_stats,
-                "阶段 $stageIndex/5 ($shortStage $stagePct%) · 拦截 ${state.totalInterceptCount} 次"
+                "阶段 $stageIndex/5 · 累计守住 ${state.totalInterceptCount} 次"
             )
             views.setProgressBar(R.id.widget_neuro_progress, 100, stagePct, false)
 

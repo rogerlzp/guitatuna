@@ -104,11 +104,25 @@ object ScreenshotShieldClassifier {
 
     private val EXPIRED_KEYWORDS = listOf("已过期", "已失效", "已使用", "核销成功", "已核销", "expired")
 
+    private val VALIDITY_CONTEXT_KEYWORDS = listOf("有效期", "截止", "到期", "过期", "失效", "valid", "expire")
+
+    private val LONG_DIGIT_REGEX = Regex("""\b\d{15,19}\b""")
+
     private val ULTRA_SHORT_LIVED_CATEGORIES = setOf("取件码/快递", "验证码/动态码", "取餐/排队码")
 
     private val DATE_REGEX = Regex("""(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})""")
 
     private const val DAY_MS = 86_400_000L
+
+    /**
+     * Privacy guardrail for OCR text persistence & display:
+     * - Protected documents (passwords, recovery keys, ID cards, invoices, receipts) NEVER store cleartext OCR.
+     * - Non-protected screenshots mask 15–19 digit sequences (card/ID-like strings) before truncation.
+     */
+    fun sanitizeOcrForPersistence(ocrText: String, isProtected: Boolean): String {
+        if (isProtected || ocrText.isBlank()) return ""
+        return LONG_DIGIT_REGEX.replace(ocrText, "[已脱敏]").take(4096)
+    }
 
     /**
      * 过期短命截屏雷达（纯 Kotlin，可单测）：
@@ -151,7 +165,8 @@ object ScreenshotShieldClassifier {
             ((nowMs - photoTimestampMs) / DAY_MS).toInt()
         } else 0
 
-        val parsedDateMs = parseLatestDateMs(combined)
+        val hasValidityContext = VALIDITY_CONTEXT_KEYWORDS.any { combined.contains(it.lowercase(Locale.ROOT)) }
+        val parsedDateMs = if (matchedCat.isNotEmpty() || hasValidityContext) parseLatestDateMs(combined) else null
         val dateExpired = parsedDateMs != null && nowMs > parsedDateMs + 2L * DAY_MS
         if (dateExpired) score += 0.28f
 

@@ -21,18 +21,32 @@ import com.indiematrix.bricklock.widget.BrickAppWidgetProvider
 class BrickForegroundService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
+    private var wasPaused: Boolean = false
     private val tickerRunnable = object : Runnable {
         override fun run() {
             val stillLocked = BrickLockRepository.isLockedNow(this@BrickForegroundService)
             BrickAppWidgetProvider.updateAllWidgets(this@BrickForegroundService)
             if (!stillLocked) {
+                wasPaused = false
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return
             }
+            val pausedNow = BrickLockRepository.isPausedNow(this@BrickForegroundService)
+            if (wasPaused && !pausedNow) {
+                BrickAccessibilityService.recheckForegroundAfterBreatherExpiry(this@BrickForegroundService)
+            }
+            wasPaused = pausedNow
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             manager?.notify(NOTIFICATION_ID, buildGuardianNotification())
-            handler.postDelayed(this, 30_000L)
+            val nextDelayMs = if (pausedNow) {
+                val pauseUntil = BrickLockRepository.state.value.pauseUntilEpochMs
+                val remMs = (pauseUntil - System.currentTimeMillis()).coerceAtLeast(1_000L)
+                minOf(5_000L, remMs + 250L)
+            } else {
+                30_000L
+            }
+            handler.postDelayed(this, nextDelayMs)
         }
     }
 
@@ -63,8 +77,16 @@ class BrickForegroundService : Service() {
             }
         }
 
+        wasPaused = BrickLockRepository.isPausedNow(this)
+        val initialDelayMs = if (wasPaused) {
+            val pauseUntil = BrickLockRepository.state.value.pauseUntilEpochMs
+            val remMs = (pauseUntil - System.currentTimeMillis()).coerceAtLeast(1_000L)
+            minOf(5_000L, remMs + 250L)
+        } else {
+            30_000L
+        }
         handler.removeCallbacks(tickerRunnable)
-        handler.postDelayed(tickerRunnable, 30_000L)
+        handler.postDelayed(tickerRunnable, initialDelayMs)
         BrickAppWidgetProvider.updateAllWidgets(this)
         return START_STICKY
     }
@@ -80,10 +102,10 @@ class BrickForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "BrickLock 硬核锁机常驻守护",
+                "BrickLock 专注保险柜守护",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "保持 BrickLock 硬核物理断网锁常驻后台，防止系统杀后台导致防沉迷失效"
+                description = "保持 BrickLock 专注保险柜后台守护，防止系统误清进程"
                 setShowBadge(false)
             }
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -93,14 +115,24 @@ class BrickForegroundService : Service() {
 
     private fun buildGuardianNotification(): Notification {
         val state = BrickLockRepository.reloadFromPrefs(this)
+        val now = System.currentTimeMillis()
         val elapsedMin = if (state.lockStartEpochMs > 0L) {
-            ((System.currentTimeMillis() - state.lockStartEpochMs) / 60_000L).toInt().coerceAtLeast(0)
+            ((now - state.lockStartEpochMs) / 60_000L).toInt().coerceAtLeast(0)
         } else 0
+        val pauseRemainSec = BrickLockRepository.computeRemainingBreatherSeconds(state.pauseUntilEpochMs, now)
 
-        val modeDesc = if (state.lockDurationMinutes > 0) {
-            "限时锁 ${elapsedMin}/${state.lockDurationMinutes} 分钟"
+        val title = if (pauseRemainSec > 0L) {
+            "BrickLock 歇口气中（到点自动续锁）"
         } else {
-            "物理死锁已持续 $elapsedMin 分钟"
+            "BrickLock 专注保险柜已落锁 · ${state.lockSceneLabel}"
+        }
+        val modeDesc = if (pauseRemainSec > 0L) {
+            val pMin = ((pauseRemainSec + 59L) / 60L).toInt().coerceAtLeast(1)
+            "暂缓剩余约 $pMin 分钟 · 到点自动合上门栓"
+        } else if (state.lockDurationMinutes > 0) {
+            "限时专注 ${elapsedMin}/${state.lockDurationMinutes} 分钟"
+        } else {
+            "已守住 $elapsedMin 分钟"
         }
 
         val openIntent = Intent(this, MainActivity::class.java).apply {
@@ -115,8 +147,8 @@ class BrickForegroundService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_brick_notif)
-            .setContentTitle("🧱 BrickLock 硬核锁机守护中 · ${state.lockSceneLabel}")
-            .setContentText("$modeDesc · 已封锁 ${state.blockedPackages.size} 款黑洞应用 | 今日拦截 ${state.todayInterceptCount} 次")
+            .setContentTitle(title)
+            .setContentText("$modeDesc · 已守住 ${state.blockedPackages.size} 款常刷应用 · 今日拦下 ${state.todayInterceptCount} 次")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)

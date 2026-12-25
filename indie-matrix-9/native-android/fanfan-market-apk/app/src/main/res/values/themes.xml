@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.FanFanMarket" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#C88742</item>
+        <item name="android:navigationBarColor">#C88742</item>
+        <item name="android:windowBackground">#FFF2D6</item>
+    </style>
+</resources>
