@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MakamTuner — Microtonal Bağlama &amp; Oud Tuner (53-TET Koma / 24-TET)</title>
+  <meta name="description" content="Built for Turkish Bağlama, Oud, Kanun and Arabic Maqam musicians. 53-TET Holdrian koma &amp; 24-TET quarter-tone accuracy, 0.18mm steel over-tension guard, offline ready." />
+  <style>
+    :root {
+      --walnut-deep: #140c07;
+      --walnut-base: #1a100a;
+      --walnut-card: #24160e;
+      --walnut-edge: rgba(201, 162, 77, 0.24);
+      --parchment: #f3e6ca;
+      --parchment-muted: #c9b997;
+      --brass: #c9a24d;
+      --brass-hi: #dfbf73;
+      --jade: #2f9e77;
+      --lacquer: #c23b2b;
+      --ink-dark: #160e08;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      background: radial-gradient(circle at 50% 0%, #2c1a10 0%, var(--walnut-base) 48%, var(--walnut-deep) 100%);
+      color: var(--parchment);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Text", "Helvetica Neue", sans-serif;
+      line-height: 1.55;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 20px 18px 64px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--walnut-edge);
+      margin-bottom: 32px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      border: 1.5px solid var(--brass);
+      background: #1f130c;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: var(--parchment);
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--brass);
+    }
+
+    .lang-switch {
+      display: inline-flex;
+      border: 1px solid var(--walnut-edge);
+      border-radius: 6px;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .lang-btn {
+      background: transparent;
+      color: var(--parchment-muted);
+      border: none;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+    }
+
+    .lang-btn.active {
+      background: var(--brass);
+      color: var(--ink-dark);
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 28px;
+      align-items: center;
+      margin-bottom: 38px;
+    }
+
+    .eyebrow {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--brass-hi);
+      border: 1px solid var(--walnut-edge);
+      background: rgba(201, 162, 77, 0.08);
+      padding: 4px 10px;
+      border-radius: 4px;
+      margin-bottom: 14px;
+    }
+
+    h1 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: clamp(28px, 4.6vw, 44px);
+      line-height: 1.16;
+      color: var(--parchment);
+      margin-bottom: 14px;
+    }
+
+    .lead {
+      font-size: 15.5px;
+      color: var(--parchment-muted);
+      margin-bottom: 22px;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 18px;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: transform 0.12s ease, background 0.16s ease;
+    }
+
+    .btn:active { transform: translateY(1px); }
+
+    .btn-brass {
+      background: var(--brass);
+      color: var(--ink-dark);
+    }
+
+    .btn-brass:hover { background: var(--brass-hi); }
+
+    .btn-outline {
+      background: rgba(243, 230, 202, 0.04);
+      border-color: var(--walnut-edge);
+      color: var(--parchment);
+    }
+
+    .btn-outline:hover { border-color: var(--brass); }
+
+    .fine-note {
+      font-size: 12.5px;
+      color: var(--parchment-muted);
+    }
+
+    /* Luthier Dial Preview Card */
+    .dial-card {
+      background: linear-gradient(160deg, #2a1910 0%, #180f09 100%);
+      border: 1px solid var(--walnut-edge);
+      border-radius: 10px;
+      padding: 20px;
+      text-align: center;
+      box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45);
+    }
+
+    .dial-note {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 56px;
+      line-height: 1.05;
+      color: var(--parchment);
+      letter-spacing: -0.02em;
+    }
+
+    .dial-sub {
+      font-size: 12.5px;
+      color: var(--brass-hi);
+      margin-bottom: 10px;
+    }
+
+    .dial-cents {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--jade);
+      margin-top: 4px;
+    }
+
+    .dial-meta {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(201, 162, 77, 0.16);
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--parchment-muted);
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+      margin-bottom: 34px;
+    }
+
+    .card {
+      background: var(--walnut-card);
+      border: 1px solid var(--walnut-edge);
+      border-radius: 8px;
+      padding: 18px;
+    }
+
+    .card h3 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 17px;
+      color: var(--brass-hi);
+      margin-bottom: 6px;
+    }
+
+    .card p {
+      font-size: 13.5px;
+      color: var(--parchment-muted);
+    }
+
+    .bench-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 34px;
+    }
+
+    .bench-stat {
+      background: #1b110b;
+      border: 1px solid var(--walnut-edge);
+      border-radius: 8px;
+      padding: 14px 16px;
+    }
+
+    .bench-val {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 26px;
+      color: var(--jade);
+      font-weight: 700;
+      line-height: 1.15;
+    }
+
+    .bench-lbl {
+      font-size: 12px;
+      color: var(--parchment-muted);
+      margin-top: 3px;
+    }
+
+    .section {
+      background: var(--walnut-card);
+      border: 1px solid var(--walnut-edge);
+      border-radius: 10px;
+      padding: 24px 22px;
+      margin-bottom: 24px;
+    }
+
+    .section h2 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 22px;
+      color: var(--parchment);
+      margin-bottom: 8px;
+    }
+
+    .section > p {
+      font-size: 14px;
+      color: var(--parchment-muted);
+      margin-bottom: 16px;
+    }
+
+    .waitlist-form {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 10px;
+      align-items: stretch;
+    }
+
+    input, select {
+      background: var(--walnut-deep);
+      border: 1px solid var(--walnut-edge);
+      border-radius: 6px;
+      color: var(--parchment);
+      padding: 11px 12px;
+      font-size: 14px;
+      width: 100%;
+    }
+
+    input::placeholder { color: #8f8267; }
+
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--brass);
+    }
+
+    .status-box {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 6px;
+      background: rgba(47, 158, 119, 0.14);
+      border: 1px solid rgba(47, 158, 119, 0.45);
+      font-size: 13px;
+      color: var(--parchment);
+      display: none;
+    }
+
+    .status-box.visible { display: block; }
+
+    .status-actions {
+      margin-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .checklist {
+      list-style: none;
+      display: grid;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .checklist li {
+      padding: 10px 12px;
+      border-left: 3px solid var(--brass);
+      background: rgba(20, 12, 7, 0.55);
+      font-size: 13.5px;
+      color: var(--parchment);
+    }
+
+    footer {
+      margin-top: 32px;
+      padding-top: 18px;
+      border-top: 1px solid var(--walnut-edge);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12.5px;
+      color: var(--parchment-muted);
+    }
+
+    footer a { color: var(--brass-hi); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+
+    .badge-red {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--lacquer);
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    @media (max-width: 760px) {
+      .hero { grid-template-columns: 1fr; }
+      .grid-4 { grid-template-columns: 1fr; }
+      .bench-strip { grid-template-columns: 1fr; }
+      .waitlist-form { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <path d="M12 3v14M8 10a4 4 0 0 0 8 0M7 20h10" stroke="#C9A24D" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="12" cy="10" r="1.8" fill="#2F9E77"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">MakamTuner</div>
+          <div class="brand-sub" data-i18n="brandSub">Luthier Microtonal Reference</div>
+        </div>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button type="button" class="lang-btn active" data-lang="en">EN</button>
+        <button type="button" class="lang-btn" data-lang="tr">TR</button>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div>
+        <span class="eyebrow" data-i18n="eyebrow">Android Closed Beta · iOS Waitlist Open</span>
+        <h1 data-i18n="heroTitle">Tune Bağlama &amp; Oud to true Holdrian koma — not 12-TET guesses.</h1>
+        <p class="lead" data-i18n="heroLead">
+          Built specifically for Turkish 53-TET comma intervals, Arabic 24-TET quarter-tones, low Oud C#2/C2 strings, and 0.18mm Bağlama steel tension protection. Offline-first, zero ads on the dial.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-brass" href="#waitlist" data-i18n="ctaIos">Join iOS Waitlist</a>
+          <a class="btn btn-outline" href="#beta" data-i18n="ctaBeta">Android Musician Beta</a>
+        </div>
+        <p class="fine-note" data-i18n="pricingNote">
+          Android Pro planned: $14.99/yr or $24.99 lifetime (regional TR pricing available). Zero forced accounts.
+        </p>
+      </div>
+
+      <div class="dial-card" aria-label="Microtonal dial illustration">
+        <svg viewBox="0 0 260 112" width="100%" height="112" role="img" aria-label="Over-tension warning arc and brass needle">
+          <path d="M24 96 A106 106 0 0 1 236 96" fill="none" stroke="rgba(243,230,202,0.16)" stroke-width="10" stroke-linecap="round"/>
+          <path d="M188 22 A106 106 0 0 1 236 96" fill="none" stroke="#C23B2B" stroke-width="10" stroke-linecap="round"/>
+          <path d="M118 22 A106 106 0 0 1 142 22" fill="none" stroke="#2F9E77" stroke-width="10" stroke-linecap="round"/>
+          <line x1="130" y1="96" x2="132" y2="26" stroke="#C9A24D" stroke-width="3.2" stroke-linecap="round"/>
+          <circle cx="130" cy="96" r="8" fill="#C9A24D"/>
+          <circle cx="130" cy="96" r="3" fill="#160E08"/>
+        </svg>
+        <div class="dial-note">Segâh</div>
+        <div class="dial-sub" data-i18n="dialSub">Rast · 53-TET (-1 koma / -22.6c)</div>
+        <div class="dial-cents">+0.4 cents · LOCKED</div>
+        <div class="dial-meta">
+          <span>A4 = 440 Hz</span>
+          <span><span class="badge-red"></span><span data-i18n="guardTag">0.18mm Steel Guard</span></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="bench-strip" aria-label="Acoustic verification summary">
+      <div class="bench-stat">
+        <div class="bench-val">8 / 8</div>
+        <div class="bench-lbl" data-i18n="stat1">Open-audio real-instrument cohorts within ±15c (0 octave jumps)</div>
+      </div>
+      <div class="bench-stat">
+        <div class="bench-val">53 &amp; 24</div>
+        <div class="bench-lbl" data-i18n="stat2">Native Holdrian koma &amp; quarter-tone grids (not rounded semitones)</div>
+      </div>
+      <div class="bench-stat">
+        <div class="bench-val">15</div>
+        <div class="bench-lbl" data-i18n="stat3">Tunings including Kısa/Uzun Sap, Misket, Turkish &amp; Arabic Oud, Kanun</div>
+      </div>
+    </section>
+
+    <section class="grid-4" aria-label="Core capabilities">
+      <article class="card">
+        <h3 data-i18n="f1Title">80 cm Stage-Readable Dial</h3>
+        <p data-i18n="f1Body">Single-string walnut &amp; parchment dial with oil-damped brass needle and Karar drone. Put the phone on your knee or music stand and tune without squinting.</p>
+      </article>
+      <article class="card">
+        <h3 data-i18n="f2Title">50 Hz Hum &amp; Octave Rejection</h3>
+        <p data-i18n="f2Body">High-pass mains-hum suppression plus 3rd-harmonic verification prevents false -12 st drops on Arabic Oud Hicaz and low C#2/C2 strings.</p>
+      </article>
+      <article class="card">
+        <h3 data-i18n="f3Title">6-Layer String Snap Protection</h3>
+        <p data-i18n="f3Body">Lacquer-red over-tension arc, haptic warning, Bam octave-confusion alert, and wrong-peg watchdog tailored for thin 0.18mm Bağlama steel.</p>
+      </article>
+      <article class="card">
+        <h3 data-i18n="f4Title">Tekne Boyu &amp; Transposition</h3>
+        <p data-i18n="f4Body">Match Karar pitch to bowl size (38–42 cm+), switch Turkish solfege / Western letters, and store your acoustic reference offline.</p>
+      </article>
+    </section>
+
+    <section class="section" id="waitlist">
+      <h2 data-i18n="waitTitle">Reserve iOS Early Access (Zero-Build Demand Check)</h2>
+      <p data-i18n="waitDesc">
+        Android ships first. Once 15 musicians register genuine iOS demand below, we kick off the native iOS build immediately. Leave your email and primary instrument — no spam, one notification when TestFlight opens.
+      </p>
+      <form class="waitlist-form" id="waitlistForm">
+        <input type="email" id="waitEmail" required placeholder="musician@example.com" data-placeholder-i18n="emailPh" />
+        <select id="waitInstrument">
+          <option value="Turkish Oud (Bolahenk / Mansur)">Turkish Oud</option>
+          <option value="Arabic Oud (Hicaz / Rast)">Arabic Oud</option>
+          <option value="Bağlama (Kısa Sap)">Bağlama (Kısa Sap)</option>
+          <option value="Bağlama (Uzun Sap / Misket)">Bağlama (Uzun Sap / Misket)</option>
+          <option value="Kanun / Qanun">Kanun / Qanun</option>
+          <option value="Tanbur / Ney / Other">Tanbur / Ney / Other</option>
+        </select>
+        <button type="submit" class="btn btn-brass" data-i18n="waitBtn">Notify Me on iOS</button>
+      </form>
+      <div class="status-box" id="waitStatus" role="status">
+        <div id="waitStatusText"></div>
+        <div class="status-actions">
+          <a class="btn btn-brass" id="waitMailto" href="#">Send Confirmation Email</a>
+          <button type="button" class="btn btn-outline" id="waitCopyBtn">Copy Request</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="beta">
+      <h2 data-i18n="betaTitle">Android Founding Musician QA (4 Quick Checks · 5 min)</h2>
+      <p data-i18n="betaDesc">
+        We run real-instrument ear checks before wide store launch. Testers receive direct email support within 48 hours and a founding promo code for private QA feedback (no store-review strings attached).
+      </p>
+      <ul class="checklist">
+        <li data-i18n="qa1">1. Short-neck Bağlama (0.18mm Alt Tel D4): clean lock with no octave jump, plus Üst Tel Bam octave alert.</li>
+        <li data-i18n="qa2">2. Long-neck Bağlama (Uzun Sap / Misket): stable F#3 / A3 transitions without false lock.</li>
+        <li data-i18n="qa3">3. Turkish Oud (low C#2 = 69.3 Hz) &amp; Arabic Oud Hicaz: steady low-string tracking on phone mic (zero -12 st drop).</li>
+        <li data-i18n="qa4">4. Ear consonance vs built-in Karar Drone: Segâh / quarter-tone Rast matches your ear with headphones.</li>
+      </ul>
+      <div class="cta-row" style="margin-top: 16px;">
+        <a class="btn btn-brass" href="mailto:rogerlzp@gmail.com?subject=MakamTuner%20Android%20Beta%20QA&amp;body=Instrument%3A%20%0APhone%20Model%3A%20%0ACountry%3A%20" data-i18n="betaCta">Request Android Beta Build</a>
+      </div>
+    </section>
+
+    <footer>
+      <div>&copy; 2026 Shanghai Daishu Technology · MakamTuner</div>
+      <div>
+        <a href="./makam-privacy-policy.html" data-i18n="privacyLink">Privacy Policy</a>
+        &nbsp;·&nbsp;
+        <a href="mailto:rogerlzp@gmail.com">rogerlzp@gmail.com</a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const I18N = {
+        en: {
+          brandSub: "Luthier Microtonal Reference",
+          eyebrow: "Android Closed Beta · iOS Waitlist Open",
+          heroTitle: "Tune Bağlama & Oud to true Holdrian koma — not 12-TET guesses.",
+          heroLead: "Built specifically for Turkish 53-TET comma intervals, Arabic 24-TET quarter-tones, low Oud C#2/C2 strings, and 0.18mm Bağlama steel tension protection. Offline-first, zero ads on the dial.",
+          ctaIos: "Join iOS Waitlist",
+          ctaBeta: "Android Musician Beta",
+          pricingNote: "Android Pro planned: $14.99/yr or $24.99 lifetime (regional TR pricing available). Zero forced accounts.",
+          dialSub: "Rast · 53-TET (-1 koma / -22.6c)",
+          guardTag: "0.18mm Steel Guard",
+          stat1: "Open-audio real-instrument cohorts within ±15c (0 octave jumps)",
+          stat2: "Native Holdrian koma & quarter-tone grids (not rounded semitones)",
+          stat3: "Tunings including Kısa/Uzun Sap, Misket, Turkish & Arabic Oud, Kanun",
+          f1Title: "80 cm Stage-Readable Dial",
+          f1Body: "Single-string walnut & parchment dial with oil-damped brass needle and Karar drone. Put the phone on your knee or music stand and tune without squinting.",
+          f2Title: "50 Hz Hum & Octave Rejection",
+          f2Body: "High-pass mains-hum suppression plus 3rd-harmonic verification prevents false -12 st drops on Arabic Oud Hicaz and low C#2/C2 strings.",
+          f3Title: "6-Layer String Snap Protection",
+          f3Body: "Lacquer-red over-tension arc, haptic warning, Bam octave-confusion alert, and wrong-peg watchdog tailored for thin 0.18mm Bağlama steel.",
+          f4Title: "Tekne Boyu & Transposition",
+          f4Body: "Match Karar pitch to bowl size (38–42 cm+), switch Turkish solfege / Western letters, and store your acoustic reference offline.",
+          waitTitle: "Reserve iOS Early Access (Zero-Build Demand Check)",
+          waitDesc: "Android ships first. Once 15 musicians register genuine iOS demand below, we kick off the native iOS build immediately. Leave your email and primary instrument — no spam, one notification when TestFlight opens.",
+          emailPh: "musician@example.com",
+          waitBtn: "Notify Me on iOS",
+          betaTitle: "Android Founding Musician QA (4 Quick Checks · 5 min)",
+          betaDesc: "We run real-instrument ear checks before wide store launch. Testers receive direct email support within 48 hours and a founding promo code for private QA feedback (no store-review strings attached).",
+          qa1: "1. Short-neck Bağlama (0.18mm Alt Tel D4): clean lock with no octave jump, plus Üst Tel Bam octave alert.",
+          qa2: "2. Long-neck Bağlama (Uzun Sap / Misket): stable F#3 / A3 transitions without false lock.",
+          qa3: "3. Turkish Oud (low C#2 = 69.3 Hz) & Arabic Oud Hicaz: steady low-string tracking on phone mic (zero -12 st drop).",
+          qa4: "4. Ear consonance vs built-in Karar Drone: Segâh / quarter-tone Rast matches your ear with headphones.",
+          betaCta: "Request Android Beta Build",
+          privacyLink: "Privacy Policy"
+        },
+        tr: {
+          brandSub: "Luthier Mikrotonal Referans",
+          eyebrow: "Android Kapalı Beta · iOS Bekleme Listesi",
+          heroTitle: "Bağlama ve Ud'u gerçek Holdrian koma ile akort edin.",
+          heroLead: "Türk müziği 53-TET koma aralıkları, Arapça 24-TET çeyrek sesler, kalın Ud Do#2/Do2 telleri ve 0.18mm Bağlama tel kopma koruması için özel tasarlandı. Çevrimdışı, reklamsız kadran.",
+          ctaIos: "iOS Bekleme Listesine Katıl",
+          ctaBeta: "Android Müzisyen Beta",
+          pricingNote: "Planlanan Android Pro: bölgesel TR fiyatlı yıllık veya tek seferlik ömür boyu lisans. Hesap zorunluluğu yok.",
+          dialSub: "Rast · 53-TET (-1 koma / -22.6c)",
+          guardTag: "0.18mm Tel Koruması",
+          stat1: "Açık arşiv gerçek enstrüman grubu ±15c içinde (0 oktav atlaması)",
+          stat2: "Gerçek Holdrian koma ve çeyrek ses ızgarası (yuvarlanmış yarım ses değil)",
+          stat3: "Kısa/Uzun Sap, Misket, Türk ve Arap Udu, Kanun dahil 15 akort",
+          f1Title: "80 cm Sahne Okunurluğu",
+          f1Body: "Tek telli ceviz ve parşömen kadran, yağ sönümlü pirinç ibre ve karar dem sesi. Telefonu dizinize koyup gözünüzü kısmadan akort edin.",
+          f2Title: "50 Hz Dip Ses ve Oktav Koruması",
+          f2Body: "Yüksek geçiren şebeke gürültü filtresi ve 3. harmonik doğrulaması, Arap Udu Hicaz ve kalın Do#2 tellerinde yanlış oktav düşüşünü önler.",
+          f3Title: "6 Katmanlı Tel Kopma Koruması",
+          f3Body: "0.18mm ince çelik tel için aşırı gerilim kırmızı yayı, titreşim uyarısı, Bam oktav uyarısı ve yanlış burgu nöbetçisi.",
+          f4Title: "Tekne Boyu ve Transpoze",
+          f4Body: "Karar sesini tekne boyuna göre (38–42 cm+) ayarlayın; Türkçe solfej veya batı notaları arasında anında geçin.",
+          waitTitle: "iOS Erken Erişim Kaydı (Talep Toplama)",
+          waitDesc: "Önce Android yayınlanıyor. Aşağıda 15 müzisyen gerçek iOS talebi bıraktığında yerel iOS sürümünü hemen başlatıyoruz. TestFlight açıldığında tek bir bildirim gönderilir.",
+          emailPh: "muzisyen@ornek.com",
+          waitBtn: "iOS'ta Haber Ver",
+          betaTitle: "Android Kurucu Müzisyen Testi (4 Kısa Kontrol · 5 dk)",
+          betaDesc: "Mağaza lansmanı öncesi gerçek enstrümanla kulak testi yapıyoruz. Katılan müzisyenlere 48 saat içinde destek ve özel QA promo kodu verilir.",
+          qa1: "1. Kısa Sap Bağlama (0.18mm Alt Tel Re): oktav atlamadan temiz kilit ve Üst Bam teli oktav uyarısı.",
+          qa2: "2. Uzun Sap & Misket Düzeni: F#3 / A3 geçişlerinde yanlış kilitlenme olmaması.",
+          qa3: "3. Türk Udu (kalın Do#2 = 69.3 Hz) ve Arap Udu Hicaz: telefon mikrofonunda sabit takip.",
+          qa4: "4. Karar Dem Sesi kulak uyumu: Kulaklıkla Segâh / çeyrek ses Rast yeşil kilitle uyuşması.",
+          betaCta: "Android Beta Sürümü İste",
+          privacyLink: "Gizlilik Politikası"
+        }
+      };
+
+      let lang = "en";
+      function applyLang(next) {
+        lang = next === "tr" ? "tr" : "en";
+        document.documentElement.lang = lang;
+        document.querySelectorAll("[data-i18n]").forEach((el) => {
+          const key = el.getAttribute("data-i18n");
+          if (I18N[lang][key]) el.textContent = I18N[lang][key];
+        });
+        document.querySelectorAll("[data-placeholder-i18n]").forEach((el) => {
+          const key = el.getAttribute("data-placeholder-i18n");
+          if (I18N[lang][key]) el.setAttribute("placeholder", I18N[lang][key]);
+        });
+        document.querySelectorAll(".lang-btn").forEach((btn) => {
+          btn.classList.toggle("active", btn.getAttribute("data-lang") === lang);
+        });
+      }
+
+      document.querySelectorAll(".lang-btn").forEach((btn) => {
+        btn.addEventListener("click", () => applyLang(btn.getAttribute("data-lang")));
+      });
+
+      const form = document.getElementById("waitlistForm");
+      const statusBox = document.getElementById("waitStatus");
+      const statusText = document.getElementById("waitStatusText");
+      const mailtoLink = document.getElementById("waitMailto");
+      const copyBtn = document.getElementById("waitCopyBtn");
+      let lastPayload = "";
+
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const email = document.getElementById("waitEmail").value.trim();
+        const instrument = document.getElementById("waitInstrument").value;
+        if (!email) return;
+        const entry = { email, instrument, lang, ts: new Date().toISOString() };
+        try {
+          const arr = JSON.parse(localStorage.getItem("makam_ios_waitlist") || "[]");
+          arr.push(entry);
+          localStorage.setItem("makam_ios_waitlist", JSON.stringify(arr.slice(-50)));
+        } catch (_) {}
+        lastPayload = `MakamTuner iOS Waitlist\nEmail: ${email}\nInstrument: ${instrument}\nLang: ${lang}\nTime: ${entry.ts}`;
+        const mailUrl = `mailto:rogerlzp@gmail.com?subject=${encodeURIComponent("MakamTuner iOS Waitlist - " + instrument)}&body=${encodeURIComponent(lastPayload)}`;
+        mailtoLink.setAttribute("href", mailUrl);
+        statusText.textContent = lang === "tr"
+          ? `Kaydınız yerelde saklandı (${instrument}). Listeye işlenmesi için lütfen tek tıkla e-posta gönderin:`
+          : `Saved locally (${instrument}). Click below to send your waitlist confirmation to our studio inbox:`;
+        statusBox.classList.add("visible");
+      });
+
+      copyBtn.addEventListener("click", async () => {
+        if (!lastPayload) return;
+        try {
+          await navigator.clipboard.writeText(lastPayload);
+          copyBtn.textContent = lang === "tr" ? "Kopyalandı" : "Copied";
+        } catch (_) {
+          copyBtn.textContent = lang === "tr" ? "Seç ve Kopyala" : "Copy manually";
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

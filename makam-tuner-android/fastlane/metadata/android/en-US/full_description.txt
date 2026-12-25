@@ -1,0 +1,8 @@
+Standard 12-TET tuners round away the microtonal intervals that define Turkish Makam and Arabic Maqam music. Makam Tuner uses a continuous-frequency MPM DSP engine built specifically for Bağlama, Oud, Kanun, and Eastern instruments — zero ads, no login, and offline.
+
+• True Microtonal Precision: Supports Turkish 53-TET Holdrian commas (~22.64c/koma) and Arabic 24-TET quarter-tones (50c) with ±50c custom comma offset — zero 12-TET rounding.
+• Authentic 7-String Bağlama UI: Accurate 3+2+2 (Alt/Orta/Üst) courses, Tekne Boyu (38–42 cm) bowl-size Karar selector, Solfège-first (Re / Sol / La) display, and hands-free Sürekli Çal auto-repeat pluck.
+• 6-Layer Anti-String-Break Guard: Over-tension alerts for 0.18mm steel strings, New String mode, Bam companion-octave (±12 st) confusion alerts, wrong-peg detection, and loose-string warnings.
+• 15 Tunings + Drone + Usul: Turkish Bolahenk & Arabic Oud, Cura, Divan Sazı, Misket, Tanbur, Cümbüş, Kanun, Persian Tar, and Dombra. Built-in Karar Tonic Drone, 8 Makam intonation trainers, and Eastern Usul metronome (9/8 Aksak, 7/8 Devr-i Hindi, 5/8, 10/8). TalkBack ready.
+
+Free vs. Pro: Core tuning, Rast/Uşşak, and 9/8 Aksak are free. Upgrade to Pro (Annual or One-Time Lifetime) to unlock all 15 tunings, 8 Makams, and all Usul meters.

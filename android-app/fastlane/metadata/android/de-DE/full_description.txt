@@ -1,0 +1,1 @@
+DaishuTuner ist ein schnelles Offline-Gitarrenstimmgerät und Übestudio ohne Werbung, ohne Netzwerkzugriff und ohne Konto. Mit C++ Oboe-Engine, 16-Sekunden-Akustikkalibrierung, ehrlichem Auto-Capo (0–9), Fingerstyle Note Highway (S*F*), Wait-Mode (0.7× → 1.0×), GP7/8-, ChordPro- & MusicXML 3.1-Roundtrip sowie atomaren .daishu-Backups.

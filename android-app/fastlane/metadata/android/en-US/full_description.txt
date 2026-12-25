@@ -1,0 +1,8 @@
+DaishuTuner is a fast, offline-first guitar tuner and practice studio built with zero ads, zero network permission, and no account required. Open the app and tune immediately—no popups, no subscriptions blocking your tuner.
+
+• C++ Oboe Engine & 16s Calibration: Low-latency pitch & chord detection with a 16-second guided acoustic calibration (noise floor + round-trip latency + C→G→Am→F + speaker echo suppression).
+• Honest Auto-Capo (0–9): Real capo transposition without misleading chord fakes (like replacing minor chords with wrong open voicings).
+• Fingerstyle Practice That Waits for You: S*F* single-note Note Highway, Wait-Mode 2-bar 0.7× → 1.0× loop ramp, and multi-track Guitar TAB auto-selection.
+• Open Format Round-Trip: Import & export GP7/8, ChordPro (with inline lyrics), and MusicXML 3.1, backed up safely with atomic .daishu files (32 MB bounded). TalkBack ready.
+
+*Currently in v4.4: all features are 100% free with zero ads. Core tuning and all v4.4 capabilities remain free forever for existing users.*

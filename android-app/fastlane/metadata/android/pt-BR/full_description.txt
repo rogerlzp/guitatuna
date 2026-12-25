@@ -1,0 +1,1 @@
+DaishuTuner é um afinador e estúdio de treino de violão e guitarra offline, sem anúncios, sem login e sem permissão de internet. Conta com motor C++ Oboe, calibração acústica de 16 s, Auto-Capo honesto (0–9), Note Highway para fingerstyle (S*F*), modo espera (0.7× → 1.0×), suporte a GP7/8, ChordPro e MusicXML 3.1, e backup atômico .daishu.

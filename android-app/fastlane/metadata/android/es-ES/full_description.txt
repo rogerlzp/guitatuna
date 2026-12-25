@@ -1,0 +1,1 @@
+DaishuTuner es un afinador y estudio de práctica de guitarra sin anuncios, sin permisos de red y sin cuenta. Incluye motor C++ Oboe de baja latencia, calibración acústica guiada de 16 s, Auto-Capo honesto (0–9), Note Highway para fingerstyle (S*F*), modo espera (0.7× → 1.0×), importación/exportación GP7/8, ChordPro y MusicXML 3.1, y copias de seguridad atómicas .daishu.
