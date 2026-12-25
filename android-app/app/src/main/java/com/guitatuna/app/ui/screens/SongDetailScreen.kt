@@ -72,6 +72,7 @@ import com.guitatuna.app.core.PracticeTakeSummary
 import androidx.core.content.FileProvider
 import android.content.Intent
 import java.io.File
+import com.guitatuna.app.core.AudioRouteResolver
 import com.guitatuna.app.core.AutoTempoState
 import com.guitatuna.app.core.ChordDetectorEngine
 import com.guitatuna.app.core.GuitarAudioEngine
@@ -82,6 +83,7 @@ import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.core.ScoreInformedSustainMasker
 import com.guitatuna.app.core.ScoreTheoryEngine
 import com.guitatuna.app.core.ScoreTrustPolicy
+import com.guitatuna.app.core.SlidingPcmWindow
 import com.guitatuna.app.core.SongPracticeController
 import com.guitatuna.app.core.StemKind
 import com.guitatuna.app.core.TrustBlockCode
@@ -161,9 +163,9 @@ fun SongDetailScreen(
     val localizedRootSuffix = " (${stringResource(R.string.play_level_root_suffix)})"
     val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
     fun detectExternalRoute(): Boolean {
-        val diagRoute = audioEngine.readDiagnostics().outputRoute.lowercase()
-        if (diagRoute in setOf("wired", "bluetooth", "usb")) return true
-        if (diagRoute == "speaker") return false
+        val routeKey = AudioRouteResolver.canonicalRouteKey(audioEngine.readDiagnostics().outputRoute)
+        if (routeKey in setOf("wired", "bluetooth", "usb")) return true
+        if (routeKey == "speaker") return false
         return hasExternalHeadsetConnected(audioManager)
     }
     var isHeadsetConnected by remember(audioManager) {
@@ -421,8 +423,8 @@ fun SongDetailScreen(
     var calibRoute by remember { mutableStateOf(learnerState.calibration.audioRoute) }
     LaunchedEffect(showCalibDialog) {
         if (showCalibDialog) {
-            val diagRoute = audioEngine.readDiagnostics().outputRoute.lowercase()
-            calibRoute = when (diagRoute) {
+            val routeKey = AudioRouteResolver.canonicalRouteKey(audioEngine.readDiagnostics().outputRoute)
+            calibRoute = when (routeKey) {
                 "wired", "usb" -> "wired"
                 "bluetooth" -> "bluetooth"
                 "speaker" -> "speaker"
@@ -786,6 +788,8 @@ fun SongDetailScreen(
         val beatMs = (60000.0 / (song.bpm * speed).coerceAtLeast(35.0)).toInt()
         val latencyMs = learnerState.calibration.effectiveRoundTripLatencyForDevice(currentDeviceTag, 80)
         val refBuf = FloatArray(16384)
+        val analysisWindow = SlidingPcmWindow(2048)
+        val analysisFrame = ShortArray(2048)
         val curTuningMidis = tunings.find { it.id == song.tuningId }?.strings
             ?.sortedBy { it.stringNum }?.map { it.midi }
             ?: listOf(64, 59, 55, 50, 45, 40)
@@ -830,11 +834,13 @@ fun SongDetailScreen(
             }
         ) { pcm, len ->
             practiceMicRecorder.onPcmFrame(pcm, len)
+            val winLen = analysisWindow.pushAndCopy(pcm, len, analysisFrame)
             val absBeatNow = (currentBar - 1) * song.beatsPerBar + (currentBeat - 1).coerceAtLeast(0).toDouble()
             val activeBlock = highwayBlocks.lastOrNull { it.barIndex == currentBar - 1 && it.startBeat <= absBeatNow + 0.05 }
                 ?: highwayBlocks.firstOrNull { it.barIndex == currentBar - 1 }
             val blockKey = activeBlock?.id ?: (-currentBar)
             if (practiceMode != PracticeMode.WAIT && lastJudgedBlockKey == blockKey) return@startMicrophoneStream
+            if (winLen < 2048) return@startMicrophoneStream
             val cleanTargetShape = gameTargetChord.removeSuffix(" (根音)").removeSuffix(localizedRootSuffix).trim()
             val soundingTargetChord = if (activeCapoShift != 0) {
                 ScoreTheoryEngine.transformChord(cleanTargetShape, activeCapoShift, false, false, soundingKey)
@@ -861,13 +867,13 @@ fun SongDetailScreen(
             val refLen = if (!isHeadsetConnected) audioEngine.readRecentReferencePcm(refBuf, refBuf.size) else 0
             val rawVerified = if (refLen > 0) {
                 ChordDetectorEngine.verifyTargetChordWithReferenceAndSustainMask(
-                    pcm, len, 22050, refBuf, refLen, audioEngine.referenceSampleRateHz(),
+                    analysisFrame, winLen, 22050, refBuf, refLen, audioEngine.referenceSampleRateHz(),
                     soundingCandidates, chromaLookup, soundingTargetChord, rawOffsetMs, latencyMs, prevRms,
                     preferEn, sustainMasker, prevMidis, curMidis, frameNowMs
                 )
             } else {
                 ChordDetectorEngine.verifyTargetChordWithSustainMask(
-                    pcm, len, 22050, soundingCandidates, chromaLookup,
+                    analysisFrame, winLen, 22050, soundingCandidates, chromaLookup,
                     soundingTargetChord, rawOffsetMs, latencyMs, prevRms,
                     preferEn, sustainMasker, prevMidis, curMidis, frameNowMs
                 )
@@ -1169,23 +1175,50 @@ fun SongDetailScreen(
         }
     }
 
+    // Auto-start mic when entering Wait Mode if permission is already granted.
+    LaunchedEffect(song.id, viewMode, practiceMode, canFollow) {
+        if (viewMode == "game" && practiceMode == PracticeMode.WAIT && canFollow && !gameMicOn) {
+            val hasPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasPerm) {
+                startGameMic()
+            }
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                isPlaying = false
-                drillRunning = false
-                audioEngine.stopSongPlayback()
-                audioEngine.stopMetronome()
-                if (gameMicOn) {
-                    stopGameMicStream()
-                    gameFeedback = context.getString(R.string.song_mic_paused_bg)
-                } else {
-                    audioEngine.stopMicrophoneStream()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    isPlaying = false
+                    drillRunning = false
+                    audioEngine.stopSongPlayback()
+                    audioEngine.stopMetronome()
+                    if (gameMicOn) {
+                        stopGameMicStream()
+                        gameFeedback = context.getString(R.string.song_mic_paused_bg)
+                    } else {
+                        audioEngine.stopMicrophoneStream()
+                    }
+                    if (calibRunning) {
+                        calibRunning = false
+                    }
                 }
-                if (calibRunning) {
-                    calibRunning = false
+                Lifecycle.Event.ON_RESUME -> {
+                    if (viewMode == "game" && practiceMode == PracticeMode.WAIT && canFollow && !gameMicOn) {
+                        val hasPerm = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (hasPerm) {
+                            startGameMic()
+                        }
+                    }
                 }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -1282,12 +1315,13 @@ fun SongDetailScreen(
             ) {
                 Text(
                     text = stringResource(R.string.song_topbar_back),
-                    color = Color(0xFF38BDF8),
-                    fontSize = 13.sp,
+                    color = if (isLightSheet) Color(0xFF0369A1) else Color(0xFF38BDF8),
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
                         .clickable { onBack() }
-                        .padding(vertical = 4.dp, horizontal = 2.dp)
+                        .padding(vertical = 12.dp, horizontal = 10.dp)
                 )
                 val preferEnHeader = context.resources.configuration.locales[0].language != "zh"
                 Text(
@@ -1549,8 +1583,8 @@ fun SongDetailScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF131A26))
-                                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
+                                .background(sheetCardColor)
+                                .border(1.dp, sheetBorderColor, RoundedCornerShape(14.dp))
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
                             val beatDots = remember(currentBeat, song.beatsPerBar) {
@@ -1563,8 +1597,8 @@ fun SongDetailScreen(
                                     .fillMaxWidth()
                                     .padding(bottom = 8.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF0B0F17))
-                                    .border(1.dp, if (isPlaying) Color(0x6610B981) else Color(0xFF1F2B3E), RoundedCornerShape(10.dp))
+                                    .background(sheetBgColor)
+                                    .border(1.dp, if (isPlaying) Color(0x6610B981) else sheetBorderColor, RoundedCornerShape(10.dp))
                                     .padding(horizontal = 10.dp, vertical = 7.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
@@ -1635,43 +1669,77 @@ fun SongDetailScreen(
                             }
 
                             selectedPopupChord?.let { c ->
-                                Column(
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(bottom = 8.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF0B0F17))
-                                        .border(1.dp, Color(0x4410B981), RoundedCornerShape(10.dp))
-                                        .padding(9.dp)
+                                        .padding(bottom = 10.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(sheetBgColor)
+                                        .border(1.dp, Color(0x6610B981), RoundedCornerShape(12.dp))
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        val preferEnPopup = context.resources.configuration.locales[0].language != "zh"
-                                        Text("${c.symbol} · ${CatalogLocalization.chordName(c, preferEnPopup)}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                        Text(stringResource(R.string.song_collapse_x), color = Color(0xFF94A3B8), fontSize = 11.sp, modifier = Modifier.clickable { selectedPopupChord = null })
-                                    }
-                                    val fretsStr = c.frets.joinToString(" ") { if (it < 0) "X" else it.toString() }
-                                    val fingersStr = c.fingers.joinToString(" ") { if (it == 0) "-" else it.toString() }
-                                    Text(
-                                        text = stringResource(R.string.song_chord_frets_fingers_fmt, fretsStr, fingersStr),
-                                        color = Color(0xFFFBBF24),
-                                        fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        modifier = Modifier.padding(top = 3.dp)
+                                    ChordDiagramMiniView(
+                                        frets = c.frets,
+                                        fingers = c.fingers,
+                                        isLightTheme = isLightSheet
                                     )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            val preferEnPopup = context.resources.configuration.locales[0].language != "zh"
+                                            Text(
+                                                "${c.symbol} · ${CatalogLocalization.chordName(c, preferEnPopup)}",
+                                                color = sheetPrimaryText,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 15.sp
+                                            )
+                                            Text(
+                                                stringResource(R.string.song_collapse_x),
+                                                color = if (isLightSheet) Color(0xFF64748B) else Color(0xFF94A3B8),
+                                                fontSize = 12.sp,
+                                                modifier = Modifier
+                                                    .clickable { selectedPopupChord = null }
+                                                    .padding(6.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = stringResource(R.string.song_chord_diagram_hint),
+                                            color = if (isLightSheet) Color(0xFF475569) else Color(0xFF94A3B8),
+                                            fontSize = 12.sp
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.song_listen_current_chord),
+                                            color = Color(0xFF042F2E),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(Color(0xFF10B981))
+                                                .clickable {
+                                                    audioEngine.strumMidiNotes(c.midiNotes.map { m -> m + activeCapoShift }, 0.30)
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        )
+                                    }
                                 }
                             }
 
-                            // 独立滚动歌词与和弦区：自动滚屏仅作用于此 Column
+                            // 独立滚动歌词与和弦区：自动滚屏仅作用于此 Column（谱架远距大字号）
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .verticalScroll(lyricsScrollState)
                             ) {
-                                val lyricFont = if (spec.widthDp >= 600) 17.sp else 15.sp
+                                val lyricFont = if (spec.widthDp >= 600) 22.sp else 20.sp
                                 parsedScore.blocks.forEach { block ->
                                     if (block.isSection) {
                                         val sectionHint = when {
@@ -1723,13 +1791,13 @@ fun SongDetailScreen(
                                                 ) {
                                                     Text(
                                                         text = tk.displayChord.ifEmpty { " " },
-                                                        color = Color(0xFF10B981),
-                                                        fontSize = 12.sp,
+                                                        color = if (isLightSheet) Color(0xFF059669) else Color(0xFF10B981),
+                                                        fontSize = 17.sp,
                                                         fontWeight = FontWeight.ExtraBold
                                                     )
                                                     Text(
                                                         text = tk.lyric,
-                                                        color = Color(0xFFF1F5F9),
+                                                        color = sheetPrimaryText,
                                                         fontSize = lyricFont
                                                     )
                                                 }
@@ -1750,8 +1818,8 @@ fun SongDetailScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF131A26))
-                                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
+                                .background(sheetCardColor)
+                                .border(1.dp, sheetBorderColor, RoundedCornerShape(14.dp))
                                 .verticalScroll(tabScrollState)
                                 .padding(14.dp)
                         ) {
@@ -1925,8 +1993,8 @@ fun SongDetailScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF131A26))
-                                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
+                                .background(sheetCardColor)
+                                .border(1.dp, sheetBorderColor, RoundedCornerShape(14.dp))
                                 .verticalScroll(stemsScrollState)
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1938,7 +2006,7 @@ fun SongDetailScreen(
                             ) {
                                 Text(
                                     text = stringResource(R.string.song_mixer_header),
-                                    color = Color.White,
+                                    color = sheetPrimaryText,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(1f)
@@ -1995,8 +2063,8 @@ fun SongDetailScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF131A26))
-                                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
+                                .background(sheetCardColor)
+                                .border(1.dp, sheetBorderColor, RoundedCornerShape(14.dp))
                                 .verticalScroll(gameScrollState)
                                 .padding(14.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -2288,9 +2356,9 @@ fun SongDetailScreen(
                                         }
                                         if (gameMicOn) {
                                             stopGameMicStream()
-                                        } else if (!learnerState.calibration.isCalibrated) {
-                                            showCalibDialog = true
                                         } else {
+                                            // Do not block first-time play-along behind a mandatory calibration dialog;
+                                            // use default/calibrated latency directly (calibration remains available in Settings).
                                             val hasPerm = ContextCompat.checkSelfPermission(
                                                 context,
                                                 Manifest.permission.RECORD_AUDIO
@@ -2346,9 +2414,9 @@ fun SongDetailScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xF50F1522))
-                    .border(1.dp, Color(0xFF263248))
-                    .padding(horizontal = 4.dp, vertical = 10.dp),
+                    .background(if (isLightSheet) Color(0xFFFFFFFF) else Color(0xF50F1522))
+                    .border(1.dp, sheetBorderColor)
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -2358,20 +2426,20 @@ fun SongDetailScreen(
                     text = stringResource(
                         when {
                             playBlockedByTrust -> R.string.song_play_blocked
-                            playLockedInWait -> R.string.song_play_wait_locked
+                            playLockedInWait -> R.string.song_listen_current_chord
                             isPlaying -> R.string.song_play_pause
                             else -> R.string.song_play_start
                         }
                     ),
-                    color = if (playBlockedByTrust || playLockedInWait) Color(0xFFCBD5E1) else Color(0xFF042F2E),
-                    fontSize = 13.sp,
+                    color = if (playBlockedByTrust) Color(0xFFCBD5E1) else Color(0xFF042F2E),
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(99.dp))
                         .background(
                             when {
                                 playBlockedByTrust -> Color(0xFF1E293B)
-                                playLockedInWait -> Color(0xFF1E293B)
+                                playLockedInWait -> Color(0xFF10B981)
                                 isPlaying -> Color(0xFFF59E0B)
                                 else -> Color(0xFF10B981)
                             }
@@ -2383,13 +2451,17 @@ fun SongDetailScreen(
                                 gameFeedback = msg
                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                             } else if (playLockedInWait) {
-                                isPlaying = false
-                                gameFeedback = context.getString(R.string.song_wait_play_hint)
+                                val lookupTarget = gameTargetChord.removeSuffix(" (根音)").removeSuffix(localizedRootSuffix).trim()
+                                (chords.find { it.instrument == song.instrument && it.symbol == lookupTarget }
+                                    ?: chords.find { it.symbol == lookupTarget })?.let {
+                                    audioEngine.strumMidiNotes(it.midiNotes.map { m -> m + activeCapoShift }, 0.30)
+                                }
+                                gameFeedback = context.getString(R.string.song_ref_diag)
                             } else {
                                 isPlaying = !isPlaying
                             }
                         }
-                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {

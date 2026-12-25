@@ -120,4 +120,40 @@ class AudioRouteResolverTest {
         assertEquals(99, resolved.confirmedDeviceId)
         assertFalse(resolved.speakerOptRecommended)
     }
+
+    @Test
+    fun canonicalRouteKeyAndHelpersMatchResolverLabels() {
+        assertEquals("speaker", AudioRouteResolver.canonicalRouteKey("Built-in Speaker"))
+        assertEquals("speaker", AudioRouteResolver.canonicalRouteKey("Built-in Speaker (待流确认)"))
+        assertEquals("speaker", AudioRouteResolver.canonicalRouteKey("Built-in Speaker (Phone Speaker)"))
+        assertEquals("wired", AudioRouteResolver.canonicalRouteKey("Wired Headset (3.5mm)"))
+        assertEquals("bluetooth", AudioRouteResolver.canonicalRouteKey("Bluetooth Audio (WH-1000XM5)"))
+        assertEquals("usb", AudioRouteResolver.canonicalRouteKey("USB DAC / Audio Interface (Focusrite)"))
+        assertEquals("unknown", AudioRouteResolver.canonicalRouteKey("待确认输出路由（保守直通）"))
+
+        assertFalse(AudioRouteResolver.isExternalRouteLabel("Built-in Speaker (待流确认)"))
+        assertTrue(AudioRouteResolver.isExternalRouteLabel("Wired Headset (3.5mm)"))
+        assertTrue(AudioRouteResolver.isExternalRouteLabel("Bluetooth Audio (WH-1000XM5)"))
+        assertTrue(AudioRouteResolver.isExternalRouteLabel("USB DAC / Audio Interface (Focusrite)"))
+        assertFalse(AudioRouteResolver.isExternalRouteLabel("待确认输出路由（保守直通）"))
+
+        assertTrue(AudioRouteResolver.isSpeakerRouteLabel("Built-in Speaker"))
+        assertTrue(AudioRouteResolver.isSpeakerRouteLabel("Built-in Speaker (待流确认)"))
+        assertTrue(AudioRouteResolver.isSpeakerRouteLabel("Built-in Speaker (Phone Speaker)"))
+        assertFalse(AudioRouteResolver.isSpeakerRouteLabel("Wired Headset (3.5mm)"))
+        assertFalse(AudioRouteResolver.isSpeakerRouteLabel("Bluetooth Audio (WH-1000XM5)"))
+        assertFalse(AudioRouteResolver.isSpeakerRouteLabel("USB DAC / Audio Interface (Focusrite)"))
+        assertFalse(
+            AudioRouteResolver.isSpeakerRouteLabel(
+                "待确认输出路由（保守直通）",
+                treatUnconfirmedAsSpeaker = false
+            )
+        )
+        assertTrue(
+            AudioRouteResolver.isSpeakerRouteLabel(
+                "待确认输出路由（保守直通）",
+                treatUnconfirmedAsSpeaker = true
+            )
+        )
+    }
 }

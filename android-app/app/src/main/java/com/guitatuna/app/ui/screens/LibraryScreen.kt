@@ -108,7 +108,9 @@ fun LibraryScreen(
     val coroutineScope = rememberCoroutineScope()
     var keyword by remember { mutableStateOf("") }
     var catFilter by remember { mutableStateOf("全部") }
-    var instFilter by remember { mutableStateOf("all") }
+    var instFilter by remember(learnerState.profile.instrument) {
+        mutableStateOf(com.guitatuna.app.core.UsabilityPolicy.defaultLibraryFilterForInstrument(learnerState.profile.instrument))
+    }
     var noBarreOnly by remember { mutableStateOf(false) }
 
     var showPasteDialog by remember { mutableStateOf(false) }
@@ -167,9 +169,14 @@ fun LibraryScreen(
         "尤克里里专区" to R.string.library_cat_ukulele,
         "我的导入" to R.string.library_cat_imports
     )
-    val featuredSongs = remember(songs) {
-        listOf("pd_canon_full", "pd_songbie", "pd_exp_three_chord_campfire")
+    val featuredSongs = remember(songs, instFilter) {
+        val preferred = listOf("pd_canon_full", "pd_songbie", "pd_exp_three_chord_campfire")
             .mapNotNull { id -> songs.firstOrNull { it.id == id } }
+        if (instFilter == "all" || instFilter == "guitar") {
+            preferred
+        } else {
+            songs.filter { it.instrument == instFilter }.take(3).ifEmpty { preferred }
+        }
     }
 
     val filtered = remember(songs, catFilter, instFilter, noBarreOnly, keyword) {
@@ -388,7 +395,8 @@ fun LibraryScreen(
                     listOf(
                         "all" to R.string.library_inst_all,
                         "guitar" to R.string.library_inst_guitar,
-                        "ukulele" to R.string.library_inst_ukulele
+                        "ukulele" to R.string.library_inst_ukulele,
+                        "bass" to R.string.inst_bass
                     ).forEach { (k, lblRes) ->
                         val active = instFilter == k
                         Text(
@@ -417,7 +425,7 @@ fun LibraryScreen(
                     )
                 }
 
-                if (catFilter == "全部" && instFilter == "all" && keyword.isBlank() && !noBarreOnly && featuredSongs.isNotEmpty()) {
+                if (catFilter == "全部" && keyword.isBlank() && !noBarreOnly && featuredSongs.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
                         text = "⭐ ${stringResource(R.string.library_featured_heading)}",
@@ -431,10 +439,13 @@ fun LibraryScreen(
                             if (idx > 0) MenuDivider(startIndent = 16.dp)
                             LibrarySongListRow(
                                 song = song,
+                                onOpenVirtual = { onOpenSongInVirtualGuitar(song) },
                                 onClick = {
                                     onOpenSongWithConfig(
                                         song,
-                                        PracticeLaunchConfig(entry = "library_featured")
+                                        com.guitatuna.app.core.UsabilityPolicy.libraryQuickLaunchConfig(
+                                            canFollow = song.chords.isNotEmpty()
+                                        )
                                     )
                                 }
                             )
@@ -545,10 +556,13 @@ fun LibraryScreen(
                     if (idx > 0) MenuDivider(startIndent = 16.dp)
                     LibrarySongListRow(
                         song = song,
+                        onOpenVirtual = { onOpenSongInVirtualGuitar(song) },
                         onClick = {
                             onOpenSongWithConfig(
                                 song,
-                                PracticeLaunchConfig(entry = "library")
+                                com.guitatuna.app.core.UsabilityPolicy.libraryQuickLaunchConfig(
+                                    canFollow = song.chords.isNotEmpty()
+                                )
                             )
                         }
                     )
@@ -564,35 +578,27 @@ fun LibraryScreen(
 @Composable
 private fun LibrarySongListRow(
     song: SongItem,
+    onOpenVirtual: () -> Unit = {},
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
     val preferEn = context.resources.configuration.locales[0].language != "zh"
-    val instLabel = when (song.instrument) {
-        "ukulele" -> stringResource(R.string.library_inst_ukulele)
-        "bass" -> if (preferEn) "Bass" else "贝斯"
-        else -> stringResource(R.string.library_inst_guitar)
-    }
     val barreLabel = stringResource(
         if (song.hasBarre && song.simplifiedChords.isEmpty()) R.string.library_has_barre
         else R.string.library_no_barre
     )
-    val artistDisplay = CatalogLocalization.songArtist(song, preferEn)
     val diffDisplay = CatalogLocalization.songDifficulty(song, preferEn)
     val metaParts = buildList {
-        if (artistDisplay.isNotBlank()) add(artistDisplay)
-        add(stringResource(R.string.library_inst_key_fmt, instLabel, song.arrangedKey))
-        if (song.capo > 0) add(stringResource(R.string.tuner_capo_fret, song.capo))
-        if (song.totalMs > 0L) add("${song.totalMs / 1000L}s")
         if (diffDisplay.isNotBlank()) add(diffDisplay)
         add(barreLabel)
+        if (song.capo > 0) add(stringResource(R.string.tuner_capo_fret, song.capo))
     }.joinToString(" · ")
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
@@ -647,6 +653,17 @@ private fun LibrarySongListRow(
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "📱",
+            fontSize = 14.sp,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0x1E38BDF8))
+                .border(1.dp, Color(0x4438BDF8), RoundedCornerShape(8.dp))
+                .clickable { onOpenVirtual() }
+                .padding(horizontal = 8.dp, vertical = 5.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = song.difficultyLabel,
             color = Color(0xFF34D399),

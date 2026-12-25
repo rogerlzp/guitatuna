@@ -1,6 +1,6 @@
-# Daishu Tuner (`com.daishu.tuner`) — Google Play Release Pack (4.4.1-rc1)
+# Daishu Tuner (`com.daishu.tuner`) — Google Play Release Pack (4.4.2-rc1)
 
-- **Target Baseline:** `versionName 4.4.1-rc1` / `versionCode 21` / `targetSdk 36` / `compileSdk 36` / `NDK 28.2.13676358` (16 KB ELF page-size compliant)
+- **Target Baseline:** `versionName 4.4.2-rc1` / `versionCode 22` / `targetSdk 36` / `compileSdk 36` / `NDK 28.2.13676358` (16 KB ELF page-size compliant)
 - **Package Name:** `com.daishu.tuner`
 - **Monetization Model (Launch):** 100% Free, Offline-First, Zero Ads, Zero Play Billing SDK
 - **Privacy Policy Delivery:** Self-contained bundled offline HTML (`android-app/app/src/main/assets/privacy_policy.html`), rendered directly inside the app with zero external URLs or network requests. Standalone mirror: `docs/privacy-policy.html`.
@@ -49,11 +49,11 @@ Notes:
   > - **64 Curated Short Drills & Public-Domain Pieces:** 16–83s focused fingerstyle, folk, bass groove, seventh-chord, and chord-transition drills with slow tempo, Wait Mode, section looping, and `.daishu` offline device-migration backup, plus unlimited local offline `.gp` (GP7/8), `.gp3/.gp4/.gp5`, `.musicxml`/`.mxl`, and ChordPro private score imports (stored strictly on your device).
   > - **Built-in CC0 Sound Bank:** 123 CC0-1.0 acoustic guitar, bass, and drum zones bundled offline — zero splash ads, zero `INTERNET` permission, zero sign-in required.
 
-- **Release Notes (`4.4.1-rc1`):**
-  - **16s Guided Real-Device Acoustic Calibrator (`schema_version = 2`):** Upgraded `AcousticSignOffCaptureDialog` with Phase 0 quiet ambient + dual pulse latency probe followed by guided `C → G → Am → F` chord capture (`S3` adds live guitar+drum speaker backing with real `SpeakerReferenceCanceller` & `ChordDetectorEngine` double-talk evaluation).
-  - **Device-Bound On-Device Acoustic Profile:** Saves `noiseFloorDbfs`, `recommendedRmsGate`, and `calibratedDeviceModel` into `DeviceCalibration`, immediately adapting `ChordDetectorEngine`'s silence gate and round-trip latency on the measured phone while safely falling back across `.daishu` migrations to other phones.
-  - **Offline PAVA Recalibration CLI:** Added `tools/recalibrate_from_device_signoff.py` to blend exported real-device `signoff_*.json` observations into `chord_calibration_v1.json`.
-  - **Builds on `4.4.0-rc1`:** Slash-chord bass transposition, honest `Capo 0–9`, fingerstyle `PLUCK` (`S*F*`) highway blocks, Wait-Mode 2-bar ramp, single-pass `GCNN2` + `22050 Hz` Goertzel trig tables, smart multi-`<part>` import, MusicXML 3.1 interop, atomic `.daishu` backup, TalkBack semantics, and buildable `ios-bridge/Package.swift` (still 100% free with zero Play Billing SDK).
+- **Release Notes (`4.4.2-rc1`):**
+  - **First-Principles P0 + P1 Usability Overhaul:** Cold start goes directly to the Tuner with automatic microphone capture (after foreground permission) and 70 cm high-contrast string/direction cues; simplified 1-screen first-run instrument picker; daylight high-contrast paper sheet theme across practice & mixer views; Wait-Mode auto-mic with `ON_RESUME` recovery, chord-diagram mini view, and bottom chord-strum reference button; portrait-first Virtual Guitar with left-handed string mirroring and localized controls; plain-language 16s mic calibrator & settings (engineer diagnostics, JSON sign-off, and 76-clip QA exporter gated behind 5-tap version unlock).
+  - **On-Device 76-Clip Audio QA Suite:** Added isolated C++ offline render path (`AudioEngineCore::resetOfflineState()`), Kotlin `AudioQaSuiteExporter`, and desktop noise-robust comparator (`tools/audio_suite_comparator.py`).
+  - **Acoustic Route & Sign-Off Hardening:** Refined `AudioRouteResolver` and `AcousticFieldSignOffEngine` with `SlidingPcmWindow` stability improvements and expanded unit tests (181/181 Release unit tests passing).
+  - **Builds on `4.4.1-rc1`:** 16s guided double-talk acoustic calibrator (`schema_version = 2`), device-bound RMS/latency profile, offline PAVA recalibration CLI, slash-chord bass transposition, `Capo 0–9`, fingerstyle `PLUCK` highway blocks, Wait-Mode 2-bar ramp, MusicXML 3.1 interop, atomic `.daishu` backup, and buildable `ios-bridge/Package.swift` (still 100% free with zero Play Billing SDK).
 
 ### 简体中文 (`zh-CN`)
 
@@ -89,7 +89,23 @@ Notes:
 
 ## 5. Closed Testing & Release Verification Checklist
 
-1. Build and verify the exact frozen candidate AAB (`app-release.aab`, `versionCode 21`, `versionName 4.4.1-rc1`) with 16 KB ELF alignment and `targetSdk 36`.
+1. Build and verify the exact frozen candidate AAB (`app-release.aab`, `versionCode 22`, `versionName 4.4.2-rc1`) with 16 KB ELF alignment and `targetSdk 36`.
 2. Confirm in-app offline `assets/privacy_policy.html` renders cleanly without external requests, and configure the Play Console privacy policy URL + developer contact channel before submission.
 3. Complete real-device audio verification matrix (low/mid/high-end devices, speaker, wired headset, Bluetooth, background/call/denial lifecycle).
 4. If publishing under a new personal Play Console account subject to closed-testing requirements, run **12+ testers opted in continuously for 14 days** on the frozen AAB before applying for production access.
+
+---
+
+## 6. Verified Release Build Evidence (`4.4.2-rc1`, `versionCode 22`)
+
+| Check Gate | Result | Evidence |
+| :--- | :--- | :--- |
+| Release Unit Tests | **PASS** | `181/181` passed (`0` failures, `0` errors, `0` skipped) via `:app:testReleaseUnitTest` |
+| Signed Release APK | **PASS** | `android-app/app/build/outputs/apk/release/app-release.apk` (`10 MB`, SHA-256 `f7faf9a6ba7efc08e0849b4f4c9ec0b780148ac8e0a43571316a76717c828206`) |
+| Signed Release AAB | **PASS** | `android-app/app/build/outputs/bundle/release/app-release.aab` (`11 MB`, SHA-256 `7f81d3c7f216a3a1f24fcda0f3633c150e7a762ee9d5184a4b2f520bd96d896f`) |
+| Permissions (`aapt2`) | **PASS** | **ZERO `android.permission.INTERNET`**; declared: `RECORD_AUDIO`, `VIBRATE`, `POST_NOTIFICATIONS` (+ AndroidX WorkManager merged: `WAKE_LOCK`, `ACCESS_NETWORK_STATE`, `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE`, `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`) |
+| Badging / SDK (`aapt2`) | **PASS** | `com.daishu.tuner`, `versionCode='22'`, `versionName='4.4.2-rc1'`, `minSdkVersion='24'`, `targetSdkVersion='36'`, `compileSdkVersion='36'` |
+| 16 KB ELF Alignment | **PASS** | `24` `.so` files inspected across APK & AAB via NDK 28 `llvm-readelf -l`; all `16` 64-bit (`arm64-v8a` & `x86_64`) `.so` files have `LOAD Align = 0x4000` (`failures=0`) |
+| Signature (`apksigner`) | **PASS** | Verified using APK Signature Scheme v2 (`CN=Daishu Tuner, O=Daishu Studio`, cert SHA-256 `02f0fef2e48d1e8a485b0274881c91d2e0d0895efbc759f86350a5c886d3c1c8`) |
+| Offline Privacy Policy | **PASS** | Bundled `assets/privacy_policy.html` reports `Version：4.4.2-rc1` with zero `http://` / `https://` URLs; synced verbatim with `docs/privacy-policy.html` |
+| Telemetry Default | **PASS** | Built without `-PopsHubUrl` (`BuildConfig.OPS_HUB_URL = ""`) |

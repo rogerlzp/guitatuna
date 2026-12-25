@@ -1,5 +1,7 @@
 package com.guitatuna.app.core
 
+import java.util.Locale
+
 enum class RouteConfirmationSource(val displayLabel: String) {
     OBOE_STREAM_CONFIRMED("Oboe Stream ID 已确认"),
     AUDIOMANAGER_SINGLE_BUILT_IN("仅内置扬声器（待流确认）"),
@@ -128,5 +130,44 @@ object AudioRouteResolver {
             TYPE_BUILTIN_EARPIECE -> "Earpiece"
             else -> "Audio Output ($type)"
         }
+    }
+
+    fun canonicalRouteKey(outputRouteLabel: String?): String {
+        val norm = outputRouteLabel?.trim()?.lowercase(Locale.US).orEmpty()
+        if (norm.isEmpty()) return "unknown"
+        return when {
+            norm.contains("bluetooth") ||
+                norm.contains("蓝牙") ||
+                norm.contains("a2dp") ||
+                norm.contains("sco") ||
+                norm.contains("ble") -> "bluetooth"
+            norm.contains("usb") ||
+                norm.contains("dac") ||
+                norm.contains("audio interface") -> "usb"
+            norm.contains("wired") ||
+                norm.contains("headset") ||
+                norm.contains("headphone") ||
+                norm.contains("line") ||
+                norm.contains("hdmi") ||
+                norm.contains("external") ||
+                norm.contains("有线") ||
+                norm.contains("耳机") -> "wired"
+            norm.contains("speaker") ||
+                norm.contains("扬声器") ||
+                norm.contains("earpiece") -> "speaker"
+            else -> "unknown"
+        }
+    }
+
+    fun isExternalRouteLabel(outputRouteLabel: String?): Boolean {
+        return canonicalRouteKey(outputRouteLabel) in setOf("wired", "bluetooth", "usb")
+    }
+
+    fun isSpeakerRouteLabel(
+        outputRouteLabel: String?,
+        treatUnconfirmedAsSpeaker: Boolean = false
+    ): Boolean {
+        val key = canonicalRouteKey(outputRouteLabel)
+        return key == "speaker" || (key == "unknown" && treatUnconfirmedAsSpeaker)
     }
 }

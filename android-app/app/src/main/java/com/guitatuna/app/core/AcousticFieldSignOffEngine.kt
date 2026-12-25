@@ -71,7 +71,8 @@ data class AcousticSignOffReport(
     val guidedHitFrames: Int = 0,
     val guidedChordAccuracy: Double = 0.0,
     val perChordStats: Map<String, GuidedChordStat> = emptyMap(),
-    val calibrationSamples: List<CalibrationFrameSample> = emptyList()
+    val calibrationSamples: List<CalibrationFrameSample> = emptyList(),
+    val validGuitarSignalFrames: Int = 0
 )
 
 /**
@@ -129,6 +130,19 @@ object AcousticFieldSignOffEngine {
         private var echoRejected = 0
         private var guidedEvaluated = 0
         private var guidedHits = 0
+        private var validGuitarSignalFrames = 0
+
+        @Synchronized
+        fun currentMedianLatencyMs(fallbackMs: Int): Int {
+            if (latencySamplesMs.isEmpty()) return fallbackMs
+            val sorted = latencySamplesMs.sorted()
+            val mid = sorted.size / 2
+            return if (sorted.size % 2 == 0) {
+                ((sorted[mid - 1] + sorted[mid]) / 2.0).roundToInt()
+            } else {
+                sorted[mid]
+            }
+        }
 
         @Synchronized
         fun recordAmbientFrame(rms: Double) {
@@ -168,6 +182,9 @@ object AcousticFieldSignOffEngine {
                 if (matched) acc.hits++
                 guidedEvaluated++
                 if (matched) guidedHits++
+                if (rms >= 0.010 && detectedChord.isNotBlank()) {
+                    validGuitarSignalFrames++
+                }
             }
             if ((rms >= 0.008 || echoRejectedFrame) && calibrationSamples.size < MAX_CALIBRATION_SAMPLES) {
                 calibrationSamples.add(
@@ -267,7 +284,18 @@ object AcousticFieldSignOffEngine {
             if (scenario == AcousticSignOffScenario.S3_SPEAKER_PLAYBACK_DOUBLE_TALK &&
                 aecSuppressionsDb.isNotEmpty() && aecP50 < 2.0
             ) {
-                reasons.add("AEC_SUPPRESSION_LOW_P50:${round1(aecP50)}dB")
+                val strongPeakOrRejection = aecP95 >= 4.0 || echoRejected > 0
+                val hardwarePreCancelledWithGuitar = noiseFloor <= -78.0 &&
+                    validGuitarSignalFrames >= 12 && guidedAcc >= 0.50
+                if (!strongPeakOrRejection && !hardwarePreCancelledWithGuitar) {
+                    reasons.add("AEC_SUPPRESSION_LOW_P50:${round1(aecP50)}dB")
+                }
+            }
+            if (scenario != AcousticSignOffScenario.OBOE_30MIN_ZERO_XRUN_SOAK &&
+                chordAccs.isNotEmpty() &&
+                (validGuitarSignalFrames == 0 || (guidedEvaluated >= 24 && validGuitarSignalFrames < 12))
+            ) {
+                reasons.add("INSUFFICIENT_GUITAR_SIGNAL:${validGuitarSignalFrames}<12")
             }
             if (scenario != AcousticSignOffScenario.OBOE_30MIN_ZERO_XRUN_SOAK && frameCount == 0) {
                 reasons.add("NO_AUDIO_FRAMES_CAPTURED")
@@ -306,7 +334,8 @@ object AcousticFieldSignOffEngine {
                 guidedHitFrames = guidedHits,
                 guidedChordAccuracy = guidedAcc,
                 perChordStats = perChord,
-                calibrationSamples = calibrationSamples.toList()
+                calibrationSamples = calibrationSamples.toList(),
+                validGuitarSignalFrames = validGuitarSignalFrames
             )
         }
     }
@@ -405,6 +434,7 @@ object AcousticFieldSignOffEngine {
             put("guided_evaluated_frames", report.guidedEvaluatedFrames)
             put("guided_hit_frames", report.guidedHitFrames)
             put("guided_chord_accuracy", report.guidedChordAccuracy)
+            put("valid_guitar_signal_frames", report.validGuitarSignalFrames)
             put("per_chord_stats", perChordObj)
             put("calibration_samples", samplesArr)
             put("confidence_histogram_bins", JSONArray(report.confidenceHistogramBins))

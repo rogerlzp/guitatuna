@@ -4,7 +4,11 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -63,7 +67,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.guitatuna.app.BuildConfig
 import com.guitatuna.app.R
+import com.guitatuna.app.core.AudioRouteResolver
 import com.guitatuna.app.core.DaishuOfflineBackupManager
+import com.guitatuna.app.core.SlidingPcmWindow
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.guitatuna.app.core.GuitarAudioEngine
@@ -401,6 +408,8 @@ fun ProfileSubPageScreen(
     var showResetConfirm by remember { mutableStateOf(false) }
     var showPrivacyPolicyDialog by remember { mutableStateOf(false) }
     var showSignOffDialog by remember { mutableStateOf(false) }
+    var signOffDialogDevMode by remember { mutableStateOf(false) }
+    var showAudioQaSuiteDialog by remember { mutableStateOf(false) }
     var analyticsOptInState by remember(profile.analyticsOptIn) { mutableStateOf(profile.analyticsOptIn) }
     var reminderEnabledState by remember(profile.reminderEnabled) { mutableStateOf(profile.reminderEnabled) }
     var reminderHourState by remember(profile.reminderHour) { mutableIntStateOf(profile.reminderHour.coerceIn(8, 21)) }
@@ -537,8 +546,16 @@ fun ProfileSubPageScreen(
             learnerState = learnerState,
             learnerRepo = learnerRepo,
             audioEngine = audioEngine,
+            developerMode = signOffDialogDevMode,
             onLearnerStateChanged = onLearnerStateChanged,
             onDismiss = { showSignOffDialog = false }
+        )
+    }
+
+    if (showAudioQaSuiteDialog) {
+        AudioQaSuiteExportDialog(
+            defaultSpeakerOpt = audioEngine.isSpeakerOptimizationEnabled(),
+            onDismiss = { showAudioQaSuiteDialog = false }
         )
     }
 
@@ -705,17 +722,6 @@ fun ProfileSubPageScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(stringResource(R.string.profile_pref_instrument), color = Color(0xFFCBD5E1), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Text(
-                                text = "${if (diagSnapshot.isNativeActive) "Oboe" else diagSnapshot.activeEngine} · ${diagSnapshot.outputRoute}",
-                                color = Color(0xFF93C5FD),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(Color(0xFF0B0F17))
-                                    .border(1.dp, Color(0xFF223047), RoundedCornerShape(999.dp))
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
                         }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -891,39 +897,26 @@ fun ProfileSubPageScreen(
                         )
                     }
 
-                    // Real-Device Acoustic & Zero-XRun Field Sign-Off JSON export
+                    // Plain-language optional mic calibration for everyday users (JSON / QA WAV moved behind 5-tap dev gate)
                     val currentDeviceTag = remember {
                         "${Build.MANUFACTURER.orEmpty()}:${Build.MODEL.orEmpty()}".trim(':')
                     }
                     MenuSectionGroup {
                         MenuRowItem(
-                            icon = "📈",
-                            title = stringResource(R.string.profile_signoff_title),
-                            trailingText = "JSON"
+                            icon = "🎙️",
+                            title = stringResource(R.string.profile_mic_calib_plain_title),
+                            trailingText = if (learnerState.calibration.matchesDevice(currentDeviceTag)) "✓" else null
                         ) {
+                            signOffDialogDevMode = false
                             showSignOffDialog = true
                         }
                     }
                     Text(
-                        text = stringResource(R.string.profile_signoff_sub),
+                        text = stringResource(R.string.profile_mic_calib_plain_sub),
                         color = Color(0xFF94A3B8),
                         fontSize = 11.sp,
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
-                    if (learnerState.calibration.matchesDevice(currentDeviceTag)) {
-                        Text(
-                            text = stringResource(
-                                R.string.profile_signoff_profile_active_fmt,
-                                learnerState.calibration.noiseFloorDbfs,
-                                learnerState.calibration.effectiveRmsGateForDevice(currentDeviceTag),
-                                learnerState.calibration.effectiveRoundTripLatencyForDevice(currentDeviceTag, 80)
-                            ),
-                            color = Color(0xFF34D399),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-                    }
 
                     MenuSectionGroup {
                         Row(
@@ -1141,6 +1134,25 @@ fun ProfileSubPageScreen(
                                             Text(v, color = Color(0xFFE2E8F0), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            MenuSectionGroup {
+                                MenuRowItem(
+                                    icon = "📈",
+                                    title = stringResource(R.string.profile_signoff_title),
+                                    trailingText = "JSON"
+                                ) {
+                                    signOffDialogDevMode = true
+                                    showSignOffDialog = true
+                                }
+                                MenuDivider()
+                                MenuRowItem(
+                                    icon = "🧪",
+                                    title = stringResource(R.string.profile_qa_suite_title),
+                                    trailingText = "ZIP"
+                                ) {
+                                    showAudioQaSuiteDialog = true
                                 }
                             }
                         }
@@ -1433,6 +1445,7 @@ private fun AcousticSignOffCaptureDialog(
     learnerState: LearnerState,
     learnerRepo: LearnerRepository,
     audioEngine: GuitarAudioEngine,
+    developerMode: Boolean = false,
     onLearnerStateChanged: (LearnerState) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1457,7 +1470,10 @@ private fun AcousticSignOffCaptureDialog(
     val guidedCandidates = remember { listOf("C", "G", "Am", "F", "Dm", "Em") }
     val chromaLookup = remember(catalog.chords) { CatalogRepository.buildChromaLookup(catalog.chords) }
     val sustainMasker = remember { com.guitatuna.app.core.ScoreInformedSustainMasker() }
-    val refBuf = remember { FloatArray(8192) }
+    val refBuf = remember { FloatArray(16384) }
+    val analysisWindow = remember { SlidingPcmWindow(2048) }
+    val analysisFrame = remember { ShortArray(2048) }
+    val activeLatencyMsRef = remember { AtomicInteger(80) }
     val guidedChordMidis = remember {
         mapOf(
             "C" to listOf(48, 52, 55, 60),
@@ -1501,7 +1517,8 @@ private fun AcousticSignOffCaptureDialog(
             val rtMs = if (report.measuredRoundTripLatencyMs in 18..420) report.measuredRoundTripLatencyMs else fallbackRt
             val inLat = (rtMs * 0.55).roundToInt()
             val outLat = (rtMs - inLat).coerceAtLeast(10)
-            val route = audioEngine.readDiagnostics().outputRoute.lowercase(Locale.US).ifBlank { "speaker" }
+            val route = AudioRouteResolver.canonicalRouteKey(audioEngine.readDiagnostics().outputRoute)
+                .let { if (it == "unknown") "speaker" else it }
             val updated = learnerRepo.saveAcousticCalibration(
                 inputLatencyMs = inLat,
                 outputLatencyMs = outLat,
@@ -1512,12 +1529,19 @@ private fun AcousticSignOffCaptureDialog(
             )
             com.guitatuna.app.core.ChordDetectorEngine.setAdaptiveRmsGate(report.recommendedRmsGate)
             onLearnerStateChanged(updated)
-            context.getString(R.string.profile_signoff_saved_profile_toast_fmt, report.recommendedRmsGate, updated.calibration.roundTripLatencyMs)
+            val insufficientGuitar = report.failureReasons.any { it.startsWith("INSUFFICIENT_GUITAR_SIGNAL") }
+            if (insufficientGuitar) {
+                context.getString(R.string.profile_signoff_insufficient_signal_toast_fmt, report.validGuitarSignalFrames)
+            } else {
+                context.getString(R.string.profile_signoff_saved_profile_toast_fmt, report.recommendedRmsGate, updated.calibration.roundTripLatencyMs)
+            }
         } else {
             context.getString(R.string.profile_signoff_saved_toast)
         }
         Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
-        com.guitatuna.app.core.AcousticFieldSignOffEngine.shareReport(context, report, toastText)
+        if (developerMode) {
+            com.guitatuna.app.core.AcousticFieldSignOffEngine.shareReport(context, report, toastText)
+        }
         onDismiss()
     }
 
@@ -1529,6 +1553,8 @@ private fun AcousticSignOffCaptureDialog(
         val col = com.guitatuna.app.core.AcousticFieldSignOffEngine.startDeviceSession(scenario, audioEngine)
         activeCollector = col
         sustainMasker.reset()
+        analysisWindow.reset()
+        activeLatencyMsRef.set(calibratedLatMs)
         captureStartMsRef.set(System.currentTimeMillis())
         lastPulseAtMsRef.set(0L)
         cueSuppressUntilMsRef.set(0L)
@@ -1544,7 +1570,7 @@ private fun AcousticSignOffCaptureDialog(
         isCapturing = true
         val ok = audioEngine.startMicrophoneStream(
             sr = 22050,
-            enableAec = isS3,
+            enableAec = false,
             onError = {
                 isCapturing = false
             }
@@ -1562,11 +1588,13 @@ private fun AcousticSignOffCaptureDialog(
                 val dt = (nowMs - lastPulseAtMsRef.get()).toInt()
                 if (dt in 18..420 && waitingPulseEchoRef.compareAndSet(true, false)) {
                     col.recordLatencySample(dt)
+                    activeLatencyMsRef.set(col.currentMedianLatencyMs(calibratedLatMs))
                 }
             }
+            val winLen = analysisWindow.pushAndCopy(pcm, len, analysisFrame)
             val targetChord = com.guitatuna.app.core.AcousticFieldSignOffEngine.guidedTargetForElapsedMs(elapsedMs)
             if (targetChord == null) {
-                if (nowMs >= lastPulseAtMsRef.get() + 220L) {
+                if (nowMs >= lastPulseAtMsRef.get() + 320L) {
                     col.recordAmbientFrame(rms)
                 }
                 mainHandler.post {
@@ -1578,28 +1606,32 @@ private fun AcousticSignOffCaptureDialog(
             if (nowMs < cueSuppressUntilMsRef.get()) {
                 return@startMicrophoneStream
             }
+            if (winLen < 2048) {
+                return@startMicrophoneStream
+            }
+            val activeLatMs = activeLatencyMsRef.get()
             val prevChord = prevTargetRef.getAndSet(targetChord)
             val prevMidis = prevChord?.let { guidedChordMidis[it]?.toIntArray() } ?: IntArray(0)
             val curMidis = guidedChordMidis[targetChord]?.toIntArray() ?: IntArray(0)
             val refLen = if (isS3) audioEngine.readRecentReferencePcm(refBuf, refBuf.size) else 0
             val aecSuppDb: Double? = if (isS3 && refLen >= 256) {
                 val cancelRes = com.guitatuna.app.core.SpeakerReferenceCanceller.cancel(
-                    pcm, len, 22050, refBuf, refLen, audioEngine.referenceSampleRateHz(), calibratedLatMs
+                    analysisFrame, winLen, 22050, refBuf, refLen, audioEngine.referenceSampleRateHz(), activeLatMs
                 )
-                if (cancelRes.refRms >= 0.006) cancelRes.suppressionDb else null
+                if (cancelRes.refRms >= 0.006 && cancelRes.micRms >= 0.008) cancelRes.suppressionDb else null
             } else {
                 null
             }
             val verified = if (isS3 && refLen >= 256) {
                 com.guitatuna.app.core.ChordDetectorEngine.verifyTargetChordWithReferenceAndSustainMask(
-                    pcm, len, 22050, refBuf, refLen, audioEngine.referenceSampleRateHz(),
-                    guidedCandidates, chromaLookup, targetChord, 0, calibratedLatMs, prevRms,
+                    analysisFrame, winLen, 22050, refBuf, refLen, audioEngine.referenceSampleRateHz(),
+                    guidedCandidates, chromaLookup, targetChord, 0, activeLatMs, prevRms,
                     isEn, sustainMasker, prevMidis, curMidis, nowMs
                 )
             } else {
                 com.guitatuna.app.core.ChordDetectorEngine.verifyTargetChordWithSustainMask(
-                    pcm, len, 22050, guidedCandidates, chromaLookup,
-                    targetChord, 0, calibratedLatMs, prevRms,
+                    analysisFrame, winLen, 22050, guidedCandidates, chromaLookup,
+                    targetChord, 0, activeLatMs, prevRms,
                     isEn, sustainMasker, prevMidis, curMidis, nowMs
                 )
             }
@@ -1650,7 +1682,11 @@ private fun AcousticSignOffCaptureDialog(
             if (isCapturing && elapsedSec >= targetSec) finalizeAndExport()
             return@LaunchedEffect
         }
-        val routeIsSpeaker = audioEngine.readDiagnostics().outputRoute.equals("speaker", ignoreCase = true)
+        val diagRoute = audioEngine.readDiagnostics().outputRoute
+        val routeIsSpeaker = AudioRouteResolver.isSpeakerRouteLabel(
+            diagRoute,
+            treatUnconfirmedAsSpeaker = !hasExternalAudioOutputConnected(context)
+        )
         var lastCueChord: String? = null
         var nextPulseIdx = 0
         var nextBackingMs = 2000L
@@ -1681,15 +1717,16 @@ private fun AcousticSignOffCaptureDialog(
                     if (elapsedMs >= nextBackingMs) {
                         audioEngine.playDrumHit(if (backingStep % 2 == 0) "kick" else "click")
                         guidedChordMidis[tgt]?.let { midis ->
-                            audioEngine.strumMidiNotes(midis, gain = 0.20)
+                            audioEngine.strumMidiNotes(midis, gain = 0.24)
                         }
                         backingStep += 1
                         nextBackingMs += 700L
                     }
                 } else if (tgt != lastCueChord) {
                     lastCueChord = tgt
-                    cueSuppressUntilMsRef.set(System.currentTimeMillis() + 120L)
-                    audioEngine.playDrumHit("click")
+                    currentPhaseTarget = tgt
+                    cueSuppressUntilMsRef.set(System.currentTimeMillis() + 80L)
+                    triggerSignOffHapticTick(context)
                 }
             }
             delay(80L)
@@ -1713,22 +1750,37 @@ private fun AcousticSignOffCaptureDialog(
             }
             onDismiss()
         },
-        title = { Text(stringResource(R.string.profile_signoff_dialog_title)) },
+        title = {
+            Text(
+                stringResource(
+                    if (developerMode) R.string.profile_signoff_dialog_title
+                    else R.string.profile_mic_calib_plain_title
+                )
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                com.guitatuna.app.core.AcousticSignOffScenario.entries.forEach { sc ->
-                    val active = sc == selectedScenario
+                if (developerMode) {
+                    com.guitatuna.app.core.AcousticSignOffScenario.entries.forEach { sc ->
+                        val active = sc == selectedScenario
+                        Text(
+                            text = if (isEn) sc.labelEn else sc.labelZh,
+                            color = if (active) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (active) Color(0xFF34D399) else Color(0xFF1E293B))
+                                .clickable(enabled = !isCapturing) { selectedScenario = sc }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                    }
+                } else {
                     Text(
-                        text = if (isEn) sc.labelEn else sc.labelZh,
-                        color = if (active) Color(0xFF042F2E) else Color(0xFFCBD5E1),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) Color(0xFF34D399) else Color(0xFF1E293B))
-                            .clickable(enabled = !isCapturing) { selectedScenario = sc }
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                        text = stringResource(R.string.profile_mic_calib_plain_sub),
+                        color = Color(0xFFCBD5E1),
+                        fontSize = 12.sp
                     )
                 }
                 if (isCapturing) {
@@ -1749,9 +1801,27 @@ private fun AcousticSignOffCaptureDialog(
                             Text(
                                 text = promptText,
                                 color = Color(0xFFF8FAFC),
-                                fontSize = 13.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                com.guitatuna.app.core.AcousticFieldSignOffEngine.GUIDED_CHORD_SEQUENCE.forEach { ch ->
+                                    val active = ch == currentPhaseTarget
+                                    Text(
+                                        text = ch,
+                                        color = if (active) Color(0xFF042F2E) else Color(0xFF94A3B8),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (active) Color(0xFF34D399) else Color(0xFF1E293B))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
                             if (currentPhaseTarget != null) {
                                 Text(
                                     text = stringResource(R.string.profile_signoff_live_match_fmt, liveDetectedChord, liveConfidencePct),
@@ -1802,4 +1872,170 @@ private fun AcousticSignOffCaptureDialog(
             }
         }
     )
+}
+
+@Composable
+private fun AudioQaSuiteExportDialog(
+    defaultSpeakerOpt: Boolean,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var speakerOpt by remember { mutableStateOf(defaultSpeakerOpt) }
+    var isExporting by remember { mutableStateOf(false) }
+    var progressDone by remember { mutableIntStateOf(0) }
+    var progressTotal by remember { mutableIntStateOf(76) }
+    var currentClip by remember { mutableStateOf("") }
+    var exportResult by remember { mutableStateOf<com.guitatuna.app.core.QaSuiteExportResult?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!isExporting) onDismiss() },
+        title = { Text(stringResource(R.string.profile_qa_suite_dialog_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.profile_qa_suite_sub),
+                    color = Color(0xFFCBD5E1),
+                    fontSize = 12.sp
+                )
+                if (!isExporting && exportResult == null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { speakerOpt = !speakerOpt }
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.profile_qa_suite_speaker_opt),
+                            color = Color(0xFFE2E8F0),
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        androidx.compose.material3.Switch(
+                            checked = speakerOpt,
+                            onCheckedChange = { speakerOpt = it }
+                        )
+                    }
+                }
+                if (isExporting) {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { (progressDone.toFloat() / progressTotal.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = stringResource(R.string.profile_qa_suite_running_fmt, progressDone, progressTotal, currentClip),
+                        color = Color(0xFF34D399),
+                        fontSize = 12.sp
+                    )
+                }
+                exportResult?.let { res ->
+                    Text(
+                        text = stringResource(
+                            R.string.profile_qa_suite_done_fmt,
+                            res.totalItems,
+                            res.backend,
+                            res.renderMs,
+                            (res.zipBytes / 1024L).coerceAtLeast(1L),
+                            res.maxPeakDbfs,
+                            res.clippedItems,
+                            res.zipFile.absolutePath
+                        ),
+                        color = Color(0xFF34D399),
+                        fontSize = 11.sp
+                    )
+                }
+                errorMsg?.let {
+                    Text(text = it, color = Color(0xFFF87171), fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            val res = exportResult
+            if (res != null) {
+                TextButton(onClick = {
+                    runCatching {
+                        com.guitatuna.app.core.AudioQaSuiteExporter.shareZip(context, res.zipFile)
+                    }.onFailure {
+                        Toast.makeText(context, context.getString(R.string.profile_qa_suite_failed), Toast.LENGTH_SHORT).show()
+                    }
+                }) {
+                    Text(stringResource(R.string.profile_qa_suite_share_btn))
+                }
+            } else {
+                TextButton(
+                    enabled = !isExporting,
+                    onClick = {
+                        isExporting = true
+                        errorMsg = null
+                        progressDone = 0
+                        scope.launch {
+                            val result = runCatching {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                    com.guitatuna.app.core.AudioQaSuiteExporter.exportSuiteZip(
+                                        context = context,
+                                        speakerOptimization = speakerOpt
+                                    ) { done, total, id ->
+                                        scope.launch {
+                                            progressDone = done
+                                            progressTotal = total
+                                            currentClip = id
+                                        }
+                                    }
+                                }
+                            }
+                            isExporting = false
+                            result.onSuccess { exportResult = it }
+                                .onFailure { errorMsg = context.getString(R.string.profile_qa_suite_failed) }
+                        }
+                    }
+                ) {
+                    Text(stringResource(R.string.profile_qa_suite_start_btn))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !isExporting, onClick = onDismiss) {
+                Text(stringResource(R.string.common_close))
+            }
+        }
+    )
+}
+
+private fun hasExternalAudioOutputConnected(context: Context): Boolean {
+    return try {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .any { AudioRouteResolver.isExternalOutputType(it.type) }
+    } catch (_: Throwable) {
+        false
+    }
+}
+
+private fun triggerSignOffHapticTick(context: Context) {
+    try {
+        val vib: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+        if (vib == null || !vib.hasVibrator()) return
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                vib.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> {
+                vib.vibrate(VibrationEffect.createOneShot(20L, 64))
+            }
+            else -> {
+                @Suppress("DEPRECATION")
+                vib.vibrate(20L)
+            }
+        }
+    } catch (_: Throwable) {
+    }
 }

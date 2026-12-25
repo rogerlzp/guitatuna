@@ -4,6 +4,7 @@ import com.guitatuna.app.core.AcousticFieldSignOffEngine
 import com.guitatuna.app.core.AcousticSignOffScenario
 import com.guitatuna.app.core.ChordConfidenceCalibrator
 import com.guitatuna.app.core.ChordDetectorEngine
+import com.guitatuna.app.core.SlidingPcmWindow
 import com.guitatuna.app.learner.DeviceCalibration
 import com.guitatuna.app.learner.LearnerProfile
 import com.guitatuna.app.learner.LearnerSerializer
@@ -196,5 +197,164 @@ class AcousticCalibrationAndSignOffUnitTest {
             ChordDetectorEngine.resetAdaptiveRmsGate()
         }
         assertEquals(ChordDetectorEngine.DEFAULT_RMS_GATE, ChordDetectorEngine.getAdaptiveRmsGate(), 1e-9)
+    }
+
+    @Test
+    fun slidingPcmWindowConcatenatesConsecutiveHopsAndResetsCleanly() {
+        val window = SlidingPcmWindow(2048)
+        val out = ShortArray(2048)
+        assertFalse(window.isFull())
+
+        val hop1 = ShortArray(1024) { (it + 1).toShort() }
+        val hop2 = ShortArray(1024) { (it + 1025).toShort() }
+        val hop3 = ShortArray(1024) { (it + 2049).toShort() }
+
+        assertEquals(1024, window.pushAndCopy(hop1, hop1.size, out))
+        assertFalse(window.isFull())
+
+        assertEquals(2048, window.pushAndCopy(hop2, hop2.size, out))
+        assertTrue(window.isFull())
+        assertEquals(1, out[0].toInt())
+        assertEquals(1024, out[1023].toInt())
+        assertEquals(1025, out[1024].toInt())
+        assertEquals(2048, out[2047].toInt())
+
+        assertEquals(2048, window.pushAndCopy(hop3, hop3.size, out))
+        assertTrue(window.isFull())
+        assertEquals(1025, out[0].toInt())
+        assertEquals(2048, out[1023].toInt())
+        assertEquals(2049, out[1024].toInt())
+        assertEquals(3072, out[2047].toInt())
+
+        window.reset()
+        assertFalse(window.isFull())
+        assertEquals(1024, window.pushAndCopy(hop1, hop1.size, out))
+        assertEquals(1, out[0].toInt())
+        assertEquals(1024, out[1023].toInt())
+    }
+
+    @Test
+    fun dryRunGuidedCaptureFlagsInsufficientGuitarSignalAndExportsField() {
+        val col = AcousticFieldSignOffEngine.SessionCollector(
+            scenario = AcousticSignOffScenario.S1_QUIET_NEAR,
+            source = "JVM_TEST",
+            deviceManufacturer = "Xiaomi",
+            deviceModel = "24117RK2CC",
+            androidSdkInt = 37,
+            engineBackend = "NativeOboeC++17",
+            sampleRateHz = 48000,
+            framesPerBurst = 192,
+            xrunStart = 0L,
+            startedAtMs = 0L
+        )
+        repeat(8) { col.recordAmbientFrame(0.0002) }
+        repeat(80) {
+            col.recordGuidedChordFrame("C", "", false, 0.0, 0.0005, false, null)
+        }
+        repeat(5) {
+            col.recordGuidedChordFrame("G", "G", true, 0.55, 0.015, false, null)
+        }
+        val report = col.finalizeReport(xrunEnd = 0L, endedAtMs = 16_000L)
+        assertEquals(5, report.validGuitarSignalFrames)
+        assertFalse(report.signOffPassed)
+        assertTrue(
+            "Expected INSUFFICIENT_GUITAR_SIGNAL in ${report.failureReasons}",
+            report.failureReasons.any { it.startsWith("INSUFFICIENT_GUITAR_SIGNAL:5<12") }
+        )
+        val json = AcousticFieldSignOffEngine.serializeReportJson(report)
+        assertTrue(json.contains("\"valid_guitar_signal_frames\": 5"))
+    }
+
+    @Test
+    fun s3VerdictHandlesLowSuppressionDoubleTalkPeakAndHardwarePreCancellation() {
+        // 1. Low P50 + low P95 + 0 echo rejections -> FAILS with AEC_SUPPRESSION_LOW_P50
+        val lowSupp = AcousticFieldSignOffEngine.SessionCollector(
+            scenario = AcousticSignOffScenario.S3_SPEAKER_PLAYBACK_DOUBLE_TALK,
+            source = "JVM_TEST",
+            deviceManufacturer = "Xiaomi",
+            deviceModel = "24117RK2CC",
+            androidSdkInt = 37,
+            engineBackend = "NativeOboeC++17",
+            sampleRateHz = 48000,
+            framesPerBurst = 192,
+            xrunStart = 0L,
+            startedAtMs = 0L
+        )
+        repeat(8) { lowSupp.recordAmbientFrame(0.002) } // ~ -54 dBFS
+        repeat(20) {
+            val supp = if (it < 19) 0.4 else 1.2
+            lowSupp.recordGuidedChordFrame("C", "C", true, 0.72, 0.04, false, supp)
+        }
+        val lowReport = lowSupp.finalizeReport(xrunEnd = 0L, endedAtMs = 16_000L)
+        assertFalse(lowReport.signOffPassed)
+        assertTrue(lowReport.failureReasons.any { it.startsWith("AEC_SUPPRESSION_LOW_P50") })
+
+        // 2. Loud double-talk: P50 = 1.2 dB, P95 >= 4.0 dB, >= 12 valid guitar frames -> PASSES
+        val doubleTalk = AcousticFieldSignOffEngine.SessionCollector(
+            scenario = AcousticSignOffScenario.S3_SPEAKER_PLAYBACK_DOUBLE_TALK,
+            source = "JVM_TEST",
+            deviceManufacturer = "Xiaomi",
+            deviceModel = "24117RK2CC",
+            androidSdkInt = 37,
+            engineBackend = "NativeOboeC++17",
+            sampleRateHz = 48000,
+            framesPerBurst = 192,
+            xrunStart = 0L,
+            startedAtMs = 0L
+        )
+        repeat(8) { doubleTalk.recordAmbientFrame(0.002) }
+        repeat(20) {
+            val supp = if (it < 18) 1.2 else 7.5
+            doubleTalk.recordGuidedChordFrame("C", "C", true, 0.78, 0.06, false, supp)
+        }
+        val dtReport = doubleTalk.finalizeReport(xrunEnd = 0L, endedAtMs = 16_000L)
+        assertTrue("Expected double-talk pass, got ${dtReport.failureReasons}", dtReport.signOffPassed)
+
+        // 3. Hardware pre-cancelled echo: noiseFloor <= -78 dBFS, P50 = 0.4 dB, >= 12 valid frames, acc >= 0.50 -> PASSES
+        val hwCancelled = AcousticFieldSignOffEngine.SessionCollector(
+            scenario = AcousticSignOffScenario.S3_SPEAKER_PLAYBACK_DOUBLE_TALK,
+            source = "JVM_TEST",
+            deviceManufacturer = "Xiaomi",
+            deviceModel = "24117RK2CC",
+            androidSdkInt = 37,
+            engineBackend = "NativeOboeC++17",
+            sampleRateHz = 48000,
+            framesPerBurst = 192,
+            xrunStart = 0L,
+            startedAtMs = 0L
+        )
+        repeat(8) { hwCancelled.recordAmbientFrame(0.00005) } // ~ -86 dBFS
+        repeat(16) {
+            val hit = it < 12 // 0.75 accuracy
+            hwCancelled.recordGuidedChordFrame("C", if (hit) "C" else "G", hit, 0.70, 0.04, false, 0.4)
+        }
+        val hwReport = hwCancelled.finalizeReport(xrunEnd = 0L, endedAtMs = 16_000L)
+        assertTrue("Expected hardware pre-cancelled pass, got ${hwReport.failureReasons}", hwReport.signOffPassed)
+    }
+
+    @Test
+    fun sessionCollectorCurrentMedianLatencyUpdatesLive() {
+        val col = AcousticFieldSignOffEngine.SessionCollector(
+            scenario = AcousticSignOffScenario.S1_QUIET_NEAR,
+            source = "JVM_TEST",
+            deviceManufacturer = "Xiaomi",
+            deviceModel = "24117RK2CC",
+            androidSdkInt = 37,
+            engineBackend = "JVM_MOCK",
+            sampleRateHz = 48000,
+            framesPerBurst = 192,
+            xrunStart = 0L
+        )
+        assertEquals(80, col.currentMedianLatencyMs(80))
+        col.recordLatencySample(110)
+        assertEquals(110, col.currentMedianLatencyMs(80))
+        col.recordLatencySample(90)
+        assertEquals(100, col.currentMedianLatencyMs(80))
+        col.recordLatencySample(120)
+        assertEquals(110, col.currentMedianLatencyMs(80))
+        // Out-of-range samples ignored
+        col.recordLatencySample(5)
+        col.recordLatencySample(900)
+        assertEquals(110, col.currentMedianLatencyMs(80))
     }
 }

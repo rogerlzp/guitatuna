@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -129,24 +130,13 @@ internal fun SongDetailHeaderActionPills(
         Text(
             text = stringResource(if (isLightSheet) R.string.song_theme_dark_btn else R.string.song_theme_light_btn),
             color = if (isLightSheet) Color(0xFF0F172A) else Color(0xFFFDE68A),
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
                 .background(if (isLightSheet) Color(0xFFE2E8F0) else Color(0xFF182235))
                 .clickable(onClick = onToggleTheme)
-                .padding(horizontal = 6.dp, vertical = 4.dp)
-        )
-        Text(
-            text = stringResource(R.string.song_export_xml_btn),
-            color = if (isLightSheet) Color(0xFF0369A1) else Color(0xFF7DD3FC),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (isLightSheet) Color(0xFFE0F2FE) else Color(0xFF182235))
-                .clickable(onClick = onExportMusicXml)
-                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .padding(horizontal = 9.dp, vertical = 7.dp)
         )
         Text(
             text = stringResource(if (showAdvancedDrawer) R.string.song_drawer_hide else R.string.song_drawer_key),
@@ -674,4 +664,90 @@ internal fun SongDetailCalibDialog(
             }
         }
     )
+}
+
+/**
+ * Clean visual chord fretboard diagram replacing raw monospace frets/fingers arrays.
+ * Supports both 6-string guitar and 4-string ukulele/bass voicings.
+ */
+@Composable
+internal fun ChordDiagramMiniView(
+    frets: List<Int>,
+    fingers: List<Int>,
+    isLightTheme: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val stringCount = frets.size.coerceAtLeast(4)
+    val positiveFrets = frets.filter { it > 0 }
+    val minPosFret = positiveFrets.minOrNull() ?: 1
+    val maxPosFret = positiveFrets.maxOrNull() ?: 3
+    val baseFret = if (maxPosFret <= 4) 1 else minPosFret
+    val lineColor = if (isLightTheme) Color(0xFF94A3B8) else Color(0xFF475569)
+    val nutColor = if (isLightTheme) Color(0xFF0F172A) else Color(0xFFF8FAFC)
+    val textColor = if (isLightTheme) Color(0xFF334155) else Color(0xFFCBD5E1)
+    val dotColor = if (isLightTheme) Color(0xFF059669) else Color(0xFF10B981)
+
+    androidx.compose.foundation.Canvas(
+        modifier = modifier
+            .height(92.dp)
+            .width((stringCount * 22 + 24).dp)
+    ) {
+        val padLeft = 14f
+        val padTop = 22f
+        val padRight = 14f
+        val padBottom = 10f
+        val gridW = (size.width - padLeft - padRight).coerceAtLeast(10f)
+        val gridH = (size.height - padTop - padBottom).coerceAtLeast(10f)
+        val strStep = gridW / (stringCount - 1).coerceAtLeast(1)
+        val fretStep = gridH / 4f
+
+        // Strings
+        for (i in 0 until stringCount) {
+            val x = padLeft + i * strStep
+            drawLine(
+                color = lineColor,
+                start = androidx.compose.ui.geometry.Offset(x, padTop),
+                end = androidx.compose.ui.geometry.Offset(x, padTop + gridH),
+                strokeWidth = 2f
+            )
+            // X / O markers above nut
+            val fv = frets.getOrElse(i) { 0 }
+            if (fv < 0) {
+                drawLine(textColor, androidx.compose.ui.geometry.Offset(x - 4f, 6f), androidx.compose.ui.geometry.Offset(x + 4f, 14f), 2f)
+                drawLine(textColor, androidx.compose.ui.geometry.Offset(x + 4f, 6f), androidx.compose.ui.geometry.Offset(x - 4f, 14f), 2f)
+            } else if (fv == 0) {
+                drawCircle(
+                    color = dotColor,
+                    radius = 4.5f,
+                    center = androidx.compose.ui.geometry.Offset(x, 10f),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f)
+                )
+            }
+        }
+        // Nut + 4 frets
+        for (f in 0..4) {
+            val y = padTop + f * fretStep
+            drawLine(
+                color = if (f == 0 && baseFret == 1) nutColor else lineColor,
+                start = androidx.compose.ui.geometry.Offset(padLeft, y),
+                end = androidx.compose.ui.geometry.Offset(padLeft + gridW, y),
+                strokeWidth = if (f == 0 && baseFret == 1) 5f else 2f
+            )
+        }
+        // Finger dots
+        for (i in 0 until stringCount) {
+            val fv = frets.getOrElse(i) { -1 }
+            if (fv > 0) {
+                val relFret = (fv - baseFret + 1).coerceIn(1, 4)
+                val cx = padLeft + i * strStep
+                val cy = padTop + (relFret - 0.5f) * fretStep
+                val isBarreHint = fingers.getOrNull(i) == 1 && frets.count { it == fv } >= 2
+                drawCircle(
+                    color = if (isBarreHint) Color(0xFFF59E0B) else dotColor,
+                    radius = 7.5f,
+                    center = androidx.compose.ui.geometry.Offset(cx, cy)
+                )
+            }
+        }
+    }
 }

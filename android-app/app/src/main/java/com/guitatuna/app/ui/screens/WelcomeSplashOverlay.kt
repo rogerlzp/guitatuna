@@ -148,7 +148,8 @@ fun WelcomeSplashOverlay(
     audioEngine: GuitarAudioEngine,
     onFinished: (selectedInstrument: String, targetTab: String, completedOnboarding: Boolean) -> Unit
 ) {
-    var page by remember(isFirstRun) { mutableIntStateOf(1) }
+    // First run skips the 2.8s blocking stage animation and lands straight on the 1-screen picker.
+    var page by remember(isFirstRun) { mutableIntStateOf(if (isFirstRun) 2 else 1) }
     var selectedInstrument by remember(initialInstrument) {
         mutableStateOf(initialInstrument.ifBlank { "guitar" })
     }
@@ -522,36 +523,39 @@ private fun GentleWelcomeStage(
                 )
             }
 
-            // 1. 轻选乐器
+            // 1. 选乐器：点一下立刻进入调音（零多余问卷关卡）
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
                     .background(Color(0xAA131A26))
                     .border(1.dp, Color(0xFF223047), RoundedCornerShape(18.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
                     text = stringResource(R.string.onboarding_instrument_heading),
                     color = Color(0xFFE2E8F0),
-                    fontSize = 13.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     WELCOME_INSTRUMENTS.forEach { opt ->
                         val active = selectedInstrument == opt.id
-                        Column(
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
+                                .fillMaxWidth(0.47f)
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(if (active) Color(0x2810B981) else Color(0xFF0F1522))
                                 .border(
                                     width = if (active) 1.5.dp else 1.dp,
                                     color = if (active) Color(0xFF10B981) else Color(0xFF253248),
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = RoundedCornerShape(14.dp)
                                 )
                                 .clickable {
                                     onInstrumentChanged(opt.id)
@@ -570,73 +574,62 @@ private fun GentleWelcomeStage(
                                         )
                                         OpsTelemetryClient.trackFirstSoundIfNeeded("onboarding_instrument_chip")
                                     }
+                                    onChooseIntent("tuner", "tuner")
                                 }
-                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                                .padding(horizontal = 14.dp, vertical = 14.dp)
                         ) {
+                            Text(text = opt.emoji, fontSize = 24.sp)
                             Text(
-                                text = "${opt.emoji} ${stringResource(opt.titleRes)}",
-                                color = if (active) Color(0xFF6EE7B7) else Color(0xFFE2E8F0),
-                                fontSize = 13.sp,
+                                text = stringResource(opt.titleRes),
+                                color = if (active) Color(0xFF6EE7B7) else Color(0xFFF8FAFC),
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = stringResource(opt.subtitleRes),
-                                color = Color(0xFF94A3B8),
-                                fontSize = 10.sp
                             )
                         }
                     }
                 }
             }
 
-            // 2. 此刻想从哪里开始
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            // 2. 主行动：直接开始调音（次要入口放到下方一行轻字）
+            Text(
+                text = stringResource(R.string.onboarding_direct_tune_cta),
+                color = Color(0xFF042F2E),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF10B981))
+                    .clickable { onChooseIntent("tuner", "tuner") }
+                    .padding(vertical = 14.dp)
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(R.string.onboarding_intent_heading),
-                    color = Color(0xFFE2E8F0),
+                    text = stringResource(R.string.onboarding_quick_play),
+                    color = Color(0xFFCBD5E1),
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onChooseIntent("play", "play") }
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
                 )
-
-                IntentChoiceCard(
-                    emoji = "🎯",
-                    title = stringResource(R.string.onboarding_intent_tuner_title),
-                    desc = stringResource(R.string.onboarding_intent_tuner_desc),
-                    accent = Color(0xFF10B981),
-                    onClick = { onChooseIntent("tuner", "tuner") }
-                )
-
-                IntentChoiceCard(
-                    emoji = "🎸",
-                    title = stringResource(R.string.onboarding_intent_play_title),
-                    desc = stringResource(R.string.onboarding_intent_play_desc),
-                    accent = Color(0xFFF59E0B),
-                    onClick = { onChooseIntent("play", "play") }
-                )
-
-                IntentChoiceCard(
-                    emoji = "🎵",
-                    title = stringResource(R.string.onboarding_intent_library_title),
-                    desc = stringResource(R.string.onboarding_intent_library_desc),
-                    accent = Color(0xFF38BDF8),
-                    onClick = { onChooseIntent("library", "library") }
+                Text(
+                    text = stringResource(R.string.onboarding_quick_library),
+                    color = Color(0xFFCBD5E1),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onChooseIntent("library", "library") }
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
                 )
             }
-
-            // 3. 安静的跳过入口
-            Text(
-                text = stringResource(R.string.onboarding_skip_browse),
-                color = Color(0xFF94A3B8),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onChooseIntent("skipped", "tuner") }
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            )
 
             Spacer(modifier = Modifier.height(6.dp))
         }

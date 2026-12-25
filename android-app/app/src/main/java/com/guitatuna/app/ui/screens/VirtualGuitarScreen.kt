@@ -235,6 +235,7 @@ fun VirtualGuitarScreen(
     initialSong: SongItem? = null,
     audioEngine: GuitarAudioEngine,
     isLandscapePreferred: Boolean,
+    isLeftHanded: Boolean = false,
     onToggleOrientation: () -> Unit,
     onExit: () -> Unit,
     onOpenSongInPractice: (SongItem) -> Unit,
@@ -259,7 +260,10 @@ fun VirtualGuitarScreen(
             ?: tunings.firstOrNull { it.instrument == instrument.instrumentKey }
             ?: tunings.firstOrNull()
     }
-    val stringsLowToHigh = currentTuning?.strings.orEmpty()
+    val stringsLowToHigh = remember(currentTuning, isLeftHanded) {
+        val raw = currentTuning?.strings.orEmpty()
+        if (isLeftHanded) raw.reversed() else raw
+    }
     val stringCount = stringsLowToHigh.size.coerceAtLeast(1)
 
     // Sync audio engine timbre on enter & instrument change
@@ -276,9 +280,9 @@ fun VirtualGuitarScreen(
             FretWindow(0, 8, "0–8")
         } else {
             when (fretWindowIdx % 3) {
-                0 -> FretWindow(0, 5, "1–5")
-                1 -> FretWindow(4, 5, "5–9")
-                else -> FretWindow(7, 5, "8–12")
+                0 -> FretWindow(0, 5, com.guitatuna.app.core.UsabilityPolicy.formatFretWindowLabel(0, 5))
+                1 -> FretWindow(4, 5, com.guitatuna.app.core.UsabilityPolicy.formatFretWindowLabel(4, 5))
+                else -> FretWindow(7, 5, com.guitatuna.app.core.UsabilityPolicy.formatFretWindowLabel(7, 5))
             }
         }
     }
@@ -599,6 +603,10 @@ fun VirtualGuitarScreen(
             if (playAlongMode == PlayAlongMode.WAIT_STEP) {
                 val curStep = activePlayAlongStep
                 if (curStep != null && (curStep.action == StrokeAction.STRUM_DOWN || curStep.action == StrokeAction.STRUM_UP)) {
+                    lastHitFeedback = context.getString(
+                        if (curStep.action == StrokeAction.STRUM_UP) R.string.vg_swipe_strum_hint_up
+                        else R.string.vg_swipe_strum_hint_down
+                    )
                     return
                 }
                 if (now - lastWaitStepHitMs < 180L) return
@@ -2282,15 +2290,15 @@ private fun ChordSelectionDockPortrait(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .width(36.dp)
-                            .height(26.dp)
-                            .clip(RoundedCornerShape(6.dp))
+                            .width(44.dp)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(if (sel) Color(0xFF10B981) else Color(0xFF172236))
                             .clickable { onSelectKey(k) }
                     ) {
                         Text(
                             text = k,
-                            fontSize = 11.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (sel) Color(0xFF042F2E) else Color.White,
                             maxLines = 1,
@@ -2310,8 +2318,8 @@ private fun ChordSelectionDockPortrait(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .width(58.dp)
-                            .height(38.dp)
+                            .width(68.dp)
+                            .height(44.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (isActive) Color(0xFF10B981) else Color(0xFF172236))
                             .border(1.dp, if (isActive) Color(0xFF6EE7B7) else Color(0xFF283752), RoundedCornerShape(10.dp))
@@ -2320,7 +2328,7 @@ private fun ChordSelectionDockPortrait(
                     ) {
                         Text(
                             text = ch,
-                            fontSize = 13.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Black,
                             color = if (isActive) Color(0xFF042F2E) else Color.White,
                             maxLines = 1,
@@ -2376,24 +2384,24 @@ private fun VirtualGuitarBottomActionDock(
         verticalAlignment = Alignment.CenterVertically
     ) {
         listOf(
-            "↓" to onQuickStrumDown,
-            "↑" to onQuickStrumUp,
-            "🤜" to onSlapChuck,
-            "✋" to onMuteAll
+            stringResource(R.string.vg_action_down) to onQuickStrumDown,
+            stringResource(R.string.vg_action_up) to onQuickStrumUp,
+            stringResource(R.string.vg_action_chuck) to onSlapChuck,
+            stringResource(R.string.vg_action_mute) to onMuteAll
         ).forEach { (lbl, act) ->
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(7.dp))
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(Color(0xFF131E30))
-                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(7.dp))
+                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(8.dp))
                     .clickable(onClick = act)
-                    .padding(vertical = 10.dp)
             ) {
                 Text(
                     text = lbl,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color.White,
                     maxLines = 1,

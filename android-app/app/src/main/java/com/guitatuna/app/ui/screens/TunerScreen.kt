@@ -158,7 +158,8 @@ fun TunerScreen(
     onRecordPitchSkill: () -> Unit,
     onOpenSongWithConfig: (SongItem, PracticeLaunchConfig) -> Unit,
     onOpenVirtualGuitar: (InstrumentPreset, String, Int) -> Unit = { _, _, _ -> },
-    onTuningsReloaded: () -> Unit = {}
+    onTuningsReloaded: () -> Unit = {},
+    isActiveForeground: Boolean = true
 ) {
     val context = LocalContext.current
     val dspEngine = remember { PitchDspEngine(22050, 2048, 512) }
@@ -198,6 +199,7 @@ fun TunerScreen(
     val setPitchTrainMode: (Boolean) -> Unit = { v -> onPitchTrainModeChanged?.invoke(v) }
 
     var isListening by remember { mutableStateOf(false) }
+    var userManuallyPaused by remember { mutableStateOf(false) }
     var micPermissionDenied by remember { mutableStateOf(false) }
     var showInstrumentPicker by remember { mutableStateOf(false) }
     var showCustomTuningDialog by remember { mutableStateOf(false) }
@@ -536,13 +538,39 @@ fun TunerScreen(
         }
     }
 
+    // Auto-start listening once the splash overlay is dismissed and mic permission is granted.
+    LaunchedEffect(isActiveForeground) {
+        if (!isActiveForeground) return@LaunchedEffect
+        val hasPerm = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (com.guitatuna.app.core.UsabilityPolicy.shouldAutoStartMic(hasPerm, userManuallyPaused) && !isListening) {
+            startMicCapture()
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && isListening) {
-                audioEngine.stopMicrophoneStream()
-                isListening = false
-                statusHint = context.getString(R.string.tuner_mic_paused_bg)
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    if (isListening) {
+                        audioEngine.stopMicrophoneStream()
+                        isListening = false
+                        statusHint = context.getString(R.string.tuner_mic_paused_bg)
+                    }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    val hasPerm = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (com.guitatuna.app.core.UsabilityPolicy.shouldAutoStartMic(hasPerm, userManuallyPaused) && !isListening) {
+                        startMicCapture()
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -1225,38 +1253,41 @@ fun TunerScreen(
                 }
             )
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "${if (cents > 0) "+$cents" else "$cents"} cents",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (inTune) Color(0xFF34D399) else Color(0xFFFBBF24),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF1E293B))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                )
-                Text(
-                    text = if (currentHz > 0) {
-                        stringResource(R.string.tuner_target_hz_fmt, currentHz, targetHz)
-                    } else {
-                        stringResource(R.string.tuner_waiting_pluck)
-                    },
-                    fontSize = 12.sp,
-                    color = Color(0xFF94A3B8)
-                )
+            if (showAdvancedSettings) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "${if (cents > 0) "+$cents" else "$cents"} cents",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (inTune) Color(0xFF34D399) else Color(0xFFFBBF24),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF1E293B))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                    Text(
+                        text = if (currentHz > 0) {
+                            stringResource(R.string.tuner_target_hz_fmt, currentHz, targetHz)
+                        } else {
+                            stringResource(R.string.tuner_waiting_pluck)
+                        },
+                        fontSize = 12.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = statusHint,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.ExtraBold,
+                lineHeight = 25.sp,
                 textAlign = TextAlign.Center,
-                color = if (inTune) Color(0xFF34D399) else if (overTension) Color(0xFFFB7185) else Color(0xFFCBD5E1)
+                color = if (inTune) Color(0xFF34D399) else if (overTension) Color(0xFFFB7185) else Color(0xFFF8FAFC)
             )
 
             // Beginner guidance + string progress (e.g. 4/6 tuned + remaining strings)
@@ -1291,8 +1322,8 @@ fun TunerScreen(
                         if (promptText.isNotEmpty()) {
                             Text(
                                 text = promptText,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = if (isTuningCompleted) Color(0xFF34D399) else Color(0xFFE2E8F0)
                             )
                         }
@@ -1386,8 +1417,8 @@ fun TunerScreen(
                 }
             }
 
-            // 弦张力风险提醒（仅在检测到风险或新换弦模式时展开说明）
-            if (safetyAssessment.level != TunerSafetyAlertLevel.SAFE || curNewStringMode) {
+            // 弦张力风险提醒（仅在真实检测到风险时展开，避免安全状态挤占琴头空间）
+            if (safetyAssessment.level != TunerSafetyAlertLevel.SAFE) {
                 Spacer(modifier = Modifier.height(8.dp))
                 val safetyBgColor = when (safetyAssessment.level) {
                     TunerSafetyAlertLevel.DANGER_OVER_TARGET -> Color(0xFF450A0A)
@@ -1703,25 +1734,32 @@ fun TunerScreen(
                     )
                     .clickable(role = Role.Button) {
                         if (isListening) {
+                            userManuallyPaused = true
                             audioEngine.stopMicrophoneStream()
                             isListening = false
                         } else {
+                            userManuallyPaused = false
                             val hasPerm = ContextCompat.checkSelfPermission(
                                 context,
                                 Manifest.permission.RECORD_AUDIO
                             ) == PackageManager.PERMISSION_GRANTED
                             if (hasPerm) startMicCapture()
-                            else showMicPrePrompt = true
+                            else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         }
                     }
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             )
 
             val newStringChipLabel = stringResource(R.string.tuner_new_string_chip)
+            val modeLabel = when (curMode) {
+                "manual" -> stringResource(R.string.tuner_mode_manual_short)
+                "chromatic" -> stringResource(R.string.tuner_mode_chromatic_short)
+                else -> stringResource(R.string.tuner_mode_auto_short)
+            }
             val settingsSummary = buildList {
                 if (curCapo > 0) add("Capo $curCapo")
                 if (curA4Hz != 440) add("A4=$curA4Hz")
-                if (curMode != "auto") add(curMode)
+                if (curMode != "auto") add(modeLabel)
                 if (curNewStringMode) add(newStringChipLabel)
             }.joinToString("·")
             Text(

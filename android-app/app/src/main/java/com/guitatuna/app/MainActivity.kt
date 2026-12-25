@@ -165,19 +165,7 @@ class MainActivity : ComponentActivity() {
         pendingDeepLinkIntent.value = intent
 
         val launchedFromReminder = intent?.getBooleanExtra(ReviewReminderScheduler.EXTRA_DEEP_LINK_FROM_REMINDER, false) == true
-        val migratedLastTab = when (initialLearnerState.profile.lastActiveTab) {
-            "course" -> "library"
-            "toolkit", "profile" -> "me"
-            else -> initialLearnerState.profile.lastActiveTab
-        }
-        val initialTab = if (!launchedFromReminder &&
-            initialLearnerState.profile.hasCompletedWelcome &&
-            migratedLastTab in setOf("tuner", "library", "me")
-        ) {
-            migratedLastTab
-        } else {
-            "tuner"
-        }
+        val initialTab = com.guitatuna.app.core.UsabilityPolicy.resolveColdStartTab(launchedFromReminder)
         currentActiveTabName = initialTab
         visitedTabs.clear()
         visitedTabs.add(initialTab)
@@ -247,7 +235,7 @@ class MainActivity : ComponentActivity() {
                 }
                 var guitarCapo by remember { mutableIntStateOf(0) }
                 var guitarInitialSong by remember { mutableStateOf<SongItem?>(null) }
-                var guitarPreferLandscape by remember { mutableStateOf(true) }
+                var guitarPreferLandscape by remember { mutableStateOf(false) }
                 var activeSong by remember { mutableStateOf<SongItem?>(null) }
                 var activeLaunchConfig by remember { mutableStateOf<PracticeLaunchConfig?>(null) }
                 var activeSubPage by remember { mutableStateOf<String?>(null) }
@@ -270,6 +258,23 @@ class MainActivity : ComponentActivity() {
                             }.getOrNull()
                         } else null
                     )
+                }
+
+                val handleLearnerStateChanged: (LearnerState) -> Unit = { updated ->
+                    val prevInst = learnerState.profile.instrument
+                    learnerState = updated
+                    ReviewReminderScheduler.syncSchedule(this@MainActivity, updated)
+                    if (updated.profile.instrument != prevInst) {
+                        val syncedTuning = tuningIdForInstrument(updated.profile.instrument)
+                        selectedTuningId = syncedTuning
+                        val tPreset = catalog.tunings.find { it.id == syncedTuning }
+                        guitarInstrument = if (updated.profile.instrument == "classical") {
+                            audioEngine.setGuitarTimbreMode(1)
+                            InstrumentPreset.NYLON_GUITAR
+                        } else {
+                            InstrumentPreset.fromTuning(tPreset, updated.profile.preferredTimbreMode)
+                        }
+                    }
                 }
 
                 val selectTab: (String) -> Unit = { next ->
@@ -444,10 +449,7 @@ class MainActivity : ComponentActivity() {
                                             learnerState = learnerState,
                                             learnerRepo = learnerRepo,
                                             audioEngine = audioEngine,
-                                            onLearnerStateChanged = {
-                                                learnerState = it
-                                                ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
-                                            },
+                                            onLearnerStateChanged = handleLearnerStateChanged,
                                             onCatalogChanged = { catalog = it },
                                             onOpenSongWithConfig = { song, cfg ->
                                                 activeSubPage = null
@@ -535,10 +537,8 @@ class MainActivity : ComponentActivity() {
                                             guitarInitialSong = guitarInitialSong,
                                             guitarPreferLandscape = guitarPreferLandscape,
                                             audioEngine = audioEngine,
-                                            onLearnerStateChanged = {
-                                                learnerState = it
-                                                ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
-                                            },
+                                            isTunerForeground = !showSplash,
+                                            onLearnerStateChanged = handleLearnerStateChanged,
                                             onTuningSelected = { selectedTuningId = it },
                                             tunerCapo = tunerCapo,
                                             onTunerCapoChanged = { tunerCapo = it },
@@ -668,10 +668,8 @@ class MainActivity : ComponentActivity() {
                                             guitarInitialSong = guitarInitialSong,
                                             guitarPreferLandscape = guitarPreferLandscape,
                                             audioEngine = audioEngine,
-                                            onLearnerStateChanged = {
-                                                learnerState = it
-                                                ReviewReminderScheduler.syncSchedule(this@MainActivity, it)
-                                            },
+                                            isTunerForeground = !showSplash,
+                                            onLearnerStateChanged = handleLearnerStateChanged,
                                             onTuningSelected = { selectedTuningId = it },
                                             tunerCapo = tunerCapo,
                                             onTunerCapoChanged = { tunerCapo = it },
@@ -860,6 +858,7 @@ private fun MainContentStage(
     guitarInitialSong: SongItem?,
     guitarPreferLandscape: Boolean,
     audioEngine: GuitarAudioEngine,
+    isTunerForeground: Boolean = true,
     onLearnerStateChanged: (LearnerState) -> Unit,
     onTuningSelected: (String) -> Unit,
     tunerCapo: Int,
@@ -967,6 +966,7 @@ private fun MainContentStage(
                 onTuningsReloaded = {
                     onCatalogSynced(CatalogRepository.loadCatalog(reloadAppContext))
                 },
+                isActiveForeground = isTunerForeground,
                 onOpenSongWithConfig = { song, cfg -> onOpenSong(song, cfg) },
                 onOpenVirtualGuitar = { preset, tId, capoVal ->
                     onOpenVirtualGuitar(preset, tId, capoVal, null)
@@ -983,6 +983,7 @@ private fun MainContentStage(
                 initialSong = guitarInitialSong,
                 audioEngine = audioEngine,
                 isLandscapePreferred = guitarPreferLandscape,
+                isLeftHanded = learnerState.profile.handedness == "left",
                 onToggleOrientation = onToggleGuitarOrientation,
                 onExit = onExitVirtualGuitar,
                 onOpenSongInPractice = { song ->
