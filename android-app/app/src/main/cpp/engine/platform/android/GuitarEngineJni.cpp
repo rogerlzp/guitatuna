@@ -379,4 +379,150 @@ Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeReadReferenceMono(
     return n;
 }
 
+// --- Isolated Offline Audio QA Suite Session JNI (never touches live Oboe stream) ---
+
+namespace {
+struct OfflineQaSession {
+    guitatuna::engine::AudioEngineCore core;
+    int32_t sampleRate{48000};
+};
+
+inline OfflineQaSession* fromOfflineHandle(jlong handle) {
+    return reinterpret_cast<OfflineQaSession*>(handle);
+}
+
+jshortArray renderCurrentOfflineToMonoPcm16(
+    JNIEnv* env,
+    OfflineQaSession* session,
+    jfloat renderSec
+) {
+    const int32_t sr = session->sampleRate > 0 ? session->sampleRate : 48000;
+    const double clampedSec = std::clamp(static_cast<double>(renderSec), 0.1, 10.0);
+    const int32_t totalFrames = std::max<int32_t>(1, static_cast<int32_t>(std::llround(clampedSec * sr)));
+    std::vector<float> stereo(static_cast<size_t>(totalFrames) * 2, 0.0f);
+
+    constexpr int32_t kBlock = 256;
+    for (int32_t off = 0; off < totalFrames; off += kBlock) {
+        const int32_t chunk = std::min(kBlock, totalFrames - off);
+        session->core.renderOfflineInterleavedStereo(stereo.data() + static_cast<size_t>(off) * 2, chunk);
+    }
+
+    std::vector<jshort> mono(static_cast<size_t>(totalFrames), 0);
+    for (int32_t i = 0; i < totalFrames; ++i) {
+        const float l = stereo[static_cast<size_t>(i) * 2];
+        const float r = stereo[static_cast<size_t>(i) * 2 + 1];
+        const double m = std::clamp(0.5 * (static_cast<double>(l) + static_cast<double>(r)), -1.0, 1.0);
+        mono[static_cast<size_t>(i)] = static_cast<jshort>(std::llround(m * 32767.0));
+    }
+
+    jshortArray outArr = env->NewShortArray(totalFrames);
+    if (outArr) {
+        env->SetShortArrayRegion(outArr, 0, totalFrames, mono.data());
+    }
+    return outArr;
+}
+} // namespace
+
+JNIEXPORT jlong JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeOfflineCreate(
+    JNIEnv*, jobject, jint sampleRate
+) {
+    auto* session = new OfflineQaSession();
+    session->sampleRate = sampleRate > 0 ? sampleRate : 48000;
+    session->core.prepare(session->sampleRate);
+    return reinterpret_cast<jlong>(session);
+}
+
+JNIEXPORT void JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeOfflineDestroy(
+    JNIEnv*, jobject, jlong handle
+) {
+    delete fromOfflineHandle(handle);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeOfflineLoadGbank(
+    JNIEnv* env, jobject, jlong handle, jbyteArray gbankBytes
+) {
+    auto* session = fromOfflineHandle(handle);
+    if (!session || !gbankBytes) return JNI_FALSE;
+    const jsize len = env->GetArrayLength(gbankBytes);
+    if (len <= 0) return JNI_FALSE;
+    jbyte* ptr = env->GetByteArrayElements(gbankBytes, nullptr);
+    if (!ptr) return JNI_FALSE;
+    const bool ok = session->core.loadGbankV1(reinterpret_cast<const uint8_t*>(ptr), static_cast<size_t>(len));
+    env->ReleaseByteArrayElements(gbankBytes, ptr, JNI_ABORT);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeOfflineConfigure(
+    JNIEnv*, jobject, jlong handle, jint timbreMode, jboolean speakerOpt
+) {
+    auto* session = fromOfflineHandle(handle);
+    if (!session) return;
+    session->core.setGuitarTimbreMode(static_cast<uint8_t>(std::clamp(timbreMode, 0, 4)));
+    session->core.setSpeakerOptimization(speakerOpt == JNI_TRUE);
+}
+
+JNIEXPORT jshortArray JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeOfflineRenderPluckPcm16(
+    JNIEnv* env, jobject, jlong handle,
+    jfloat freqHz, jfloat durationSec, jfloat gain, jfloat warmth,
+    jint stringChannel, jboolean isBass, jboolean exactPitch, jfloat renderSec
+) {
+    auto* session = fromOfflineHandle(handle);
+    if (!session) return env->NewShortArray(0);
+    session->core.resetOfflineState();
+    EngineCommand cmd = EngineCommand::makeEmpty(CmdType::PLUCK_NOTE);
+    cmd.f0 = freqHz;
+    cmd.f1 = durationSec;
+    cmd.f2 = gain;
+    cmd.i0 = static_cast<int32_t>(std::clamp(warmth, 0.02f, 0.9f) * 65536.0f);
+    cmd.channel = static_cast<uint8_t>(std::clamp(stringChannel, 0, 15));
+    if (isBass == JNI_TRUE) cmd.flags |= CmdFlags::CMD_FLAG_IS_BASS;
+    if (exactPitch == JNI_TRUE) cmd.flags |= CmdFlags::CMD_FLAG_EXACT_PITCH;
+    session->core.enqueueCommand(cmd);
+    return renderCurrentOfflineToMonoPcm16(env, session, renderSec);
+}
+
+JNIEXPORT jshortArray JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeOfflineRenderStrumPcm16(
+    JNIEnv* env, jobject, jlong handle,
+    jintArray midis, jfloat gain, jboolean upstroke, jfloat renderSec
+) {
+    auto* session = fromOfflineHandle(handle);
+    if (!session || !midis) return env->NewShortArray(0);
+    const jsize len = env->GetArrayLength(midis);
+    if (len <= 0) return env->NewShortArray(0);
+    session->core.resetOfflineState();
+    const jint count = std::min<jint>(len, 6);
+    jint buf[6]{};
+    env->GetIntArrayRegion(midis, 0, count, buf);
+    EngineCommand cmd = EngineCommand::makeEmpty(CmdType::STRUM_CHORD);
+    cmd.noteCount = static_cast<uint8_t>(count);
+    for (jint i = 0; i < count; ++i) {
+        cmd.notes[i] = static_cast<uint8_t>(std::clamp(buf[i], 0, 127));
+    }
+    cmd.f2 = gain;
+    if (upstroke == JNI_TRUE) cmd.flags |= CmdFlags::CMD_FLAG_UPSTROKE;
+    session->core.enqueueCommand(cmd);
+    return renderCurrentOfflineToMonoPcm16(env, session, renderSec);
+}
+
+JNIEXPORT jshortArray JNICALL
+Java_com_guitatuna_app_core_NativeGuitarEngineBridge_nativeOfflineRenderDrumPcm16(
+    JNIEnv* env, jobject, jlong handle,
+    jint drumId, jfloat gain, jfloat renderSec
+) {
+    auto* session = fromOfflineHandle(handle);
+    if (!session) return env->NewShortArray(0);
+    session->core.resetOfflineState();
+    EngineCommand cmd = EngineCommand::makeEmpty(CmdType::PLAY_DRUM);
+    cmd.drumPiece = static_cast<uint8_t>(std::clamp<jint>(drumId, 0, kMaxDrumPieceId));
+    cmd.f2 = gain;
+    session->core.enqueueCommand(cmd);
+    return renderCurrentOfflineToMonoPcm16(env, session, renderSec);
+}
+
 } // extern "C"

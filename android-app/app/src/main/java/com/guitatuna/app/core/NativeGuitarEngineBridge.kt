@@ -108,4 +108,34 @@ object NativeGuitarEngineBridge {
 
     // Wave 4: read lock-free mono speaker reference PCM from OboeAudioDriver
     external fun nativeReadReferenceMono(handle: Long, outMono: FloatArray, maxFrames: Int): Int
+
+    // Isolated offline Audio QA Suite renderer (never touches live Oboe stream)
+    external fun nativeOfflineCreate(sampleRate: Int): Long
+    external fun nativeOfflineDestroy(handle: Long)
+    external fun nativeOfflineLoadGbank(handle: Long, gbankBytes: ByteArray): Boolean
+    external fun nativeOfflineConfigure(handle: Long, timbreMode: Int, speakerOpt: Boolean)
+    external fun nativeOfflineRenderPluckPcm16(
+        handle: Long,
+        freqHz: Float,
+        durationSec: Float,
+        gain: Float,
+        warmth: Float,
+        stringChannel: Int,
+        isBass: Boolean,
+        exactPitch: Boolean,
+        renderSec: Float
+    ): ShortArray
+    external fun nativeOfflineRenderStrumPcm16(
+        handle: Long,
+        midis: IntArray,
+        gain: Float,
+        upstroke: Boolean,
+        renderSec: Float
+    ): ShortArray
+    external fun nativeOfflineRenderDrumPcm16(
+        handle: Long,
+        drumId: Int,
+        gain: Float,
+        renderSec: Float
+    ): ShortArray
 }

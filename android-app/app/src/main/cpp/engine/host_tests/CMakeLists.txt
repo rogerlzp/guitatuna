@@ -40,6 +40,12 @@ target_link_libraries(guitar_song_renderer PRIVATE guitar_engine_core)
 target_compile_definitions(guitar_song_renderer PRIVATE GUITAR_ENGINE_TEST_ALLOC_GUARD=1)
 target_compile_options(guitar_song_renderer PRIVATE -O3 -Wall -Wextra)
 
+add_executable(guitar_qa_suite_exporter
+    QaSuiteExporterCli.cpp
+)
+target_link_libraries(guitar_qa_suite_exporter PRIVATE guitar_engine_core)
+target_compile_options(guitar_qa_suite_exporter PRIVATE -O3 -Wall -Wextra)
+
 enable_testing()
 add_test(
     NAME GuitarEngineOfflineSuite

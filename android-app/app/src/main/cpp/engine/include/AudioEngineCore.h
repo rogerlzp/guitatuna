@@ -93,6 +93,9 @@ public:
     void renderInterleavedStereo(float* outInterleavedLR, int32_t numFrames) noexcept;
     // Offline-only driver: primes and waits for the bounded worker outside the callback.
     void renderOfflineInterleavedStereo(float* outInterleavedLR, int32_t numFrames) noexcept;
+    // Offline-only helper: clears active voices, sympathetic rings, mixing bus state,
+    // and queued commands while preserving the loaded SampleBank and timbre configuration.
+    void resetOfflineState() noexcept;
 
     // Host test helper: inject an impulse into guitar bus and render dry+reverb response.
     void renderGuitarBusImpulseResponse(float* outInterleavedLR, int32_t numFrames, float amplitude) noexcept;

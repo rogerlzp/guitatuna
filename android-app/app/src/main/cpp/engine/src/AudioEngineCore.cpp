@@ -84,6 +84,37 @@ void AudioEngineCore::prepare(int32_t sampleRate) {
     schedulerScheduleRevision_.fetch_add(1, std::memory_order_acq_rel);
 }
 
+void AudioEngineCore::resetOfflineState() noexcept {
+    std::lock_guard<std::mutex> lock(nonRtMutex_);
+    std::lock_guard<std::mutex> producerLock(preparedProducerMutex_);
+    EngineCommand staleCmd{};
+    while (cmdQueue_.pop(staleCmd)) {
+        // Discard any pending offline command before starting an isolated clip render.
+    }
+    scheduler_.stop();
+    for (auto& v : stringVoices_) {
+        releasePreparedVoice(v);
+        v.reset();
+    }
+    for (auto& d : drumVoices_) {
+        d.reset();
+    }
+    for (auto& st : sympStrings_) {
+        st.ring.fill(0.0f);
+        st.pos = 0;
+        st.lp = 0.0f;
+    }
+    mixingBus_.resetState();
+    leadDuckEnv_ = 0.0f;
+    rhythmHoldSamples_ = 0;
+    compHoldSamples_ = 0;
+    voiceTriggerSeq_ = 1;
+    rrSeedCounter_ = 0;
+    snapSampleCounter_.store(0, std::memory_order_relaxed);
+    snapActiveVoices_.store(0, std::memory_order_relaxed);
+    snapTailQuiet_.store(1, std::memory_order_relaxed);
+}
+
 void AudioEngineCore::syncSampleRateIfNeeded(int32_t sampleRate) {
     const int32_t safeSr = sampleRate > 0 ? sampleRate : kDefaultSampleRate;
     std::lock_guard<std::mutex> lock(nonRtMutex_);
