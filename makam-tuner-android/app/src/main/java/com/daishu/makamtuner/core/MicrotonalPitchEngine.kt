@@ -134,11 +134,19 @@ class MicrotonalPitchEngine(
             mean += ring[i].toDouble()
         }
         mean /= frameSize
+        val minDetectHz = if (targets.any { it.targetHz < 62.0 }) 45.0 else 58.0
+        val hpCutoffHz = if (minDetectHz >= 58.0) 55.0 else 38.0
+        val hpAlpha = 1.0 / (1.0 + 2.0 * PI * hpCutoffHz / sampleRate)
+        var prevX = ring[0].toDouble() - mean
+        var prevY = 0.0
         var sumSq = 0.0
         for (i in 0 until frameSize) {
-            val y = (ring[i] - mean).toFloat()
-            workFrame[i] = y
-            sumSq += (y * y).toDouble()
+            val x = ring[i].toDouble() - mean
+            sumSq += x * x
+            val y = if (i == 0) 0.0 else hpAlpha * (prevY + x - prevX)
+            prevX = x
+            prevY = y
+            workFrame[i] = y.toFloat()
         }
         val rms = sqrt(sumSq / frameSize)
         if (rms < 0.008) {
@@ -176,16 +184,17 @@ class MicrotonalPitchEngine(
         }
 
         val tauMin = max(14, sampleRate / 1200) // up to 1200 Hz
-        val tauMax = min(frameSize - 2, sampleRate / 45) // down to ~45 Hz (Oud C2=65Hz, Bass E1=41Hz)
+        val tauMax = min(frameSize - 2, (sampleRate / minDetectHz).toInt()) // exclude 50Hz mains hum for Oud/Bağlama (>=62Hz)
 
         var seenNegative = false
         var globalMax = 0f
         var peakTau = -1
+        val nsdfStart = 256 // skip ~11ms 1-pole HPF settling edge to eliminate low-note bias
         for (tau in tauMin..tauMax) {
             var acf = 0.0
             var m = 0.0
             val limit = frameSize - tau
-            for (j in 0 until limit) {
+            for (j in nsdfStart until limit) {
                 val a = workFrame[j].toDouble()
                 val b = workFrame[j + tau].toDouble()
                 acf += a * b
@@ -236,8 +245,11 @@ class MicrotonalPitchEngine(
         }
 
         // Missing-fundamental HPS check for low Oud/Bağlama Bam strings
+        // Require BOTH fundamental (f/2) and odd 3rd harmonic (1.5*f) energy so 50 Hz AC hum
+        // leaking into f/2 cannot trigger a false -1200c octave-down lock.
         val doubleTau = chosenTau * 2
-        if (doubleTau + 3 < tauMax) {
+        val fCand = sampleRate.toDouble() / chosenTau
+        if (doubleTau + 3 < tauMax && fCand * 0.5 >= minDetectHz) {
             var subPeak = -1f
             var subTau = doubleTau
             for (t in max(tauMin, doubleTau - 4)..min(tauMax - 1, doubleTau + 4)) {
@@ -247,10 +259,11 @@ class MicrotonalPitchEngine(
                 }
             }
             if (subPeak > nsdfBuffer[chosenTau] + 0.025f) {
-                val fCand = sampleRate.toDouble() / chosenTau
                 val mag2 = goertzel(workFrame, fCand)
                 val mag1 = goertzel(workFrame, fCand * 0.5)
-                if (mag1 / max(1e-6, mag2) >= 0.14) {
+                val mag3 = goertzel(workFrame, fCand * 1.5)
+                val denom = max(1e-6, mag2)
+                if (mag1 / denom >= 0.18 && mag3 / denom >= 0.22) {
                     chosenTau = subTau
                 }
             }

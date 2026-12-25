@@ -70,8 +70,8 @@ fun MakamSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF131B29))
-                .border(1.dp, Color(0xFF223047), RoundedCornerShape(14.dp))
+                .background(Color(0xFF2A1910))
+                .border(1.dp, Color(0xFF523522), RoundedCornerShape(14.dp))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -100,19 +100,19 @@ fun MakamSettingsScreen(
                         } else {
                             stringResource(R.string.settings_free_card_desc)
                         },
-                        color = Color(0xFF94A3B8),
+                        color = Color(0xFFB9A280),
                         fontSize = 11.sp,
                         lineHeight = 16.sp
                     )
                 }
                 Text(
                     text = stringResource(if (entitlement.isPro) R.string.badge_pro else R.string.badge_free),
-                    color = if (entitlement.isPro) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                    color = if (entitlement.isPro) Color(0xFF1D1108) else Color(0xFFD7C39E),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (entitlement.isPro) Color(0xFF34D399) else Color(0xFF1E293B))
+                        .background(if (entitlement.isPro) Color(0xFF4CC39A) else Color(0xFF382216))
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 )
             }
@@ -120,7 +120,7 @@ fun MakamSettingsScreen(
             if (!billingUiState.statusMessage.isNullOrBlank()) {
                 Text(
                     text = billingUiState.statusMessage,
-                    color = Color(0xFFFBBF24),
+                    color = Color(0xFFE7CA82),
                     fontSize = 11.sp
                 )
             }
@@ -130,12 +130,12 @@ fun MakamSettingsScreen(
                     text = stringResource(
                         if (entitlement.isPro) R.string.settings_view_pro_btn else R.string.settings_upgrade_btn
                     ),
-                    color = Color(0xFF34D399),
+                    color = Color(0xFF4CC39A),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(9.dp))
-                        .background(Color(0x2810B981))
+                        .background(Color(0x28C9A24D))
                         .clickable { onOpenPaywall("settings") }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 )
@@ -143,12 +143,12 @@ fun MakamSettingsScreen(
                     text = stringResource(
                         if (billingUiState.isBusy) R.string.settings_restoring_btn else R.string.settings_restore_btn
                     ),
-                    color = Color(0xFF38BDF8),
+                    color = Color(0xFFC9A24D),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(9.dp))
-                        .background(Color(0xFF1E293B))
+                        .background(Color(0xFF382216))
                         .clickable(enabled = !billingUiState.isBusy) { onRestorePurchases() }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 )
@@ -159,14 +159,14 @@ fun MakamSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF0B1018))
+                        .background(Color(0xFF1A100A))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = stringResource(R.string.settings_debug_toggle),
-                        color = Color(0xFF94A3B8),
+                        color = Color(0xFFB9A280),
                         fontSize = 11.sp
                     )
                     Switch(
@@ -182,8 +182,8 @@ fun MakamSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF131B29))
-                .border(1.dp, Color(0xFF223047), RoundedCornerShape(14.dp))
+                .background(Color(0xFF2A1910))
+                .border(1.dp, Color(0xFF523522), RoundedCornerShape(14.dp))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -195,31 +195,31 @@ fun MakamSettingsScreen(
             )
             Text(
                 text = "Status: ${intonationProfile.statusLabel}",
-                color = if (intonationProfile.expertValidated) Color(0xFF34D399) else Color(0xFFFBBF24),
+                color = if (intonationProfile.expertValidated) Color(0xFF4CC39A) else Color(0xFFE7CA82),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = "Source: ${intonationProfile.sourceLabel}",
-                color = Color(0xFFCBD5E1),
+                color = Color(0xFFD7C39E),
                 fontSize = 11.sp
             )
             if (intonationProfile.mode == MakamIntonationMode.PERFORMER_CALIBRATED) {
                 Text(
                     text = "Cohort: ${intonationProfile.instrument ?: "-"} · ${intonationProfile.tradition ?: "-"} · ${intonationProfile.sampleCount} samples · expertValidated=${intonationProfile.expertValidated}",
-                    color = Color(0xFF94A3B8),
+                    color = Color(0xFFB9A280),
                     fontSize = 11.sp
                 )
             }
             if (intonationProfile.mode != MakamIntonationMode.THEORY_GRID) {
                 Text(
                     text = "Reset to Theory Grid",
-                    color = Color(0xFF042F2E),
+                    color = Color(0xFF1D1108),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(9.dp))
-                        .background(Color(0xFF10B981))
+                        .background(Color(0xFFC9A24D))
                         .clickable { onResetIntonationToTheory() }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 )
@@ -231,8 +231,8 @@ fun MakamSettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF131B29))
-                .border(1.dp, Color(0xFF223047), RoundedCornerShape(14.dp))
+                .background(Color(0xFF2A1910))
+                .border(1.dp, Color(0xFF523522), RoundedCornerShape(14.dp))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -262,13 +262,13 @@ fun MakamSettingsScreen(
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = stringResource(R.string.settings_analytics_title),
-                        color = Color(0xFFE2E8F0),
+                        color = Color(0xFFE8D8B8),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = stringResource(R.string.settings_analytics_desc),
-                        color = Color(0xFF94A3B8),
+                        color = Color(0xFFB9A280),
                         fontSize = 11.sp,
                         lineHeight = 15.sp
                     )
@@ -283,12 +283,12 @@ fun MakamSettingsScreen(
             }
             Text(
                 text = stringResource(R.string.settings_privacy_btn),
-                color = Color(0xFF34D399),
+                color = Color(0xFF4CC39A),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
                     .clip(RoundedCornerShape(9.dp))
-                    .background(Color(0xFF1E293B))
+                    .background(Color(0xFF382216))
                     .clickable {
                         runCatching {
                             context.startActivity(
@@ -303,13 +303,13 @@ fun MakamSettingsScreen(
             )
             Text(
                 text = stringResource(R.string.settings_qa_note),
-                color = Color(0xFF64748B),
+                color = Color(0xFFA38C6B),
                 fontSize = 10.sp,
                 lineHeight = 14.sp
             )
             Text(
                 text = "v${BuildConfig.VERSION_NAME}",
-                color = Color(0xFF64748B),
+                color = Color(0xFFA38C6B),
                 fontSize = 10.sp
             )
         }

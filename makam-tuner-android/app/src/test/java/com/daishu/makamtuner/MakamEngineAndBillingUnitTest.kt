@@ -664,4 +664,58 @@ class MakamEngineAndBillingUnitTest {
         assertFalse(performer.expertValidated)
     }
 
+    @Test
+    fun testArabicOudHicazResists50HzMainsHumAndPreservesMissingFundamentalLowOud() {
+        val sr = 22050
+        val engine = MicrotonalPitchEngine(sr, 2048, 512)
+        val oudTargets = MakamTheoryCatalog.TUNING_PRESETS.first { it.id == "oud_arabic_std" }.courses.map { c ->
+            MicrotonalTarget(c.courseIndex, c.noteLabel, c.nameTr, c.targetHz(440.0, 0))
+        }
+
+        fun synthWithHum(freqHz: Double, humAmp: Double, count: Int = 10240): ShortArray {
+            val out = ShortArray(count)
+            for (i in 0 until count) {
+                val t = i.toDouble() / sr
+                val w = 0.45 * kotlin.math.sin(2.0 * kotlin.math.PI * freqHz * t) +
+                    0.70 * kotlin.math.sin(4.0 * kotlin.math.PI * freqHz * t) +
+                    humAmp * kotlin.math.sin(2.0 * kotlin.math.PI * 50.0 * t)
+                out[i] = (w * 15000.0).toInt().coerceIn(-32767, 32767).toShort()
+            }
+            return out
+        }
+
+        // 1. Arabic Oud Hicaz seg04 (105.11 Hz) & seg05 (131.76 Hz) with strong 50 Hz AC hum
+        for (freq in listOf(105.11, 131.76)) {
+            engine.reset()
+            val pcm = synthWithHum(freq, humAmp = 0.35)
+            val res = engine.pushPcm16(pcm, pcm.size, listOf(MicrotonalTarget(1, "ref", "", freq)), lockedTargetId = 1)
+            assertNotNull(res)
+            val errCents = 1200.0 * kotlin.math.ln(res!!.detectedHz / freq) / kotlin.math.ln(2.0)
+            assertTrue("Expected ${freq}Hz +/-4.0c under strong 50Hz hum, got ${res.detectedHz}Hz (${errCents}c)", abs(errCents) <= 4.0)
+        }
+
+        // 2. True missing-fundamental low Oud C2 (65.41 Hz) and C#2 (69.30 Hz)
+        fun synthMissingFundamental(freqHz: Double, count: Int = 10240): ShortArray {
+            val out = ShortArray(count)
+            for (i in 0 until count) {
+                val t = i.toDouble() / sr
+                val w = 0.22 * kotlin.math.sin(2.0 * kotlin.math.PI * freqHz * t) +
+                    0.72 * kotlin.math.sin(2.0 * kotlin.math.PI * 2.0 * freqHz * t) +
+                    0.45 * kotlin.math.sin(2.0 * kotlin.math.PI * 3.0 * freqHz * t) +
+                    0.25 * kotlin.math.sin(2.0 * kotlin.math.PI * 4.0 * freqHz * t)
+                out[i] = (w * 15000.0).toInt().coerceIn(-32767, 32767).toShort()
+            }
+            return out
+        }
+
+        for (freq in listOf(65.41, 69.30)) {
+            engine.reset()
+            val pcm = synthMissingFundamental(freq)
+            val res = engine.pushPcm16(pcm, pcm.size, oudTargets, lockedTargetId = null)
+            assertNotNull(res)
+            val errCents = 1200.0 * kotlin.math.ln(res!!.detectedHz / freq) / kotlin.math.ln(2.0)
+            assertTrue("Expected low Oud ${freq}Hz +/-3.5c with missing fundamental, got ${res.detectedHz}Hz (${errCents}c)", abs(errCents) <= 3.5)
+        }
+    }
+
 }

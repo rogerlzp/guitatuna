@@ -89,6 +89,7 @@ import com.guitatuna.app.learner.LearnerState
 import com.guitatuna.app.learner.PracticeLaunchConfig
 import com.guitatuna.app.learner.PracticeMode
 import com.guitatuna.app.learner.ReviewReminderScheduler
+import com.guitatuna.app.ui.DaishuLuthierPalette
 import com.guitatuna.app.ui.ResponsiveSpec
 import com.guitatuna.app.ui.components.MenuDivider
 import com.guitatuna.app.ui.components.MenuRowItem
@@ -172,7 +173,7 @@ fun ProfileScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0F17))
+            .background(DaishuLuthierPalette.EbonyBg)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = spec.horizontalPadding, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -191,8 +192,8 @@ fun ProfileScreen(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF131A26))
-                        .border(1.dp, Color(0xFF223047), RoundedCornerShape(10.dp))
+                        .background(DaishuLuthierPalette.EbonyCard)
+                        .border(1.dp, DaishuLuthierPalette.MapleSeamSubtle, RoundedCornerShape(10.dp))
                         .clickable(onClick = onBack)
                         .padding(horizontal = 12.dp, vertical = 7.dp)
                 )
@@ -203,8 +204,8 @@ fun ProfileScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF131A26))
-                    .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(18.dp))
+                    .background(DaishuLuthierPalette.EbonyCard)
+                    .border(1.dp, DaishuLuthierPalette.MapleSeamSubtle, RoundedCornerShape(18.dp))
             ) {
                 Row(
                     modifier = Modifier
@@ -590,7 +591,7 @@ fun ProfileSubPageScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0F17))
+            .background(DaishuLuthierPalette.EbonyBg)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = spec.horizontalPadding, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -624,8 +625,8 @@ fun ProfileSubPageScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF0B0F17))
-                                        .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(12.dp))
+                                        .background(DaishuLuthierPalette.EbonyBg)
+                                        .border(1.dp, DaishuLuthierPalette.MapleSeamSubtle, RoundedCornerShape(12.dp))
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
@@ -645,11 +646,11 @@ fun ProfileSubPageScreen(
                                             bg = if (isPlaying) Color(0x33F59E0B) else Color(0x2810B981),
                                             fg = if (isPlaying) Color(0xFFFBBF24) else Color(0xFF34D399)
                                         ) { playTake(take) }
-                                        SmallPillButton(text = "📤 WAV", bg = Color(0xFF1E293B), fg = Color(0xFF93C5FD)) {
+                                        SmallPillButton(text = "📤 WAV", bg = DaishuLuthierPalette.EbonyElevated, fg = Color(0xFF93C5FD)) {
                                             VirtualGuitarTakeStore.shareTakeWav(context, take)
                                             OpsTelemetryClient.track("profile_action", mapOf("action" to "share_take_wav"))
                                         }
-                                        SmallPillButton(text = "🗑", bg = Color(0xFF1E293B), fg = Color(0xFFF87171)) {
+                                        SmallPillButton(text = "🗑", bg = DaishuLuthierPalette.EbonyElevated, fg = Color(0xFFF87171)) {
                                             takePendingDelete = take
                                         }
                                     }
@@ -674,8 +675,8 @@ fun ProfileSubPageScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF0B0F17))
-                                        .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(12.dp))
+                                        .background(DaishuLuthierPalette.EbonyBg)
+                                        .border(1.dp, DaishuLuthierPalette.MapleSeamSubtle, RoundedCornerShape(12.dp))
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
@@ -701,7 +702,7 @@ fun ProfileSubPageScreen(
                                             onBack()
                                             onOpenSongWithConfig(song, PracticeLaunchConfig(entry = "profile_private_song"))
                                         }
-                                        SmallPillButton(text = stringResource(R.string.profile_imports_remove), bg = Color(0xFF1E293B), fg = Color(0xFFF87171)) {
+                                        SmallPillButton(text = stringResource(R.string.profile_imports_remove), bg = DaishuLuthierPalette.EbonyElevated, fg = Color(0xFFF87171)) {
                                             if (CatalogRepository.deleteUserImportedSong(context, song.id)) {
                                                 onCatalogChanged(CatalogRepository.loadCatalog(context))
                                                 Toast.makeText(context, context.getString(R.string.profile_imports_removed_toast), Toast.LENGTH_SHORT).show()
@@ -1063,7 +1064,7 @@ fun ProfileSubPageScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF0B0F17))
+                                    .background(DaishuLuthierPalette.EbonyBg)
                                     .clickable {
                                         diagExpanded = !diagExpanded
                                         if (diagExpanded) diagRefreshTick++
@@ -1112,8 +1113,8 @@ fun ProfileSubPageScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF0B0F17))
-                                        .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(10.dp))
+                                        .background(DaishuLuthierPalette.EbonyBg)
+                                        .border(1.dp, DaishuLuthierPalette.MapleSeamSubtle, RoundedCornerShape(10.dp))
                                         .padding(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -1196,7 +1197,7 @@ private fun ProfileEditDialog(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(if (sel) Color(0x2810B981) else Color(0xFF1E293B))
+                                .background(if (sel) DaishuLuthierPalette.PineTint else DaishuLuthierPalette.EbonyElevated)
                                 .border(1.dp, if (sel) Color(0xFF10B981) else Color(0xFF334155), CircleShape)
                                 .clickable { draftEmoji = em },
                             contentAlignment = Alignment.Center
@@ -1237,13 +1238,13 @@ private fun PrivacyWebViewDialog(onDismiss: () -> Unit) {
                 .fillMaxSize()
                 .padding(horizontal = 12.dp, vertical = 20.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF0B0F17))
-                .border(1.dp, Color(0xFF223047), RoundedCornerShape(18.dp))
+                .background(DaishuLuthierPalette.EbonyBg)
+                .border(1.dp, DaishuLuthierPalette.MapleSeamSubtle, RoundedCornerShape(18.dp))
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF131A26))
+                    .background(DaishuLuthierPalette.EbonyCard)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -1361,8 +1362,8 @@ private fun ProfileCard(content: @Composable () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF131A26))
-            .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
+            .background(DaishuLuthierPalette.EbonyCard)
+            .border(1.dp, DaishuLuthierPalette.MapleSeamSubtle, RoundedCornerShape(16.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -1398,12 +1399,12 @@ private fun ChoiceChipPill(
 ) {
     Text(
         text = label,
-        color = if (selected) Color(0xFF042F2E) else Color(0xFFE2E8F0),
+        color = if (selected) DaishuLuthierPalette.EbonyInk else DaishuLuthierPalette.IvoryPrimary,
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         modifier = Modifier
             .clip(RoundedCornerShape(9.dp))
-            .background(if (selected) Color(0xFF10B981) else Color(0xFF1E293B))
+            .background(if (selected) DaishuLuthierPalette.MapleHoney else DaishuLuthierPalette.EbonyElevated)
             .clickable(onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 6.dp)
     )
@@ -1765,13 +1766,13 @@ private fun AcousticSignOffCaptureDialog(
                         val active = sc == selectedScenario
                         Text(
                             text = if (isEn) sc.labelEn else sc.labelZh,
-                            color = if (active) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                            color = if (active) DaishuLuthierPalette.EbonyInk else DaishuLuthierPalette.NickelSilver,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) Color(0xFF34D399) else Color(0xFF1E293B))
+                                .background(if (active) DaishuLuthierPalette.PineBright else DaishuLuthierPalette.EbonyElevated)
                                 .clickable(enabled = !isCapturing) { selectedScenario = sc }
                                 .padding(horizontal = 10.dp, vertical = 7.dp)
                         )
@@ -1793,7 +1794,7 @@ private fun AcousticSignOffCaptureDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF0B0F17))
+                                .background(DaishuLuthierPalette.EbonyBg)
                                 .border(1.dp, if (liveMatched) Color(0xFF10B981) else Color(0xFF334155), RoundedCornerShape(8.dp))
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -1812,12 +1813,12 @@ private fun AcousticSignOffCaptureDialog(
                                     val active = ch == currentPhaseTarget
                                     Text(
                                         text = ch,
-                                        color = if (active) Color(0xFF042F2E) else Color(0xFF94A3B8),
+                                        color = if (active) DaishuLuthierPalette.EbonyInk else DaishuLuthierPalette.NickelMuted,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(if (active) Color(0xFF34D399) else Color(0xFF1E293B))
+                                            .background(if (active) DaishuLuthierPalette.PineBright else DaishuLuthierPalette.EbonyElevated)
                                             .padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }

@@ -80,8 +80,8 @@ fun MakamUsulScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF131B29))
-                .border(1.dp, Color(0xFF223047), RoundedCornerShape(14.dp))
+                .background(Color(0xFF2A1910))
+                .border(1.dp, Color(0xFF523522), RoundedCornerShape(14.dp))
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -93,7 +93,7 @@ fun MakamUsulScreen(
             )
             Text(
                 text = stringResource(R.string.usul_sub),
-                color = Color(0xFF94A3B8),
+                color = Color(0xFFB9A280),
                 fontSize = 11.sp,
                 lineHeight = 16.sp
             )
@@ -111,19 +111,19 @@ fun MakamUsulScreen(
                     val title = if (unlocked) {
                         "${item.timeSignature} $displayName"
                     } else {
-                        "🔒 ${item.timeSignature} $displayName"
+                        "${item.timeSignature} $displayName · PRO"
                     }
                     Text(
                         text = title,
                         fontSize = 11.sp,
                         fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                        color = if (sel) Color(0xFF042F2E) else if (unlocked) Color(0xFFE2E8F0) else Color(0xFFFBBF24),
+                        color = if (sel) Color(0xFF1D1108) else if (unlocked) Color(0xFFE8D8B8) else Color(0xFFE7CA82),
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (sel) Color(0xFF10B981) else Color(0xFF0B1018))
+                            .background(if (sel) Color(0xFFC9A24D) else Color(0xFF1A100A))
                             .border(
                                 1.dp,
-                                if (sel) Color(0xFF10B981) else if (unlocked) Color(0xFF263248) else Color(0x55F59E0B),
+                                if (sel) Color(0xFFC9A24D) else if (unlocked) Color(0xFF523522) else Color(0x66C9A24D),
                                 RoundedCornerShape(8.dp)
                             )
                             .semantics { role = Role.Button }
@@ -150,8 +150,8 @@ fun MakamUsulScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF131B29))
-                .border(1.dp, Color(0xFF223047), RoundedCornerShape(14.dp))
+                .background(Color(0xFF2A1910))
+                .border(1.dp, Color(0xFF523522), RoundedCornerShape(14.dp))
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -169,7 +169,7 @@ fun MakamUsulScreen(
                     )
                     Text(
                         text = pattern.subdivisionLabel,
-                        color = Color(0xFF34D399),
+                        color = Color(0xFF4CC39A),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -177,12 +177,12 @@ fun MakamUsulScreen(
 
                 Text(
                     text = stringResource(if (isPlaying) R.string.usul_stop_btn else R.string.usul_start_btn),
-                    color = if (isPlaying) Color.White else Color(0xFF042F2E),
+                    color = if (isPlaying) Color.White else Color(0xFF1D1108),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (isPlaying) Color(0xFFF43F5E) else Color(0xFF10B981))
+                        .background(if (isPlaying) Color(0xFFC23B2B) else Color(0xFFC9A24D))
                         .semantics { role = Role.Button }
                         .clickable {
                             if (isPlaying) {
@@ -216,20 +216,20 @@ fun MakamUsulScreen(
                         UsulHit.REST -> "·"
                     }
                     val bg = when {
-                        isNow && hit == UsulHit.DUM -> Color(0xFF10B981)
-                        isNow && hit != UsulHit.REST -> Color(0xFF38BDF8)
-                        isNow -> Color(0xFF334155)
-                        hit == UsulHit.DUM -> Color(0x2810B981)
+                        isNow && hit == UsulHit.DUM -> Color(0xFFC9A24D)
+                        isNow && hit != UsulHit.REST -> Color(0xFFC9A24D)
+                        isNow -> Color(0xFF66432C)
+                        hit == UsulHit.DUM -> Color(0x28C9A24D)
                         hit == UsulHit.TEK -> Color(0x2238BDF8)
-                        hit == UsulHit.KA -> Color(0xFF1A2538)
-                        else -> Color(0xFF0B1018)
+                        hit == UsulHit.KA -> Color(0xFF352014)
+                        else -> Color(0xFF1A100A)
                     }
                     val txtColor = when {
-                        isNow -> Color(0xFF042F2E)
-                        hit == UsulHit.DUM -> Color(0xFF34D399)
-                        hit == UsulHit.TEK -> Color(0xFF7DD3FC)
-                        hit == UsulHit.KA -> Color(0xFFCBD5E1)
-                        else -> Color(0xFF475569)
+                        isNow -> Color(0xFF1D1108)
+                        hit == UsulHit.DUM -> Color(0xFF4CC39A)
+                        hit == UsulHit.TEK -> Color(0xFFE7CA82)
+                        hit == UsulHit.KA -> Color(0xFFD7C39E)
+                        else -> Color(0xFF7D5D42)
                     }
                     Text(
                         text = label,
@@ -241,7 +241,7 @@ fun MakamUsulScreen(
                             .background(bg)
                             .border(
                                 1.dp,
-                                if (isNow) Color.White else Color(0xFF223047),
+                                if (isNow) Color.White else Color(0xFF523522),
                                 RoundedCornerShape(8.dp)
                             )
                             .semantics {
@@ -257,8 +257,8 @@ fun MakamUsulScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF0B1018))
-                    .border(1.dp, Color(0xFF223047), RoundedCornerShape(10.dp))
+                    .background(Color(0xFF1A100A))
+                    .border(1.dp, Color(0xFF523522), RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -267,12 +267,12 @@ fun MakamUsulScreen(
                     listOf(-5, -1).forEach { delta ->
                         Text(
                             text = "$delta",
-                            color = Color(0xFFFBBF24),
+                            color = Color(0xFFE7CA82),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF131B29))
+                                .background(Color(0xFF2A1910))
                                 .semantics { role = Role.Button }
                                 .clickable {
                                     bpm = (bpm + delta).coerceIn(40, 220)
@@ -297,12 +297,12 @@ fun MakamUsulScreen(
                     listOf(1, 5).forEach { delta ->
                         Text(
                             text = "+$delta",
-                            color = Color(0xFF34D399),
+                            color = Color(0xFF4CC39A),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF131B29))
+                                .background(Color(0xFF2A1910))
                                 .semantics { role = Role.Button }
                                 .clickable {
                                     bpm = (bpm + delta).coerceIn(40, 220)
@@ -316,7 +316,7 @@ fun MakamUsulScreen(
 
             Text(
                 text = stringResource(R.string.usul_legend),
-                color = Color(0xFF64748B),
+                color = Color(0xFFA38C6B),
                 fontSize = 11.sp,
                 lineHeight = 15.sp
             )

@@ -163,20 +163,20 @@ fun MakamScalesScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF131B29))
-                .border(1.dp, Color(0xFF223047), RoundedCornerShape(14.dp))
+                .background(Color(0xFF2A1910))
+                .border(1.dp, Color(0xFF523522), RoundedCornerShape(14.dp))
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = stringResource(R.string.scales_heading),
-                color = Color(0xFFF8FAFC),
+                color = Color(0xFFF3E6CA),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.ExtraBold
             )
             Text(
                 text = stringResource(R.string.scales_sub),
-                color = Color(0xFF94A3B8),
+                color = Color(0xFFB9A280),
                 fontSize = 11.sp,
                 lineHeight = 16.sp
             )
@@ -192,11 +192,11 @@ fun MakamScalesScreen(
                         text = stringResource(resId),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (sel) Color(0xFF042F2E) else Color(0xFFE2E8F0),
+                        color = if (sel) Color(0xFF1D1108) else Color(0xFFE8D8B8),
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (sel) Color(0xFF10B981) else Color(0xFF0B1018))
-                            .border(1.dp, if (sel) Color(0xFF10B981) else Color(0xFF263248), RoundedCornerShape(8.dp))
+                            .background(if (sel) Color(0xFFC9A24D) else Color(0xFF1A100A))
+                            .border(1.dp, if (sel) Color(0xFFC9A24D) else Color(0xFF523522), RoundedCornerShape(8.dp))
                             .semantics { role = Role.Button }
                             .clickable {
                                 system = sys
@@ -209,7 +209,7 @@ fun MakamScalesScreen(
 
             Text(
                 text = "${intonationProfile.statusLabel} · ${intonationProfile.sourceLabel}. Real performance intonation varies by performer and tradition; no expert-reviewed performer dataset is currently bundled.",
-                color = Color(0xFFFBBF24),
+                color = Color(0xFFE7CA82),
                 fontSize = 10.sp
             )
 
@@ -220,20 +220,20 @@ fun MakamScalesScreen(
             ) {
                 Text(
                     text = if (showCalibrationPanel) "Hide Performer Calibration" else "Performer Calibration (Unverified)",
-                    color = Color(0xFF38BDF8),
+                    color = Color(0xFFC9A24D),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF0B1018))
-                        .border(1.dp, Color(0xFF263248), RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1A100A))
+                        .border(1.dp, Color(0xFF523522), RoundedCornerShape(8.dp))
                         .clickable { showCalibrationPanel = !showCalibrationPanel }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 )
                 if (intonationProfile.mode != MakamIntonationMode.THEORY_GRID) {
                     Text(
                         text = "Reset to Theory Grid",
-                        color = Color(0xFF34D399),
+                        color = Color(0xFF4CC39A),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
@@ -254,14 +254,14 @@ fun MakamScalesScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF0B1018))
-                        .border(1.dp, Color(0xFF263248), RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1A100A))
+                        .border(1.dp, Color(0xFF523522), RoundedCornerShape(10.dp))
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "Performer Calibration Capture · ${scale.localizedName(lang)} (requires all ${scale.degrees.size} degrees, >= 5 samples each)",
-                        color = Color(0xFFF8FAFC),
+                        color = Color(0xFFF3E6CA),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -272,7 +272,7 @@ fun MakamScalesScreen(
                     ) {
                         Text(
                             text = "Consent granted for storing pitch deviations (no raw audio stored)",
-                            color = Color(0xFF94A3B8),
+                            color = Color(0xFFB9A280),
                             fontSize = 10.sp,
                             modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
@@ -290,10 +290,10 @@ fun MakamScalesScreen(
                             Text(
                                 text = inst,
                                 fontSize = 10.sp,
-                                color = if (sel) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                                color = if (sel) Color(0xFF1D1108) else Color(0xFFD7C39E),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(if (sel) Color(0xFF38BDF8) else Color(0xFF131B29))
+                                    .background(if (sel) Color(0xFFC9A24D) else Color(0xFF2A1910))
                                     .clickable { calibInstrument = inst }
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             )
@@ -308,10 +308,10 @@ fun MakamScalesScreen(
                             Text(
                                 text = trad,
                                 fontSize = 10.sp,
-                                color = if (sel) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                                color = if (sel) Color(0xFF1D1108) else Color(0xFFD7C39E),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(if (sel) Color(0xFF34D399) else Color(0xFF131B29))
+                                    .background(if (sel) Color(0xFF4CC39A) else Color(0xFF2A1910))
                                     .clickable { calibTradition = trad }
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             )
@@ -328,10 +328,10 @@ fun MakamScalesScreen(
                                 text = "${deg.index}.${deg.nameTr} ($cnt/5)",
                                 fontSize = 10.sp,
                                 fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                color = if (sel) Color(0xFF042F2E) else if (cnt >= 5) Color(0xFF34D399) else Color(0xFFE2E8F0),
+                                color = if (sel) Color(0xFF1D1108) else if (cnt >= 5) Color(0xFF4CC39A) else Color(0xFFE8D8B8),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(if (sel) Color(0xFFFBBF24) else Color(0xFF131B29))
+                                    .background(if (sel) Color(0xFFE7CA82) else Color(0xFF2A1910))
                                     .clickable { selectedCalibDegree = deg.index }
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             )
@@ -342,10 +342,10 @@ fun MakamScalesScreen(
                             text = "Capture Pitch Reading",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF042F2E),
+                            color = Color(0xFF1D1108),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF38BDF8))
+                                .background(Color(0xFFC9A24D))
                                 .clickable {
                                     if (!micActive || liveHz <= 0.0) {
                                         calibStatusMsg = "Start the intonation mic and play a steady note first."
@@ -362,10 +362,10 @@ fun MakamScalesScreen(
                             text = "Build Complete Profile",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF042F2E),
+                            color = Color(0xFF1D1108),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF10B981))
+                                .background(Color(0xFFC9A24D))
                                 .clickable {
                                     try {
                                         val cal = MakamPerformanceCalibration(
@@ -390,7 +390,7 @@ fun MakamScalesScreen(
                         )
                     }
                     if (calibStatusMsg.isNotEmpty()) {
-                        Text(text = calibStatusMsg, color = Color(0xFFFBBF24), fontSize = 10.sp)
+                        Text(text = calibStatusMsg, color = Color(0xFFE7CA82), fontSize = 10.sp)
                     }
                 }
             }
@@ -407,16 +407,16 @@ fun MakamScalesScreen(
                     val unlocked = entitlement.canUseScale(item)
                     val label = item.localizedName(lang)
                     Text(
-                        text = if (unlocked) label else "🔒 $label",
+                        text = if (unlocked) label else "$label · PRO",
                         fontSize = 12.sp,
                         fontWeight = if (sel) FontWeight.ExtraBold else FontWeight.Medium,
-                        color = if (sel) Color(0xFF042F2E) else if (unlocked) Color(0xFFE2E8F0) else Color(0xFFFBBF24),
+                        color = if (sel) Color(0xFF1D1108) else if (unlocked) Color(0xFFE8D8B8) else Color(0xFFE7CA82),
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (sel) Color(0xFF34D399) else Color(0xFF0B1018))
+                            .background(if (sel) Color(0xFF4CC39A) else Color(0xFF1A100A))
                             .border(
                                 1.dp,
-                                if (sel) Color(0xFF34D399) else if (unlocked) Color(0xFF263248) else Color(0x55F59E0B),
+                                if (sel) Color(0xFF4CC39A) else if (unlocked) Color(0xFF523522) else Color(0x66C9A24D),
                                 RoundedCornerShape(8.dp)
                             )
                             .semantics { role = Role.Button }
@@ -436,7 +436,7 @@ fun MakamScalesScreen(
             // Karar Tonic picker + Drone + Live Intonation Mic (mutually exclusive on speaker)
             Text(
                 text = stringResource(R.string.scales_karar_label),
-                color = Color(0xFF94A3B8),
+                color = Color(0xFFB9A280),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -450,10 +450,10 @@ fun MakamScalesScreen(
                         text = label,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (sel) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                        color = if (sel) Color(0xFF1D1108) else Color(0xFFD7C39E),
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (sel) Color(0xFF38BDF8) else Color(0xFF0B1018))
+                            .background(if (sel) Color(0xFFC9A24D) else Color(0xFF1A100A))
                             .semantics { role = Role.Button }
                             .clickable {
                                 kararMidi = midi
@@ -474,12 +474,12 @@ fun MakamScalesScreen(
                     text = stringResource(if (droneActive) R.string.scales_drone_on else R.string.scales_drone_off),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (droneActive) Color(0xFF042F2E) else Color(0xFFFDE68A),
+                    color = if (droneActive) Color(0xFF1D1108) else Color(0xFFF3DFAA),
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (droneActive) Color(0xFFF59E0B) else Color(0xFF0B1018))
-                        .border(1.dp, Color(0x55F59E0B), RoundedCornerShape(10.dp))
+                        .background(if (droneActive) Color(0xFFC9A24D) else Color(0xFF1A100A))
+                        .border(1.dp, Color(0x66C9A24D), RoundedCornerShape(10.dp))
                         .semantics { role = Role.Button }
                         .clickable {
                             if (droneActive) {
@@ -497,11 +497,11 @@ fun MakamScalesScreen(
                     text = stringResource(if (micActive) R.string.scales_mic_on else R.string.scales_mic_off),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (micActive) Color(0xFF042F2E) else Color(0xFF34D399),
+                    color = if (micActive) Color(0xFF1D1108) else Color(0xFF4CC39A),
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(if (micActive) Color(0xFF34D399) else Color(0xFF0B1018))
+                        .background(if (micActive) Color(0xFF4CC39A) else Color(0xFF1A100A))
                         .border(1.dp, Color(0x5510B981), RoundedCornerShape(10.dp))
                         .semantics { role = Role.Button }
                         .clickable {
@@ -522,7 +522,7 @@ fun MakamScalesScreen(
 
             Text(
                 text = stringResource(R.string.scales_echo_guard_note),
-                color = Color(0xFF64748B),
+                color = Color(0xFFA38C6B),
                 fontSize = 10.sp
             )
 
@@ -531,8 +531,8 @@ fun MakamScalesScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF0B1018))
-                        .border(1.dp, if (liveInTune) Color(0xFF10B981) else Color(0xFF223047), RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1A100A))
+                        .border(1.dp, if (liveInTune) Color(0xFFC9A24D) else Color(0xFF523522), RoundedCornerShape(10.dp))
                         .padding(10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -540,7 +540,7 @@ fun MakamScalesScreen(
                     Column {
                         Text(
                             text = if (liveHz > 0.0) "$liveDegree ($liveOffset)" else "--",
-                            color = if (liveInTune) Color(0xFF34D399) else Color(0xFFF8FAFC),
+                            color = if (liveInTune) Color(0xFF4CC39A) else Color(0xFFF3E6CA),
                             fontSize = 16.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.semantics {
@@ -553,14 +553,14 @@ fun MakamScalesScreen(
                         if (liveHz > 0.0) {
                             Text(
                                 text = String.format(Locale.US, "%.1f Hz", liveHz),
-                                color = Color(0xFF94A3B8),
+                                color = Color(0xFFB9A280),
                                 fontSize = 11.sp
                             )
                         }
                     }
                     Text(
                         text = if (liveHz > 0.0) "${if (liveCents > 0) "+$liveCents" else "$liveCents"} c" else "--",
-                        color = if (liveInTune) Color(0xFF34D399) else Color(0xFFFBBF24),
+                        color = if (liveInTune) Color(0xFF4CC39A) else Color(0xFFE7CA82),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -573,20 +573,20 @@ fun MakamScalesScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF131B29))
-                .border(1.dp, Color(0xFF223047), RoundedCornerShape(14.dp))
+                .background(Color(0xFF2A1910))
+                .border(1.dp, Color(0xFF523522), RoundedCornerShape(14.dp))
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "${stringResource(R.string.scales_degrees_heading)} · ${scale.localizedName(lang)}",
-                color = Color(0xFF94A3B8),
+                color = Color(0xFFB9A280),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = "Reference: ${intonationProfile.statusLabel} · ${intonationProfile.sourceLabel}",
-                color = Color(0xFF64748B),
+                color = Color(0xFFA38C6B),
                 fontSize = 10.sp
             )
             scale.degrees.forEach { deg ->
@@ -600,8 +600,8 @@ fun MakamScalesScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF0B1018))
-                        .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1A100A))
+                        .border(1.dp, Color(0xFF472C1C), RoundedCornerShape(10.dp))
                         .semantics {
                             role = Role.Button
                             contentDescription = "${deg.nameTr}, $offsetBadge, ${String.format(Locale.US, "%.1f", degHz)} Hz"
@@ -614,19 +614,19 @@ fun MakamScalesScreen(
                     Column {
                         Text(
                             text = "${deg.index}. ${deg.nameTr}",
-                            color = Color(0xFFF8FAFC),
+                            color = Color(0xFFF3E6CA),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "12-TET Δ: $offsetBadge",
-                            color = if (kotlin.math.abs(offset12Tet) >= 5.0) Color(0xFFFBBF24) else Color(0xFF94A3B8),
+                            color = if (kotlin.math.abs(offset12Tet) >= 5.0) Color(0xFFE7CA82) else Color(0xFFB9A280),
                             fontSize = 10.sp
                         )
                     }
                     Text(
                         text = String.format(Locale.US, "%.1f Hz 🔊", degHz),
-                        color = Color(0xFF34D399),
+                        color = Color(0xFF4CC39A),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold
                     )

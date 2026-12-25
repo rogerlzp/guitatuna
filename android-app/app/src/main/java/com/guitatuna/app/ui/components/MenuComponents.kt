@@ -30,9 +30,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.guitatuna.app.R
+import com.guitatuna.app.ui.DaishuLuthierPalette
 
 /**
- * Grouped rounded menu card container modeled after WeChat / Instagram dark settings lists.
+ * Grouped rounded menu card container styled for the DaishuTuner ebony workbench.
  */
 @Composable
 fun MenuSectionGroup(
@@ -43,8 +44,8 @@ fun MenuSectionGroup(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF131A26))
-            .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp)),
+            .background(DaishuLuthierPalette.EbonyCard)
+            .border(1.dp, DaishuLuthierPalette.MapleSeamSubtle, RoundedCornerShape(14.dp)),
         content = content
     )
 }
@@ -59,21 +60,22 @@ fun MenuDivider(startIndent: Dp = 52.dp) {
             .fillMaxWidth()
             .padding(start = startIndent)
             .height(1.dp)
-            .background(Color(0xFF1C2636))
+            .background(DaishuLuthierPalette.MapleSeamSubtle)
     )
 }
 
 /**
- * Single-line menu row (`[Icon] Title ... [Trailing] ›`).
+ * Single-line menu row (`[Icon/Glyph] Title ... [Trailing] ›`).
  */
 @Composable
 fun MenuRowItem(
     icon: String,
     title: String,
     trailingText: String? = null,
-    titleColor: Color = Color(0xFFF8FAFC),
-    trailingColor: Color = Color(0xFF94A3B8),
+    titleColor: Color = DaishuLuthierPalette.IvoryPrimary,
+    trailingColor: Color = DaishuLuthierPalette.NickelMuted,
     showChevron: Boolean = true,
+    leadingContent: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
     Row(
@@ -88,7 +90,11 @@ fun MenuRowItem(
             modifier = Modifier.size(24.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(text = icon, fontSize = 18.sp)
+            if (leadingContent != null) {
+                leadingContent()
+            } else {
+                Text(text = icon, fontSize = 18.sp)
+            }
         }
         Spacer(modifier = Modifier.width(12.dp))
         Text(
@@ -114,7 +120,7 @@ fun MenuRowItem(
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = "›",
-                color = Color(0xFF64748B),
+                color = DaishuLuthierPalette.NickelMuted,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Normal
             )
@@ -134,7 +140,7 @@ fun SubPageTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF0F1522))
+                .background(DaishuLuthierPalette.EbonyBar)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -149,14 +155,14 @@ fun SubPageTopBar(
             ) {
                 Text(
                     text = stringResource(R.string.song_topbar_back),
-                    color = Color(0xFF38BDF8),
+                    color = DaishuLuthierPalette.MapleHoney,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
             Text(
                 text = title,
-                color = Color(0xFFF8FAFC),
+                color = DaishuLuthierPalette.IvoryPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -168,7 +174,7 @@ fun SubPageTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(1.dp)
-                .background(Color(0xFF1C2636))
+                .background(DaishuLuthierPalette.MapleSeamSubtle)
         )
     }
 }

@@ -3,6 +3,7 @@ package com.guitatuna.app.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -24,14 +25,17 @@ data class ResponsiveSpec(
     val chordGridColumns: Int,
     val horizontalPadding: Dp,
     val gaugeHeight: Dp,
-    val noteFontSp: Int
+    val noteFontSp: Int,
+    val isCompactHeight: Boolean = false,
+    val tunerNoteFontSp: Int = 68,
+    val headstockCanvasHeight: Dp = 152.dp,
+    val headstockPegMinHeight: Dp = 44.dp
 )
 
-@Composable
-fun rememberResponsiveSpec(): ResponsiveSpec {
-    val cfg = LocalConfiguration.current
-    val w = cfg.screenWidthDp
-    val h = cfg.screenHeightDp
+fun computeResponsiveSpec(widthDp: Int, heightDp: Int, fontScale: Float = 1f): ResponsiveSpec {
+    val w = widthDp
+    val h = heightDp
+    val safeFontScale = fontScale.coerceIn(0.85f, 1.5f)
     val isLandscape = w > h
 
     val tier = when {
@@ -77,6 +81,24 @@ fun rememberResponsiveSpec(): ResponsiveSpec {
         else -> 44
     }
 
+    val isCompactHeight = h < 680 || (h < 780 && safeFontScale >= 1.2f)
+    val rawTunerNoteSp = when {
+        h < 500 -> 56
+        h < 720 -> 64
+        else -> 72
+    }
+    val tunerNoteSp = if (safeFontScale > 1.05f) {
+        (rawTunerNoteSp / safeFontScale.coerceAtMost(1.35f)).toInt().coerceAtLeast(48)
+    } else {
+        rawTunerNoteSp
+    }
+    val headstockCanvasH = when {
+        h < 680 || (h < 760 && safeFontScale >= 1.2f) -> 112.dp
+        h < 800 -> 146.dp
+        else -> 164.dp
+    }
+    val headstockPegMinH = if (isCompactHeight) 38.dp else 44.dp
+
     return ResponsiveSpec(
         widthDp = w,
         heightDp = h,
@@ -87,6 +109,17 @@ fun rememberResponsiveSpec(): ResponsiveSpec {
         chordGridColumns = chordCols,
         horizontalPadding = hPad,
         gaugeHeight = gaugeH,
-        noteFontSp = noteSp
+        noteFontSp = noteSp,
+        isCompactHeight = isCompactHeight,
+        tunerNoteFontSp = tunerNoteSp,
+        headstockCanvasHeight = headstockCanvasH,
+        headstockPegMinHeight = headstockPegMinH
     )
+}
+
+@Composable
+fun rememberResponsiveSpec(): ResponsiveSpec {
+    val cfg = LocalConfiguration.current
+    val density = LocalDensity.current
+    return computeResponsiveSpec(cfg.screenWidthDp, cfg.screenHeightDp, density.fontScale)
 }

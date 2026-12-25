@@ -44,6 +44,7 @@ import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.data.CatalogLocalization
 import com.guitatuna.app.data.ChordVoicing
+import com.guitatuna.app.ui.DaishuLuthierPalette
 import com.guitatuna.app.ui.ResponsiveSpec
 import kotlin.math.roundToInt
 
@@ -116,8 +117,8 @@ fun ToolkitScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF131A26))
-                        .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
+                        .background(DaishuLuthierPalette.EbonyCard)
+                        .border(1.dp, DaishuLuthierPalette.MapleSeamSubtle, RoundedCornerShape(16.dp))
                         .padding(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -268,8 +269,8 @@ fun ToolkitScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF131A26))
-                        .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
+                        .background(DaishuLuthierPalette.EbonyCard)
+                        .border(1.dp, DaishuLuthierPalette.MapleSeamSubtle, RoundedCornerShape(16.dp))
                         .padding(14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -288,10 +289,10 @@ fun ToolkitScreen(
                                     text = stringResource(lblRes),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (active) Color(0xFF042F2E) else Color(0xFF94A3B8),
+                                    color = if (active) DaishuLuthierPalette.EbonyInk else DaishuLuthierPalette.NickelMuted,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(if (active) Color(0xFF10B981) else Color(0xFF0B0F17))
+                                        .background(if (active) DaishuLuthierPalette.MapleHoney else DaishuLuthierPalette.EbonyBg)
                                         .clickable { dictInst = k }
                                         .padding(horizontal = 9.dp, vertical = 4.dp)
                                 )

@@ -15,7 +15,6 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -24,6 +23,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,18 +33,24 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,12 +59,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +80,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -79,6 +88,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -105,6 +115,11 @@ import com.guitatuna.app.learner.PracticeLaunchConfig
 import com.guitatuna.app.learner.PracticeMode
 import com.guitatuna.app.learner.RecommendationSlot
 import com.guitatuna.app.learner.SelfLevel
+import com.guitatuna.app.ui.DaishuAlertGlyph
+import com.guitatuna.app.ui.DaishuInstrumentGlyph
+import com.guitatuna.app.ui.DaishuLuthierPalette
+import com.guitatuna.app.ui.DaishuMicGlyph
+import com.guitatuna.app.ui.DaishuWorkbenchGearGlyph
 import com.guitatuna.app.ui.ResponsiveSpec
 import com.guitatuna.app.ui.components.MenuDivider
 import com.guitatuna.app.ui.components.MenuRowItem
@@ -151,6 +166,8 @@ fun TunerScreen(
     onShowPitchTracePanelChanged: ((Boolean) -> Unit)? = null,
     pitchTrainMode: Boolean = false,
     onPitchTrainModeChanged: ((Boolean) -> Unit)? = null,
+    userManuallyPaused: Boolean = false,
+    onUserManuallyPausedChanged: ((Boolean) -> Unit)? = null,
     tunedMap: MutableMap<Int, Boolean>? = null,
     lastConfigKey: String = "",
     onConfigKeyChanged: ((String) -> Unit)? = null,
@@ -199,8 +216,15 @@ fun TunerScreen(
     val setPitchTrainMode: (Boolean) -> Unit = { v -> onPitchTrainModeChanged?.invoke(v) }
 
     var isListening by remember { mutableStateOf(false) }
-    var userManuallyPaused by remember { mutableStateOf(false) }
-    var micPermissionDenied by remember { mutableStateOf(false) }
+    var localManuallyPaused by rememberSaveable { mutableStateOf(userManuallyPaused) }
+    val curUserManuallyPaused = if (onUserManuallyPausedChanged != null) userManuallyPaused else localManuallyPaused
+    val setUserManuallyPaused: (Boolean) -> Unit = { paused ->
+        localManuallyPaused = paused
+        onUserManuallyPausedChanged?.invoke(paused)
+    }
+    var micPermissionDenied by rememberSaveable { mutableStateOf(false) }
+    var lastDangerWallHapticMs by remember { mutableLongStateOf(0L) }
+    var cardDragAccum by remember { mutableFloatStateOf(0f) }
     var showInstrumentPicker by remember { mutableStateOf(false) }
     var showCustomTuningDialog by remember { mutableStateOf(false) }
     var customTuningName by remember { mutableStateOf("") }
@@ -263,9 +287,10 @@ fun TunerScreen(
     var lastA11yString by remember { mutableIntStateOf(-1) }
     var lastA11ySafety by remember { mutableStateOf(TunerSafetyAlertLevel.SAFE) }
 
+    // Oil-damped mechanical luthier needle physics (k=280, ζ=0.85)
     val animatedCents by animateFloatAsState(
         targetValue = cents.coerceIn(-50, 50).toFloat(),
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 280f),
         label = "TunerNeedleSpring"
     )
 
@@ -383,7 +408,7 @@ fun TunerScreen(
             val nowMs = System.currentTimeMillis()
             if (nowMs - lastSafetyAlertSentMs > 2500L) {
                 lastSafetyAlertSentMs = nowMs
-                triggerCompatibleHaptic(context)
+                triggerCompatibleHaptic(context, 45L)
                 OpsTelemetryClient.trackTunerSafetyWarning(
                     level = assessed.level.name,
                     tuningId = selectedTuningId,
@@ -391,6 +416,13 @@ fun TunerScreen(
                     semitonesAbove = assessed.semitonesAboveTarget,
                     isNewStringMode = curNewStringMode
                 )
+            }
+        } else if (!res.octaveSuspected && !res.inTune && res.cents >= 18) {
+            // Subtle tactile wall as pitch enters the vermilion over-tension arc
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastDangerWallHapticMs > 1200L) {
+                lastDangerWallHapticMs = nowMs
+                triggerCompatibleHaptic(context, 20L)
             }
         }
         val validStringNums = currentTuning?.strings?.map { it.stringNum }?.toSet().orEmpty()
@@ -538,14 +570,18 @@ fun TunerScreen(
         }
     }
 
+    val latestUserManuallyPaused by rememberUpdatedState(curUserManuallyPaused)
+    val latestIsListening by rememberUpdatedState(isListening)
+    val latestIsActiveForeground by rememberUpdatedState(isActiveForeground)
+
     // Auto-start listening once the splash overlay is dismissed and mic permission is granted.
-    LaunchedEffect(isActiveForeground) {
+    LaunchedEffect(isActiveForeground, curUserManuallyPaused) {
         if (!isActiveForeground) return@LaunchedEffect
         val hasPerm = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        if (com.guitatuna.app.core.UsabilityPolicy.shouldAutoStartMic(hasPerm, userManuallyPaused) && !isListening) {
+        if (com.guitatuna.app.core.UsabilityPolicy.shouldAutoStartMic(hasPerm, curUserManuallyPaused) && !isListening) {
             startMicCapture()
         }
     }
@@ -555,7 +591,7 @@ fun TunerScreen(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
-                    if (isListening) {
+                    if (latestIsListening) {
                         audioEngine.stopMicrophoneStream()
                         isListening = false
                         statusHint = context.getString(R.string.tuner_mic_paused_bg)
@@ -566,7 +602,10 @@ fun TunerScreen(
                         context,
                         Manifest.permission.RECORD_AUDIO
                     ) == PackageManager.PERMISSION_GRANTED
-                    if (com.guitatuna.app.core.UsabilityPolicy.shouldAutoStartMic(hasPerm, userManuallyPaused) && !isListening) {
+                    if (latestIsActiveForeground &&
+                        com.guitatuna.app.core.UsabilityPolicy.shouldAutoStartMic(hasPerm, latestUserManuallyPaused) &&
+                        !latestIsListening
+                    ) {
                         startMicCapture()
                     }
                 }
@@ -605,7 +644,9 @@ fun TunerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF0B0F17))
+                    .background(DaishuLuthierPalette.EbonyBg)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
             ) {
                 SubPageTopBar(
                     title = stringResource(R.string.tuner_picker_title),
@@ -620,7 +661,7 @@ fun TunerScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.tuner_picker_instrument_heading),
-                        color = Color(0xFF94A3B8),
+                        color = DaishuLuthierPalette.NickelMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 4.dp)
@@ -630,11 +671,18 @@ fun TunerScreen(
                             if (idx > 0) MenuDivider()
                             val sel = selectedInstrument == preset
                             MenuRowItem(
-                                icon = preset.icon,
+                                icon = "",
                                 title = localizedInstrumentLabel(context, preset),
+                                titleColor = if (sel) DaishuLuthierPalette.MapleHoney else DaishuLuthierPalette.IvoryPrimary,
                                 trailingText = if (sel) "✓" else null,
-                                trailingColor = Color(0xFF34D399),
-                                showChevron = false
+                                trailingColor = DaishuLuthierPalette.PineBright,
+                                showChevron = false,
+                                leadingContent = {
+                                    DaishuInstrumentGlyph(
+                                        instrumentKey = preset.id,
+                                        tint = if (sel) DaishuLuthierPalette.MapleHoney else DaishuLuthierPalette.NickelSilver
+                                    )
+                                }
                             ) {
                                 selectedInstrument = preset
                                 if (preset.timbreMode > 0) {
@@ -658,7 +706,7 @@ fun TunerScreen(
 
                     Text(
                         text = stringResource(R.string.tuner_picker_tuning_heading),
-                        color = Color(0xFF94A3B8),
+                        color = DaishuLuthierPalette.NickelMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 4.dp)
@@ -677,7 +725,7 @@ fun TunerScreen(
                                     MenuRowItem(
                                         icon = if (sel) "✓" else if (isCustom) "★" else "•",
                                         title = CatalogLocalization.tuningName(preset, preferEnPicker),
-                                        titleColor = if (sel) Color(0xFF34D399) else Color(0xFFF8FAFC),
+                                        titleColor = if (sel) DaishuLuthierPalette.PineBright else DaishuLuthierPalette.IvoryPrimary,
                                         showChevron = false
                                     ) {
                                         onTuningSelected(preset.id)
@@ -686,8 +734,10 @@ fun TunerScreen(
                                 }
                                 if (isCustom) {
                                     Text(
-                                        text = "🗑",
-                                        fontSize = 15.sp,
+                                        text = "×",
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = DaishuLuthierPalette.VermilionBright,
                                         modifier = Modifier
                                             .clickable {
                                                 com.guitatuna.app.core.CustomTuningStore.deletePreset(context, preset.id)
@@ -696,7 +746,7 @@ fun TunerScreen(
                                                     onTuningSelected("guitar_standard")
                                                 }
                                             }
-                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                            .padding(horizontal = 16.dp, vertical = 10.dp)
                                     )
                                 }
                             }
@@ -705,7 +755,7 @@ fun TunerScreen(
                         MenuRowItem(
                             icon = "＋",
                             title = stringResource(R.string.tuner_custom_add_btn),
-                            titleColor = Color(0xFF38BDF8),
+                            titleColor = DaishuLuthierPalette.MapleHoney,
                             showChevron = false
                         ) {
                             val baseMidis = currentTuning?.strings?.sortedByDescending { it.stringNum }?.map { it.midi }
@@ -739,9 +789,9 @@ fun TunerScreen(
         }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showCustomTuningDialog = false },
-            containerColor = Color(0xFF131A26),
+            containerColor = DaishuLuthierPalette.EbonyCard,
             title = {
-                Text(stringResource(R.string.tuner_custom_dialog_title), color = Color(0xFFF8FAFC), fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.tuner_custom_dialog_title), color = DaishuLuthierPalette.IvoryPrimary, fontWeight = FontWeight.Bold)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -750,6 +800,15 @@ fun TunerScreen(
                         onValueChange = { customTuningName = it },
                         singleLine = true,
                         label = { Text(stringResource(R.string.tuner_custom_name_label)) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = DaishuLuthierPalette.IvoryPrimary,
+                            unfocusedTextColor = DaishuLuthierPalette.IvoryPrimary,
+                            focusedBorderColor = DaishuLuthierPalette.MapleHoney,
+                            unfocusedBorderColor = DaishuLuthierPalette.MapleSeam,
+                            focusedLabelColor = DaishuLuthierPalette.MapleHoney,
+                            unfocusedLabelColor = DaishuLuthierPalette.NickelMuted,
+                            cursorColor = DaishuLuthierPalette.MapleHoney
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
                     customTuningMidis.forEachIndexed { idx, midiVal ->
@@ -760,18 +819,18 @@ fun TunerScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("S$sNum", color = Color(0xFF94A3B8), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text("S$sNum", color = DaishuLuthierPalette.NickelMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "−",
-                                    color = Color(0xFFF8FAFC),
+                                    color = DaishuLuthierPalette.IvoryPrimary,
                                     fontSize = 18.sp,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF1E293B))
+                                        .background(DaishuLuthierPalette.EbonyElevated)
                                         .clickable {
                                             val next = customTuningMidis.toMutableList()
                                             next[idx] = (midiVal - 1).coerceIn(24, 88)
@@ -779,14 +838,14 @@ fun TunerScreen(
                                         }
                                         .padding(horizontal = 12.dp, vertical = 4.dp)
                                 )
-                                Text(noteName, color = Color(0xFF34D399), fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(noteName, color = DaishuLuthierPalette.PineBright, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                                 Text(
                                     text = "+",
-                                    color = Color(0xFFF8FAFC),
+                                    color = DaishuLuthierPalette.IvoryPrimary,
                                     fontSize = 18.sp,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFF1E293B))
+                                        .background(DaishuLuthierPalette.EbonyElevated)
                                         .clickable {
                                             val next = customTuningMidis.toMutableList()
                                             next[idx] = (midiVal + 1).coerceIn(24, 88)
@@ -798,7 +857,13 @@ fun TunerScreen(
                         }
                     }
                     validation.warning?.let { warn ->
-                        Text(text = "⚠️ $warn", color = Color(0xFFFBBF24), fontSize = 11.sp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            DaishuAlertGlyph(tint = DaishuLuthierPalette.AmberBright)
+                            Text(text = warn, color = DaishuLuthierPalette.AmberBright, fontSize = 12.sp)
+                        }
                     }
                 }
             },
@@ -814,12 +879,12 @@ fun TunerScreen(
                         Toast.makeText(context, context.getString(R.string.tuner_custom_saved_toast), Toast.LENGTH_SHORT).show()
                     }
                 ) {
-                    Text(stringResource(R.string.tuner_custom_save_btn), color = Color(0xFF34D399), fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.tuner_custom_save_btn), color = DaishuLuthierPalette.PineBright, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { showCustomTuningDialog = false }) {
-                    Text(stringResource(R.string.common_cancel), color = Color(0xFF94A3B8))
+                    Text(stringResource(R.string.common_cancel), color = DaishuLuthierPalette.NickelMuted)
                 }
             }
         )
@@ -833,7 +898,9 @@ fun TunerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF0B0F17))
+                    .background(DaishuLuthierPalette.EbonyBg)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
             ) {
                 SubPageTopBar(
                     title = stringResource(R.string.tuner_settings_page_title),
@@ -855,7 +922,7 @@ fun TunerScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.tuner_settings_mode_label),
-                                color = Color(0xFFF8FAFC),
+                                color = DaishuLuthierPalette.IvoryPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -875,7 +942,7 @@ fun TunerScreen(
                                             .weight(1f)
                                             .defaultMinSize(minHeight = 44.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(if (selected) Color(0xFF10B981) else Color(0xFF1C2536))
+                                            .background(if (selected) DaishuLuthierPalette.MapleHoney else DaishuLuthierPalette.EbonyElevated)
                                             .clickable(role = Role.Button) {
                                                 setMode(key)
                                                 dspEngine.reset()
@@ -886,7 +953,7 @@ fun TunerScreen(
                                             text = stringResource(labelRes),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (selected) Color(0xFF042F2E) else Color(0xFFE2E8F0),
+                                            color = if (selected) DaishuLuthierPalette.EbonyInk else DaishuLuthierPalette.NickelSilver,
                                             textAlign = TextAlign.Center
                                         )
                                     }
@@ -905,7 +972,7 @@ fun TunerScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.tuner_settings_capo_label),
-                                color = Color(0xFFF8FAFC),
+                                color = DaishuLuthierPalette.IvoryPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -913,8 +980,12 @@ fun TunerScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF0B0F17))
-                                    .border(1.dp, if (curCapo > 0) Color(0xFFF59E0B) else Color(0xFF263248), RoundedCornerShape(8.dp))
+                                    .background(DaishuLuthierPalette.EbonyWell)
+                                    .border(
+                                        1.dp,
+                                        if (curCapo > 0) DaishuLuthierPalette.AmberFill else DaishuLuthierPalette.MapleSeam,
+                                        RoundedCornerShape(8.dp)
+                                    )
                                     .padding(horizontal = 4.dp, vertical = 2.dp)
                             ) {
                                 Box(
@@ -926,7 +997,7 @@ fun TunerScreen(
                                 ) {
                                     Text(
                                         text = "−",
-                                        color = Color(0xFFFBBF24),
+                                        color = DaishuLuthierPalette.AmberBright,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -936,7 +1007,7 @@ fun TunerScreen(
                                     } else {
                                         stringResource(R.string.tuner_capo_fret, curCapo)
                                     },
-                                    color = if (curCapo > 0) Color(0xFFFDE68A) else Color(0xFFCBD5E1),
+                                    color = if (curCapo > 0) DaishuLuthierPalette.AmberBright else DaishuLuthierPalette.NickelSilver,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 6.dp)
@@ -950,7 +1021,7 @@ fun TunerScreen(
                                 ) {
                                     Text(
                                         text = "+",
-                                        color = Color(0xFFFBBF24),
+                                        color = DaishuLuthierPalette.AmberBright,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -966,7 +1037,7 @@ fun TunerScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.tuner_settings_a4_label),
-                                color = Color(0xFFF8FAFC),
+                                color = DaishuLuthierPalette.IvoryPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -974,8 +1045,8 @@ fun TunerScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF0B0F17))
-                                    .border(1.dp, Color(0xFF263248), RoundedCornerShape(8.dp))
+                                    .background(DaishuLuthierPalette.EbonyWell)
+                                    .border(1.dp, DaishuLuthierPalette.MapleSeam, RoundedCornerShape(8.dp))
                                     .padding(horizontal = 4.dp, vertical = 2.dp)
                             ) {
                                 Box(
@@ -991,13 +1062,13 @@ fun TunerScreen(
                                 ) {
                                     Text(
                                         text = "−",
-                                        color = Color(0xFF34D399),
+                                        color = DaishuLuthierPalette.PineBright,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                                 Text(
                                     text = "${curA4Hz}Hz",
-                                    color = Color(0xFFCBD5E1),
+                                    color = DaishuLuthierPalette.NickelSilver,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 6.dp)
@@ -1015,7 +1086,7 @@ fun TunerScreen(
                                 ) {
                                     Text(
                                         text = "+",
-                                        color = Color(0xFF34D399),
+                                        color = DaishuLuthierPalette.PineBright,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -1034,14 +1105,14 @@ fun TunerScreen(
                             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                 Text(
                                     text = stringResource(R.string.tuner_settings_new_string_label),
-                                    color = Color(0xFFF8FAFC),
+                                    color = DaishuLuthierPalette.IvoryPrimary,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
                                     text = stringResource(R.string.tuner_settings_new_string_sub),
-                                    color = Color(0xFF94A3B8),
-                                    fontSize = 11.sp
+                                    color = DaishuLuthierPalette.NickelMuted,
+                                    fontSize = 12.sp
                                 )
                             }
                             Switch(
@@ -1060,14 +1131,14 @@ fun TunerScreen(
                             Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                                 Text(
                                     text = stringResource(R.string.tuner_settings_sustain_label),
-                                    color = Color(0xFFF8FAFC),
+                                    color = DaishuLuthierPalette.IvoryPrimary,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
                                     text = stringResource(R.string.tuner_settings_sustain_sub),
-                                    color = Color(0xFF94A3B8),
-                                    fontSize = 11.sp
+                                    color = DaishuLuthierPalette.NickelMuted,
+                                    fontSize = 12.sp
                                 )
                             }
                             Switch(
@@ -1090,7 +1161,7 @@ fun TunerScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.tuner_sens_label),
-                                color = Color(0xFFF8FAFC),
+                                color = DaishuLuthierPalette.IvoryPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -1110,7 +1181,7 @@ fun TunerScreen(
                                             .weight(1f)
                                             .defaultMinSize(minHeight = 44.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(if (selected) Color(0xFF10B981) else Color(0xFF1C2536))
+                                            .background(if (selected) DaishuLuthierPalette.MapleHoney else DaishuLuthierPalette.EbonyElevated)
                                             .clickable(role = Role.Button) {
                                                 setSensitivityMode(sVal)
                                                 dspEngine.setSensitivityMode(sVal)
@@ -1121,7 +1192,7 @@ fun TunerScreen(
                                             text = stringResource(sRes),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (selected) Color(0xFF042F2E) else Color(0xFFE2E8F0),
+                                            color = if (selected) DaishuLuthierPalette.EbonyInk else DaishuLuthierPalette.NickelSilver,
                                             textAlign = TextAlign.Center
                                         )
                                     }
@@ -1137,6 +1208,9 @@ fun TunerScreen(
     if (showMicPrePrompt) {
         AlertDialog(
             onDismissRequest = { showMicPrePrompt = false },
+            containerColor = DaishuLuthierPalette.EbonyCard,
+            titleContentColor = DaishuLuthierPalette.IvoryPrimary,
+            textContentColor = DaishuLuthierPalette.NickelSilver,
             title = { Text(stringResource(R.string.tuner_mic_dialog_title)) },
             text = {
                 Text(
@@ -1149,111 +1223,277 @@ fun TunerScreen(
                     showMicPrePrompt = false
                     permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }) {
-                    Text(stringResource(R.string.tuner_mic_dialog_allow))
+                    Text(stringResource(R.string.tuner_mic_dialog_allow), color = DaishuLuthierPalette.PineBright, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showMicPrePrompt = false }) {
-                    Text(stringResource(R.string.tuner_mic_dialog_deny))
+                    Text(stringResource(R.string.tuner_mic_dialog_deny), color = DaishuLuthierPalette.NickelMuted)
                 }
             }
         )
     }
 
-    // 提取表盘子组件与控制面板子组件，实现手机单列 & 折叠屏/平板/横屏双栏自适应排版！
+    val latestTuningStrings by rememberUpdatedState(tuningStrings)
+    val latestPluckRef by rememberUpdatedState<(TuningStringItem) -> Unit>({ st -> pluckReferenceString(st) })
+    val latestActiveStrForSwipe by rememberUpdatedState(activeString)
+    val swipeThresholdPx = with(LocalDensity.current) { 64.dp.toPx() }
+
+    // 提取表盘子组件与控制面板子组件：手机零滚动单列 & 折叠屏/平板/横屏双栏自适应排版
     val gaugeCard: @Composable (Modifier) -> Unit = { mod ->
+        val overTensionArcActive = overTension || (!idleGauge && cents >= 15)
         Column(
             modifier = mod
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF131A26))
-                .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(16.dp))
-                .padding(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .clip(RoundedCornerShape(14.dp))
+                .background(DaishuLuthierPalette.EbonyCard)
+                .border(
+                    width = 1.dp,
+                    color = if (overTension) DaishuLuthierPalette.VermilionDanger else DaishuLuthierPalette.MapleSeam,
+                    shape = RoundedCornerShape(14.dp)
+                )
+                .padding(
+                    horizontal = if (spec.isCompactHeight) 10.dp else 14.dp,
+                    vertical = if (spec.isCompactHeight) 8.dp else 12.dp
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Canvas(
+            // Swipe-to-step string gesture restricted to the dial zone so CTA/Reset never trigger it
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(spec.gaugeHeight)
-                    .semantics { contentDescription = a11yGaugeAnnouncement }
+                    .weight(1f)
+                    .heightIn(min = 92.dp, max = if (spec.isTwoPaneTuner) 220.dp else 188.dp)
+                    .pointerInput(currentTuning?.id, swipeThresholdPx) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { cardDragAccum = 0f },
+                            onDragEnd = { cardDragAccum = 0f },
+                            onDragCancel = { cardDragAccum = 0f },
+                            onHorizontalDrag = { _, dragAmount ->
+                                cardDragAccum += dragAmount
+                                val list = latestTuningStrings
+                                if (list.size > 1 && abs(cardDragAccum) >= swipeThresholdPx) {
+                                    val curIdx = list.indexOfFirst { it.stringNum == latestActiveStrForSwipe }.coerceAtLeast(0)
+                                    val step = if (cardDragAccum < 0f) 1 else -1
+                                    val nextIdx = (curIdx + step + list.size) % list.size
+                                    cardDragAccum = 0f
+                                    latestPluckRef(list[nextIdx])
+                                }
+                            }
+                        )
+                    }
             ) {
-                val w = size.width
-                val h = size.height
-                val cx = w / 2f
-                val cy = h - 12f
-                val radius = min(w * 0.42f, h - 20f)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .semantics { contentDescription = a11yGaugeAnnouncement }
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val cx = w / 2f
+                    val cy = h - 10f
+                    val radius = min(w * 0.42f, (h - 16f).coerceAtLeast(48f))
 
-                drawArc(
-                    color = Color(0xFF1E293B),
-                    startAngle = 195f,
-                    sweepAngle = 150f,
-                    useCenter = false,
-                    topLeft = Offset(cx - radius, cy - radius),
-                    size = Size(radius * 2, radius * 2),
-                    style = Stroke(width = 16f, cap = StrokeCap.Round)
-                )
-
-                drawArc(
-                    color = if (inTune) Color(0xFF10B981) else Color(0x6610B981),
-                    startAngle = 264f,
-                    sweepAngle = 12f,
-                    useCenter = false,
-                    topLeft = Offset(cx - radius, cy - radius),
-                    size = Size(radius * 2, radius * 2),
-                    style = Stroke(width = if (inTune) 22f else 16f, cap = StrokeCap.Round)
-                )
-
-                for (c in -50..50 step 10) {
-                    val rad = (1.5 * PI) + (c / 50.0) * (0.42 * PI)
-                    val innerR = if (c == 0) radius - 24f else radius - 14f
-                    val outerR = radius + 7f
-                    drawLine(
-                        color = if (c == 0) Color(0xFF10B981) else Color(0xFF475569),
-                        start = Offset(
-                            cx + (cos(rad) * innerR).toFloat(),
-                            cy + (sin(rad) * innerR).toFloat()
-                        ),
-                        end = Offset(
-                            cx + (cos(rad) * outerR).toFloat(),
-                            cy + (sin(rad) * outerR).toFloat()
-                        ),
-                        strokeWidth = if (c == 0) 4.5f else 2.5f
+                    // Track arc (-50c .. +50c)
+                    drawArc(
+                        color = DaishuLuthierPalette.EbonyElevated,
+                        startAngle = 194.4f,
+                        sweepAngle = 151.2f,
+                        useCenter = false,
+                        topLeft = Offset(cx - radius, cy - radius),
+                        size = Size(radius * 2, radius * 2),
+                        style = Stroke(width = 16f, cap = StrokeCap.Round)
                     )
+
+                    // Built-in +15c .. +50c vermilion over-tension danger arc
+                    drawArc(
+                        color = if (overTensionArcActive) {
+                            DaishuLuthierPalette.VermilionBright
+                        } else {
+                            DaishuLuthierPalette.VermilionDanger.copy(alpha = 0.62f)
+                        },
+                        startAngle = 292.7f,
+                        sweepAngle = 52.9f,
+                        useCenter = false,
+                        topLeft = Offset(cx - radius, cy - radius),
+                        size = Size(radius * 2, radius * 2),
+                        style = Stroke(
+                            width = if (overTensionArcActive) 20f else 14f,
+                            cap = StrokeCap.Round
+                        )
+                    )
+
+                    // Center pine in-tune sweet spot (-4c .. +4c)
+                    drawArc(
+                        color = if (inTune) DaishuLuthierPalette.PineBright else DaishuLuthierPalette.PineInTune.copy(alpha = 0.60f),
+                        startAngle = 264f,
+                        sweepAngle = 12f,
+                        useCenter = false,
+                        topLeft = Offset(cx - radius, cy - radius),
+                        size = Size(radius * 2, radius * 2),
+                        style = Stroke(width = if (inTune) 22f else 16f, cap = StrokeCap.Round)
+                    )
+
+                    for (c in -50..50 step 10) {
+                        val rad = (1.5 * PI) + (c / 50.0) * (0.42 * PI)
+                        val innerR = if (c == 0) radius - 22f else radius - 13f
+                        val outerR = radius + 6f
+                        val tickColor = when {
+                            c == 0 -> DaishuLuthierPalette.PineBright
+                            c >= 20 -> DaishuLuthierPalette.VermilionBright.copy(alpha = 0.85f)
+                            else -> DaishuLuthierPalette.MapleSeam
+                        }
+                        drawLine(
+                            color = tickColor,
+                            start = Offset(
+                                cx + (cos(rad) * innerR).toFloat(),
+                                cy + (sin(rad) * innerR).toFloat()
+                            ),
+                            end = Offset(
+                                cx + (cos(rad) * outerR).toFloat(),
+                                cy + (sin(rad) * outerR).toFloat()
+                            ),
+                            strokeWidth = if (c == 0) 4.5f else 2.5f
+                        )
+                    }
+
+                    // Oil-damped nickel-silver luthier needle
+                    if (!idleGauge) {
+                        val clamped = animatedCents.coerceIn(-50f, 50f)
+                        val needleRad = (1.5 * PI) + (clamped / 50.0) * (0.42 * PI)
+                        val needleColor = when {
+                            isLocked || inTune -> DaishuLuthierPalette.PineBright
+                            overTension || clamped >= 15f -> DaishuLuthierPalette.VermilionBright
+                            clamped <= -15f -> DaishuLuthierPalette.AmberBright
+                            else -> DaishuLuthierPalette.NickelSilver
+                        }
+                        drawLine(
+                            color = needleColor,
+                            start = Offset(cx, cy),
+                            end = Offset(
+                                cx + (cos(needleRad) * (radius - 18f)).toFloat(),
+                                cy + (sin(needleRad) * (radius - 18f)).toFloat()
+                            ),
+                            strokeWidth = 6.5f,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                    // Nickel-silver hardware pivot ring (distinct from MakamTuner brass cap)
+                    drawCircle(color = DaishuLuthierPalette.NickelSilver, radius = 9.5f, center = Offset(cx, cy))
+                    drawCircle(color = DaishuLuthierPalette.EbonyCard, radius = 4.2f, center = Offset(cx, cy))
                 }
 
-                if (!idleGauge) {
-                    val clamped = animatedCents.coerceIn(-50f, 50f)
-                    val needleRad = (1.5 * PI) + (clamped / 50.0) * (0.42 * PI)
-                    val needleColor = when {
-                        isLocked || inTune -> Color(0xFF10B981)
-                        abs(clamped) > 15f -> Color(0xFFF59E0B)
-                        else -> Color(0xFF38BDF8)
+                // Optional pitch trace strip overlaid compactly at bottom of gauge area (zero extra height)
+                if (curShowPitchTracePanel && !spec.isCompactHeight) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(DaishuLuthierPalette.EbonyWell.copy(alpha = 0.90f))
+                            .border(1.dp, DaishuLuthierPalette.MapleSeamSubtle, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(
+                                    false to stringResource(R.string.tuner_pitch_trace_tab),
+                                    true to stringResource(R.string.tuner_sustain_train_tab)
+                                ).forEach { (isTrain, lbl) ->
+                                    val active = curPitchTrainMode == isTrain
+                                    Text(
+                                        text = lbl,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (active) DaishuLuthierPalette.EbonyInk else DaishuLuthierPalette.NickelMuted,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(if (active) DaishuLuthierPalette.MapleHoney else DaishuLuthierPalette.EbonyCard)
+                                            .clickable(role = Role.Button) {
+                                                setPitchTrainMode(isTrain)
+                                                pitchDrillRecorded = false
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            if (!idleGauge) {
+                                Text(
+                                    text = when {
+                                        stabilityPct < 0 -> stringResource(R.string.tuner_measuring)
+                                        curPitchTrainMode && stabilityPct >= 85 ->
+                                            stringResource(R.string.tuner_sustain_steady_fmt, stabilityPct)
+                                        else -> stringResource(R.string.tuner_stability_fmt, stabilityPct)
+                                    },
+                                    fontSize = 11.sp,
+                                    color = if (stabilityPct >= 85) DaishuLuthierPalette.PineBright else DaishuLuthierPalette.AmberBright,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(26.dp)
+                        ) {
+                            val midY = size.height / 2f
+                            if (curPitchTrainMode) {
+                                val bandHalf = (5f / 50f) * (midY - 2f)
+                                drawRect(
+                                    color = DaishuLuthierPalette.PineTint,
+                                    topLeft = Offset(0f, midY - bandHalf),
+                                    size = Size(size.width, bandHalf * 2f)
+                                )
+                            }
+                            drawLine(
+                                color = DaishuLuthierPalette.PineInTune.copy(alpha = 0.55f),
+                                start = Offset(0f, midY),
+                                end = Offset(size.width, midY),
+                                strokeWidth = 2f
+                            )
+                            if (centHistory.size >= 2) {
+                                val stepX = size.width / 71f
+                                var prevX = 0f
+                                var prevY = midY - (centHistory[0].coerceIn(-50f, 50f) / 50f) * (midY - 2f)
+                                for (i in 1 until centHistory.size) {
+                                    val curX = i * stepX
+                                    val curY = midY - (centHistory[i].coerceIn(-50f, 50f) / 50f) * (midY - 2f)
+                                    val lineCol = if (abs(centHistory[i]) <= 4f) DaishuLuthierPalette.PineBright else DaishuLuthierPalette.MapleHoney
+                                    drawLine(
+                                        color = lineCol,
+                                        start = Offset(prevX, prevY),
+                                        end = Offset(curX, curY),
+                                        strokeWidth = 3f,
+                                        cap = StrokeCap.Round
+                                    )
+                                    prevX = curX
+                                    prevY = curY
+                                }
+                            }
+                        }
                     }
-                    drawLine(
-                        color = needleColor,
-                        start = Offset(cx, cy),
-                        end = Offset(
-                            cx + (cos(needleRad) * (radius - 20f)).toFloat(),
-                            cy + (sin(needleRad) * (radius - 20f)).toFloat()
-                        ),
-                        strokeWidth = 6.5f,
-                        cap = StrokeCap.Round
-                    )
-                    drawCircle(color = needleColor, radius = 10f, center = Offset(cx, cy))
                 }
             }
 
+            // Hero 64–72sp note readout for 70–80cm music-stand visibility
             Text(
                 text = displayNote,
-                fontSize = spec.noteFontSp.sp,
+                fontSize = spec.tunerNoteFontSp.sp,
+                lineHeight = (spec.tunerNoteFontSp + 2).sp,
                 fontWeight = FontWeight.Black,
+                maxLines = 1,
                 color = when {
-                    inTune -> Color(0xFF10B981)
-                    overTension -> Color(0xFFF43F5E)
-                    else -> Color(0xFFF8FAFC)
+                    inTune -> DaishuLuthierPalette.PineBright
+                    overTension -> DaishuLuthierPalette.VermilionBright
+                    else -> DaishuLuthierPalette.IvoryPrimary
                 }
             )
 
-            if (showAdvancedSettings) {
+            if (showAdvancedSettings || curShowPitchTracePanel) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1262,10 +1502,10 @@ fun TunerScreen(
                         text = "${if (cents > 0) "+$cents" else "$cents"} cents",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (inTune) Color(0xFF34D399) else Color(0xFFFBBF24),
+                        color = if (inTune) DaishuLuthierPalette.PineBright else DaishuLuthierPalette.AmberBright,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF1E293B))
+                            .background(DaishuLuthierPalette.EbonyWell)
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                     Text(
@@ -1275,380 +1515,124 @@ fun TunerScreen(
                             stringResource(R.string.tuner_waiting_pluck)
                         },
                         fontSize = 12.sp,
-                        color = Color(0xFF94A3B8)
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = DaishuLuthierPalette.NickelSilver
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = statusHint,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.ExtraBold,
-                lineHeight = 25.sp,
-                textAlign = TextAlign.Center,
-                color = if (inTune) Color(0xFF34D399) else if (overTension) Color(0xFFFB7185) else Color(0xFFF8FAFC)
-            )
+            Spacer(modifier = Modifier.height(if (spec.isCompactHeight) 2.dp else 4.dp))
 
-            // Beginner guidance + string progress (e.g. 4/6 tuned + remaining strings)
-            if (curMode != "chromatic" && totalStringCount > 0) {
-                val nextTargetStr = remainingStrings.firstOrNull()
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF0B111C))
-                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        val promptText = when {
-                            isTuningCompleted -> stringResource(R.string.tuner_all_tuned_title, totalStringCount)
-                            tunedStringCount == 0 && nextTargetStr != null -> {
-                                val shiftedM = VirtualGuitarEngine.midiForStringFret(nextTargetStr.midi, 0, curCapo)
-                                val noteLabel = if (curCapo > 0) VirtualGuitarEngine.midiToNoteName(shiftedM) else nextTargetStr.note
-                                stringResource(R.string.tuner_beginner_pluck_thickest, nextTargetStr.stringNum, noteLabel)
-                            }
-                            nextTargetStr != null -> {
-                                val shiftedM = VirtualGuitarEngine.midiForStringFret(nextTargetStr.midi, 0, curCapo)
-                                val noteLabel = if (curCapo > 0) VirtualGuitarEngine.midiToNoteName(shiftedM) else nextTargetStr.note
-                                stringResource(R.string.tuner_next_string_prompt, nextTargetStr.stringNum, noteLabel)
-                            }
-                            else -> ""
-                        }
-                        if (promptText.isNotEmpty()) {
-                            Text(
-                                text = promptText,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (isTuningCompleted) Color(0xFF34D399) else Color(0xFFE2E8F0)
-                            )
-                        }
-                        if (!isTuningCompleted && remainingStrings.isNotEmpty() && tunedStringCount > 0) {
-                            val remLabels = remainingStrings.joinToString(" · ") { st ->
-                                val shiftedM = VirtualGuitarEngine.midiForStringFret(st.midi, 0, curCapo)
-                                val noteLabel = if (curCapo > 0) VirtualGuitarEngine.midiToNoteName(shiftedM) else st.note
-                                context.getString(R.string.tuner_string_note_fmt, st.stringNum, noteLabel)
-                            }
-                            Text(
-                                text = stringResource(R.string.tuner_remaining_fmt, remLabels),
-                                fontSize = 10.sp,
-                                color = Color(0xFF94A3B8)
-                            )
-                        }
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.tuner_progress_fmt, tunedStringCount, totalStringCount),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = if (isTuningCompleted) Color(0xFF042F2E) else Color(0xFF34D399),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isTuningCompleted) Color(0xFF34D399) else Color(0x1E10B981))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                        if (tunedStringCount > 0) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 44.dp, minHeight = 36.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF1E293B))
-                                    .clickable(role = Role.Button) { resetTunerRound() }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.tuner_reset_btn),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFCBD5E1)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (micPermissionDenied && !isListening) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x22F59E0B))
-                        .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.tuner_mic_denied_hint),
-                        fontSize = 10.sp,
-                        color = Color(0xFFFDE68A),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.tuner_open_settings),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF042F2E),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFFFBBF24))
-                            .clickable {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                            data = Uri.fromParts("package", context.packageName, null)
-                                        }
-                                    )
-                                }
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            // 弦张力风险提醒（仅在真实检测到风险时展开，避免安全状态挤占琴头空间）
+            // Mutually exclusive single-line status / safety slot (zero stacked overflow)
             if (safetyAssessment.level != TunerSafetyAlertLevel.SAFE) {
-                Spacer(modifier = Modifier.height(8.dp))
                 val safetyBgColor = when (safetyAssessment.level) {
-                    TunerSafetyAlertLevel.DANGER_OVER_TARGET -> Color(0xFF450A0A)
-                    TunerSafetyAlertLevel.OCTAVE_CONFUSION -> Color(0xFF3B2406)
-                    TunerSafetyAlertLevel.CAUTION_HIGH_TENSION -> Color(0xFF422006)
-                    else -> Color(0xFF0E1726)
+                    TunerSafetyAlertLevel.DANGER_OVER_TARGET -> DaishuLuthierPalette.VermilionSurface
+                    else -> DaishuLuthierPalette.CautionSurface
                 }
                 val safetyBorderColor = when (safetyAssessment.level) {
-                    TunerSafetyAlertLevel.DANGER_OVER_TARGET -> Color(0xFFF43F5E)
-                    TunerSafetyAlertLevel.OCTAVE_CONFUSION -> Color(0xFFF59E0B)
-                    TunerSafetyAlertLevel.CAUTION_HIGH_TENSION -> Color(0xFFFBBF24)
-                    else -> Color(0xFF1E293B)
+                    TunerSafetyAlertLevel.DANGER_OVER_TARGET -> DaishuLuthierPalette.VermilionDanger
+                    else -> DaishuLuthierPalette.AmberFill
                 }
                 val safetyTitleColor = when (safetyAssessment.level) {
-                    TunerSafetyAlertLevel.DANGER_OVER_TARGET -> Color(0xFFFCA5A5)
-                    TunerSafetyAlertLevel.OCTAVE_CONFUSION -> Color(0xFFFDE68A)
-                    TunerSafetyAlertLevel.CAUTION_HIGH_TENSION -> Color(0xFFFCD34D)
-                    else -> Color(0xFF93C5FD)
+                    TunerSafetyAlertLevel.DANGER_OVER_TARGET -> DaishuLuthierPalette.VermilionBright
+                    else -> DaishuLuthierPalette.AmberBright
                 }
                 val (safetyTitle, safetyDir, safetyBody) = localizedSafetyCopy(safetyAssessment)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(9.dp))
                         .background(safetyBgColor)
-                        .border(1.dp, safetyBorderColor, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                        .border(1.dp, safetyBorderColor, RoundedCornerShape(9.dp))
+                        .padding(horizontal = 10.dp, vertical = if (spec.isCompactHeight) 4.dp else 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = safetyTitle,
-                        fontSize = 11.sp,
+                        text = "$safetyTitle · $safetyDir",
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = safetyTitleColor
+                        color = safetyTitleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = "$safetyDir · $safetyBody",
-                        fontSize = 10.sp,
-                        color = Color(0xFFE2E8F0)
-                    )
-                }
-            }
-
-            if (curShowPitchTracePanel) {
-                // 实时音高滚动波形轨迹带 (训练推弦音准与揉弦均匀度)
-                Spacer(modifier = Modifier.height(10.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF090D15))
-                        .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(
-                                false to stringResource(R.string.tuner_pitch_trace_tab),
-                                true to stringResource(R.string.tuner_sustain_train_tab)
-                            ).forEach { (isTrain, lbl) ->
-                                val active = curPitchTrainMode == isTrain
-                                Text(
-                                    text = lbl,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (active) Color(0xFF042F2E) else Color(0xFF94A3B8),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (active) Color(0xFF10B981) else Color(0xFF131A26))
-                                        .clickable(role = Role.Button) {
-                                            setPitchTrainMode(isTrain)
-                                            pitchDrillRecorded = false
-                                        }
-                                        .padding(horizontal = 7.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                        if (!idleGauge) {
-                            Text(
-                                text = when {
-                                    stabilityPct < 0 -> stringResource(R.string.tuner_measuring)
-                                    curPitchTrainMode && stabilityPct >= 85 ->
-                                        stringResource(R.string.tuner_sustain_steady_fmt, stabilityPct)
-                                    else -> stringResource(R.string.tuner_stability_fmt, stabilityPct)
-                                },
-                                fontSize = 10.sp,
-                                color = if (stabilityPct >= 85) Color(0xFF34D399) else Color(0xFFFBBF24),
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                    if (curPitchTrainMode) {
+                    if (safetyAssessment.level == TunerSafetyAlertLevel.DANGER_OVER_TARGET && !spec.isCompactHeight) {
                         Text(
-                            text = if (pitchDrillRecorded) stringResource(R.string.tuner_sustain_done)
-                            else stringResource(R.string.tuner_sustain_hint),
-                            fontSize = 10.sp,
-                            color = if (pitchDrillRecorded) Color(0xFF34D399) else Color(0xFF93C5FD),
-                            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                            text = safetyBody,
+                            fontSize = 12.sp,
+                            color = DaishuLuthierPalette.IvoryPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
                         )
-                    }
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(42.dp)
-                    ) {
-                        val midY = size.height / 2f
-                        if (curPitchTrainMode) {
-                            val bandHalf = (5f / 50f) * (midY - 4f)
-                            drawRect(
-                                color = Color(0x2210B981),
-                                topLeft = Offset(0f, midY - bandHalf),
-                                size = Size(size.width, bandHalf * 2f)
-                            )
-                        }
-                        drawLine(
-                            color = Color(0x5510B981),
-                            start = Offset(0f, midY),
-                            end = Offset(size.width, midY),
-                            strokeWidth = 2f
-                        )
-                        if (centHistory.size >= 2) {
-                            val stepX = size.width / 71f
-                            var prevX = 0f
-                            var prevY = midY - (centHistory[0].coerceIn(-50f, 50f) / 50f) * (midY - 4f)
-                            for (i in 1 until centHistory.size) {
-                                val curX = i * stepX
-                                val curY = midY - (centHistory[i].coerceIn(-50f, 50f) / 50f) * (midY - 4f)
-                                val lineCol = if (abs(centHistory[i]) <= 4f) Color(0xFF10B981) else Color(0xFF38BDF8)
-                                drawLine(
-                                    color = lineCol,
-                                    start = Offset(prevX, prevY),
-                                    end = Offset(curX, curY),
-                                    strokeWidth = 3.5f,
-                                    cap = StrokeCap.Round
-                                )
-                                prevX = curX
-                                prevY = curY
-                            }
-                        }
                     }
                 }
-            }
-
-            if (curMode != "chromatic" && currentTuning != null) {
-                Spacer(modifier = Modifier.height(12.dp))
-                InteractiveHeadstockPanel(
-                    instrument = selectedInstrument,
-                    tuning = currentTuning,
-                    capo = curCapo,
-                    a4Hz = curA4Hz,
-                    activeString = activeString,
-                    tunedMap = curTunedMap,
-                    stringPluckTimes = stringPluckTimes,
-                    isLeftHanded = isLeftHanded,
-                    onPluckString = { st -> pluckReferenceString(st) }
+            } else {
+                Text(
+                    text = statusHint,
+                    fontSize = if (spec.isCompactHeight) 15.sp else 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    lineHeight = if (spec.isCompactHeight) 20.sp else 22.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    color = when {
+                        inTune -> DaishuLuthierPalette.PineBright
+                        overTension -> DaishuLuthierPalette.VermilionBright
+                        else -> DaishuLuthierPalette.IvoryPrimary
+                    }
                 )
             }
-        }
-    }
 
-    val sideToolsColumn: @Composable (Modifier) -> Unit = { mod ->
-        Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // 调音完成后的行动引导（优先「继续上次练习」，次入口「去弹虚拟琴」）
-            if (isTuningCompleted) {
-                val rp = learnerState.resumePointer
-                val resumeSong = rp?.let { ptr -> songs.firstOrNull { it.id == ptr.songId } }
-                val starterSong = resumeSong ?: songs.firstOrNull { it.id == "pd_exp_three_chord_campfire" } ?: songs.firstOrNull()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0x1E10B981))
-                        .border(1.dp, Color(0x6610B981), RoundedCornerShape(14.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+            // In-place bottom progress / completion row (replaces beginner cue without adding height)
+            if (curMode != "chromatic" && totalStringCount > 0) {
+                Spacer(modifier = Modifier.height(if (spec.isCompactHeight) 4.dp else 8.dp))
+                if (isTuningCompleted) {
+                    val rp = learnerState.resumePointer
+                    val resumeSong = rp?.let { ptr -> songs.firstOrNull { it.id == ptr.songId } }
+                    val starterSong = resumeSong
+                        ?: songs.firstOrNull { it.id == "pd_exp_three_chord_campfire" }
+                        ?: songs.firstOrNull()
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(DaishuLuthierPalette.PineTint)
+                            .border(1.dp, DaishuLuthierPalette.PineInTune, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = if (spec.isCompactHeight) 5.dp else 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = stringResource(R.string.tuner_all_tuned_title, totalStringCount),
-                            color = Color(0xFF34D399),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = DaishuLuthierPalette.PineBright,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(0.95f)
                         )
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 44.dp, minHeight = 36.dp)
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(Color(0xFF1E293B))
-                                .clickable(role = Role.Button) { resetTunerRound() }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.tuner_reset_btn),
-                                color = Color(0xFFCBD5E1),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
                         if (starterSong != null) {
-                            val primaryCta = if (resumeSong != null && rp != null) {
+                            val primaryCta = if (resumeSong != null) {
                                 stringResource(R.string.tuner_continue_last_fmt, resumeSong.title)
                             } else {
                                 stringResource(R.string.tuner_start_1min_cta)
                             }
                             Text(
                                 text = primaryCta,
-                                color = Color(0xFF042F2E),
+                                color = DaishuLuthierPalette.EbonyInk,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
                                 modifier = Modifier
-                                    .weight(1.3f)
-                                    .defaultMinSize(minHeight = 44.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF34D399))
+                                    .weight(1.05f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(DaishuLuthierPalette.PineBright)
                                     .clickable(role = Role.Button) {
-                                        val cfg = if (resumeSong != null && rp != null) {
+                                        val cfg = if (resumeSong != null) {
                                             PracticeLaunchConfig(
                                                 entry = "tuner_complete_resume",
                                                 initialSectionId = rp.sectionId,
@@ -1666,79 +1650,207 @@ fun TunerScreen(
                                         }
                                         onOpenSongWithConfig(starterSong, cfg)
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 11.dp),
-                                textAlign = TextAlign.Center
+                                    .padding(horizontal = 8.dp, vertical = 7.dp)
                             )
                         }
-                        Text(
-                            text = stringResource(R.string.tuner_open_virtual_secondary),
-                            color = Color(0xFFE2E8F0),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
+                        if (spec.isTwoPaneTuner) {
+                            Text(
+                                text = stringResource(R.string.tuner_open_virtual_secondary),
+                                color = DaishuLuthierPalette.IvoryPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .wrapContentWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(DaishuLuthierPalette.EbonyElevated)
+                                    .border(1.dp, DaishuLuthierPalette.MapleSeam, RoundedCornerShape(8.dp))
+                                    .clickable(role = Role.Button) {
+                                        onOpenVirtualGuitar(selectedInstrument, selectedTuningId, curCapo)
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 7.dp)
+                            )
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .weight(0.9f)
-                                .defaultMinSize(minHeight = 44.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF131A26))
-                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(10.dp))
-                                .clickable(role = Role.Button) { onOpenVirtualGuitar(selectedInstrument, selectedTuningId, curCapo) }
-                                .padding(horizontal = 10.dp, vertical = 11.dp),
-                            textAlign = TextAlign.Center
+                                .wrapContentWidth()
+                                .defaultMinSize(minWidth = 40.dp, minHeight = 32.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(DaishuLuthierPalette.EbonyElevated)
+                                .clickable(role = Role.Button) { resetTunerRound() }
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.tuner_reset_btn),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                color = DaishuLuthierPalette.NickelSilver
+                            )
+                        }
+                    }
+                } else {
+                    val nextTargetStr = remainingStrings.firstOrNull()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(DaishuLuthierPalette.EbonyWell)
+                            .border(1.dp, DaishuLuthierPalette.MapleSeamSubtle, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = if (spec.isCompactHeight) 5.dp else 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val promptText = when {
+                            tunedStringCount == 0 && nextTargetStr != null -> {
+                                val shiftedM = VirtualGuitarEngine.midiForStringFret(nextTargetStr.midi, 0, curCapo)
+                                val noteLabel = if (curCapo > 0) VirtualGuitarEngine.midiToNoteName(shiftedM) else nextTargetStr.note
+                                stringResource(R.string.tuner_beginner_pluck_thickest, nextTargetStr.stringNum, noteLabel)
+                            }
+                            nextTargetStr != null -> {
+                                val shiftedM = VirtualGuitarEngine.midiForStringFret(nextTargetStr.midi, 0, curCapo)
+                                val noteLabel = if (curCapo > 0) VirtualGuitarEngine.midiToNoteName(shiftedM) else nextTargetStr.note
+                                stringResource(R.string.tuner_next_string_prompt, nextTargetStr.stringNum, noteLabel)
+                            }
+                            else -> ""
+                        }
+                        Text(
+                            text = promptText,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = DaishuLuthierPalette.IvoryPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
+                        Text(
+                            text = "$tunedStringCount/$totalStringCount",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = DaishuLuthierPalette.PineBright,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(DaishuLuthierPalette.PineTint)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                        if (tunedStringCount > 0) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 40.dp, minHeight = 32.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(DaishuLuthierPalette.EbonyElevated)
+                                    .clickable(role = Role.Button) { resetTunerRound() }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.tuner_reset_btn),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DaishuLuthierPalette.NickelSilver
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
+    // Zero-scroll single-screen root layout
+    val hasNonDefaultSetting = curCapo > 0 || curA4Hz != 440 || curMode != "auto" || curNewStringMode
+    val preferEnHeader = context.resources.configuration.locales[0].language != "zh"
+    val activeTuningShort = currentTuning?.let { CatalogLocalization.tuningName(it, preferEnHeader) }.orEmpty()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = spec.horizontalPadding, vertical = 12.dp)
+            .background(DaishuLuthierPalette.EbonyBg)
+            .padding(
+                horizontal = spec.horizontalPadding,
+                vertical = if (spec.isCompactHeight) 6.dp else 10.dp
+            ),
+        verticalArrangement = Arrangement.spacedBy(if (spec.isCompactHeight) 6.dp else 8.dp)
     ) {
-        // 顶部单行乐器与定弦选择条（点按进入独立选琴/选弦页面）
-        val preferEnHeader = context.resources.configuration.locales[0].language != "zh"
-        val activeTuningShort = currentTuning?.let { CatalogLocalization.tuningName(it, preferEnHeader) }.orEmpty()
-        MenuSectionGroup {
-            MenuRowItem(
-                icon = selectedInstrument.icon,
-                title = "${localizedInstrumentLabel(context, selectedInstrument)} · $activeTuningShort",
-                trailingText = stringResource(R.string.tuner_switch_cta)
-            ) { showInstrumentPicker = true }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // 主操作 CTA：「开始调音」+ 折叠高级调音设置（Capo / A4 / 模式 / 新换弦风险模式）
+        // 1. Merged single-row luthier top chrome (Instrument pill + Mic toggle + Settings gear)
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = stringResource(if (isListening) R.string.tuner_listening_on else R.string.tuner_listening_off),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = if (isListening) Color(0xFF34D399) else Color(0xFF042F2E),
-                textAlign = TextAlign.Center,
+            Row(
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 46.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (isListening) Color(0x3310B981) else Color(0xFF10B981))
+                    .defaultMinSize(minHeight = 44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(DaishuLuthierPalette.EbonyCard)
+                    .border(1.dp, DaishuLuthierPalette.MapleSeam, RoundedCornerShape(10.dp))
+                    .clickable(role = Role.Button) { showInstrumentPicker = true }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                DaishuInstrumentGlyph(
+                    instrumentKey = selectedInstrument.id,
+                    tint = DaishuLuthierPalette.MapleHoney,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "${localizedInstrumentLabel(context, selectedInstrument)} · $activeTuningShort",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = DaishuLuthierPalette.IvoryPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "▾",
+                    fontSize = 13.sp,
+                    color = DaishuLuthierPalette.MapleHoney
+                )
+            }
+
+            // Mic toggle pill (becomes App Settings action when denied — no extra banner stacked)
+            val isDeniedAction = micPermissionDenied && !isListening
+            Row(
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        when {
+                            isDeniedAction -> DaishuLuthierPalette.CautionSurface
+                            isListening -> DaishuLuthierPalette.PineTint
+                            else -> DaishuLuthierPalette.MapleHoney
+                        }
+                    )
                     .border(
                         1.dp,
-                        if (isListening) Color(0xFF10B981) else Color(0xFF34D399),
-                        RoundedCornerShape(12.dp)
+                        when {
+                            isDeniedAction -> DaishuLuthierPalette.AmberFill
+                            isListening -> DaishuLuthierPalette.PineInTune
+                            else -> DaishuLuthierPalette.MapleHoney
+                        },
+                        RoundedCornerShape(10.dp)
                     )
                     .clickable(role = Role.Button) {
-                        if (isListening) {
-                            userManuallyPaused = true
+                        if (isDeniedAction) {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        data = Uri.fromParts("package", context.packageName, null)
+                                    }
+                                )
+                            }
+                        } else if (isListening) {
+                            setUserManuallyPaused(true)
                             audioEngine.stopMicrophoneStream()
                             isListening = false
                         } else {
-                            userManuallyPaused = false
+                            setUserManuallyPaused(false)
                             val hasPerm = ContextCompat.checkSelfPermission(
                                 context,
                                 Manifest.permission.RECORD_AUDIO
@@ -1747,62 +1859,134 @@ fun TunerScreen(
                             else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         }
                     }
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-            )
-
-            val newStringChipLabel = stringResource(R.string.tuner_new_string_chip)
-            val modeLabel = when (curMode) {
-                "manual" -> stringResource(R.string.tuner_mode_manual_short)
-                "chromatic" -> stringResource(R.string.tuner_mode_chromatic_short)
-                else -> stringResource(R.string.tuner_mode_auto_short)
+                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                DaishuMicGlyph(
+                    active = isListening,
+                    tint = when {
+                        isDeniedAction -> DaishuLuthierPalette.AmberBright
+                        isListening -> DaishuLuthierPalette.PineBright
+                        else -> DaishuLuthierPalette.EbonyInk
+                    },
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = stringResource(
+                        when {
+                            isDeniedAction -> R.string.tuner_open_settings
+                            isListening -> R.string.tuner_listening_on
+                            else -> R.string.tuner_listening_off
+                        }
+                    ),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    color = when {
+                        isDeniedAction -> DaishuLuthierPalette.AmberBright
+                        isListening -> DaishuLuthierPalette.PineBright
+                        else -> DaishuLuthierPalette.EbonyInk
+                    }
+                )
             }
-            val settingsSummary = buildList {
-                if (curCapo > 0) add("Capo $curCapo")
-                if (curA4Hz != 440) add("A4=$curA4Hz")
-                if (curMode != "auto") add(modeLabel)
-                if (curNewStringMode) add(newStringChipLabel)
-            }.joinToString("·")
-            Text(
-                text = if (settingsSummary.isNotEmpty()) "⚙️ $settingsSummary" else "⚙️ ${stringResource(R.string.tuner_settings_toggle)}",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (showAdvancedSettings || settingsSummary.isNotEmpty()) Color(0xFF93C5FD) else Color(0xFFCBD5E1),
+
+            val settingsCd = stringResource(R.string.tuner_settings_toggle)
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .defaultMinSize(minHeight = 46.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF131A26))
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(DaishuLuthierPalette.EbonyCard)
                     .border(
                         1.dp,
-                        if (showAdvancedSettings) Color(0xFF3B82F6) else Color(0xFF263248),
-                        RoundedCornerShape(12.dp)
+                        if (showAdvancedSettings || hasNonDefaultSetting) {
+                            DaishuLuthierPalette.AmberFill
+                        } else {
+                            DaishuLuthierPalette.MapleSeam
+                        },
+                        RoundedCornerShape(10.dp)
                     )
+                    .semantics { contentDescription = settingsCd }
                     .clickable(role = Role.Button) { showAdvancedSettings = !showAdvancedSettings }
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
-            )
+            ) {
+                DaishuWorkbenchGearGlyph(
+                    tint = if (hasNonDefaultSetting) DaishuLuthierPalette.AmberBright else DaishuLuthierPalette.NickelSilver
+                )
+                if (hasNonDefaultSetting) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(DaishuLuthierPalette.AmberBright)
+                    )
+                }
+            }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // 自适应单栏 / 双栏分屏呈现
+        // 2. Main stage: zero-scroll portrait stack or side-by-side landscape/tablet split
         if (spec.isTwoPaneTuner) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.Top
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                gaugeCard(Modifier.weight(1.15f))
-                sideToolsColumn(Modifier.weight(0.85f))
+                gaugeCard(
+                    Modifier
+                        .weight(if (curMode != "chromatic" && currentTuning != null) 1.12f else 1f)
+                        .fillMaxHeight()
+                )
+                if (curMode != "chromatic" && currentTuning != null) {
+                    InteractiveHeadstockPanel(
+                        instrument = selectedInstrument,
+                        tuning = currentTuning,
+                        capo = curCapo,
+                        a4Hz = curA4Hz,
+                        activeString = activeString,
+                        tunedMap = curTunedMap,
+                        stringPluckTimes = stringPluckTimes,
+                        spec = spec,
+                        isLeftHanded = isLeftHanded,
+                        fillVertical = true,
+                        modifier = Modifier
+                            .weight(0.88f)
+                            .fillMaxHeight(),
+                        onPluckString = { st -> pluckReferenceString(st) }
+                    )
+                }
             }
         } else {
-            gaugeCard(Modifier.fillMaxWidth())
-            Spacer(modifier = Modifier.height(12.dp))
-            sideToolsColumn(Modifier.fillMaxWidth())
+            gaugeCard(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+            if (curMode != "chromatic" && currentTuning != null) {
+                InteractiveHeadstockPanel(
+                    instrument = selectedInstrument,
+                    tuning = currentTuning,
+                    capo = curCapo,
+                    a4Hz = curA4Hz,
+                    activeString = activeString,
+                    tunedMap = curTunedMap,
+                    stringPluckTimes = stringPluckTimes,
+                    spec = spec,
+                    isLeftHanded = isLeftHanded,
+                    fillVertical = false,
+                    modifier = Modifier.fillMaxWidth(),
+                    onPluckString = { st -> pluckReferenceString(st) }
+                )
+            }
         }
     }
 }
 
 /**
- * 阶段 1 · 拟真琴头 + 可横向划拨的振动琴弦组件（借鉴 GuitarTuna 交互手感）
+ * 拟真琴头 + 可横向划拨的振动琴弦组件（Maple & Ebony 制琴工台专属签名模块）
  */
 @Composable
 private fun InteractiveHeadstockPanel(
@@ -1813,7 +1997,10 @@ private fun InteractiveHeadstockPanel(
     activeString: Int,
     tunedMap: Map<Int, Boolean>,
     stringPluckTimes: Map<Int, Long>,
+    spec: ResponsiveSpec,
     isLeftHanded: Boolean = false,
+    fillVertical: Boolean = false,
+    modifier: Modifier = Modifier,
     onPluckString: (TuningStringItem) -> Unit
 ) {
     val strings = tuning.strings
@@ -1836,56 +2023,84 @@ private fun InteractiveHeadstockPanel(
     val rightStrings = if (isLeftHanded) stdLeft else stdRight
     val latestStrings by rememberUpdatedState(strings)
     val latestOnPluck by rememberUpdatedState(onPluckString)
+    val latestIsLeftHanded by rememberUpdatedState(isLeftHanded)
+    val pegColWidth = if (LocalDensity.current.fontScale >= 1.2f) 74.dp else 68.dp
+    val showPegHz = LocalDensity.current.fontScale < 1.2f
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF0A0F18))
-            .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(14.dp))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .background(DaishuLuthierPalette.EbonyWell)
+            .border(1.dp, DaishuLuthierPalette.MapleSeamSubtle, RoundedCornerShape(14.dp))
+            .padding(horizontal = 9.dp, vertical = if (spec.isCompactHeight) 6.dp else 9.dp),
+        verticalArrangement = Arrangement.spacedBy(if (spec.isCompactHeight) 5.dp else 7.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = stringResource(R.string.tuner_headstock_hint, instrument.icon),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFFCBD5E1)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                DaishuInstrumentGlyph(
+                    instrumentKey = instrument.id,
+                    tint = DaishuLuthierPalette.NickelSilver,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = stringResource(R.string.tuner_headstock_hint),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = DaishuLuthierPalette.NickelMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             if (capo > 0) {
                 Text(
                     text = stringResource(R.string.tuner_capo_fret, capo),
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFFFDE68A),
+                    color = DaishuLuthierPalette.AmberBright,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0x33F59E0B))
+                        .background(DaishuLuthierPalette.AmberTint)
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
         }
 
+        val bodyRowModifier = if (fillVertical) {
+            Modifier.fillMaxWidth().weight(1f)
+        } else {
+            Modifier.fillMaxWidth()
+        }
+        val canvasHeightModifier = if (fillVertical) {
+            Modifier.weight(1f).fillMaxHeight().heightIn(min = spec.headstockCanvasHeight)
+        } else {
+            Modifier.weight(1f).height(spec.headstockCanvasHeight)
+        }
+
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = bodyRowModifier,
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // 左侧弦钮列
             Column(
-                modifier = Modifier.width(68.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.width(pegColWidth),
+                verticalArrangement = Arrangement.spacedBy(if (spec.isCompactHeight) 4.dp else 6.dp)
             ) {
                 leftStrings.forEach { st ->
                     HeadstockPegButton(
                         st = st,
                         capo = capo,
                         a4Hz = a4Hz,
+                        minHeight = spec.headstockPegMinHeight,
+                        showHz = showPegHz,
                         isSelected = activeString == st.stringNum,
                         isTuned = tunedMap[st.stringNum] == true,
                         onClick = { onPluckString(st) }
@@ -1893,13 +2108,11 @@ private fun InteractiveHeadstockPanel(
                 }
             }
 
-            // 中间拟真琴头木纹 + 弦枕 + 振动琴弦画布（支持划过任意琴弦即刻发声）
+            // 中间乌木/玫瑰木琴头 + 枫木包边 + 镍银弦枕 + 振动琴弦画布
             Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(178.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF070B12))
+                modifier = canvasHeightModifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(DaishuLuthierPalette.EbonyBg)
                     .pointerInput(strings.size) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -1908,12 +2121,13 @@ private fun InteractiveHeadstockPanel(
                             fun checkCross(x: Float) {
                                 val margin = size.width * 0.14f
                                 val span = (size.width - 2f * margin).coerceAtLeast(1f)
-                                val idx = (((x - margin) / span) * (n - 1)).roundToInt().coerceIn(0, n - 1)
-                                val strX = margin + (if (n == 1) span * 0.5f else idx * (span / (n - 1)))
+                                val visualIdx = (((x - margin) / span) * (n - 1)).roundToInt().coerceIn(0, n - 1)
+                                val strX = margin + (if (n == 1) span * 0.5f else visualIdx * (span / (n - 1)))
                                 val hitTol = (span / n) * 0.52f
-                                if (abs(x - strX) <= hitTol && idx != lastStrIdx) {
-                                    lastStrIdx = idx
-                                    latestOnPluck(latestStrings[idx])
+                                val logicalIdx = if (latestIsLeftHanded) (n - 1 - visualIdx) else visualIdx
+                                if (abs(x - strX) <= hitTol && logicalIdx != lastStrIdx) {
+                                    lastStrIdx = logicalIdx
+                                    latestOnPluck(latestStrings[logicalIdx])
                                 }
                             }
                             checkCross(down.position.x)
@@ -1932,38 +2146,38 @@ private fun InteractiveHeadstockPanel(
                     val h = size.height
                     val nutY = h * 0.58f
 
-                    // 木质琴头轮廓
+                    // Rosewood/Ebony headstock silhouette with maple veneer trim
                     val headPath = Path().apply {
-                        moveTo(w * 0.18f, 10f)
-                        lineTo(w * 0.82f, 10f)
+                        moveTo(w * 0.18f, 8f)
+                        lineTo(w * 0.82f, 8f)
                         lineTo(w * 0.88f, nutY)
-                        lineTo(w * 0.86f, h - 6f)
-                        lineTo(w * 0.14f, h - 6f)
+                        lineTo(w * 0.86f, h - 4f)
+                        lineTo(w * 0.14f, h - 4f)
                         lineTo(w * 0.12f, nutY)
                         close()
                     }
                     drawPath(
                         path = headPath,
                         brush = Brush.verticalGradient(
-                            colors = listOf(Color(0xFF4A2C18), Color(0xFF2D190D), Color(0xFF1A0F08))
+                            colors = listOf(Color(0xFF3B281B), Color(0xFF23170F), Color(0xFF140E0A))
                         )
                     )
                     drawPath(
                         path = headPath,
-                        color = Color(0x66D97706),
+                        color = DaishuLuthierPalette.MapleHoney.copy(alpha = 0.45f),
                         style = Stroke(width = 2f)
                     )
 
-                    // 琴颈上端品丝提示线
+                    // Nickel-silver nut and upper fret wire
                     drawLine(
-                        color = Color(0xFFB8C4D4),
+                        color = Color(0xFFD0D5DC),
                         start = Offset(w * 0.13f, nutY),
                         end = Offset(w * 0.87f, nutY),
-                        strokeWidth = 6f,
+                        strokeWidth = 5.5f,
                         cap = StrokeCap.Round
                     )
                     drawLine(
-                        color = Color(0x5594A3B8),
+                        color = DaishuLuthierPalette.NickelSilver.copy(alpha = 0.35f),
                         start = Offset(w * 0.14f, nutY + (h - nutY) * 0.52f),
                         end = Offset(w * 0.86f, nutY + (h - nutY) * 0.52f),
                         strokeWidth = 2.5f
@@ -1974,30 +2188,29 @@ private fun InteractiveHeadstockPanel(
                     val span = (w - 2f * margin).coerceAtLeast(1f)
 
                     strings.forEachIndexed { idx, st ->
-                        val x = margin + if (n == 1) span * 0.5f else idx * (span / (n - 1))
+                        val drawIdx = if (isLeftHanded) (n - 1 - idx) else idx
+                        val x = margin + if (n == 1) span * 0.5f else drawIdx * (span / (n - 1))
                         val ageMs = animNowMs - (stringPluckTimes[st.stringNum] ?: 0L)
                         val vibrating = ageMs in 0..1200
                         val amp = if (vibrating) {
-                            7.5f * exp(-ageMs / 380.0).toFloat() * sin(ageMs * 0.095).toFloat()
+                            7f * exp(-ageMs / 380.0).toFloat() * sin(ageMs * 0.095).toFloat()
                         } else 0f
 
-                        // 琴弦锚点位置：按 3+3 或 2+2 分布到琴头左右侧
-                        val isLeftSide = idx < n / 2
-                        val tier = if (isLeftSide) idx else (n - 1 - idx)
-                        val pegY = 26f + tier * ((nutY - 42f) / ((n / 2).coerceAtLeast(1)))
+                        val isLeftSide = drawIdx < n / 2
+                        val tier = if (isLeftSide) drawIdx else (n - 1 - drawIdx)
+                        val pegY = 22f + tier * ((nutY - 36f) / ((n / 2).coerceAtLeast(1)))
                         val pegX = if (isLeftSide) w * 0.24f + tier * 6f else w * 0.76f - tier * 6f
 
-                        // 上半段：琴弦绕向弦钮
                         val isSel = activeString == st.stringNum
                         val isDone = tunedMap[st.stringNum] == true
                         val strColor = when {
-                            vibrating -> Color(0xFF34D399)
-                            isDone -> Color(0xFF10B981)
-                            isSel -> Color(0xFF60A5FA)
-                            idx < n / 2 -> Color(0xFFE5B874)
-                            else -> Color(0xFFE2E8F0)
+                            vibrating -> DaishuLuthierPalette.MapleHoney
+                            isDone -> DaishuLuthierPalette.PineBright
+                            isSel -> DaishuLuthierPalette.MapleHoney
+                            idx < n / 2 -> Color(0xFFD7A86E)
+                            else -> Color(0xFFD4D8DE)
                         }
-                        val gaugePx = (4.8f - idx * 0.52f).coerceAtLeast(1.8f)
+                        val gaugePx = (4.6f - idx * 0.5f).coerceAtLeast(1.8f)
 
                         drawLine(
                             color = strColor.copy(alpha = 0.85f),
@@ -2006,31 +2219,30 @@ private fun InteractiveHeadstockPanel(
                             strokeWidth = gaugePx
                         )
                         drawCircle(
-                            color = Color(0xFFD4D4D8),
+                            color = DaishuLuthierPalette.NickelSilver,
                             radius = 5.5f,
                             center = Offset(pegX, pegY)
                         )
                         drawCircle(
-                            color = if (isSel) Color(0xFF3B82F6) else Color(0xFF475569),
-                            radius = 3f,
+                            color = if (isSel) DaishuLuthierPalette.MapleHoney else DaishuLuthierPalette.EbonyElevated,
+                            radius = 2.8f,
                             center = Offset(pegX, pegY)
                         )
 
-                        // 下半段：主琴弦（拨响时绘制真实阻尼正弦波形振动）
                         if (vibrating && abs(amp) > 0.15f) {
                             val vibPath = Path()
                             val segs = 16
                             for (s in 0..segs) {
                                 val frac = s / segs.toFloat()
-                                val yy = nutY + frac * (h - 8f - nutY)
+                                val yy = nutY + frac * (h - 6f - nutY)
                                 val env = sin(frac * PI).toFloat()
                                 val xx = x + amp * env
                                 if (s == 0) vibPath.moveTo(xx, yy) else vibPath.lineTo(xx, yy)
                             }
                             drawPath(
                                 path = vibPath,
-                                color = strColor.copy(alpha = 0.45f),
-                                style = Stroke(width = gaugePx + 3.5f, cap = StrokeCap.Round)
+                                color = strColor.copy(alpha = 0.42f),
+                                style = Stroke(width = gaugePx + 3.2f, cap = StrokeCap.Round)
                             )
                             drawPath(
                                 path = vibPath,
@@ -2041,7 +2253,7 @@ private fun InteractiveHeadstockPanel(
                             drawLine(
                                 color = strColor,
                                 start = Offset(x, nutY),
-                                end = Offset(x, h - 8f),
+                                end = Offset(x, h - 6f),
                                 strokeWidth = gaugePx,
                                 cap = StrokeCap.Round
                             )
@@ -2052,14 +2264,16 @@ private fun InteractiveHeadstockPanel(
 
             // 右侧弦钮列
             Column(
-                modifier = Modifier.width(68.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.width(pegColWidth),
+                verticalArrangement = Arrangement.spacedBy(if (spec.isCompactHeight) 4.dp else 6.dp)
             ) {
                 rightStrings.forEach { st ->
                     HeadstockPegButton(
                         st = st,
                         capo = capo,
                         a4Hz = a4Hz,
+                        minHeight = spec.headstockPegMinHeight,
+                        showHz = showPegHz,
                         isSelected = activeString == st.stringNum,
                         isTuned = tunedMap[st.stringNum] == true,
                         onClick = { onPluckString(st) }
@@ -2075,6 +2289,8 @@ private fun HeadstockPegButton(
     st: TuningStringItem,
     capo: Int,
     a4Hz: Int,
+    minHeight: androidx.compose.ui.unit.Dp,
+    showHz: Boolean = true,
     isSelected: Boolean,
     isTuned: Boolean,
     onClick: () -> Unit
@@ -2087,44 +2303,60 @@ private fun HeadstockPegButton(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .defaultMinSize(minHeight = minHeight)
+            .clip(RoundedCornerShape(9.dp))
             .background(
                 when {
-                    isTuned -> Color(0x2810B981)
-                    isSelected -> Color(0x283B82F6)
-                    else -> Color(0xFF131A26)
+                    isTuned -> DaishuLuthierPalette.PineTint
+                    isSelected -> DaishuLuthierPalette.MapleTint
+                    else -> DaishuLuthierPalette.EbonyCard
                 }
             )
             .border(
                 1.dp,
                 when {
-                    isTuned -> Color(0xFF10B981)
-                    isSelected -> Color(0xFF3B82F6)
-                    else -> Color(0xFF28354A)
+                    isTuned -> DaishuLuthierPalette.PineInTune
+                    isSelected -> DaishuLuthierPalette.MapleHoney
+                    else -> DaishuLuthierPalette.MapleSeam
                 },
-                RoundedCornerShape(10.dp)
+                RoundedCornerShape(9.dp)
             )
-            .defaultMinSize(minHeight = 44.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 7.dp, vertical = 6.dp)
+            .padding(horizontal = 7.dp, vertical = 4.dp)
     ) {
         Column {
-            Text(stringResource(R.string.tuner_peg_string_fmt, st.stringNum), fontSize = 9.sp, color = Color(0xFF94A3B8))
-            Text(noteLabel, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+            Text(
+                text = "${st.stringNum}",
+                fontSize = 12.sp,
+                lineHeight = 13.sp,
+                maxLines = 1,
+                color = DaishuLuthierPalette.NickelMuted
+            )
+            Text(
+                text = noteLabel,
+                fontSize = 13.sp,
+                lineHeight = 15.sp,
+                maxLines = 1,
+                fontWeight = FontWeight.ExtraBold,
+                color = DaishuLuthierPalette.IvoryPrimary
+            )
         }
-        Text(
-            text = if (isTuned) "✓" else "${hzLabel}",
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (isTuned) Color(0xFF34D399) else Color(0xFF64748B)
-        )
+        if (isTuned || showHz) {
+            Text(
+                text = if (isTuned) "✓" else "$hzLabel",
+                fontSize = 12.sp,
+                maxLines = 1,
+                fontWeight = FontWeight.Bold,
+                color = if (isTuned) DaishuLuthierPalette.PineBright else DaishuLuthierPalette.NickelMuted
+            )
+        }
     }
 }
 
 /**
  * 兼容 Android 7.0 (API 24) ~ Android 15 (API 35) 的多版本震动反馈封装
  */
-private fun triggerCompatibleHaptic(context: Context) {
+private fun triggerCompatibleHaptic(context: Context, durationMs: Long = 45L) {
     try {
         val vib: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -2135,10 +2367,10 @@ private fun triggerCompatibleHaptic(context: Context) {
         }
         if (vib == null || !vib.hasVibrator()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            vib.vibrate(VibrationEffect.createOneShot(45L, VibrationEffect.DEFAULT_AMPLITUDE))
+            vib.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
         } else {
             @Suppress("DEPRECATION")
-            vib.vibrate(45L)
+            vib.vibrate(durationMs)
         }
     } catch (_: Throwable) {
     }

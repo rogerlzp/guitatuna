@@ -38,6 +38,16 @@ releases/
 # Secrets & local temporary audio
 .env
 *.local
+
+# Nested Android Gradle builds, signing configs, binaries & local DBs
+**/.gradle/
+**/build/
+**/local.properties
+**/keystore.properties
+indie-matrix-9/backend/data/
+studio-backend/data/*.db*
+*.apk
+*.aab
 studio-backend/tmp_uploads/
 studio-backend/generated_packs/
 artifacts/

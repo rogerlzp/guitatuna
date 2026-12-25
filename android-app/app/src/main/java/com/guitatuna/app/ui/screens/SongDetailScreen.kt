@@ -107,6 +107,7 @@ import com.guitatuna.app.learner.PracticeMode
 import com.guitatuna.app.learner.ReviewReminderScheduler
 import com.guitatuna.app.learner.ScoredChordEvent
 import com.guitatuna.app.learner.SongSection
+import com.guitatuna.app.ui.DaishuLuthierPalette
 import com.guitatuna.app.ui.ResponsiveSpec
 import com.guitatuna.app.ui.components.NoteHighwayView
 import kotlinx.coroutines.delay
@@ -370,10 +371,10 @@ fun SongDetailScreen(
     var isReplayingTake by remember { mutableStateOf(false) }
     var replayPosMs by remember { mutableLongStateOf(0L) }
     val isLightSheet = learnerState.profile.themeMode == "light"
-    val sheetBgColor = if (isLightSheet) Color(0xFFF8FAFC) else Color(0xFF0B0F17)
-    val sheetCardColor = if (isLightSheet) Color(0xFFFFFFFF) else Color(0xFF131A26)
-    val sheetBorderColor = if (isLightSheet) Color(0xFFCBD5E1) else Color(0xFF1F2B3E)
-    val sheetPrimaryText = if (isLightSheet) Color(0xFF0F172A) else Color.White
+    val sheetBgColor = if (isLightSheet) Color(0xFFF8FAFC) else DaishuLuthierPalette.EbonyBg
+    val sheetCardColor = if (isLightSheet) Color(0xFFFFFFFF) else DaishuLuthierPalette.EbonyCard
+    val sheetBorderColor = if (isLightSheet) Color(0xFFCBD5E1) else DaishuLuthierPalette.MapleSeamSubtle
+    val sheetPrimaryText = if (isLightSheet) Color(0xFF0F172A) else DaishuLuthierPalette.IvoryPrimary
     var showEchoSoftAssist by remember { mutableStateOf(false) }
     var gameTargetChord by remember(song.id, shapeSemitones, simplify, playLevel, displayedKey) {
         mutableStateOf(
@@ -2414,7 +2415,7 @@ fun SongDetailScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (isLightSheet) Color(0xFFFFFFFF) else Color(0xF50F1522))
+                    .background(if (isLightSheet) Color(0xFFFFFFFF) else DaishuLuthierPalette.EbonyBar.copy(alpha = 0.96f))
                     .border(1.dp, sheetBorderColor)
                     .padding(horizontal = 8.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,

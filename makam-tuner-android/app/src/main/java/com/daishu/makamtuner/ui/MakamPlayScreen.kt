@@ -322,8 +322,8 @@ fun MakamPlayScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF131B29))
-                    .border(1.dp, Color(0xFF223047), RoundedCornerShape(14.dp))
+                    .background(Color(0xFF2A1910))
+                    .border(1.dp, Color(0xFF523522), RoundedCornerShape(14.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -334,13 +334,13 @@ fun MakamPlayScreen(
                 ) {
                     Text(
                         text = "${rank.badge} ${rank.localizedTitle(lang)}",
-                        color = Color(0xFFFBBF24),
+                        color = Color(0xFFE7CA82),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
                         text = stringResource(R.string.play_xp_streak_fmt, mastery.totalXp, mastery.streakDays),
-                        color = Color(0xFF34D399),
+                        color = Color(0xFF4CC39A),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -351,8 +351,8 @@ fun MakamPlayScreen(
                         .fillMaxWidth()
                         .height(7.dp)
                         .clip(RoundedCornerShape(99.dp)),
-                    color = Color(0xFF10B981),
-                    trackColor = Color(0xFF0B1018)
+                    color = Color(0xFFC9A24D),
+                    trackColor = Color(0xFF1A100A)
                 )
                 Text(
                     text = if (nextRank != null) {
@@ -360,14 +360,14 @@ fun MakamPlayScreen(
                     } else {
                         stringResource(R.string.play_max_rank)
                     },
-                    color = Color(0xFF94A3B8),
+                    color = Color(0xFFB9A280),
                     fontSize = 10.sp
                 )
 
                 // City / Diaspora League Picker (TR + DE + Global)
                 Text(
                     text = stringResource(R.string.play_league_heading),
-                    color = Color(0xFFCBD5E1),
+                    color = Color(0xFFD7C39E),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -383,11 +383,11 @@ fun MakamPlayScreen(
                             text = "${league.flag} ${league.displayName}",
                             fontSize = 11.sp,
                             fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                            color = if (sel) Color(0xFF042F2E) else Color(0xFFE2E8F0),
+                            color = if (sel) Color(0xFF1D1108) else Color(0xFFE8D8B8),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (sel) Color(0xFF38BDF8) else Color(0xFF0B1018))
-                                .border(1.dp, if (sel) Color(0xFF38BDF8) else Color(0xFF263248), RoundedCornerShape(8.dp))
+                                .background(if (sel) Color(0xFFC9A24D) else Color(0xFF1A100A))
+                                .border(1.dp, if (sel) Color(0xFFC9A24D) else Color(0xFF523522), RoundedCornerShape(8.dp))
                                 .semantics { role = Role.Button }
                                 .clickable { mastery = MakamMasteryStore.selectLeague(context, league.id) }
                                 .padding(horizontal = 9.dp, vertical = 5.dp)
@@ -408,7 +408,7 @@ fun MakamPlayScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF161E2E))
+                    .background(Color(0xFF2D1B11))
                     .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(14.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -421,7 +421,7 @@ fun MakamPlayScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.play_arena_title, activeLeague.displayName),
-                            color = Color(0xFFFBBF24),
+                            color = Color(0xFFE7CA82),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -434,12 +434,12 @@ fun MakamPlayScreen(
                     }
                     Text(
                         text = stringResource(R.string.play_arena_cta),
-                        color = Color(0xFF042F2E),
+                        color = Color(0xFF1D1108),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFFF59E0B))
+                            .background(Color(0xFFC9A24D))
                             .semantics { role = Role.Button }
                             .clickable {
                                 activeSongId = weeklySong.id
@@ -453,19 +453,19 @@ fun MakamPlayScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(7.dp))
-                            .background(if (entry.isCurrentUser) Color(0x2810B981) else Color(0xFF0B1018))
+                            .background(if (entry.isCurrentUser) Color(0x28C9A24D) else Color(0xFF1A100A))
                             .padding(horizontal = 9.dp, vertical = 5.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
                             text = "#${entry.rank}  ${entry.playerName} (${entry.cityTag})",
-                            color = if (entry.isCurrentUser) Color(0xFF34D399) else Color(0xFFCBD5E1),
+                            color = if (entry.isCurrentUser) Color(0xFF4CC39A) else Color(0xFFD7C39E),
                             fontSize = 11.sp,
                             fontWeight = if (entry.isCurrentUser) FontWeight.Bold else FontWeight.Normal
                         )
                         Text(
                             text = "${entry.score} pts",
-                            color = if (entry.isCurrentUser) Color(0xFF34D399) else Color(0xFFFBBF24),
+                            color = if (entry.isCurrentUser) Color(0xFF4CC39A) else Color(0xFFE7CA82),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -482,7 +482,7 @@ fun MakamPlayScreen(
             )
             Text(
                 text = stringResource(R.string.play_catalog_pd_note),
-                color = Color(0xFF94A3B8),
+                color = Color(0xFFB9A280),
                 fontSize = 11.sp
             )
 
@@ -494,10 +494,10 @@ fun MakamPlayScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF131B29))
+                        .background(Color(0xFF2A1910))
                         .border(
                             1.dp,
-                            if (unlocked) Color(0xFF223047) else Color(0x55F59E0B),
+                            if (unlocked) Color(0xFF523522) else Color(0x66C9A24D),
                             RoundedCornerShape(12.dp)
                         )
                         .semantics { role = Role.Button }
@@ -518,14 +518,14 @@ fun MakamPlayScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            text = if (unlocked) song.localizedTitle(lang) else "🔒 ${song.localizedTitle(lang)}",
-                            color = if (unlocked) Color.White else Color(0xFFFBBF24),
+                            text = if (unlocked) song.localizedTitle(lang) else "${song.localizedTitle(lang)} · PRO",
+                            color = if (unlocked) Color.White else Color(0xFFE7CA82),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = song.localizedSubtitle(lang),
-                            color = Color(0xFF94A3B8),
+                            color = Color(0xFFB9A280),
                             fontSize = 11.sp
                         )
                     }
@@ -533,19 +533,19 @@ fun MakamPlayScreen(
                         if (bestScore > 0) {
                             Text(
                                 text = "${"★".repeat(bestStars)}${"☆".repeat(3 - bestStars)}",
-                                color = Color(0xFFFBBF24),
+                                color = Color(0xFFE7CA82),
                                 fontSize = 12.sp
                             )
                             Text(
                                 text = "$bestScore/100",
-                                color = Color(0xFF34D399),
+                                color = Color(0xFF4CC39A),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         } else {
                             Text(
                                 text = stringResource(if (unlocked) R.string.play_song_open_btn else R.string.badge_pro),
-                                color = if (unlocked) Color(0xFF34D399) else Color(0xFFFBBF24),
+                                color = if (unlocked) Color(0xFF4CC39A) else Color(0xFFE7CA82),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
@@ -574,7 +574,7 @@ fun MakamPlayScreen(
             ) {
                 Text(
                     text = stringResource(R.string.play_back_library),
-                    color = Color(0xFF38BDF8),
+                    color = Color(0xFFC9A24D),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
@@ -605,8 +605,8 @@ fun MakamPlayScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF131B29))
-                    .border(1.dp, Color(0xFF223047), RoundedCornerShape(12.dp))
+                    .background(Color(0xFF2A1910))
+                    .border(1.dp, Color(0xFF523522), RoundedCornerShape(12.dp))
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -624,10 +624,10 @@ fun MakamPlayScreen(
                             text = stringResource(resId),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (sel) Color(0xFF042F2E) else Color(0xFFE2E8F0),
+                            color = if (sel) Color(0xFF1D1108) else Color(0xFFE8D8B8),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(7.dp))
-                                .background(if (sel) Color(0xFF10B981) else Color(0xFF0B1018))
+                                .background(if (sel) Color(0xFFC9A24D) else Color(0xFF1A100A))
                                 .semantics { role = Role.Button }
                                 .clickable {
                                     difficulty = diff
@@ -646,10 +646,10 @@ fun MakamPlayScreen(
                             text = stringResource(resId),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (sel) Color(0xFF042F2E) else Color(0xFFBAE6FD),
+                            color = if (sel) Color(0xFF1D1108) else Color(0xFFE7CA82),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(7.dp))
-                                .background(if (sel) Color(0xFF38BDF8) else Color(0xFF0B1018))
+                                .background(if (sel) Color(0xFFC9A24D) else Color(0xFF1A100A))
                                 .semantics { role = Role.Button }
                                 .clickable {
                                     practiceMode = pm
@@ -665,10 +665,10 @@ fun MakamPlayScreen(
                             text = "$sp%",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (sel) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                            color = if (sel) Color(0xFF1D1108) else Color(0xFFD7C39E),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(7.dp))
-                                .background(if (sel) Color(0xFFF59E0B) else Color(0xFF0B1018))
+                                .background(if (sel) Color(0xFFC9A24D) else Color(0xFF1A100A))
                                 .semantics { role = Role.Button }
                                 .clickable {
                                     speedPct = sp
@@ -689,10 +689,10 @@ fun MakamPlayScreen(
                             text = stringResource(if (useMicInput) R.string.play_input_mic else R.string.play_input_touch),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (useMicInput) Color(0xFF042F2E) else Color(0xFFFDE68A),
+                            color = if (useMicInput) Color(0xFF1D1108) else Color(0xFFF3DFAA),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (useMicInput) Color(0xFF34D399) else Color(0xFF1E293B))
+                                .background(if (useMicInput) Color(0xFF4CC39A) else Color(0xFF382216))
                                 .semantics { role = Role.Button }
                                 .clickable {
                                     useMicInput = !useMicInput
@@ -704,10 +704,10 @@ fun MakamPlayScreen(
                             text = stringResource(if (isDemoPlaying) R.string.play_demo_stop else R.string.play_demo_play),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFFCBD5E1),
+                            color = Color(0xFFD7C39E),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF1E293B))
+                                .background(Color(0xFF382216))
                                 .semantics { role = Role.Button }
                                 .clickable {
                                     if (isDemoPlaying) {
@@ -740,10 +740,10 @@ fun MakamPlayScreen(
                         text = stringResource(if (isPlayingSession) R.string.play_restart_btn else R.string.play_start_btn),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF042F2E),
+                        color = Color(0xFF1D1108),
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF10B981))
+                            .background(Color(0xFFC9A24D))
                             .semantics { role = Role.Button }
                             .clickable { launchSession(null, speedPct) }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -756,8 +756,8 @@ fun MakamPlayScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF0E1522))
-                    .border(1.dp, Color(0xFF223047), RoundedCornerShape(14.dp))
+                    .background(Color(0xFF21140C))
+                    .border(1.dp, Color(0xFF523522), RoundedCornerShape(14.dp))
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -772,13 +772,13 @@ fun MakamPlayScreen(
                         } else {
                             "--"
                         },
-                        color = if (currentNote?.isMicrotonalKoma == true) Color(0xFFFBBF24) else Color(0xFF34D399),
+                        color = if (currentNote?.isMicrotonalKoma == true) Color(0xFFE7CA82) else Color(0xFF4CC39A),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
                         text = "Combo ${combo}x · $progressText · $speedPct%",
-                        color = Color(0xFF94A3B8),
+                        color = Color(0xFFB9A280),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -797,10 +797,10 @@ fun MakamPlayScreen(
                     // 3 String lanes: Top=Course 3 (Üst), Mid=Course 2 (Orta), Bottom=Course 1 (Alt)
                     for (lane in 0..2) {
                         val y = lane * laneH + laneH / 2f
-                        drawLine(Color(0xFF243248), Offset(0f, y), Offset(w, y), strokeWidth = 2f)
+                        drawLine(Color(0xFF523522), Offset(0f, y), Offset(w, y), strokeWidth = 2f)
                     }
                     // Hit bar
-                    drawLine(Color(0xFF10B981), Offset(hitX, 6f), Offset(hitX, h - 6f), strokeWidth = 5f)
+                    drawLine(Color(0xFFC9A24D), Offset(hitX, 6f), Offset(hitX, h - 6f), strokeWidth = 5f)
 
                     val activeBeat = playNotes.getOrNull(currentStepIdx)?.beatStart ?: 0.0
                     val visibleBeats = 5.5
@@ -817,8 +817,8 @@ fun MakamPlayScreen(
                         val y = laneIdx * laneH + 6f
                         val isCurrent = n.index == currentStepIdx
                         val boxColor = when {
-                            isCurrent && n.isMicrotonalKoma -> Color(0xFFF59E0B)
-                            isCurrent -> Color(0xFF10B981)
+                            isCurrent && n.isMicrotonalKoma -> Color(0xFFC9A24D)
+                            isCurrent -> Color(0xFFC9A24D)
                             n.isMicrotonalKoma -> Color(0x99F59E0B)
                             else -> Color(0xAA38BDF8)
                         }
@@ -834,7 +834,7 @@ fun MakamPlayScreen(
                 if (lastHitBanner.isNotEmpty()) {
                     Text(
                         text = lastHitBanner,
-                        color = if (lastHitIsSuccess) Color(0xFF34D399) else Color(0xFFFBBF24),
+                        color = if (lastHitIsSuccess) Color(0xFF4CC39A) else Color(0xFFE7CA82),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
@@ -848,14 +848,14 @@ fun MakamPlayScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF131B29))
-                    .border(1.dp, Color(0xFF223047), RoundedCornerShape(14.dp))
+                    .background(Color(0xFF2A1910))
+                    .border(1.dp, Color(0xFF523522), RoundedCornerShape(14.dp))
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = stringResource(R.string.play_fretboard_heading),
-                    color = Color(0xFF94A3B8),
+                    color = Color(0xFFB9A280),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold
                 )
@@ -874,7 +874,7 @@ fun MakamPlayScreen(
                     ) {
                         Text(
                             text = cLabel,
-                            color = Color(0xFF94A3B8),
+                            color = Color(0xFFB9A280),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(end = 2.dp)
@@ -889,11 +889,11 @@ fun MakamPlayScreen(
                                 440.0 * 2.0.pow((openMidi + semi - 69.0) / 12.0)
                             }
                             val bg = when {
-                                isTargetCell && currentNote?.isMicrotonalKoma == true -> Color(0xFFF59E0B)
-                                isTargetCell -> Color(0xFF10B981)
-                                else -> Color(0xFF0B1018)
+                                isTargetCell && currentNote?.isMicrotonalKoma == true -> Color(0xFFC9A24D)
+                                isTargetCell -> Color(0xFFC9A24D)
+                                else -> Color(0xFF1A100A)
                             }
-                            val borderColor = if (isTargetCell) Color.White else Color(0xFF263248)
+                            val borderColor = if (isTargetCell) Color.White else Color(0xFF523522)
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -913,7 +913,7 @@ fun MakamPlayScreen(
                             ) {
                                 Text(
                                     text = if (isTargetCell && currentNote?.isMicrotonalKoma == true) "${semi}k" else "$semi",
-                                    color = if (isTargetCell) Color(0xFF042F2E) else Color(0xFFCBD5E1),
+                                    color = if (isTargetCell) Color(0xFF1D1108) else Color(0xFFD7C39E),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
@@ -940,8 +940,8 @@ fun MakamPlayScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF152033))
-                        .border(1.5.dp, Color(0xFF10B981), RoundedCornerShape(14.dp))
+                        .background(Color(0xFF2E1C12))
+                        .border(1.5.dp, Color(0xFFC9A24D), RoundedCornerShape(14.dp))
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -952,25 +952,25 @@ fun MakamPlayScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.play_result_score_fmt, diag.score, "★".repeat(diag.stars) + "☆".repeat(3 - diag.stars)),
-                            color = Color(0xFF34D399),
+                            color = Color(0xFF4CC39A),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
                             text = "+${diag.xpEarned} XP",
-                            color = Color(0xFFFBBF24),
+                            color = Color(0xFFE7CA82),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
                     Text(
                         text = stringResource(R.string.play_result_metrics_fmt, diag.komaAccuracyPct, diag.hitAccuracyPct, diag.maxCombo),
-                        color = Color(0xFFCBD5E1),
+                        color = Color(0xFFD7C39E),
                         fontSize = 11.sp
                     )
                     Text(
                         text = "🤖 $aiMsg",
-                        color = Color(0xFFFDE68A),
+                        color = Color(0xFFF3DFAA),
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                         fontWeight = FontWeight.SemiBold
@@ -982,14 +982,14 @@ fun MakamPlayScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.play_ai_drill_btn, diag.recommendedSpeedPct),
-                            color = Color(0xFF042F2E),
+                            color = Color(0xFF1D1108),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(9.dp))
-                                .background(Color(0xFFF59E0B))
+                                .background(Color(0xFFC9A24D))
                                 .semantics { role = Role.Button }
                                 .clickable {
                                     practiceMode = PracticeMode.WAIT_FOR_NOTE
@@ -1006,7 +1006,7 @@ fun MakamPlayScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(9.dp))
-                                .background(Color(0xFF2563EB))
+                                .background(Color(0xFF2F9E77))
                                 .semantics { role = Role.Button }
                                 .clickable {
                                     MakamSharePoster.shareScorecard(

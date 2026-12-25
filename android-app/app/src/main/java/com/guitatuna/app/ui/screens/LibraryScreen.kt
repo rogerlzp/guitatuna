@@ -66,6 +66,7 @@ import com.guitatuna.app.learner.LearnerEngine
 import com.guitatuna.app.learner.LearnerState
 import com.guitatuna.app.learner.PracticeLaunchConfig
 import com.guitatuna.app.learner.PracticeMode
+import com.guitatuna.app.ui.DaishuLuthierPalette
 import com.guitatuna.app.ui.ResponsiveSpec
 import com.guitatuna.app.ui.components.MenuDivider
 import com.guitatuna.app.ui.components.MenuSectionGroup
@@ -205,7 +206,7 @@ fun LibraryScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF0B0F17))
+                    .background(DaishuLuthierPalette.EbonyBg)
             ) {
                 SubPageTopBar(
                     title = stringResource(R.string.library_paste_title),
@@ -368,13 +369,13 @@ fun LibraryScreen(
                             text = stringResource(catLabelRes),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (active) Color.White else Color(0xFF94A3B8),
+                            color = if (active) DaishuLuthierPalette.EbonyInk else DaishuLuthierPalette.NickelMuted,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(99.dp))
-                                .background(if (active) Color(0xFF3B82F6) else Color(0xFF131A26))
+                                .background(if (active) DaishuLuthierPalette.MapleHoney else DaishuLuthierPalette.EbonyCard)
                                 .border(
                                     1.dp,
-                                    if (active) Color(0xFF3B82F6) else Color(0xFF1F2B3E),
+                                    if (active) DaishuLuthierPalette.MapleHoney else DaishuLuthierPalette.MapleSeamSubtle,
                                     RoundedCornerShape(99.dp)
                                 )
                                 .clickable { catFilter = catKey }
@@ -403,23 +404,23 @@ fun LibraryScreen(
                             text = stringResource(lblRes),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (active) Color(0xFF042F2E) else Color(0xFFE2E8F0),
+                            color = if (active) DaishuLuthierPalette.EbonyInk else DaishuLuthierPalette.NickelSilver,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) Color(0xFF10B981) else Color(0xFF1C2536))
+                                .background(if (active) DaishuLuthierPalette.PineBright else DaishuLuthierPalette.EbonyElevated)
                                 .clickable { instFilter = k }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
 
                     Text(
-                        text = "✨ ${stringResource(R.string.library_no_barre)}",
+                        text = stringResource(R.string.library_no_barre),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (noBarreOnly) Color(0xFF042F2E) else Color(0xFFE2E8F0),
+                        color = if (noBarreOnly) DaishuLuthierPalette.EbonyInk else DaishuLuthierPalette.NickelSilver,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (noBarreOnly) Color(0xFF10B981) else Color(0xFF1C2536))
+                            .background(if (noBarreOnly) DaishuLuthierPalette.MapleHoney else DaishuLuthierPalette.EbonyElevated)
                             .clickable { noBarreOnly = !noBarreOnly }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     )
@@ -464,7 +465,7 @@ fun LibraryScreen(
                         .widthIn(max = 720.dp)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF131A26))
+                        .background(DaishuLuthierPalette.EbonyCard)
                         .border(1.dp, Color(0xFF2B394F), RoundedCornerShape(14.dp))
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -504,7 +505,7 @@ fun LibraryScreen(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(9.dp))
-                                .background(Color(0xFF1E293B))
+                                .background(DaishuLuthierPalette.EbonyElevated)
                                 .clickable {
                                     keyword = ""
                                     catFilter = "全部"
@@ -528,14 +529,14 @@ fun LibraryScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.library_all_songs_heading),
-                        color = Color(0xFF94A3B8),
+                        color = DaishuLuthierPalette.NickelSilver,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = stringResource(R.string.library_filter_count_fmt, filtered.size),
-                        color = Color(0xFF64748B),
-                        fontSize = 11.sp
+                        color = DaishuLuthierPalette.NickelMuted,
+                        fontSize = 12.sp
                     )
                 }
             }
@@ -551,7 +552,7 @@ fun LibraryScreen(
                         .widthIn(max = 720.dp)
                         .fillMaxWidth()
                         .clip(shape)
-                        .background(Color(0xFF131A26))
+                        .background(DaishuLuthierPalette.EbonyCard)
                 ) {
                     if (idx > 0) MenuDivider(startIndent = 16.dp)
                     LibrarySongListRow(
@@ -666,19 +667,19 @@ private fun LibrarySongListRow(
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = song.difficultyLabel,
-            color = Color(0xFF34D399),
-            fontSize = 10.sp,
+            color = DaishuLuthierPalette.PineBright,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
-                .background(Color(0x1E10B981))
+                .background(DaishuLuthierPalette.PineTint)
                 .padding(horizontal = 7.dp, vertical = 3.dp)
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = "›",
-            color = Color(0xFF64748B),
+            color = DaishuLuthierPalette.NickelMuted,
             fontSize = 18.sp
         )
     }

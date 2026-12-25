@@ -46,6 +46,8 @@ import com.daishu.makamtuner.core.MakamAudioIo
 import com.daishu.makamtuner.core.MakamIntonationProfileStore
 import com.daishu.makamtuner.core.MakamTheoryCatalog
 import com.daishu.makamtuner.telemetry.MakamTelemetryClient
+import com.daishu.makamtuner.ui.LuthierPalette
+import com.daishu.makamtuner.ui.LuthierTabGlyph
 import com.daishu.makamtuner.ui.MakamPaywallDialog
 import com.daishu.makamtuner.ui.MakamPlayScreen
 import com.daishu.makamtuner.ui.MakamScalesScreen
@@ -54,14 +56,14 @@ import com.daishu.makamtuner.ui.MakamTunerScreen
 import com.daishu.makamtuner.ui.MakamUsulScreen
 
 private val MakamDarkColorScheme = darkColorScheme(
-    primary = Color(0xFF10B981),
-    secondary = Color(0xFF38BDF8),
-    tertiary = Color(0xFFF59E0B),
-    background = Color(0xFF0B1018),
-    surface = Color(0xFF131B29),
-    onPrimary = Color(0xFF042F2E),
-    onBackground = Color(0xFFF8FAFC),
-    onSurface = Color(0xFFF8FAFC)
+    primary = LuthierPalette.BrassGold,
+    secondary = LuthierPalette.JadeInTune,
+    tertiary = LuthierPalette.LacquerDanger,
+    background = LuthierPalette.WalnutBg,
+    surface = LuthierPalette.WalnutCard,
+    onPrimary = LuthierPalette.BrassInk,
+    onBackground = LuthierPalette.ParchmentPrimary,
+    onSurface = LuthierPalette.ParchmentPrimary
 )
 
 class MainActivity : ComponentActivity() {
@@ -71,8 +73,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#0B1018")),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#0F1624"))
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#1A100A")),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#23150D"))
         )
         super.onCreate(savedInstanceState)
 
@@ -107,32 +109,33 @@ class MainActivity : ComponentActivity() {
                 var paywallSource by remember { mutableStateOf<String?>(null) }
 
                 val tabs = listOf(
-                    Triple("tuner", "🎯", stringResource(R.string.tab_tuner)),
-                    Triple("play", "🎵", stringResource(R.string.tab_play)),
-                    Triple("scales", "🎼", stringResource(R.string.tab_scales)),
-                    Triple("usul", "🥁", stringResource(R.string.tab_usul)),
-                    Triple("settings", "⚙️", stringResource(R.string.tab_settings))
+                    "tuner" to stringResource(R.string.tab_tuner),
+                    "play" to stringResource(R.string.tab_play),
+                    "scales" to stringResource(R.string.tab_scales),
+                    "usul" to stringResource(R.string.tab_usul),
+                    "settings" to stringResource(R.string.tab_settings)
                 )
 
                 Surface(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xFF0B1018))
+                        .background(LuthierPalette.WalnutBg)
                         .statusBarsPadding()
                         .navigationBarsPadding(),
                     color = MaterialTheme.colorScheme.background
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         Scaffold(
-                            containerColor = Color(0xFF0B1018),
+                            containerColor = LuthierPalette.WalnutBg,
                             bottomBar = {
                                 NavigationBar(
-                                    containerColor = Color(0xFF0F1624),
+                                    containerColor = LuthierPalette.WalnutBar,
                                     tonalElevation = 0.dp
                                 ) {
-                                    tabs.forEach { (key, icon, title) ->
+                                    tabs.forEach { (key, title) ->
+                                        val isSelected = currentTab == key
                                         NavigationBarItem(
-                                            selected = currentTab == key,
+                                            selected = isSelected,
                                             onClick = {
                                                 audioIo.stopMicCapture()
                                                 audioIo.stopDrone()
@@ -142,24 +145,26 @@ class MainActivity : ComponentActivity() {
                                                 currentTab = key
                                             },
                                             icon = {
-                                                Text(
-                                                    text = icon,
-                                                    fontSize = 16.sp,
+                                                LuthierTabGlyph(
+                                                    tabKey = key,
+                                                    tint = if (isSelected) LuthierPalette.BrassLight else LuthierPalette.ParchmentMuted,
                                                     modifier = Modifier.semantics { contentDescription = "" }
                                                 )
                                             },
                                             label = {
                                                 Text(
                                                     text = title,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = if (currentTab == key) FontWeight.ExtraBold else FontWeight.Medium,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                                     maxLines = 1
                                                 )
                                             },
                                             colors = NavigationBarItemDefaults.colors(
-                                                selectedTextColor = Color(0xFF10B981),
-                                                unselectedTextColor = Color(0xFF64748B),
-                                                indicatorColor = Color(0x2810B981)
+                                                selectedIconColor = LuthierPalette.BrassLight,
+                                                unselectedIconColor = LuthierPalette.ParchmentMuted,
+                                                selectedTextColor = LuthierPalette.BrassLight,
+                                                unselectedTextColor = LuthierPalette.ParchmentMuted,
+                                                indicatorColor = LuthierPalette.BrassTint
                                             )
                                         )
                                     }
@@ -171,12 +176,12 @@ class MainActivity : ComponentActivity() {
                                     .fillMaxSize()
                                     .padding(innerPadding)
                             ) {
-                                // Top Brand Header
+                                // Top Brand Header (compact so the tuner dial owns the viewport)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(Color(0xFF0B1018))
-                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                        .background(LuthierPalette.WalnutBg)
+                                        .padding(horizontal = 16.dp, vertical = 5.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -186,26 +191,26 @@ class MainActivity : ComponentActivity() {
                                     ) {
                                         Text(
                                             text = stringResource(R.string.app_name),
-                                            color = Color(0xFFF8FAFC),
+                                            color = LuthierPalette.ParchmentPrimary,
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.ExtraBold
                                         )
                                         if (entitlement.isPro) {
                                             Text(
                                                 text = stringResource(R.string.badge_pro),
-                                                color = Color(0xFF042F2E),
-                                                fontSize = 9.sp,
+                                                color = LuthierPalette.BrassInk,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(6.dp))
-                                                    .background(Color(0xFF34D399))
-                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    .background(LuthierPalette.BrassGold)
+                                                    .padding(horizontal = 6.dp, vertical = 1.dp)
                                             )
                                         }
                                     }
                                     Text(
                                         text = stringResource(R.string.brand_subtitle),
-                                        color = Color(0xFF64748B),
+                                        color = LuthierPalette.ParchmentMuted,
                                         fontSize = 11.sp
                                     )
                                 }

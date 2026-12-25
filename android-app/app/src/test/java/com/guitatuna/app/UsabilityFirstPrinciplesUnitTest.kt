@@ -51,4 +51,32 @@ class UsabilityFirstPrinciplesUnitTest {
         assertEquals("4–9", UsabilityPolicy.formatFretWindowLabel(4, 5))
         assertEquals("7–12", UsabilityPolicy.formatFretWindowLabel(7, 5))
     }
+
+    @Test
+    fun responsiveSpecHeightTiersFitZeroScrollBudgets() {
+        val compact = com.guitatuna.app.ui.computeResponsiveSpec(widthDp = 360, heightDp = 640)
+        assertTrue(compact.isCompactHeight)
+        assertFalse(compact.isTwoPaneTuner)
+        assertEquals(64, compact.tunerNoteFontSp)
+        assertEquals(112f, compact.headstockCanvasHeight.value, 0.01f)
+        assertEquals(38f, compact.headstockPegMinHeight.value, 0.01f)
+
+        val tallPhone = com.guitatuna.app.ui.computeResponsiveSpec(widthDp = 390, heightDp = 844)
+        assertFalse(tallPhone.isCompactHeight)
+        assertFalse(tallPhone.isTwoPaneTuner)
+        assertEquals(72, tallPhone.tunerNoteFontSp)
+        assertEquals(164f, tallPhone.headstockCanvasHeight.value, 0.01f)
+        assertEquals(44f, tallPhone.headstockPegMinHeight.value, 0.01f)
+
+        val landscapePhone = com.guitatuna.app.ui.computeResponsiveSpec(widthDp = 800, heightDp = 390)
+        assertTrue(landscapePhone.isCompactHeight)
+        assertTrue(landscapePhone.isTwoPaneTuner)
+        assertTrue(landscapePhone.useSideRail)
+        assertEquals(56, landscapePhone.tunerNoteFontSp)
+
+        val largeFontCompact = com.guitatuna.app.ui.computeResponsiveSpec(widthDp = 360, heightDp = 640, fontScale = 1.3f)
+        assertTrue(largeFontCompact.isCompactHeight)
+        assertTrue(largeFontCompact.tunerNoteFontSp <= 52)
+        assertEquals(112f, largeFontCompact.headstockCanvasHeight.value, 0.01f)
+    }
 }

@@ -33,6 +33,14 @@ class MakamOpenAudioCorpusValidationTest {
         reports.values.forEach { rep ->
             assertTrue("Cohort ${rep.instrumentId} must have >= 1 valid sample", rep.sampleCount >= 1)
             assertTrue("MAE must be finite", rep.meanAbsoluteErrorCents.isFinite())
+            assertTrue(
+                "Cohort ${rep.instrumentId} within-tol ${rep.withinTolerancePercent}% must be >= 99.0%",
+                rep.withinTolerancePercent >= 99.0
+            )
+            assertTrue(
+                "Cohort ${rep.instrumentId} P95 AE ${rep.p95AbsoluteErrorCents}c must be <= 15.0c (zero octave jumps)",
+                rep.p95AbsoluteErrorCents <= 15.0
+            )
         }
 
         val reportOut = listOf(

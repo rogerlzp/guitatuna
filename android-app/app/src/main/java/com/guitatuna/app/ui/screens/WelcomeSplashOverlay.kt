@@ -61,6 +61,8 @@ import com.guitatuna.app.R
 import com.guitatuna.app.core.GuitarAudioEngine
 import com.guitatuna.app.core.OpsTelemetryClient
 import com.guitatuna.app.core.VirtualGuitarEngine
+import com.guitatuna.app.ui.DaishuInstrumentGlyph
+import com.guitatuna.app.ui.DaishuLuthierPalette
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.exp
@@ -160,18 +162,18 @@ fun WelcomeSplashOverlay(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF0A0E16),
-                        Color(0xFF101824),
-                        Color(0xFF14171D)
+                        DaishuLuthierPalette.EbonyBg,
+                        DaishuLuthierPalette.EbonyBar,
+                        DaishuLuthierPalette.EbonyWell
                     )
                 )
             )
     ) {
-        // 温润的云杉琥珀与祖母绿柔光
+        // 温润的枫木蜂蜜与松针柔光
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0x2AF59E0B), Color.Transparent),
+                    colors = listOf(DaishuLuthierPalette.MapleHoney.copy(alpha = 0.14f), Color.Transparent),
                     center = Offset(size.width * 0.5f, size.height * 0.36f),
                     radius = size.minDimension * 0.72f
                 ),
@@ -180,7 +182,7 @@ fun WelcomeSplashOverlay(
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0x2010B981), Color.Transparent),
+                    colors = listOf(DaishuLuthierPalette.PineInTune.copy(alpha = 0.12f), Color.Transparent),
                     center = Offset(size.width * 0.25f, size.height * 0.78f),
                     radius = size.minDimension * 0.65f
                 ),
@@ -351,19 +353,23 @@ private fun BrandSoundStage(
                     .clip(CircleShape)
                     .background(
                         Brush.linearGradient(
-                            listOf(Color(0x33F59E0B), Color(0x2810B981))
+                            listOf(DaishuLuthierPalette.MapleTint, DaishuLuthierPalette.PineTint)
                         )
                     )
-                    .border(1.dp, Color(0x55FDE68A), CircleShape),
+                    .border(1.dp, DaishuLuthierPalette.MapleHoney.copy(alpha = 0.5f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Text("🎸", fontSize = 30.sp)
+                DaishuInstrumentGlyph(
+                    instrumentKey = "steel_guitar",
+                    tint = DaishuLuthierPalette.MapleHoney,
+                    modifier = Modifier.size(34.dp)
+                )
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = stringResource(R.string.brand_title),
-                    color = Color(0xFFF8FAFC),
+                    color = DaishuLuthierPalette.IvoryPrimary,
                     fontSize = 28.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.5.sp
@@ -371,7 +377,7 @@ private fun BrandSoundStage(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = stringResource(R.string.brand_subtitle),
-                    color = Color(0xFFFBBF24),
+                    color = DaishuLuthierPalette.MapleHoney,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 2.sp
@@ -528,8 +534,8 @@ private fun GentleWelcomeStage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xAA131A26))
-                    .border(1.dp, Color(0xFF223047), RoundedCornerShape(18.dp))
+                    .background(DaishuLuthierPalette.EbonyCard.copy(alpha = 0.85f))
+                    .border(1.dp, DaishuLuthierPalette.MapleSeamSubtle, RoundedCornerShape(18.dp))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -551,10 +557,10 @@ private fun GentleWelcomeStage(
                             modifier = Modifier
                                 .fillMaxWidth(0.47f)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (active) Color(0x2810B981) else Color(0xFF0F1522))
+                                .background(if (active) DaishuLuthierPalette.PineTint else DaishuLuthierPalette.EbonyBar)
                                 .border(
                                     width = if (active) 1.5.dp else 1.dp,
-                                    color = if (active) Color(0xFF10B981) else Color(0xFF253248),
+                                    color = if (active) DaishuLuthierPalette.PineInTune else DaishuLuthierPalette.MapleSeamSubtle,
                                     shape = RoundedCornerShape(14.dp)
                                 )
                                 .clickable {
@@ -578,10 +584,14 @@ private fun GentleWelcomeStage(
                                 }
                                 .padding(horizontal = 14.dp, vertical = 14.dp)
                         ) {
-                            Text(text = opt.emoji, fontSize = 24.sp)
+                            DaishuInstrumentGlyph(
+                                instrumentKey = opt.id,
+                                tint = if (active) DaishuLuthierPalette.PineBright else DaishuLuthierPalette.MapleHoney,
+                                modifier = Modifier.size(24.dp)
+                            )
                             Text(
                                 text = stringResource(opt.titleRes),
-                                color = if (active) Color(0xFF6EE7B7) else Color(0xFFF8FAFC),
+                                color = if (active) DaishuLuthierPalette.PineBright else DaishuLuthierPalette.IvoryPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -593,14 +603,14 @@ private fun GentleWelcomeStage(
             // 2. 主行动：直接开始调音（次要入口放到下方一行轻字）
             Text(
                 text = stringResource(R.string.onboarding_direct_tune_cta),
-                color = Color(0xFF042F2E),
+                color = DaishuLuthierPalette.EbonyInk,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.ExtraBold,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF10B981))
+                    .background(DaishuLuthierPalette.MapleHoney)
                     .clickable { onChooseIntent("tuner", "tuner") }
                     .padding(vertical = 14.dp)
             )
@@ -648,7 +658,7 @@ private fun IntentChoiceCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xCC131A26))
+            .background(DaishuLuthierPalette.EbonyCard.copy(alpha = 0.85f))
             .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),

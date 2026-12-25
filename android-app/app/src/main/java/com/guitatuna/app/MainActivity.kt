@@ -82,6 +82,7 @@ import com.guitatuna.app.learner.LearnerState
 import com.guitatuna.app.learner.PracticeLaunchConfig
 import com.guitatuna.app.learner.PracticeMode
 import com.guitatuna.app.learner.ReviewReminderScheduler
+import com.guitatuna.app.ui.DaishuLuthierPalette
 import com.guitatuna.app.ui.ResponsiveSpec
 import com.guitatuna.app.ui.components.SubPageTopBar
 import com.guitatuna.app.ui.rememberResponsiveSpec
@@ -96,14 +97,14 @@ import com.guitatuna.app.ui.screens.VirtualGuitarScreen
 import com.guitatuna.app.ui.screens.WelcomeSplashOverlay
 
 private val GuitaDarkColorScheme = darkColorScheme(
-    primary = Color(0xFF10B981),
-    secondary = Color(0xFF3B82F6),
-    tertiary = Color(0xFFF59E0B),
-    background = Color(0xFF0B0F17),
-    surface = Color(0xFF131A26),
-    onPrimary = Color(0xFF042F2E),
-    onBackground = Color(0xFFF8FAFC),
-    onSurface = Color(0xFFF8FAFC)
+    primary = DaishuLuthierPalette.MapleHoney,
+    secondary = DaishuLuthierPalette.PineInTune,
+    tertiary = DaishuLuthierPalette.AmberFill,
+    background = DaishuLuthierPalette.EbonyBg,
+    surface = DaishuLuthierPalette.EbonyCard,
+    onPrimary = DaishuLuthierPalette.EbonyInk,
+    onBackground = DaishuLuthierPalette.IvoryPrimary,
+    onSurface = DaishuLuthierPalette.IvoryPrimary
 )
 
 private val GuitaLightColorScheme = lightColorScheme(
@@ -133,8 +134,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#0B0F17")),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#0F1522"))
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#121110")),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#191716"))
         )
         super.onCreate(savedInstanceState)
 
@@ -219,6 +220,7 @@ class MainActivity : ComponentActivity() {
                 var tunerSensitivityMode by rememberSaveable { mutableIntStateOf(0) }
                 var tunerShowPitchPanel by rememberSaveable { mutableStateOf(false) }
                 var tunerPitchTrainMode by rememberSaveable { mutableStateOf(false) }
+                var tunerManuallyPaused by rememberSaveable { mutableStateOf(false) }
                 val tunerTunedMap = remember { mutableStateMapOf<Int, Boolean>() }
                 var lastTunerConfigKey by rememberSaveable { mutableStateOf("") }
                 var guitarInstrument by remember {
@@ -413,7 +415,7 @@ class MainActivity : ComponentActivity() {
                 Surface(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xFF0B0F17))
+                        .background(DaishuLuthierPalette.EbonyBg)
                         .statusBarsPadding()
                         .navigationBarsPadding(),
                     color = MaterialTheme.colorScheme.background
@@ -434,7 +436,7 @@ class MainActivity : ComponentActivity() {
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(Color(0xFF0B0F17))
+                                    .background(DaishuLuthierPalette.EbonyBg)
                             ) {
                                 SubPageTopBar(
                                     title = subTitle,
@@ -490,7 +492,7 @@ class MainActivity : ComponentActivity() {
                             Row(modifier = Modifier.fillMaxSize()) {
                                 if (!isFullScreenStage) {
                                     NavigationRail(
-                                        containerColor = Color(0xFF0F1522),
+                                        containerColor = DaishuLuthierPalette.EbonyBar,
                                         modifier = Modifier.fillMaxHeight()
                                     ) {
                                         navTabs.forEach { (tabKey, iconRes, title) ->
@@ -512,9 +514,11 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                 },
                                                 colors = NavigationRailItemDefaults.colors(
-                                                    selectedTextColor = Color(0xFF10B981),
-                                                    unselectedTextColor = Color(0xFF64748B),
-                                                    indicatorColor = Color(0x2810B981)
+                                                    selectedIconColor = DaishuLuthierPalette.MapleHoney,
+                                                    unselectedIconColor = DaishuLuthierPalette.NickelMuted,
+                                                    selectedTextColor = DaishuLuthierPalette.MapleHoney,
+                                                    unselectedTextColor = DaishuLuthierPalette.NickelMuted,
+                                                    indicatorColor = DaishuLuthierPalette.MapleTint
                                                 )
                                             )
                                         }
@@ -554,6 +558,8 @@ class MainActivity : ComponentActivity() {
                                             onTunerShowPitchPanelChanged = { tunerShowPitchPanel = it },
                                             tunerPitchTrainMode = tunerPitchTrainMode,
                                             onTunerPitchTrainModeChanged = { tunerPitchTrainMode = it },
+                                            tunerManuallyPaused = tunerManuallyPaused,
+                                            onTunerManuallyPausedChanged = { tunerManuallyPaused = it },
                                             tunerTunedMap = tunerTunedMap,
                                             lastTunerConfigKey = lastTunerConfigKey,
                                             onLastTunerConfigKeyChanged = { lastTunerConfigKey = it },
@@ -603,7 +609,7 @@ class MainActivity : ComponentActivity() {
                             }
                         } else {
                             Scaffold(
-                                containerColor = Color(0xFF0B0F17),
+                                containerColor = DaishuLuthierPalette.EbonyBg,
                                 bottomBar = {
                                     if (!isFullScreenStage) {
                                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -611,10 +617,10 @@ class MainActivity : ComponentActivity() {
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(1.dp)
-                                                .background(Color(0xFF1C2636))
+                                                .background(DaishuLuthierPalette.MapleSeamSubtle)
                                         )
                                         NavigationBar(
-                                            containerColor = Color(0xFF0F1522),
+                                            containerColor = DaishuLuthierPalette.EbonyBar,
                                             tonalElevation = 0.dp
                                         ) {
                                             navTabs.forEach { (tabKey, iconRes, title) ->
@@ -637,9 +643,11 @@ class MainActivity : ComponentActivity() {
                                                         )
                                                     },
                                                     colors = NavigationBarItemDefaults.colors(
-                                                        selectedTextColor = Color(0xFF10B981),
-                                                        unselectedTextColor = Color(0xFF64748B),
-                                                        indicatorColor = Color(0x2810B981)
+                                                        selectedIconColor = DaishuLuthierPalette.MapleHoney,
+                                                        unselectedIconColor = DaishuLuthierPalette.NickelMuted,
+                                                        selectedTextColor = DaishuLuthierPalette.MapleHoney,
+                                                        unselectedTextColor = DaishuLuthierPalette.NickelMuted,
+                                                        indicatorColor = DaishuLuthierPalette.MapleTint
                                                     )
                                                 )
                                             }
@@ -685,6 +693,8 @@ class MainActivity : ComponentActivity() {
                                             onTunerShowPitchPanelChanged = { tunerShowPitchPanel = it },
                                             tunerPitchTrainMode = tunerPitchTrainMode,
                                             onTunerPitchTrainModeChanged = { tunerPitchTrainMode = it },
+                                            tunerManuallyPaused = tunerManuallyPaused,
+                                            onTunerManuallyPausedChanged = { tunerManuallyPaused = it },
                                             tunerTunedMap = tunerTunedMap,
                                             lastTunerConfigKey = lastTunerConfigKey,
                                             onLastTunerConfigKeyChanged = { lastTunerConfigKey = it },
@@ -875,6 +885,8 @@ private fun MainContentStage(
     onTunerShowPitchPanelChanged: (Boolean) -> Unit,
     tunerPitchTrainMode: Boolean,
     onTunerPitchTrainModeChanged: (Boolean) -> Unit,
+    tunerManuallyPaused: Boolean = false,
+    onTunerManuallyPausedChanged: (Boolean) -> Unit = {},
     tunerTunedMap: MutableMap<Int, Boolean>,
     lastTunerConfigKey: String,
     onLastTunerConfigKeyChanged: (String) -> Unit,
@@ -942,6 +954,8 @@ private fun MainContentStage(
                 onShowPitchTracePanelChanged = onTunerShowPitchPanelChanged,
                 pitchTrainMode = tunerPitchTrainMode,
                 onPitchTrainModeChanged = onTunerPitchTrainModeChanged,
+                userManuallyPaused = tunerManuallyPaused,
+                onUserManuallyPausedChanged = onTunerManuallyPausedChanged,
                 tunedMap = tunerTunedMap,
                 lastConfigKey = lastTunerConfigKey,
                 onConfigKeyChanged = onLastTunerConfigKeyChanged,

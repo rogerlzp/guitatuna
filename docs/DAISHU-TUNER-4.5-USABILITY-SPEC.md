@@ -61,6 +61,58 @@
 
 ## 五、后续可选 P2 收口项
 
-- `TunerScreen` 手动暂停状态跨 Tab 持久化（上提到 `MainActivity`）；
+- ~~`TunerScreen` 手动暂停状态跨 Tab 持久化（上提到 `MainActivity`）~~（**已在 §六 完成**）；
 - `SongDetailScreen` 浅色模式下剩余次级灰/黄提示字进一步拉高对比度；
 - `SongDetailScreen` 顶栏/次级抽屉下沉更多进阶开关，以及 `LibraryScreen` 的「粘贴谱」收进「我的导入」。
+
+---
+
+## 六、枫木与乌木制琴工台视觉系统 & 零滚动单屏调音升级（Antigravity × Cursor 二轮联合闭环）
+
+### 6.1 与 `MakamTuner` 的 Apple 4.3 视觉隔离 & 70–80 cm 对比度核验
+
+新增 [`DaishuLuthierPalette.kt`](../android-app/app/src/main/java/com/guitatuna/app/ui/DaishuLuthierPalette.kt)，采用冷炭乌木 + 象牙白 + 镍银硬件 + 枫木蜂蜜色系，彻底告别 `#0B0F17` / `#10B981` 深蓝灰 AI 模板味，并与 `MakamTuner` 的暖红褐胡桃木/羊皮纸/黄铜体系拉开明确行业与产品差异：
+
+| 维度 | `DaishuTuner`（枫木乌木工台） | `MakamTuner`（乌德琴坊） |
+| :--- | :--- | :--- |
+| 背景 / 卡片 | 冷炭乌木 `#121110 / #201D1B`（边框 `#6B5848`） | 暖胡桃木 `#1A100A / #2A1910`（边框 `#523522`） |
+| 主字 / 辅字 | 象牙白 `#F5EFE6`（~14.7:1）/ 镍银 `#C5C9CE`（~10.1:1）/ 灰 `#A89D91` | 羊皮纸 `#F3E6CA` / `#D7C39E` / `#A38C6B` |
+| 五金强调 | 枫木蜂蜜 `#D7B48A`（~8.6:1）+ 镍银空心轴环 | 车削黄铜 `#C9A24D` + 黄铜实心轴帽 |
+| 准音 / 警戒 | 松针绿 `#2F9E66`（弧）/ `#47C284`（字，~7.5:1）；朱红 `#C83E2B`（弧）/ `#F06E58`（字） | 青玉 `#2F9E77` / `#4CC39A`；朱漆 `#C23B2B` / `#E05D4B` |
+| 下半区签名模块 | 拟真吉他琴头 + 可划拨振动琴弦 + 左右弦钮 | 横滑弦组胶囊 + Holdrian Koma / 频闪条 |
+| 矢量图标 | `DaishuInstrumentGlyph` / `DaishuWorkbenchGearGlyph` / `DaishuMicGlyph` / `DaishuAlertGlyph` | `LuthierTabGlyph` |
+
+> **护栏**：`GuitaLightColorScheme` 与 `SongDetailScreen` 浅色白纸谱面（`#F8FAFC` / `#FFFFFF` / `#CBD5E1` / `#0F172A`）严格保持不变；`SplashGuitarMotif` API 与 `LearnerModels` 默认头像 `🎸` 均未改动。
+
+### 6.2 零滚动单屏架构与高度/字号缩放预算
+
+- 移除 `TunerScreen` 根布局 `verticalScroll`，顶栏合并为单行 `44dp` 工具条（乐器/调弦选择 + 拾音/去设置按钮 + 齿轮设置图标配非默认状态小圆点）。
+- `ResponsiveSpec.kt` 新增纯 JVM `computeResponsiveSpec(widthDp, heightDp, fontScale)` 分档：
+  - `360×640dp`（紧凑高度）：`tunerNoteFontSp = 64`、`headstockCanvasHeight = 112dp`、`headstockPegMinHeight = 38dp`；
+  - `390×844dp`（主流竖屏）：`tunerNoteFontSp = 72`、`headstockCanvasHeight = 164dp`、`headstockPegMinHeight = 44dp`；
+  - `fontScale >= 1.2f`：自动降级为紧凑高度并按比例收敛主音名字号，琴头弦钮隐藏 Hz 仅保留 `✓`；
+  - 横屏/折叠屏/平板（`isTwoPaneTuner`）：表盘与琴头左右双栏并排，无纵向裁切。
+- 指针阻尼升级为油阻尼弹簧 `spring(dampingRatio = 0.85f, stiffness = 280f)`；表盘内置 `+15c..+50c` 朱红过张力危险弧（与刻度 `292.7°..345.6°` 像素对齐）及 `>= 18c` 轻震动阻尼墙（`1200ms` 冷却）。
+- 状态槽互斥防堆叠：风险提示取代单行状态字，全弦调准条原地替换新手提示行（不额外撑高）。
+
+### 6.3 Antigravity × Cursor 二轮 Peer Code Review 闭环
+
+代码完成后由 **Cursor (`cursor-agent --mode ask`)** 执行严格只读审查，共命中 **9 项真实缺陷，已全部核实修复**：
+
+| 编号 | 严重度 | Cursor 命中问题 | 修复动作 |
+| :---: | :---: | :--- | :--- |
+| **C1** | **P1** | 全弦调准完成条的长歌名 CTA 无 `weight` 约束，会挤压/裁切左侧文案与「重调」按钮 | 左侧 `weight(0.95f)`、主 CTA `weight(1.05f)` 省略号截断，副按钮与重调 `wrapContentWidth()` |
+| **C2** | **P1** | `gaugeCard` 整体挂 `64f` **px** 水平滑动切弦手势，轻触 CTA/重调易误触发拨弦与 `1500ms` 静音 | 手势限缩至表盘 `Box`，阈值改为 dp（`64.dp.toPx()`） |
+| **C3** | **P1** | `computeResponsiveSpec` 未纳入 `fontScale`，`360×640 @ 1.3×` 时表盘被挤压、曲线叠加层遮挡弧线 | 纳入 `fontScale` 分档与字号收敛；紧凑屏隐藏叠加轨迹；高字号下弦钮加宽至 `74dp` 并隐藏 Hz |
+| **C4** | **P1** | 左手模式下仅调换左右弦钮列，琴头画布与滑弦命中未镜像，导致弦钮与琴弦错位 | 画布绘制与 `pointerInput` 滑弦命中同步按 `isLeftHanded` 镜像索引 `n - 1 - idx` |
+| **C5** | **P1** | 浅色模式下自定义调弦弹窗 `OutlinedTextField` 未指定配色，出现深底黑字 | 显式传入 `OutlinedTextFieldDefaults.colors(...)` 乌木底象牙白字 |
+| **C6** | **P2** | `micPermissionDenied` 仅用 `remember`，切 Tab 返回后丢失「去设置开启」状态 | 改为 `rememberSaveable` |
+| **C7** | **P2** | 乐器选择与调音设置全屏 `Dialog` 缺失 `statusBarsPadding()` / `navigationBarsPadding()` | 在两个 Dialog 根 `Column` 补齐系统栏 insets |
+| **C8** | **P2** | `LibraryScreen` 筛选计数与行箭头仍用 `#64748B`（乌木底约 `3.5:1`） | 切换为 `DaishuLuthierPalette.NickelMuted` |
+| **C9** | **P2** | `WelcomeSplashOverlay` 与 `LibraryScreen` 残留裸 Emoji 与旧翡翠色，与 `MakamTuner` 拉距不足 | 替换为 `DaishuInstrumentGlyph` 与 `MapleHoney` / `PineBright` / `EbonyInk` 色系 |
+
+### 6.4 构建与测试验证证据
+
+- **单元测试**：`./gradlew testDebugUnitTest testReleaseUnitTest` → `33 suites, 182/182 tests, 0 failures, 0 errors, 0 skipped`（含新增 `computeResponsiveSpec` 高度与 `fontScale` 分档单测）。
+- **签名 Release 构建**：`./gradlew testReleaseUnitTest assembleRelease bundleRelease` → `BUILD SUCCESSFUL in 2m 23s`（R8 混淆与 `lintVitalRelease` 均通过）。
+- **产物哈希与权限**：见 [`PLAY-STORE-RELEASE-PACK.md`](PLAY-STORE-RELEASE-PACK.md) §6（`aapt2` 复核仍为 **ZERO `android.permission.INTERNET`**）。

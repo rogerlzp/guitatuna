@@ -68,9 +68,9 @@ fun MakamPaywallDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF131B29),
-        titleContentColor = Color(0xFFF8FAFC),
-        textContentColor = Color(0xFFCBD5E1),
+        containerColor = LuthierPalette.WalnutCard,
+        titleContentColor = LuthierPalette.ParchmentPrimary,
+        textContentColor = LuthierPalette.ParchmentSecondary,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -79,13 +79,13 @@ fun MakamPaywallDialog(
                     ),
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFFF8FAFC)
+                    color = LuthierPalette.ParchmentPrimary
                 )
                 Text(
                     text = reasonText,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
-                    color = Color(0xFF94A3B8)
+                    color = LuthierPalette.ParchmentMuted
                 )
             }
         },
@@ -100,28 +100,28 @@ fun MakamPaywallDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF0B1018))
-                        .border(1.dp, Color(0xFF1F2B3E), RoundedCornerShape(12.dp))
+                        .background(LuthierPalette.WalnutBg)
+                        .border(1.dp, LuthierPalette.CedarBorder, RoundedCornerShape(12.dp))
                         .padding(11.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.paywall_promise_heading),
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF34D399)
+                        color = LuthierPalette.BrassLight
                     )
                     Text(
                         text = stringResource(R.string.paywall_promise_free),
-                        fontSize = 11.sp,
+                        fontSize = 11.5.sp,
                         lineHeight = 16.sp,
-                        color = Color(0xFFCBD5E1)
+                        color = LuthierPalette.ParchmentSecondary
                     )
                     Text(
                         text = stringResource(R.string.paywall_promise_pro),
-                        fontSize = 11.sp,
+                        fontSize = 11.5.sp,
                         lineHeight = 16.sp,
-                        color = Color(0xFFE2E8F0)
+                        color = LuthierPalette.ParchmentPrimary
                     )
                 }
 
@@ -148,10 +148,10 @@ fun MakamPaywallDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) Color(0x2210B981) else Color(0xFF0B1018))
+                            .background(if (selected) LuthierPalette.BrassTint else LuthierPalette.WalnutBg)
                             .border(
                                 1.5.dp,
-                                if (selected) Color(0xFF10B981) else Color(0xFF223047),
+                                if (selected) LuthierPalette.BrassGold else LuthierPalette.CedarBorder,
                                 RoundedCornerShape(12.dp)
                             )
                             .clickable { selectedProduct = product }
@@ -168,20 +168,20 @@ fun MakamPaywallDialog(
                                 text = stringResource(titleRes),
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFFF8FAFC)
+                                color = LuthierPalette.ParchmentPrimary
                             )
                             Text(
                                 text = stringResource(subRes),
-                                fontSize = 10.sp,
-                                lineHeight = 14.sp,
-                                color = Color(0xFF94A3B8)
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                color = LuthierPalette.ParchmentMuted
                             )
                         }
                         Text(
                             text = priceLabel,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (selected) Color(0xFF34D399) else Color(0xFFE2E8F0)
+                            color = if (selected) LuthierPalette.BrassLight else LuthierPalette.ParchmentSecondary
                         )
                     }
                 }
@@ -191,15 +191,15 @@ fun MakamPaywallDialog(
                         text = billingUiState.statusMessage,
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
-                        color = Color(0xFFFBBF24)
+                        color = LuthierPalette.BrassLight
                     )
                 }
 
                 Text(
                     text = stringResource(R.string.paywall_billing_disclosure),
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp,
-                    color = Color(0xFF94A3B8)
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = LuthierPalette.ParchmentMuted
                 )
 
                 Row(
@@ -215,14 +215,14 @@ fun MakamPaywallDialog(
                                 R.string.paywall_store_disconnected
                             }
                         ),
-                        fontSize = 10.sp,
-                        color = Color(0xFF64748B)
+                        fontSize = 11.sp,
+                        color = LuthierPalette.ParchmentMuted
                     )
                     Text(
                         text = stringResource(R.string.settings_restore_btn),
-                        fontSize = 11.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF38BDF8),
+                        color = LuthierPalette.JadeBright,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .semantics { role = Role.Button }
@@ -253,7 +253,7 @@ fun MakamPaywallDialog(
                             if (billingUiState.isBusy) R.string.paywall_cta_busy else R.string.paywall_cta_unlock
                         ),
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF34D399)
+                        color = LuthierPalette.BrassLight
                     )
                 }
             }
@@ -264,7 +264,7 @@ fun MakamPaywallDialog(
                     text = stringResource(
                         if (entitlement.isPro) R.string.common_close else R.string.paywall_dismiss_later
                     ),
-                    color = Color(0xFF94A3B8)
+                    color = LuthierPalette.ParchmentMuted
                 )
             }
         }
