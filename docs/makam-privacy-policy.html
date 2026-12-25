@@ -3,69 +3,237 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Makam Tuner (Bağlama &amp; Oud) — Privacy Policy</title>
+  <title>MakamTuner (Bağlama &amp; Oud) — Privacy Policy</title>
   <style>
-    :root { --bg:#0b1018; --card:#131b29; --border:#223047; --text:#e2e8f0; --muted:#94a3b8; --accent:#34d399; }
-    * { box-sizing:border-box; }
-    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; padding:24px 16px 56px; }
-    .container { max-width:860px; margin:0 auto; }
-    .card, header { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:22px 24px; margin-bottom:18px; }
-    h1 { margin:0 0 6px; font-size:24px; color:#f8fafc; }
-    h2 { margin:0 0 10px; font-size:18px; color:var(--accent); }
-    p, li { font-size:15px; }
-    .meta { color:var(--muted); font-size:13px; margin:0; }
-    code { background:#0b1018; padding:2px 6px; border-radius:6px; color:#a7f3d0; font-size:13px; }
-    a { color:#38bdf8; }
-    [dir="rtl"] { text-align:right; }
+    :root {
+      --walnut-deep: #140c07;
+      --walnut-base: #1a100a;
+      --walnut-card: #24160e;
+      --walnut-edge: rgba(201, 162, 77, 0.24);
+      --parchment: #f3e6ca;
+      --parchment-muted: #c9b997;
+      --brass: #c9a24d;
+      --brass-hi: #dfbf73;
+      --jade: #2f9e77;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Text", "Helvetica Neue", Tahoma, sans-serif;
+      background: radial-gradient(circle at 50% 0%, #2c1a10 0%, var(--walnut-base) 48%, var(--walnut-deep) 100%);
+      color: var(--parchment);
+      line-height: 1.65;
+      padding: 24px 16px 64px;
+      -webkit-font-smoothing: antialiased;
+    }
+    .container { max-width: 860px; margin: 0 auto; }
+    header, .card {
+      background: var(--walnut-card);
+      border: 1px solid var(--walnut-edge);
+      border-radius: 14px;
+      padding: 22px 24px;
+      margin-bottom: 18px;
+    }
+    .top-nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .back-link {
+      color: var(--brass-hi);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid var(--walnut-edge);
+      padding: 5px 12px;
+      border-radius: 6px;
+      background: rgba(26, 16, 10, 0.7);
+    }
+    .back-link:hover { border-color: var(--brass); }
+    .lang-nav { display: flex; flex-wrap: wrap; gap: 6px; }
+    .lang-nav a {
+      color: var(--parchment-muted);
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(201, 162, 77, 0.2);
+    }
+    .lang-nav a:hover { color: var(--parchment); border-color: var(--brass); }
+    h1 {
+      margin: 0 0 6px;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 26px;
+      color: var(--parchment);
+      letter-spacing: 0.01em;
+    }
+    h2 {
+      margin: 0 0 10px;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 19px;
+      color: var(--brass-hi);
+    }
+    p, li { font-size: 15px; color: var(--parchment); }
+    .meta { color: var(--parchment-muted); font-size: 13px; margin: 0; }
+    .safety-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .safety-item {
+      background: #1b110b;
+      border: 1px solid rgba(47, 158, 119, 0.35);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .safety-item strong {
+      display: block;
+      font-size: 13px;
+      color: var(--jade);
+      margin-bottom: 4px;
+    }
+    .safety-item span {
+      font-size: 13px;
+      color: var(--parchment-muted);
+    }
+    code {
+      background: #160e08;
+      border: 1px solid rgba(201, 162, 77, 0.2);
+      padding: 1px 6px;
+      border-radius: 5px;
+      color: var(--brass-hi);
+      font-size: 13px;
+    }
+    a { color: var(--brass-hi); }
+    ul { padding-left: 20px; margin: 8px 0 0; }
+    [dir="rtl"] {
+      text-align: right;
+      font-family: "Geeza Pro", Tahoma, Arial, sans-serif;
+    }
+    [dir="rtl"] h2 { font-family: "Geeza Pro", Tahoma, Arial, sans-serif; }
+    [dir="rtl"] ul { padding-left: 0; padding-right: 20px; }
+    footer {
+      text-align: center;
+      font-size: 12px;
+      color: var(--parchment-muted);
+      margin-top: 24px;
+    }
   </style>
 </head>
 <body>
   <div class="container">
+    <div class="top-nav">
+      <a class="back-link" href="./makam-tuner.html">&larr; MakamTuner Home</a>
+      <nav class="lang-nav" aria-label="Language jump">
+        <a href="#en">EN</a>
+        <a href="#tr">TR</a>
+        <a href="#de">DE</a>
+        <a href="#ar">AR</a>
+        <a href="#fa">FA</a>
+      </nav>
+    </div>
+
     <header>
-      <h1>Makam Tuner · Makam Akort — Privacy Policy</h1>
-      <p class="meta">Package: <code>com.daishu.makamtuner</code> &nbsp;|&nbsp; Effective Date: 2026-12-08 &nbsp;|&nbsp; Daishu Studio</p>
+      <h1>MakamTuner &middot; Privacy Policy</h1>
+      <p class="meta">
+        Package: <code>com.daishu.makamtuner</code> &nbsp;|&nbsp;
+        Publisher: Shanghai Daishu Technology Co., Ltd. (Daishu Studio) &nbsp;|&nbsp;
+        Effective: 2026-12-25 &nbsp;|&nbsp;
+        Contact: <a href="mailto:support@cozygridgames.com">support@cozygridgames.com</a>
+      </p>
     </header>
 
-    <section class="card">
+    <section class="card" aria-label="Google Play Data Safety Summary">
+      <h2>Google Play Data Safety Summary</h2>
+      <div class="safety-grid">
+        <div class="safety-item">
+          <strong>Zero Audio Uploaded</strong>
+          <span><code>RECORD_AUDIO</code> runs solely in real time in RAM on your device.</span>
+        </div>
+        <div class="safety-item">
+          <strong>No Account / No Ads</strong>
+          <span>No login required and no third-party advertising SDKs bundled.</span>
+        </div>
+        <div class="safety-item">
+          <strong>Local Only Storage</strong>
+          <span><code>allowBackup="false"</code> &amp; <code>usesCleartextTraffic="false"</code> enforced.</span>
+        </div>
+        <div class="safety-item">
+          <strong>Simple Data Deletion</strong>
+          <span>Uninstall the app or clear app storage to erase all local settings.</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="en">
       <h2>English</h2>
-      <p><strong>Makam Tuner</strong> is an offline-first microtonal instrument tuner for Bağlama, Oud, Tanbur, Kanun, Cümbüş, and Dombra. No account or login is required.</p>
+      <p><strong>MakamTuner</strong> is an offline-first microtonal instrument tuner for Bağlama, Oud, Tanbur, Kanun, Cümbüş, and Dombra. No account or login is required.</p>
       <ul>
-        <li><strong>Microphone (<code>RECORD_AUDIO</code>):</strong> Audio is processed strictly in real time on your device for microtonal pitch detection. We never record, store, or upload your audio.</li>
-        <li><strong>Optional Anonymous Telemetry:</strong> Disabled unless an HTTPS telemetry endpoint is configured at build time; you may opt out anytime under <em>Studio &amp; Pro → Anonymous usage telemetry</em>.</li>
-        <li><strong>Google Play Billing:</strong> Pro upgrades are handled exclusively by Google Play Billing; we never access or store payment card data.</li>
-        <li><strong>Contact:</strong> <a href="https://github.com/rogerlzp/guitatuna">GitHub Repository</a></li>
+        <li><strong>Microphone (<span dir="ltr"><code>RECORD_AUDIO</code></span>):</strong> Audio is processed strictly in real time on your device for microtonal pitch detection. We never record, store, or upload your audio.</li>
+        <li><strong>Vibration (<span dir="ltr"><code>VIBRATE</code></span>):</strong> Used solely for optional tactile tuning locks and thin-steel over-tension alerts.</li>
+        <li><strong>Network (<span dir="ltr"><code>INTERNET</code></span>):</strong> Used solely for Google Play Billing purchase verification and optional opt-in telemetry (disabled unless an HTTPS endpoint is configured at build time).</li>
+        <li><strong>Optional Anonymous Telemetry:</strong> Contains no audio or personal identifiers; you may opt out anytime under <em>Settings &amp; Pro &rarr; Anonymous usage telemetry</em>.</li>
+        <li><strong>Google Play Billing:</strong> Pro upgrades (<span dir="ltr"><code>makam_pro_yearly</code></span>, <span dir="ltr"><code>makam_pro_lifetime</code></span>) are handled exclusively by Google Play Billing; we never access or store payment card data.</li>
+        <li><strong>Contact:</strong> <a href="mailto:support@cozygridgames.com">support@cozygridgames.com</a></li>
       </ul>
     </section>
 
-    <section class="card">
+    <section class="card" id="tr" lang="tr">
       <h2>Türkçe (Gizlilik Politikası)</h2>
-      <p><strong>Makam Akort</strong>, Bağlama, Ud, Tanbur, Kanun ve Cümbüş için tamamen cihaz üzerinde çalışan mikrotonal bir akort uygulamasıdır. Hesap veya giriş gerekmez.</p>
+      <p><strong>MakamTuner</strong>, Bağlama, Ud, Tanbur, Kanun, Cümbüş ve Dombra için tamamen cihaz üzerinde çalışan mikrotonal bir akort uygulamasıdır. Hesap veya giriş gerekmez.</p>
       <ul>
         <li><strong>Mikrofon İzni (<code>RECORD_AUDIO</code>):</strong> Ses yalnızca cihazınızda gerçek zamanlı perde analizi için işlenir; kesinlikle kaydedilmez veya sunucuya gönderilmez.</li>
-        <li><strong>İsteğe Bağlı Anonim İstatistikler:</strong> Kişisel veri veya ses içermez; <em>Ayarlar &amp; Pro</em> ekranından istediğiniz an kapatabilirsiniz.</li>
-        <li><strong>Ödemeler:</strong> Pro yükseltmeleri yalnızca Google Play Faturalandırma üzerinden işlenir.</li>
+        <li><strong>Titreşim (<code>VIBRATE</code>):</strong> İsteğe bağlı akort kilidi ve 0,18 mm ince çelik tel aşırı gerginlik uyarısı için kullanılır.</li>
+        <li><strong>İnternet (<code>INTERNET</code>):</strong> Yalnızca Google Play Faturalandırma doğrulaması ve isteğe bağlı anonim kullanım istatistikleri için kullanılır.</li>
+        <li><strong>Veri Silme:</strong> Tüm ayarlar yalnızca cihazınızda tutulur; uygulamayı kaldırarak veya depolamayı temizleyerek tüm verileri silebilirsiniz.</li>
+        <li><strong>İletişim:</strong> <a href="mailto:support@cozygridgames.com">support@cozygridgames.com</a></li>
       </ul>
     </section>
 
-    <section class="card">
+    <section class="card" id="de" lang="de">
       <h2>Deutsch (Datenschutzerklärung)</h2>
-      <p><strong>Makam Stimmgerät</strong> arbeitet lokal auf Ihrem Gerät ohne Konto oder Anmeldung.</p>
+      <p><strong>MakamTuner</strong> arbeitet offline-first lokal auf Ihrem Gerät ohne Konto oder Anmeldung.</p>
       <ul>
         <li><strong>Mikrofon (<code>RECORD_AUDIO</code>):</strong> Die Tonerkennung erfolgt ausschließlich lokal in Echtzeit; es werden niemals Audiodaten aufgezeichnet oder hochgeladen.</li>
-        <li><strong>Optionale anonyme Statistik:</strong> Ohne personenbezogene Daten oder Audio; jederzeit in den Einstellungen deaktivierbar.</li>
-        <li><strong>Abrechnung:</strong> Pro-Käufe laufen ausschließlich über Google Play Billing.</li>
+        <li><strong>Vibration (<code>VIBRATE</code>):</strong> Dient nur für optionale haptische Einrast- und Überspannungswarnungen.</li>
+        <li><strong>Internet (<code>INTERNET</code>):</strong> Ausschließlich für Google Play Billing und optionale anonyme Nutzungsstatistik (jederzeit deaktivierbar).</li>
+        <li><strong>Datenlöschung:</strong> Deinstallieren Sie die App oder löschen Sie den App-Speicher, um sämtliche lokalen Einstellungen zu entfernen.</li>
+        <li><strong>Kontakt:</strong> <a href="mailto:support@cozygridgames.com">support@cozygridgames.com</a></li>
       </ul>
     </section>
 
-    <section class="card" dir="rtl" lang="ar">
+    <section class="card" id="ar" dir="rtl" lang="ar">
       <h2>العربية (سياسة الخصوصية)</h2>
-      <p>يعمل تطبيق <strong>موالف المقامات</strong> محلياً على جهازك دون الحاجة لتسجيل حساب.</p>
+      <p>يعمل تطبيق <strong>MakamTuner</strong> محلياً على جهازك دون الحاجة لتسجيل حساب، ودون أي إعلانات مزعجة.</p>
       <ul>
-        <li><strong>الميكروفون (<code>RECORD_AUDIO</code>):</strong> تتم معالجة الصوت لحظياً على جهازك فقط دون تسجيل أو رفع أي ملفات صوتية.</li>
-        <li><strong>إحصائيات استخدام اختيارية:</strong> مجهولة الهوية وخالية من الصوت ويمكن إيقافها في أي وقت من الإعدادات.</li>
-        <li><strong>المدفوعات:</strong> تتم حصرياً عبر Google Play Billing.</li>
+        <li><strong>الميكروفون (<span dir="ltr"><code>RECORD_AUDIO</code></span>):</strong> تتم معالجة الصوت لحظياً على جهازك فقط لتحليل الترددات والدرجات، دون تسجيل أو تخزين أو رفع أي ملفات صوتية.</li>
+        <li><strong>الاهتزاز (<span dir="ltr"><code>VIBRATE</code></span>):</strong> يُستخدم فقط للتنبيهات اللمسية الاختيارية عند الضبط أو ارتفاع شد الوتر الرفيع.</li>
+        <li><strong>الإنترنت (<span dir="ltr"><code>INTERNET</code></span>):</strong> يُستخدم حصرياً للتحقق من مشتريات Google Play Billing وإحصائيات الاستخدام المجهولة الاختيارية.</li>
+        <li><strong>حذف البيانات:</strong> تُحفظ الإعدادات محلياً فقط، ويمكن مسحها بالكامل بحذف التطبيق أو مسح بياناته.</li>
+        <li><strong>التواصل:</strong> <a href="mailto:support@cozygridgames.com" dir="ltr">support@cozygridgames.com</a></li>
       </ul>
     </section>
+
+    <section class="card" id="fa" dir="rtl" lang="fa">
+      <h2>فارسی (سیاست حفظ حریم خصوصی)</h2>
+      <p>اپلیکیشن <strong>MakamTuner</strong> به‌صورت کاملاً آفلاین و محلی روی دستگاه شما اجرا می‌شود و نیازی به ساخت حساب کاربری یا نمایش تبلیغات ندارد.</p>
+      <ul>
+        <li><strong>میکروفون (<span dir="ltr"><code>RECORD_AUDIO</code></span>):</strong> صدا تنها به‌صورت لحظه‌ای در حافظه موقت دستگاه برای تشخیص فرکانس و کما پردازش می‌شود و هرگز ضبط یا به سرور ارسال نمی‌شود.</li>
+        <li><strong>لرزش (<span dir="ltr"><code>VIBRATE</code></span>):</strong> تنها برای بازخورد لمسی اختیاری قفل کوک و هشدار کشش بیش‌ازحد سیم نازک استفاده می‌شود.</li>
+        <li><strong>اینترنت (<span dir="ltr"><code>INTERNET</code></span>):</strong> صرفاً برای تأیید خریدهای Google Play Billing و آمار کاملاً ناشناس و اختیاری استفاده می‌شود.</li>
+        <li><strong>حذف داده‌ها:</strong> تمام تنظیمات فقط روی دستگاه شما ذخیره می‌شوند و با حذف اپلیکیشن یا پاک کردن حافظه آن کاملاً پاک می‌گردند.</li>
+        <li><strong>تماس:</strong> <a href="mailto:support@cozygridgames.com" dir="ltr">support@cozygridgames.com</a></li>
+      </ul>
+    </section>
+
+    <footer>
+      &copy; 2026 Shanghai Daishu Technology Co., Ltd. (Daishu Studio) &middot; Package <code>com.daishu.makamtuner</code>
+    </footer>
   </div>
 </body>
 </html>
