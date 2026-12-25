@@ -384,6 +384,24 @@
       vertical-align: middle;
     }
 
+    [dir="rtl"] body,
+    [dir="rtl"] h1,
+    [dir="rtl"] .section h2,
+    [dir="rtl"] .card h3,
+    [dir="rtl"] .brand-title {
+      font-family: "Geeza Pro", Tahoma, Arial, sans-serif;
+    }
+
+    [dir="rtl"] .checklist li {
+      border-left: none;
+      border-right: 3px solid var(--brass);
+    }
+
+    [dir="rtl"] .badge-red {
+      margin-right: 0;
+      margin-left: 6px;
+    }
+
     @media (max-width: 760px) {
       .hero { grid-template-columns: 1fr; }
       .grid-4 { grid-template-columns: 1fr; }
@@ -410,6 +428,7 @@
       <div class="lang-switch" role="group" aria-label="Language">
         <button type="button" class="lang-btn active" data-lang="en">EN</button>
         <button type="button" class="lang-btn" data-lang="tr">TR</button>
+        <button type="button" class="lang-btn" data-lang="ar">AR</button>
       </div>
     </header>
 
@@ -440,9 +459,9 @@
         </svg>
         <div class="dial-note">Segâh</div>
         <div class="dial-sub" data-i18n="dialSub">Rast · 53-TET (-1 koma / -22.6c)</div>
-        <div class="dial-cents">+0.4 cents · LOCKED</div>
+        <div class="dial-cents"><span dir="ltr">+0.4 cents · LOCKED</span></div>
         <div class="dial-meta">
-          <span>A4 = 440 Hz</span>
+          <span dir="ltr">A4 = 440 Hz</span>
           <span><span class="badge-red"></span><span data-i18n="guardTag">0.18mm Steel Guard</span></span>
         </div>
       </div>
@@ -450,15 +469,15 @@
 
     <section class="bench-strip" aria-label="Acoustic verification summary">
       <div class="bench-stat">
-        <div class="bench-val">8 / 8</div>
+        <div class="bench-val"><span dir="ltr">8 / 8</span></div>
         <div class="bench-lbl" data-i18n="stat1">Open-audio real-instrument cohorts within ±15c (0 octave jumps)</div>
       </div>
       <div class="bench-stat">
-        <div class="bench-val">53 &amp; 24</div>
+        <div class="bench-val"><span dir="ltr">53 &amp; 24</span></div>
         <div class="bench-lbl" data-i18n="stat2">Native Holdrian koma &amp; quarter-tone grids (not rounded semitones)</div>
       </div>
       <div class="bench-stat">
-        <div class="bench-val">15</div>
+        <div class="bench-val"><span dir="ltr">15</span></div>
         <div class="bench-lbl" data-i18n="stat3">Tunings including Kısa/Uzun Sap, Misket, Turkish &amp; Arabic Oud, Kanun</div>
       </div>
     </section>
@@ -502,8 +521,8 @@
       <div class="status-box" id="waitStatus" role="status">
         <div id="waitStatusText"></div>
         <div class="status-actions">
-          <a class="btn btn-brass" id="waitMailto" href="#">Send Confirmation Email</a>
-          <button type="button" class="btn btn-outline" id="waitCopyBtn">Copy Request</button>
+          <a class="btn btn-brass" id="waitMailto" href="#" data-i18n="waitMailtoBtn">Send Confirmation Email</a>
+          <button type="button" class="btn btn-outline" id="waitCopyBtn" data-i18n="waitCopyBtn">Copy Request</button>
         </div>
       </div>
     </section>
@@ -569,7 +588,9 @@
           qa3: "3. Turkish Oud (low C#2 = 69.3 Hz) & Arabic Oud Hicaz: steady low-string tracking on phone mic (zero -12 st drop).",
           qa4: "4. Ear consonance vs built-in Karar Drone: Segâh / quarter-tone Rast matches your ear with headphones.",
           betaCta: "Request Android Beta Build",
-          privacyLink: "Privacy Policy"
+          privacyLink: "Privacy Policy",
+          waitMailtoBtn: "Send Confirmation Email",
+          waitCopyBtn: "Copy Request"
         },
         tr: {
           brandSub: "Luthier Mikrotonal Referans",
@@ -603,14 +624,54 @@
           qa3: "3. Türk Udu (kalın Do#2 = 69.3 Hz) ve Arap Udu Hicaz: telefon mikrofonunda sabit takip.",
           qa4: "4. Karar Dem Sesi kulak uyumu: Kulaklıkla Segâh / çeyrek ses Rast yeşil kilitle uyuşması.",
           betaCta: "Android Beta Sürümü İste",
-          privacyLink: "Gizlilik Politikası"
+          privacyLink: "Gizlilik Politikası",
+          waitMailtoBtn: "Onay E-postası Gönder",
+          waitCopyBtn: "Talebi Kopyala"
+        },
+        ar: {
+          brandSub: "مرجع ضبط المقامات والآلات الوترية",
+          eyebrow: "نسخة Android التجريبية المغلقة · قائمة انتظار iOS",
+          heroTitle: "اضبط العود والبغلمة على الكوما الهولدريانية والربع تون الحقيقي.",
+          heroLead: "صُمم خصيصاً لسلم 53-TET التركي (كومة) وسلم 24-TET العربي (ربع تون)، مع تتبع ثابت لأوتار العود المنخفضة C#2/C2 وحماية أوتار البغلمة الرفيعة 0.18mm من الانقطاع. يعمل دون إنترنت وبلا إعلانات على القرص.",
+          ctaIos: "انضم لقائمة انتظار iOS",
+          ctaBeta: "النسخة التجريبية لموسيقيي Android",
+          pricingNote: "خطة Android Pro: اشتراك سنوي أو ترخيص مدى الحياة لمرة واحدة (تسعير إقليمي متاح). دون حساب إلزامي.",
+          dialSub: "راست · 53-TET (-1 كومة / -22.6 سنت)",
+          guardTag: "حماية وتر 0.18mm",
+          stat1: "8 من 8 مجموعات تسجيلات حقيقية ضمن ‎±15c‎ (صفر قفزات أوكتاف)",
+          stat2: "شبكة أصلية للكوما 53 والربع تون 24 (بلا تقريب لنصف التون)",
+          stat3: "15 ضبطاً تشمل البغلمة القصيرة والطويلة والعود التركي والعربي والقانون",
+          f1Title: "قرص واضح من مسافة 80 سم",
+          f1Body: "تصميم الجوز والرق مع إبرة نحاسية مخمدة وصوت قرار مرجعي (Drone). ضع الهاتف على ركبتك أو حامل النوتة واضبط بسهولة.",
+          f2Title: "رفض ضوضاء 50 Hz وقفزات الأوكتاف",
+          f2Body: "مرشح عالي التمرير مع التحقق من التوافقية الثالثة يمنع الهبوط الخاطئ بمقدار -12 نصف تون في مقام حجاز للعود العربي والأوتار الغليظة C#2/C2.",
+          f3Title: "حماية 6 طبقات من انقطاع الوتر",
+          f3Body: "قوس تحذير أحمر للشد الزائد وتنبيه لمسي وتنبيه خلط أوكتاف Bam لحماية أوتار الفولاذ الرفيعة 0.18mm.",
+          f4Title: "قياس الصندوق (Tekne Boyu) والنقل",
+          f4Body: "طابق درجة القرار مع حجم صندوق العازف (38–42 سم+) وبدّل بين الصولفيج التركي والحروف الغربية دون إنترنت.",
+          waitTitle: "احجز الوصول المبكر لنسخة iOS",
+          waitDesc: "تصدر نسخة Android أولاً. فور تسجيل 15 موسيقياً رغبة حقيقية في iOS سنبدأ بناء النسخة الأصلية فوراً. سنرسل إشعاراً واحداً فقط عند فتح TestFlight.",
+          emailPh: "musician@example.com",
+          waitBtn: "نبّهني عند توفر iOS",
+          betaTitle: "اختبار الموسيقيين المؤسسين على Android (4 فحوص · 5 دقائق)",
+          betaDesc: "نختبر الدقة السمعية على آلات حقيقية قبل الإطلاق العام. يحصل المختبرون على دعم مباشر خلال 48 ساعة ورمز اختبار Pro خاص (دون أي شرط لنشر تقييم على المتجر).",
+          qa1: "1. البغلمة القصيرة (وتر 0.18mm أسفل D4): قفل ثابت بلا قفز أوكتاف مع تنبيه وتر Bam.",
+          qa2: "2. البغلمة الطويلة / Misket: انتقال مستقر عند F#3 / A3 دون قفل خاطئ.",
+          qa3: "3. العود التركي (C#2 = 69.3 Hz) والعود العربي حجاز: تتبع ثابت عبر ميكروفون الهاتف بلا هبوط -12 نصف تون.",
+          qa4: "4. توافق الأذن مع صوت القرار (Karar Drone): تطابق درجة سيكاه / راست ربع تون عبر السماعات.",
+          betaCta: "اطلب نسخة Android التجريبية",
+          privacyLink: "سياسة الخصوصية",
+          waitMailtoBtn: "إرسال رسالة التأكيد",
+          waitCopyBtn: "نسخ الطلب"
         }
       };
 
+      const validLangs = ["en", "tr", "ar"];
       let lang = "en";
       function applyLang(next) {
-        lang = next === "tr" ? "tr" : "en";
+        lang = validLangs.includes(next) ? next : "en";
         document.documentElement.lang = lang;
+        document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
         document.querySelectorAll("[data-i18n]").forEach((el) => {
           const key = el.getAttribute("data-i18n");
           if (I18N[lang][key]) el.textContent = I18N[lang][key];
@@ -627,6 +688,11 @@
       document.querySelectorAll(".lang-btn").forEach((btn) => {
         btn.addEventListener("click", () => applyLang(btn.getAttribute("data-lang")));
       });
+
+      const initialLang = new URLSearchParams(window.location.search).get("lang");
+      if (initialLang && validLangs.includes(initialLang)) {
+        applyLang(initialLang);
+      }
 
       const form = document.getElementById("waitlistForm");
       const statusBox = document.getElementById("waitStatus");
@@ -651,17 +717,40 @@
         mailtoLink.setAttribute("href", mailUrl);
         statusText.textContent = lang === "tr"
           ? `Kaydınız yerelde saklandı (${instrument}). Listeye işlenmesi için lütfen tek tıkla e-posta gönderin:`
-          : `Saved locally (${instrument}). Click below to send your waitlist confirmation to our studio inbox:`;
+          : lang === "ar"
+            ? `تم حفظ طلبك محلياً (${instrument}). اضغط أدناه لإرسال رسالة التأكيد إلى صندوق الاستوديو:`
+            : `Saved locally (${instrument}). Click below to send your waitlist confirmation to our studio inbox:`;
         statusBox.classList.add("visible");
       });
 
       copyBtn.addEventListener("click", async () => {
         if (!lastPayload) return;
-        try {
-          await navigator.clipboard.writeText(lastPayload);
-          copyBtn.textContent = lang === "tr" ? "Kopyalandı" : "Copied";
-        } catch (_) {
-          copyBtn.textContent = lang === "tr" ? "Seç ve Kopyala" : "Copy manually";
+        const doneLabel = lang === "tr" ? "Kopyalandı" : lang === "ar" ? "تم النسخ" : "Copied";
+        const fallbackCopy = () => {
+          const ta = document.createElement("textarea");
+          ta.value = lastPayload;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.left = "-9999px";
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand("copy");
+            copyBtn.textContent = doneLabel;
+          } catch (_) {
+            copyBtn.textContent = lang === "tr" ? "Seç ve Kopyala" : lang === "ar" ? "انسخ يدوياً" : "Copy manually";
+          }
+          document.body.removeChild(ta);
+        };
+        if (navigator.clipboard && window.isSecureContext) {
+          try {
+            await navigator.clipboard.writeText(lastPayload);
+            copyBtn.textContent = doneLabel;
+          } catch (_) {
+            fallbackCopy();
+          }
+        } else {
+          fallbackCopy();
         }
       });
     })();
