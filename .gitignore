@@ -50,3 +50,9 @@ artifacts/
 
 # 罗盘 Web 构建产物，不入库
 /luopan-web/dist/
+
+# DaishuTuner marketing regenerable binaries (keep scripts/copy in git; keep rendered PNG/PDF/ZIP local)
+marketing/daishutuner-4.4/posters/
+marketing/daishutuner-4.4/raw-visuals/
+marketing/daishutuner-4.4/review-pack/
+marketing/daishutuner-4.4/friend-recording-guide/*.pdf

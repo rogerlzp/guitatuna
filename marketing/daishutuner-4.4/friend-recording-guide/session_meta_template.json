@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "session_id": "friend_session_01",
+  "recorded_date": "2026-12-24",
+  "performer_alias": "friend_01",
+  "instrument_type": "steel_acoustic",
+  "instrument_model": "Dreadnought / 品牌型号",
+  "strings_spec": "012-053 phosphor bronze",
+  "string_age_days": 30,
+  "tuning": "EADGBE",
+  "capo_fret": 0,
+  "recording_device": "phone_or_mic_model",
+  "mic_distance_cm": 28,
+  "room_description": "quiet bedroom, windows closed, AC off",
+  "noise_suppression_off": true,
+  "internal_eval_consent": true
+}
