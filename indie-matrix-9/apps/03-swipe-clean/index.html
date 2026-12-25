@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#6366f1" />
-  <title>滑滑清相册 SwipePurge — 探探式左滑删废片 · 端侧AI相似模糊识别</title>
+  <meta name="theme-color" content="#121212" />
+  <title>滑滑清相册 SwipePurge — 暗房选片台 · 连拍挑一张留</title>
   <link rel="stylesheet" href="../../sdk/matrix-factory-sdk.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -23,12 +23,12 @@
             <path d="M12.5 14.5L15.2 17.2L21 11.4" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
             <defs>
               <linearGradient id="lg1" x1="2" y1="4" x2="20" y2="25" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#f43f5e" />
-                <stop offset="1" stop-color="#fb7185" />
+                <stop stop-color="#c84b31" />
+                <stop offset="1" stop-color="#9f3823" />
               </linearGradient>
               <linearGradient id="lg2" x1="7" y1="3" x2="26" y2="25" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#818cf8" />
-                <stop offset="1" stop-color="#4f46e5" />
+                <stop stop-color="#3e6a50" />
+                <stop offset="1" stop-color="#2b4b38" />
               </linearGradient>
             </defs>
           </svg>
@@ -36,18 +36,18 @@
         <div class="brand-titles">
           <div class="brand-name-row">
             <h1 class="brand-name">滑滑清相册</h1>
-            <span class="privacy-pill" title="100% 纯端侧像素计算，断网可用，绝不上传任何照片">🔒 端侧AI</span>
+            <span class="privacy-pill" title="100% 纯端侧像素计算，断网可用，绝不上传任何照片">本地离线</span>
           </div>
-          <p class="brand-sub">SwipePurge · 左滑清废片 · 感知哈希智能分拣</p>
+          <p class="brand-sub">暗房选片台 · 连拍挑 1 张留</p>
         </div>
       </div>
 
       <div class="header-actions">
         <button type="button" class="icon-chip" id="btnSoundToggle" title="音效开关" aria-label="切换音效">
-          <span id="soundIcon">🔊</span>
+          <span id="soundIcon" aria-hidden="true"></span>
         </button>
         <button type="button" class="pro-badge-btn" id="btnOpenPaywall" title="解锁终身买断版">
-          <span id="proBadgeText">👑 终身版 ¥28</span>
+          <span id="proBadgeText">终身版 ¥28</span>
         </button>
       </div>
     </header>
@@ -57,7 +57,7 @@
       <div class="space-metric-box" id="spaceMetricBox">
         <div class="space-label-row">
           <span class="space-label">预计释放空间</span>
-          <span class="quota-pill" id="quotaPill" title="点击查看终身买断权益">⚡ 今日免费 20/20</span>
+          <span class="quota-pill" id="quotaPill" title="点击查看终身买断权益">今日免费 20/20</span>
         </div>
         <div class="space-number-row">
           <span class="space-plus">+</span>
@@ -79,32 +79,36 @@
         <input type="file" id="localFileInput" multiple accept="image/*" hidden />
 
         <button type="button" class="trash-quick-btn" id="btnQuickTrash" title="打开待删回收站二次确认">
-          <span>🗑️</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+            <path d="M10 11v6M14 11v6"></path>
+          </svg>
           <span id="trashQuickCount">0</span>
         </button>
       </div>
     </section>
 
     <!-- 5 Filter Modes Navigation -->
-    <nav class="mode-tabs" id="modeTabs" aria-label="智能分拣模式切换">
+    <nav class="mode-tabs" id="modeTabs" aria-label="相册分类模式切换">
       <button type="button" class="mode-tab active" data-mode="month">
-        <span>📅 按月份闯关</span>
+        <span>按月份闯关</span>
         <em class="tab-count" id="countMonth">0</em>
       </button>
       <button type="button" class="mode-tab" data-mode="similar">
-        <span>👯 相似连拍PK</span>
+        <span>连拍挑最佳</span>
         <em class="tab-count" id="countSimilar">0</em>
       </button>
       <button type="button" class="mode-tab" data-mode="screenshot">
-        <span>📱 截图专清</span>
+        <span>截图专清</span>
         <em class="tab-count" id="countScreenshot">0</em>
       </button>
       <button type="button" class="mode-tab" data-mode="blurry">
-        <span>🌫️ 模糊废片</span>
+        <span>模糊废片</span>
         <em class="tab-count" id="countBlurry">0</em>
       </button>
       <button type="button" class="mode-tab" data-mode="trash">
-        <span>🗑️ 待删回收站</span>
+        <span>待删回收站</span>
         <em class="tab-count tab-count-danger" id="countTrash">0</em>
       </button>
     </nav>
@@ -119,7 +123,7 @@
       </div>
       <div class="progress-meta">
         <span id="progressLabel">待审阅 0 张</span>
-        <span id="sourceTag" class="source-tag">✨ 演示相册 (30张真像素合成)</span>
+        <span id="sourceTag" class="source-tag">示例相册（30 张）</span>
       </div>
     </div>
 
@@ -128,8 +132,8 @@
       <!-- CV Scanning Progress Overlay -->
       <div class="cv-loading-overlay hidden" id="cvLoadingOverlay">
         <div class="cv-spinner"></div>
-        <h3 class="cv-loading-title" id="cvLoadingTitle">正在端侧运行计算机视觉分析...</h3>
-        <p class="cv-loading-desc" id="cvLoadingDesc">8×8 dHash 感知哈希 · 拉普拉斯边缘方差 · 截图状态栏扫描</p>
+        <h3 class="cv-loading-title" id="cvLoadingTitle">正在本机整理相册...</h3>
+        <p class="cv-loading-desc" id="cvLoadingDesc">正在挑出相似连拍、手抖糊片与过期截图…</p>
         <div class="cv-progress-bar">
           <div class="cv-progress-inner" id="cvProgressInner"></div>
         </div>
@@ -143,9 +147,9 @@
 
         <!-- Empty / Completed Deck State -->
         <div class="deck-empty hidden" id="deckEmptyState">
-          <div class="empty-illustration" id="emptyIcon">🎉</div>
+          <div class="empty-illustration" id="emptyIcon"></div>
           <h2 class="empty-title" id="emptyTitle">本组照片已全部审阅完成！</h2>
-          <p class="empty-desc" id="emptyDesc">干得漂亮，快去待删回收站二次确认并彻底粉碎释放空间吧。</p>
+          <p class="empty-desc" id="emptyDesc">快去待删回收站二次确认并彻底清理释放空间吧。</p>
           <div class="empty-cta-group" id="emptyCtaGroup"></div>
         </div>
       </div>
@@ -154,7 +158,7 @@
       <section class="trash-view hidden" id="trashView" aria-label="待删回收站二次确认">
         <div class="trash-header-bar">
           <div>
-            <h2 class="trash-title">🗑️ 待删回收站二次确认</h2>
+            <h2 class="trash-title">待删回收站二次确认</h2>
             <p class="trash-subtitle" id="trashSubtitle">勾选要彻底粉碎的废片，误删照片点击「恢复」即刻归位</p>
           </div>
           <div class="trash-select-tools">
@@ -166,9 +170,9 @@
         <div class="trash-grid" id="trashGrid"></div>
 
         <div class="trash-empty hidden" id="trashEmptyBox">
-          <div class="trash-empty-icon">✨</div>
+          <div class="trash-empty-icon">空</div>
           <h3>待删回收站空空如也</h3>
-          <p>在照片卡片上<strong>👈 左滑</strong>即可将废片丢进回收站，确认无误后再一键粉碎！</p>
+          <p>在照片卡片上<strong>左滑</strong>即可放入回收站，确认后再清理。</p>
           <button type="button" class="secondary-pill-btn" id="btnBackToSwipe">返回继续左滑审阅</button>
         </div>
 
@@ -178,7 +182,7 @@
             <strong id="trashCheckedSize">预计释放 0.0 MB</strong>
           </div>
           <button type="button" class="purge-fire-btn" id="btnPurgeConfirm">
-            <span>🔥 彻底粉碎释放空间</span>
+            <span>确认清理释放空间</span>
           </button>
         </div>
       </section>
@@ -187,15 +191,15 @@
     <!-- Bottom Quick Action Controls & Gesture Legend -->
     <footer class="bottom-dock" id="bottomDock">
       <div class="gesture-hint-row">
-        <span>👈 左滑删除</span>
-        <span>👆 上滑精选⭐</span>
-        <span>👉 右滑保留</span>
-        <span class="kbd-hint">支持触控/拖拽/方向键</span>
+        <span>← 左滑删除</span>
+        <span>↑ 上滑精选</span>
+        <span>→ 右滑保留</span>
+        <span class="kbd-hint">触控 / 拖拽 / 方向键</span>
       </div>
 
       <div class="dock-buttons">
         <button type="button" class="dock-btn dock-undo" id="btnUndo" disabled title="撤回上一张 (Z / Backspace)">
-          <span class="dock-icon">↩️</span>
+          <span class="dock-icon">↶</span>
           <span class="dock-label">撤回</span>
         </button>
 
@@ -205,7 +209,7 @@
         </button>
 
         <button type="button" class="dock-btn dock-star" id="btnSwipeUp" title="设为年度精选收藏 (↑)">
-          <span class="dock-icon">⭐</span>
+          <span class="dock-icon">★</span>
           <span class="dock-label">精选</span>
         </button>
 
@@ -221,14 +225,14 @@
   <div class="modal-backdrop hidden" id="reportModal" role="dialog" aria-modal="true" aria-labelledby="reportModalTitle">
     <div class="modal-sheet report-sheet">
       <div class="report-poster" id="reportPosterCard">
-        <div class="poster-top-badge">✨ 手机瘦身战报卡 · SWIPEPURGE REPORT</div>
+        <div class="poster-top-badge">暗房清理报告 · SWIPEPURGE</div>
         <h2 class="poster-headline" id="reportModalTitle">粉碎完成！相册焕然一新</h2>
-        <p class="poster-date" id="reportDateStr">2026年12月06日 · 100% 端侧AI隐私清理</p>
+        <p class="poster-date" id="reportDateStr">2026年12月06日 · 纯本机离线整理 · 零上传</p>
 
         <div class="poster-hero-space">
           <span class="poster-hero-caption">累计成功释放存储空间</span>
           <div class="poster-hero-num" id="reportHeroSpace">0.0 MB</div>
-          <div class="poster-video-equiv" id="reportVideoEquiv">🎬 折算可多拍约 0.0 分钟 4K 高清视频</div>
+          <div class="poster-video-equiv" id="reportVideoEquiv">折算可多拍约 0.0 分钟 4K 视频</div>
         </div>
 
         <div class="poster-stats-grid">
@@ -242,17 +246,17 @@
           </div>
           <div class="poster-stat-item">
             <span class="p-stat-val" id="reportStarredCount">0</span>
-            <span class="p-stat-lbl">年度精选 ⭐</span>
+            <span class="p-stat-lbl">收藏精选</span>
           </div>
         </div>
 
         <div class="poster-LocalNote hidden" id="reportLocalNote">
-          💡 本地导入说明：受浏览器安全沙盒保护，网页不会越权直接抹除系统磁盘原图，您可放心对照筛出的废片在手机相册中同步清理。
+          本地导入说明：受浏览器安全沙盒保护，网页不会越权直接抹除系统磁盘原图，您可放心对照筛出的废片在手机相册中同步清理。
         </div>
       </div>
 
       <div class="report-actions">
-        <button type="button" class="poster-download-btn" id="btnDownloadPoster">📥 保存高清战报卡 PNG</button>
+        <button type="button" class="poster-download-btn" id="btnDownloadPoster">保存报告 PNG</button>
         <button type="button" class="poster-continue-btn" id="btnCloseReport">继续畅快清理</button>
       </div>
     </div>
@@ -263,7 +267,7 @@
     <div class="modal-sheet paywall-sheet">
       <button type="button" class="modal-close-x" id="btnClosePaywall" aria-label="关闭弹窗">✕</button>
 
-      <div class="paywall-crown-pill">👑 滑滑清相册 Pro · 终身买断版</div>
+      <div class="paywall-crown-pill">滑滑清相册 Pro · 终身买断版</div>
       <h2 class="paywall-title" id="paywallTitle">告别天价周订阅，一次买断永久清爽</h2>
       <p class="paywall-reason" id="paywallReasonText">今日免费 20 张极速审阅额度已用完，升级终身版解锁无限畅滑！</p>
 
@@ -274,7 +278,7 @@
         </div>
         <div class="compare-good">
           <div>
-            <span class="cmp-best-tag">🔥 限时独立开发者诚意价</span>
+            <span class="cmp-best-tag">限时独立开发者诚意价</span>
             <div class="cmp-good-desc">买断终身有效 · 0 自动续费 · 含全部未来更新</div>
           </div>
           <div class="cmp-price-box">
@@ -286,25 +290,25 @@
       </div>
 
       <ul class="paywall-features">
-        <li><span>♾️</span><div><strong>无限张数极速左滑审阅</strong><p>解除每日 20 张免费限额，上万张相册一气呵成</p></div></li>
-        <li><span>🧠</span><div><strong>端侧 dHash 相似连拍 & 模糊一键智清</strong><p>AI 自动标记连拍组内最高清最佳照，一键清冗余</p></div></li>
-        <li><span>🎬</span><div><strong>专属解压粉碎特效 & 高清瘦身战报海报</strong><p>实时折算 4K 视频可拍时长，一键生成分享海报</p></div></li>
-        <li><span>🔒</span><div><strong>100% 离线端侧隐私承诺</strong><p>所有像素计算均在本机浏览器完成，绝不上传云端</p></div></li>
+        <li><span>01</span><div><strong>无限张数左滑审阅</strong><p>解除每日 20 张免费限额，上万张相册一气呵成</p></div></li>
+        <li><span>02</span><div><strong>连拍挑 1 张留 & 糊片筛选</strong><p>标记连拍组内最清晰的一张，其余顺手移入待删</p></div></li>
+        <li><span>03</span><div><strong>清理战报海报导出</strong><p>折算 4K 视频可拍时长，保存卡片留档分享</p></div></li>
+        <li><span>04</span><div><strong>纯本机离线处理</strong><p>所有像素计算均在本机完成，不上传云端</p></div></li>
       </ul>
 
       <button type="button" class="paywall-buy-btn" id="btnUnlockProNow">
-        <span>⚡ 立即 ¥28 一次买断解锁终身版（演示激活）</span>
+        <span>立即 ¥28 买断终身版</span>
       </button>
 
       <div class="paywall-sub-actions">
-        <button type="button" class="paywall-gift-btn" id="btnClaimFreeBonus">🎁 暂不买断，免费领取 +15 张今日体验额度</button>
-        <button type="button" class="paywall-reset-pro hidden" id="btnResetProDemo">切回免费版以重新体验限额弹窗</button>
+        <button type="button" class="paywall-gift-btn" id="btnClaimFreeBonus">暂不买断，免费领 +15 张体验额度</button>
+        <button type="button" class="paywall-reset-pro hidden" id="btnResetProDemo">切回免费版</button>
       </div>
     </div>
   </div>
 
   <!-- Modal 3: Photo CV & EXIF Inspector Lightbox -->
-  <div class="modal-backdrop hidden" id="inspectModal" role="dialog" aria-modal="true" aria-label="照片端侧AI诊断详情">
+  <div class="modal-backdrop hidden" id="inspectModal" role="dialog" aria-modal="true" aria-label="照片本机离线诊断详情">
     <div class="modal-sheet inspect-sheet">
       <button type="button" class="modal-close-x" id="btnCloseInspect" aria-label="关闭详情">✕</button>
       <div class="inspect-img-wrap">

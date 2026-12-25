@@ -9,14 +9,22 @@ Indie Matrix 9 v2.0 — 应用工厂统一云端底座 (SQLite WAL + Zero-Depend
 """
 import json
 import os
+import re
 import sqlite3
+import subprocess
 import threading
 import time
 from typing import Any
 
 DB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
-DB_PATH = os.path.join(DB_DIR, "matrix_factory.db")
-_DB_LOCK = threading.Lock()
+DB_PATH = os.environ.get("MATRIX_DB_PATH") or os.path.join(DB_DIR, "matrix_factory.db")
+MAX_SYNC_PAYLOAD_BYTES = 196_608
+PROTECTED_DEMO_ROOMS = frozenset({"DEMO88", "PASS88"})
+
+
+def _resolve_db_path() -> str:
+    return os.environ.get("MATRIX_DB_PATH") or DB_PATH
+_DB_LOCK = threading.RLock()
 
 # 预置国民高频超市条形码数据库（对标 Yuka 扫码秒出营养与风险词条）
 SEED_BARCODES = [
@@ -133,8 +141,9 @@ SEED_PROVINCES = [
 
 
 def get_conn() -> sqlite3.Connection:
-    os.makedirs(DB_DIR, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    db_path = _resolve_db_path()
+    os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+    conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
     return conn
@@ -188,6 +197,7 @@ def init_db() -> None:
                     payload_json TEXT NOT NULL,
                     version INTEGER DEFAULT 1,
                     updated_by TEXT DEFAULT '',
+                    write_token TEXT DEFAULT '',
                     updated_at INTEGER NOT NULL
                 );
 
@@ -202,6 +212,10 @@ def init_db() -> None:
                 );
                 """
             )
+
+            room_cols = {r["name"] for r in conn.execute("PRAGMA table_info(sync_rooms)").fetchall()}
+            if "write_token" not in room_cols:
+                conn.execute("ALTER TABLE sync_rooms ADD COLUMN write_token TEXT DEFAULT ''")
 
             now = int(time.time())
             cur = conn.execute("SELECT COUNT(*) AS c FROM funnel_stats")
@@ -420,14 +434,21 @@ def lookup_barcode(query: str) -> dict[str, Any]:
 
 def crowdsource_barcode(data: dict[str, Any]) -> dict[str, Any]:
     ean = str(data.get("ean") or "").strip()
-    name = str(data.get("name") or "").strip()
-    ingredients = str(data.get("ingredients") or "").strip()
+    name = str(data.get("name") or "").strip()[:100]
+    ingredients = str(data.get("ingredients") or "").strip()[:2000]
     if not ean or not name or not ingredients:
         return {"ok": False, "error": "缺少条形码、商品名称或配料表内容"}
+    if not re.match(r"^[0-9A-Za-z_-]{4,32}$", ean):
+        return {"ok": False, "error": "条形码格式非法（需 4-32 位字母/数字）"}
+    brand = str(data.get("brand") or "用户众包贡献").strip()[:60] or "用户众包贡献"
+    category = str(data.get("category") or "包装食品").strip()[:40] or "包装食品"
     now = int(time.time())
     with _DB_LOCK:
         conn = get_conn()
         try:
+            existing = conn.execute("SELECT source FROM barcodes WHERE ean = ?", (ean,)).fetchone()
+            if existing and existing["source"] == "official":
+                return {"ok": False, "error": "官方内置基准条码不可被众包覆盖"}
             conn.execute(
                 """
                 INSERT INTO barcodes (ean, name, brand, category, ingredients, scans, source, updated_at)
@@ -441,14 +462,7 @@ def crowdsource_barcode(data: dict[str, Any]) -> dict[str, Any]:
                     source = 'crowdsource',
                     updated_at = excluded.updated_at
                 """,
-                (
-                    ean,
-                    name,
-                    str(data.get("brand") or "用户众包贡献"),
-                    str(data.get("category") or "包装食品"),
-                    ingredients,
-                    now,
-                ),
+                (ean, name, brand, category, ingredients, now),
             )
             conn.commit()
             return {"ok": True, "ean": ean, "name": name}
@@ -461,7 +475,10 @@ def get_sync_room(room_code: str) -> dict[str, Any]:
     with _DB_LOCK:
         conn = get_conn()
         try:
-            row = conn.execute("SELECT * FROM sync_rooms WHERE room_code = ?", (code,)).fetchone()
+            row = conn.execute(
+                "SELECT room_code, app_id, payload_json, version, updated_by, updated_at FROM sync_rooms WHERE room_code = ?",
+                (code,),
+            ).fetchone()
             if not row:
                 return {"ok": True, "found": False, "room_code": code}
             return {
@@ -478,27 +495,67 @@ def get_sync_room(room_code: str) -> dict[str, Any]:
             conn.close()
 
 
-def save_sync_room(room_code: str, app_id: str, payload: Any, updated_by: str = "") -> dict[str, Any]:
+def save_sync_room(
+    room_code: str,
+    app_id: str,
+    payload: Any,
+    updated_by: str = "",
+    expected_version: int | None = None,
+    write_token: str = "",
+) -> dict[str, Any]:
     code = str(room_code or "").strip().upper()
-    if not code:
-        return {"ok": False, "error": "房间号不能为空"}
+    if not code or not re.match(r"^[A-Z0-9_-]{4,32}$", code):
+        return {"ok": False, "status": 400, "error": "房间号需为 4-32 位字母/数字/连字符"}
+    if code in PROTECTED_DEMO_ROOMS:
+        return {"ok": False, "status": 403, "error": f"演示房间 {code} 为只读模板，请新建专属房间号"}
+    clean_app = str(app_id or "").strip()[:64]
+    if not clean_app:
+        return {"ok": False, "status": 400, "error": "缺少 app_id"}
+    clean_updated_by = sanitize_display_name(updated_by) if updated_by else ""
+    clean_token = str(write_token or "").strip()[:64]
+    payload_str = json.dumps(payload, ensure_ascii=False)
+    if len(payload_str.encode("utf-8")) > MAX_SYNC_PAYLOAD_BYTES:
+        return {"ok": False, "status": 413, "error": "同步数据超出 192KB 上限"}
     now = int(time.time())
     with _DB_LOCK:
         conn = get_conn()
         try:
-            conn.execute(
-                """
-                INSERT INTO sync_rooms (room_code, app_id, payload_json, version, updated_by, updated_at)
-                VALUES (?, ?, ?, 1, ?, ?)
-                ON CONFLICT(room_code) DO UPDATE SET
-                    app_id = excluded.app_id,
-                    payload_json = excluded.payload_json,
-                    version = sync_rooms.version + 1,
-                    updated_by = excluded.updated_by,
-                    updated_at = excluded.updated_at
-                """,
-                (code, app_id, json.dumps(payload, ensure_ascii=False), updated_by, now),
-            )
+            existing = conn.execute(
+                "SELECT version, write_token FROM sync_rooms WHERE room_code = ?",
+                (code,),
+            ).fetchone()
+            if existing:
+                stored_token = str(existing["write_token"] or "")
+                if stored_token and stored_token != clean_token:
+                    return {"ok": False, "status": 403, "error": "房间写入口令不匹配，已拒绝覆盖"}
+                if expected_version is not None and int(expected_version) != int(existing["version"]):
+                    return {
+                        "ok": False,
+                        "status": 409,
+                        "error": f"版本冲突：云端已更新至 v{existing['version']}（本地期望 v{expected_version}）",
+                        "current_version": int(existing["version"]),
+                    }
+                next_token = stored_token or clean_token
+                conn.execute(
+                    """
+                    UPDATE sync_rooms
+                    SET app_id = ?, payload_json = ?, version = version + 1, updated_by = ?, write_token = ?, updated_at = ?
+                    WHERE room_code = ?
+                    """,
+                    (clean_app, payload_str, clean_updated_by, next_token, now, code),
+                )
+            else:
+                if expected_version not in (None, 0):
+                    return {
+                        "ok": False,
+                        "status": 409,
+                        "error": "房间尚未创建，无法按历史版本号更新",
+                        "current_version": 0,
+                    }
+                conn.execute(
+                    "INSERT INTO sync_rooms (room_code, app_id, payload_json, version, updated_by, write_token, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?)",
+                    (code, clean_app, payload_str, clean_updated_by, clean_token, now),
+                )
             conn.commit()
             row = conn.execute("SELECT version, updated_at FROM sync_rooms WHERE room_code = ?", (code,)).fetchone()
             return {"ok": True, "room_code": code, "version": row["version"], "updated_at": row["updated_at"]}
@@ -522,16 +579,43 @@ def get_leaderboard(game_id: str) -> dict[str, Any]:
             conn.close()
 
 
+def sanitize_display_name(name: str) -> str:
+    cleaned = re.sub(r'[<>&"\'\x00-\x1f\x7f]', "", str(name or "")).strip()
+    return (cleaned[:24] if cleaned else "神秘打工人")
+
+
 def submit_leaderboard_score(
-    game_id: str, entry_key: str, display_name: str, delta: int = 0, absolute_score: int | None = None, extra: dict | None = None
+    game_id: str,
+    entry_key: str,
+    display_name: str,
+    delta: int = 0,
+    absolute_score: int | None = None,
+    extra: dict | None = None,
+    _verified_internal: bool = False,
 ) -> dict[str, Any]:
+    clean_game = str(game_id or "").strip()[:64]
+    clean_key = re.sub(r"[^0-9A-Za-z_.:-]", "", str(entry_key or "player"))[:64] or "player"
+    if not clean_game:
+        return {"ok": False, "status": 400, "error": "game_id 不能为空"}
+    if clean_game == "06-desk-backpack" and not _verified_internal:
+        return {"ok": False, "status": 403, "error": "06-desk-backpack 成绩必须通过确定性回放校验接口提交"}
+    if absolute_score is not None:
+        if absolute_score < 0 or absolute_score > 100_000:
+            return {"ok": False, "status": 400, "error": "分数超出合理范围 (0-100000)"}
+    else:
+        if delta < 0 or delta > 100:
+            return {"ok": False, "status": 400, "error": "单次增量超出合理范围 (0-100)"}
     now = int(time.time())
+    safe_name = sanitize_display_name(display_name)
+    safe_extra = json.dumps(extra or {}, ensure_ascii=False)
+    if len(safe_extra.encode("utf-8")) > 4096:
+        safe_extra = "{}"
     with _DB_LOCK:
         conn = get_conn()
         try:
             existing = conn.execute(
                 "SELECT score FROM leaderboards WHERE game_id = ? AND entry_key = ?",
-                (game_id, entry_key),
+                (clean_game, clean_key),
             ).fetchone()
             if existing:
                 if absolute_score is not None:
@@ -540,15 +624,87 @@ def submit_leaderboard_score(
                     new_score = existing["score"] + max(1, int(delta or 1))
                 conn.execute(
                     "UPDATE leaderboards SET score = ?, display_name = ?, extra_json = ?, updated_at = ? WHERE game_id = ? AND entry_key = ?",
-                    (new_score, display_name, json.dumps(extra or {}, ensure_ascii=False), now, game_id, entry_key),
+                    (new_score, safe_name, safe_extra, now, clean_game, clean_key),
                 )
             else:
                 new_score = int(absolute_score) if absolute_score is not None else max(1, int(delta or 1))
                 conn.execute(
                     "INSERT INTO leaderboards (game_id, entry_key, display_name, score, extra_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-                    (game_id, entry_key, display_name, new_score, json.dumps(extra or {}, ensure_ascii=False), now),
+                    (clean_game, clean_key, safe_name, new_score, safe_extra, now),
                 )
             conn.commit()
-            return get_leaderboard(game_id)
         finally:
             conn.close()
+    return get_leaderboard(clean_game)
+
+
+def verify_desk_backpack_replay(
+    entry_key: str,
+    display_name: str,
+    wave: int,
+    snapshot: Any,
+    event_hash: str,
+    extra: dict | None = None,
+) -> dict[str, Any]:
+    if not isinstance(snapshot, dict) or not isinstance(snapshot.get("items"), list):
+        return {"ok": False, "verified": False, "error": "snapshot 格式非法"}
+
+    raw_snap = json.dumps({"snapshot": snapshot, "expectedHash": str(event_hash or ""), "expectedWave": int(wave)}, ensure_ascii=False)
+    if len(raw_snap.encode("utf-8")) > 128 * 1024:
+        return {"ok": False, "verified": False, "error": "snapshot 体积超过 128KB 上限"}
+
+    cli_path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "apps",
+        "06-desk-backpack",
+        "tools",
+        "verify-replay-cli.js",
+    )
+    if not os.path.isfile(cli_path):
+        return {"ok": False, "verified": False, "error": "回放校验引擎缺失"}
+
+    try:
+        proc = subprocess.run(
+            ["node", cli_path],
+            input=raw_snap,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "verified": False, "error": "回放校验超时"}
+    except Exception as exc:
+        return {"ok": False, "verified": False, "error": f"校验执行失败: {exc}"}
+
+    if proc.returncode != 0:
+        return {"ok": False, "verified": False, "error": (proc.stderr or "Node 校验异常").strip()}
+
+    try:
+        res = json.loads(proc.stdout or "{}")
+    except Exception as exc:
+        return {"ok": False, "verified": False, "error": f"校验输出解析失败: {exc}"}
+
+    if not res.get("verified"):
+        return {
+            "ok": False,
+            "verified": False,
+            "error": res.get("error") or "确定性回放哈希或胜负不匹配",
+            "expected_hash": str(event_hash or ""),
+            "actual_hash": res.get("eventHash", ""),
+            "outcome": res.get("outcome", ""),
+        }
+
+    merged_extra = dict(extra or {})
+    merged_extra["verified"] = True
+    merged_extra["event_hash"] = res.get("eventHash", "")
+    lb = submit_leaderboard_score(
+        game_id="06-desk-backpack",
+        entry_key=str(entry_key or "player"),
+        display_name=display_name,
+        absolute_score=int(wave),
+        extra=merged_extra,
+        _verified_internal=True,
+    )
+    lb["verified"] = True
+    lb["event_hash"] = res.get("eventHash", "")
+    return lb

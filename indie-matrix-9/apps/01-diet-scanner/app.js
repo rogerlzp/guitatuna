@@ -114,16 +114,39 @@
     safeSetJSON(STORAGE_KEYS.MEMBER_PROFILES, state.memberProfiles);
   }
 
-  // ==================== 3. WebAudio 零依赖合成音效引擎 ====================
+  // ==================== 3. WebAudio 物理声学音效引擎 ====================
   var SoundFX = (function () {
     var ctx = null;
+    var convolver = null;
+    var wetGain = null;
+
+    function buildRoomIR(c) {
+      var len = Math.max(1, Math.floor(c.sampleRate * 0.02));
+      var buf = c.createBuffer(1, len, c.sampleRate);
+      var ch = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) {
+        var env = Math.pow(1 - i / len, 2.4);
+        ch[i] = (Math.random() * 2 - 1) * env * 0.35;
+      }
+      return buf;
+    }
 
     function ensureCtx() {
       if (!state.soundEnabled) return null;
       try {
         if (!ctx) {
           var AudioCtx = window.AudioContext || window.webkitAudioContext;
-          if (AudioCtx) ctx = new AudioCtx();
+          if (AudioCtx) {
+            ctx = new AudioCtx();
+            if (ctx.createConvolver) {
+              convolver = ctx.createConvolver();
+              convolver.buffer = buildRoomIR(ctx);
+              wetGain = ctx.createGain();
+              wetGain.gain.value = 0.07;
+              convolver.connect(wetGain);
+              wetGain.connect(ctx.destination);
+            }
+          }
         }
         if (ctx && ctx.state === 'suspended') {
           ctx.resume();
@@ -134,6 +157,39 @@
       }
     }
 
+    function jitter(freq) {
+      return freq * (0.96 + Math.random() * 0.08);
+    }
+
+    function route(node, c) {
+      node.connect(c.destination);
+      if (convolver) node.connect(convolver);
+    }
+
+    function playClickBurst(vol) {
+      var c = ensureCtx();
+      if (!c) return;
+      try {
+        var now = c.currentTime;
+        var len = Math.max(1, Math.floor(c.sampleRate * 0.004));
+        var buf = c.createBuffer(1, len, c.sampleRate);
+        var ch = buf.getChannelData(0);
+        for (var i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        var src = c.createBufferSource();
+        src.buffer = buf;
+        var filt = c.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.value = jitter(1950);
+        filt.Q.value = 1.4;
+        var g = c.createGain();
+        g.gain.value = vol || 0.05;
+        src.connect(filt);
+        filt.connect(g);
+        route(g, c);
+        src.start(now);
+      } catch (e) {}
+    }
+
     function playTone(freqStart, freqEnd, duration, type, vol, delay) {
       var c = ensureCtx();
       if (!c) return;
@@ -142,15 +198,17 @@
         var osc = c.createOscillator();
         var gain = c.createGain();
         osc.type = type || 'sine';
-        osc.frequency.setValueAtTime(freqStart, now);
+        var f0 = jitter(freqStart);
+        var f1 = freqEnd ? jitter(freqEnd) : f0;
+        osc.frequency.setValueAtTime(f0, now);
         if (freqEnd && freqEnd !== freqStart) {
-          osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
+          osc.frequency.exponentialRampToValueAtTime(Math.max(40, f1), now + duration);
         }
         gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.linearRampToValueAtTime(vol || 0.08, now + 0.015);
+        gain.gain.linearRampToValueAtTime(vol || 0.06, now + 0.008);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
         osc.connect(gain);
-        gain.connect(c.destination);
+        route(gain, c);
         osc.start(now);
         osc.stop(now + duration + 0.02);
       } catch (e) {}
@@ -158,30 +216,34 @@
 
     return {
       tap: function () {
-        playTone(680, 920, 0.045, 'sine', 0.05, 0);
+        playClickBurst(0.055);
+        playTone(620, 480, 0.028, 'triangle', 0.032, 0);
       },
       scanSweep: function () {
-        playTone(340, 1080, 0.28, 'triangle', 0.065, 0);
-        playTone(1080, 560, 0.24, 'sine', 0.055, 0.26);
+        playClickBurst(0.045);
+        playTone(1320, 1480, 0.055, 'sine', 0.045, 0);
+        playTone(980, 1175, 0.06, 'sine', 0.038, 0.07);
       },
       verdictGreen: function () {
-        playTone(523.25, 523.25, 0.11, 'sine', 0.07, 0);
-        playTone(659.25, 659.25, 0.11, 'sine', 0.07, 0.09);
-        playTone(783.99, 1046.5, 0.22, 'triangle', 0.08, 0.18);
+        playTone(440, 440, 0.09, 'triangle', 0.05, 0);
+        playTone(554.37, 554.37, 0.1, 'triangle', 0.05, 0.07);
+        playTone(659.25, 659.25, 0.18, 'sine', 0.06, 0.14);
       },
       verdictYellow: function () {
-        playTone(440, 415, 0.14, 'triangle', 0.075, 0);
-        playTone(440, 392, 0.18, 'triangle', 0.075, 0.16);
+        playTone(392, 370, 0.11, 'triangle', 0.055, 0);
+        playTone(349.23, 330, 0.13, 'triangle', 0.05, 0.13);
       },
       verdictRed: function () {
-        playTone(330, 240, 0.16, 'sawtooth', 0.06, 0);
-        playTone(290, 196, 0.24, 'sawtooth', 0.065, 0.18);
+        playClickBurst(0.07);
+        playTone(215, 138, 0.11, 'triangle', 0.09, 0);
+        playClickBurst(0.07);
+        playTone(190, 118, 0.16, 'triangle', 0.09, 0.14);
       },
       proFanfare: function () {
-        playTone(523.25, 523.25, 0.1, 'triangle', 0.08, 0);
-        playTone(659.25, 659.25, 0.1, 'triangle', 0.08, 0.08);
-        playTone(783.99, 783.99, 0.1, 'triangle', 0.08, 0.16);
-        playTone(1046.5, 1174.6, 0.34, 'sine', 0.1, 0.24);
+        playTone(440, 440, 0.09, 'triangle', 0.06, 0);
+        playTone(554.37, 554.37, 0.09, 'triangle', 0.06, 0.08);
+        playTone(659.25, 659.25, 0.09, 'triangle', 0.06, 0.16);
+        playTone(880, 880, 0.28, 'sine', 0.07, 0.24);
       }
     };
   })();
@@ -524,23 +586,23 @@
     var score = Math.max(6, Math.min(99, rawScore));
 
     var lamp = 'green';
-    var lampLabel = '🟢 安心绿灯 · 配料纯净推荐';
+    var lampLabel = '安心 · 配料干净';
     var summary = '';
 
     if (score < 50 || redItems.length >= 1) {
       lamp = 'red';
-      lampLabel = '🔴 高危红灯 · 强烈建议放下';
+      lampLabel = '慎选 · 建议放回货架';
       var topRedNames = redItems.slice(0, 3).map(function (i) { return '「' + i.entry.name + '」'; }).join('、');
-      summary = '检出 ' + redItems.length + ' 项高危雷区（含 ' + topRedNames + '），直接冲击您开启的专属健康防线，不建议购买或饮汤食用！';
+      summary = '检出 ' + redItems.length + ' 项忌口成分（' + topRedNames + '），和当前选的防线冲突，建议换一款。';
     } else if (score < 76 || yellowItems.length >= 2) {
       lamp = 'yellow';
-      lampLabel = '🟡 中度预警 · 严格限量慎食';
+      lampLabel = '留意 · 偶尔浅尝';
       var topMedNames = yellowItems.slice(0, 2).map(function (i) { return '「' + i.entry.name + '」'; }).join('、');
-      summary = '未见致命红线，但含有 ' + yellowItems.length + ' 项中度风险成分（' + (topMedNames || '加工辅料') + '），建议减半浅尝，切勿高频摄入。';
+      summary = '没有高危忌口，但含 ' + yellowItems.length + ' 项需留意的成分（' + (topMedNames || '加工辅料') + '），建议控制分量。';
     } else {
       lamp = 'green';
-      lampLabel = '🟢 安心绿灯 · 放心享用';
-      summary = '在当前 ' + (activeProfiles.length || '常规清洁') + ' 项忌口画像下未检出高危雷区，拥有 ' + greenItems.length + ' 项优质清洁基底，可安心享用！';
+      lampLabel = '安心 · 可以买';
+      summary = '在当前 ' + (activeProfiles.length || '常规') + ' 项防线下未检出忌口成分，含 ' + greenItems.length + ' 项干净配料。';
     }
 
     return {
@@ -555,10 +617,10 @@
       neutralItems: neutralItems,
       crowdHitMap: crowdHitMap,
       biomarkers: [
-        { label: '🦀 尿酸/果糖冲击', val: Math.min(98, purineLoad) },
-        { label: '🩸 升糖GI负荷', val: Math.min(98, giLoad) },
-        { label: '🥜 致敏/不耐受度', val: Math.min(98, allergenLoad) },
-        { label: '🧪 添加剂/反式脂', val: Math.min(98, additiveLoad) }
+        { label: '尿酸/果糖', val: Math.min(98, purineLoad) },
+        { label: '升糖影响', val: Math.min(98, giLoad) },
+        { label: '过敏/不耐受', val: Math.min(98, allergenLoad) },
+        { label: '添加剂/反式脂', val: Math.min(98, additiveLoad) }
       ]
     };
   }
@@ -703,24 +765,29 @@
   }
 
   // ==================== 7. 顶部状态、家庭成员与六大忌口画像渲染 ====================
+  var SVG_SOUND_ON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+  var SVG_SOUND_OFF = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+  var SVG_MOON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+  var SVG_SUN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg>';
+
   function applyThemeAndHeaderState() {
     els.html.setAttribute('data-theme', state.theme);
-    els.themeIcon.textContent = state.theme === 'dark' ? '☀️' : '🌙';
-    els.soundIcon.textContent = state.soundEnabled ? '🔊' : '🔇';
+    els.themeIcon.innerHTML = state.theme === 'dark' ? SVG_SUN : SVG_MOON;
+    els.soundIcon.innerHTML = state.soundEnabled ? SVG_SOUND_ON : SVG_SOUND_OFF;
 
     if (state.isPro) {
-      els.proStatusText.textContent = '👑 Pro 无限畅扫';
+      els.proStatusText.textContent = '家庭版';
       els.openPaywallBtn.classList.add('is-pro');
     } else {
-      els.proStatusText.textContent = '⚡ 免费 ' + state.quota.left + '/' + FREE_DAILY_LIMIT;
+      els.proStatusText.textContent = '余 ' + state.quota.left + '/' + FREE_DAILY_LIMIT;
       els.openPaywallBtn.classList.remove('is-pro');
     }
 
     var hasKey = Boolean(state.apiConfig && state.apiConfig.apiKey && state.apiConfig.apiKey.trim());
     els.apiStatusDot.classList.toggle('online', hasKey);
     els.visionModeLabel.textContent = hasKey
-      ? '🟢 云端 AI 视觉已就绪 (' + state.apiConfig.model + ')'
-      : '离线光学模式 · 配API可真图OCR';
+      ? '云端识图 (' + state.apiConfig.model + ')'
+      : '离线模式 · 识图设置';
   }
 
   function renderFamilyBar() {
@@ -730,9 +797,8 @@
       var locked = m.proOnly && !state.isPro;
       html +=
         '<button type="button" class="member-pill ' + (active ? 'active' : '') + '" data-member="' + m.id + '">' +
-          '<span>' + m.avatar + '</span>' +
           '<span>' + escapeHtml(m.name) + '</span>' +
-          (locked ? '<span class="member-lock">🔒Pro</span>' : '') +
+          (locked ? '<span class="member-lock">PRO</span>' : '') +
         '</button>';
     });
     els.familyMemberBar.innerHTML = html;
@@ -745,16 +811,19 @@
       html +=
         '<button type="button" class="profile-tag-btn ' + (isActive ? 'active' : '') + '" data-profile="' + p.id + '" title="' + escapeHtml(p.desc) + '">' +
           '<span class="tag-left">' +
-            '<span>' + p.icon + '</span>' +
+            '<span class="tag-dot"></span>' +
             '<span class="tag-name">' + escapeHtml(p.shortName) + '</span>' +
           '</span>' +
           '<span class="tag-check">✓</span>' +
         '</button>';
     });
     els.profileTagsGrid.innerHTML = html;
-    els.activeProfileCount.textContent = state.activeProfiles.length > 0
-      ? ('已开启 ' + state.activeProfiles.length + ' 项防线')
-      : '常规清洁评估';
+    var activeNames = state.activeProfiles.map(function (id) {
+      return PROFILE_META_MAP[id] ? PROFILE_META_MAP[id].shortName.split('/')[0] : id;
+    });
+    els.activeProfileCount.textContent = activeNames.length > 0
+      ? activeNames.slice(0, 2).join(' · ') + (activeNames.length > 2 ? ' +' + (activeNames.length - 2) : '')
+      : '常规标准';
   }
 
   function persistProfiles() {
@@ -785,7 +854,7 @@
       showToast('已切换「' + pName + '」，' + diffText);
     } else {
       var pMeta = PROFILE_META_MAP[profileId];
-      showToast((idx === -1 ? '✅ 已开启防线：' : '已关闭防线：') + (pMeta ? pMeta.shortName : ''));
+      showToast((idx === -1 ? '已开启防线：' : '已关闭防线：') + (pMeta ? pMeta.shortName : ''));
     }
   }
 
@@ -843,7 +912,7 @@
           '<div class="sample-body">' +
             '<div class="sample-top-line">' +
               '<h4 class="sample-title">' + escapeHtml(s.name) + '</h4>' +
-              '<span class="sample-scan-cta">⚡ 秒扫实测</span>' +
+              '<span class="sample-scan-cta">查看</span>' +
             '</div>' +
             '<span class="sample-brand-tag">' + escapeHtml(s.brandTag) + ' · ' + escapeHtml(s.servingNote) + '</span>' +
             '<p class="sample-tagline">' + escapeHtml(s.tagline) + '</p>' +
@@ -877,11 +946,11 @@
 
     SoundFX.scanSweep();
     els.vfScanOverlay.classList.remove('hidden');
-    els.hudStatusText.textContent = '正在锁定「' + scanPayload.name + '」配料字符...';
+    els.hudStatusText.textContent = '正在核对「' + scanPayload.name + '」配料...';
 
     clearTimeout(scanAnimTimer);
     setTimeout(function () {
-      els.hudStatusText.textContent = '正在比对 140+ 食安毒理与过敏原词库...';
+      els.hudStatusText.textContent = '正在匹配忌口与过敏原...';
     }, 260);
 
     scanAnimTimer = setTimeout(function () {
@@ -921,10 +990,10 @@
     els.reportContainer.classList.remove('hidden');
     els.reportReadyBadge.classList.remove('hidden');
 
-    els.reportSourceTag.textContent = scanPayload.sourceTag || '智能分词排雷';
-    els.reportEmoji.textContent = scanPayload.emoji || '🔍';
-    els.reportFoodTitle.textContent = scanPayload.name || '自定义配料/菜单扫描';
-    els.reportFoodSub.textContent = scanPayload.servingNote || ('共解析 ' + ev.tokens.length + ' 项配料与菜品成分');
+    els.reportSourceTag.textContent = scanPayload.sourceTag || '配料核对';
+    els.reportEmoji.textContent = ev.lamp === 'red' ? '慎选' : (ev.lamp === 'yellow' ? '留意' : '安心');
+    els.reportFoodTitle.textContent = scanPayload.name || '自定义配料核对';
+    els.reportFoodSub.textContent = scanPayload.servingNote || ('共识别 ' + ev.tokens.length + ' 项配料成分');
 
     // 红黄绿边框与圆环颜色
     els.reportHeroCard.className = 'card report-hero-card level-' + ev.lamp;
@@ -934,7 +1003,7 @@
 
     var circumference = 314.16; // 2 * PI * 50
     var dashOffset = circumference * (1 - ev.score / 100);
-    var strokeColor = ev.lamp === 'red' ? '#ef4444' : (ev.lamp === 'yellow' ? '#f59e0b' : '#10b981');
+    var strokeColor = ev.lamp === 'red' ? '#c53b2c' : (ev.lamp === 'yellow' ? '#c67f14' : '#2b6a4a');
     els.scoreRingCircle.style.stroke = strokeColor;
     els.scoreRingCircle.style.strokeDashoffset = String(dashOffset.toFixed(2));
     els.scoreNumberVal.style.color = strokeColor;
@@ -956,11 +1025,11 @@
       }
     }
 
-    // 红/黄/绿命中计数胶囊
+    // 忌口/留意/安心计数
     els.hitCountersRow.innerHTML =
-      '<span class="hit-mini-pill hit-red">🔴 高危 ' + ev.redItems.length + '</span>' +
-      '<span class="hit-mini-pill hit-yellow">🟡 中危 ' + ev.yellowItems.length + '</span>' +
-      '<span class="hit-mini-pill hit-green">🟢 优质 ' + ev.greenItems.length + '</span>';
+      '<span class="hit-mini-pill hit-red"><span class="risk-dot dot-red"></span>忌口 ' + ev.redItems.length + '</span>' +
+      '<span class="hit-mini-pill hit-yellow"><span class="risk-dot dot-amber"></span>留意 ' + ev.yellowItems.length + '</span>' +
+      '<span class="hit-mini-pill hit-green"><span class="risk-dot dot-green"></span>安心 ' + ev.greenItems.length + '</span>';
 
     // 当前专属画像命中标签
     var crowdHtml = '';
@@ -969,18 +1038,18 @@
       if (!meta) return;
       var cnt = ev.crowdHitMap[pid] || 0;
       if (cnt > 0) {
-        crowdHtml += '<span class="crowd-alert-tag">' + meta.icon + ' ' + escapeHtml(meta.shortName) + '防线拦截 ×' + cnt + '</span>';
+        crowdHtml += '<span class="crowd-alert-tag">' + escapeHtml(meta.shortName) + ' · 命中 ' + cnt + '</span>';
       } else {
-        crowdHtml += '<span class="crowd-safe-tag">' + meta.icon + ' ' + escapeHtml(meta.shortName) + '安全通过 ✓</span>';
+        crowdHtml += '<span class="crowd-safe-tag">' + escapeHtml(meta.shortName) + ' · 通过</span>';
       }
     });
     els.crowdHitsBox.innerHTML = crowdHtml;
 
-    // 四维雷达进度条
+    // 四维进度条
     var bioHtml = '';
     ev.biomarkers.forEach(function (b) {
-      var barColor = b.val >= 65 ? '#ef4444' : (b.val >= 38 ? '#f59e0b' : '#10b981');
-      var lvlWord = b.val >= 65 ? '高危负荷' : (b.val >= 38 ? '中度负荷' : '低微安全');
+      var barColor = b.val >= 65 ? '#c53b2c' : (b.val >= 38 ? '#c67f14' : '#2b6a4a');
+      var lvlWord = b.val >= 65 ? '偏高' : (b.val >= 38 ? '适中' : '较低');
       bioHtml +=
         '<div class="bio-item">' +
           '<div class="bio-top"><span>' + escapeHtml(b.label) + '</span><strong>' + lvlWord + ' (' + b.val + '%)</strong></div>' +
@@ -989,27 +1058,27 @@
     });
     els.biomarkerBars.innerHTML = bioHtml;
 
-    // 配料表原文逐词高亮胶囊（点击弹出百科抽屉）
+    // 配料表原文逐词高亮胶囊（点击弹出说明抽屉）
     var capHtml = '';
     ev.tokens.forEach(function (tObj, idx) {
       var cls = tObj.level === 'high' ? 'cap-high' : (tObj.level === 'med' ? 'cap-med' : (tObj.level === 'good' ? 'cap-good' : ''));
-      var iconDot = tObj.level === 'high' ? '🔴' : (tObj.level === 'med' ? '🟡' : (tObj.level === 'good' ? '🟢' : '⚪'));
+      var dotCls = tObj.level === 'high' ? 'dot-red' : (tObj.level === 'med' ? 'dot-amber' : (tObj.level === 'good' ? 'dot-green' : 'dot-muted'));
       capHtml +=
         '<button type="button" class="ing-capsule ' + cls + '" data-token-idx="' + idx + '">' +
-          '<span>' + iconDot + ' ' + escapeHtml(tObj.token) + '</span>' +
+          '<span><span class="risk-dot ' + dotCls + '"></span>' + escapeHtml(tObj.token) + '</span>' +
           (tObj.subTag ? '<span class="cap-subtag">' + escapeHtml(tObj.subTag) + '</span>' : '') +
         '</button>';
     });
     els.ingredientCapsulesFlow.innerHTML = capHtml;
 
-    // 重点雷区大白话速览
+    // 需留意成分速览
     var riskyCombined = ev.redItems.concat(ev.yellowItems).slice(0, 4);
     if (riskyCombined.length === 0) {
       els.keyRisksCard.classList.remove('hidden');
       els.riskExplainList.innerHTML =
-        '<div class="risk-explain-item" style="border-left-color:#10b981;">' +
-          '<div class="rei-head"><span class="rei-name">✨ 清洁配料绿灯通行</span><span class="rei-meta">0 项高危命中</span></div>' +
-          '<p class="rei-body">当前配料组合未触发您的专属忌口红线，建议点击上方任意配料胶囊查看详细营养科普。</p>' +
+        '<div class="risk-explain-item" style="border-left-color:#2b6a4a;">' +
+          '<div class="rei-head"><span class="rei-name"><span class="risk-dot dot-green"></span>配料较干净</span><span class="rei-meta">0 项忌口</span></div>' +
+          '<p class="rei-body">未命中当前选中的忌口红线，点上方任意配料可看说明。</p>' +
         '</div>';
     } else {
       els.keyRisksCard.classList.remove('hidden');
@@ -1019,8 +1088,8 @@
         rListHtml +=
           '<div class="risk-explain-item ' + (isMed ? 'is-med' : '') + '" data-token-idx="' + item.index + '">' +
             '<div class="rei-head">' +
-              '<span class="rei-name">' + (isMed ? '🟡 ' : '🔴 ') + escapeHtml(item.entry.name) + '</span>' +
-              '<span class="rei-meta">' + escapeHtml(item.entry.category) + ' · 点按看百科 →</span>' +
+              '<span class="rei-name"><span class="risk-dot ' + (isMed ? 'dot-amber' : 'dot-red') + '"></span>' + escapeHtml(item.entry.name) + '</span>' +
+              '<span class="rei-meta">' + escapeHtml(item.entry.category) + ' · 详情 ›</span>' +
             '</div>' +
             '<p class="rei-body">' + escapeHtml(item.entry.explain) + '</p>' +
           '</div>';
@@ -1028,7 +1097,7 @@
       els.riskExplainList.innerHTML = rListHtml;
     }
 
-    // 同品类安全平替推荐卡片（支持一键实测平替！）
+    // 同品类平替推荐卡片
     var swaps = buildDynamicSwaps(scanPayload, ev);
     var swapsHtml = '';
     swaps.forEach(function (sw, sIdx) {
@@ -1038,12 +1107,12 @@
           '<div class="swap-info">' +
             '<div class="swap-title-row">' +
               '<span class="swap-name">' + escapeHtml(sw.name) + '</span>' +
-              '<span class="swap-boost">实测 ' + swapPreviewEval.score + '分 · ' + escapeHtml(sw.expectedBoost) + '</span>' +
+              '<span class="swap-boost">' + swapPreviewEval.score + '分 · ' + escapeHtml(sw.expectedBoost) + '</span>' +
             '</div>' +
             '<p class="swap-desc">' + escapeHtml(sw.desc) + '</p>' +
-            '<p class="swap-raw-preview">纯净配料：' + escapeHtml(sw.rawText) + '</p>' +
+            '<p class="swap-raw-preview">配料：' + escapeHtml(sw.rawText) + '</p>' +
           '</div>' +
-          '<button type="button" class="btn-test-swap" data-swap-idx="' + sIdx + '">🔄 测此平替</button>' +
+          '<button type="button" class="btn-test-swap" data-swap-idx="' + sIdx + '">测此平替</button>' +
         '</div>';
     });
     els.swapsList.innerHTML = swapsHtml;
@@ -1061,14 +1130,14 @@
   };
 
   var ALLERGEN_LABEL_MAP = {
-    dairy: '🥛 乳制品/乳糖',
-    gluten: '🌾 小麦麸质',
-    nuts: '🥜 坚果/花生',
-    seafood: '🦐 甲壳/贝类海鲜',
-    soy: '🫘 大豆源',
-    egg: '🥚 蛋类成分',
-    caffeine: '☕ 含咖啡因',
-    intolerance_polyol: '💨 多元糖醇易产气'
+    dairy: '乳制品/乳糖',
+    gluten: '小麦麸质',
+    nuts: '坚果/花生',
+    seafood: '甲壳/贝类海鲜',
+    soy: '大豆源',
+    egg: '蛋类成分',
+    caffeine: '含咖啡因',
+    intolerance_polyol: '多元糖醇易产气'
   };
 
   function openIngredientDrawer(tokenObj) {
@@ -1079,25 +1148,25 @@
     document.getElementById('drawerIngName').textContent = entry.name;
     var badgeEl = document.getElementById('drawerRiskBadge');
     if (tokenObj.level === 'high') {
-      badgeEl.textContent = '🔴 当前画像高危';
-      badgeEl.style.background = 'rgba(239,68,68,0.16)';
-      badgeEl.style.color = '#ef4444';
+      badgeEl.textContent = '当前防线忌口';
+      badgeEl.style.background = 'rgba(197,59,44,0.14)';
+      badgeEl.style.color = '#c53b2c';
     } else if (tokenObj.level === 'med') {
-      badgeEl.textContent = '🟡 中度风险预警';
-      badgeEl.style.background = 'rgba(245,158,11,0.18)';
-      badgeEl.style.color = '#d97706';
+      badgeEl.textContent = '需留意成分';
+      badgeEl.style.background = 'rgba(198,127,20,0.16)';
+      badgeEl.style.color = '#a6670b';
     } else if (tokenObj.level === 'good') {
-      badgeEl.textContent = '🟢 优质清洁食材';
-      badgeEl.style.background = 'rgba(16,185,129,0.16)';
-      badgeEl.style.color = '#059669';
+      badgeEl.textContent = '干净食材';
+      badgeEl.style.background = 'rgba(43,106,74,0.14)';
+      badgeEl.style.color = '#1f5138';
     } else {
-      badgeEl.textContent = '⚪ 基础常规配料';
-      badgeEl.style.background = 'rgba(148,163,184,0.2)';
-      badgeEl.style.color = '#64748b';
+      badgeEl.textContent = '常规配料';
+      badgeEl.style.background = 'rgba(108,115,108,0.16)';
+      badgeEl.style.color = '#4e5650';
     }
 
-    var aliasStr = entry.aliases && entry.aliases.length > 0 ? entry.aliases.join(' / ') : '无特殊伪装别名';
-    document.getElementById('drawerIngAliases').textContent = '分类：' + entry.category + ' ｜ 常见别名：' + aliasStr;
+    var aliasStr = entry.aliases && entry.aliases.length > 0 ? entry.aliases.join(' / ') : '无常见别名';
+    document.getElementById('drawerIngAliases').textContent = '分类：' + entry.category + ' ｜ 别名：' + aliasStr;
 
     var purineDisplay = typeof entry.purineMg === 'number' ? (entry.purineMg + ' mg/100g') : String(entry.purineMg);
     document.getElementById('drawerPurineVal').textContent = purineDisplay;
@@ -1105,21 +1174,20 @@
 
     var algText = (entry.allergens && entry.allergens.length > 0)
       ? entry.allergens.map(function (a) { return ALLERGEN_LABEL_MAP[a] || a; }).join('、')
-      : '未检出八大过敏原';
+      : '未含八大过敏原';
     document.getElementById('drawerAllergenVal').textContent = algText;
 
-    // 渲染六大人群风险矩阵
     var matrixHtml = '';
     DB.PROFILES.forEach(function (p) {
       var r = entry.risk[p.id] || 0;
-      var statusText = '🟢 友好';
-      var statusColor = '#10b981';
-      if (r === 3) { statusText = '🔴 高危忌口'; statusColor = '#ef4444'; }
-      else if (r === 2) { statusText = '🟡 限量慎食'; statusColor = '#f59e0b'; }
-      else if (r === 1) { statusText = '🟠 轻度留意'; statusColor = '#fb923c'; }
+      var statusText = '友好';
+      var statusColor = '#2b6a4a';
+      if (r === 3) { statusText = '忌口'; statusColor = '#c53b2c'; }
+      else if (r === 2) { statusText = '慎食'; statusColor = '#a6670b'; }
+      else if (r === 1) { statusText = '留意'; statusColor = '#b45309'; }
       matrixHtml +=
         '<div class="matrix-cell">' +
-          '<span>' + p.icon + ' ' + escapeHtml(p.shortName) + '</span>' +
+          '<span>' + escapeHtml(p.shortName) + '</span>' +
           '<strong style="color:' + statusColor + ';">' + statusText + '</strong>' +
         '</div>';
     });
@@ -1138,7 +1206,7 @@
     quickIds.forEach(function (id) {
       var s = DB.SAMPLES.find(function (item) { return item.id === id; });
       if (!s) return;
-      html += '<button type="button" class="preset-mini-btn" data-preset-id="' + s.id + '">' + s.emoji + ' 载入「' + escapeHtml(s.name.slice(0, 9)) + '」实拍样张</button>';
+      html += '<button type="button" class="preset-mini-btn" data-preset-id="' + s.id + '">载入「' + escapeHtml(s.name.slice(0, 9)) + '」样张</button>';
     });
     els.photoQuickPresets.innerHTML = html;
   }
@@ -1273,7 +1341,7 @@
       els.previewImage.src = dataUrl;
       els.previewImage.classList.remove('hidden');
       els.vfScanOverlay.classList.remove('hidden');
-      els.hudStatusText.textContent = '正在执行端侧像素取色与透视框选扫描...';
+      els.hudStatusText.textContent = '正在读取图像对比度与配料区域…';
 
       els.previewImage.onload = function () {
         analyzeImageOnCanvas(els.previewImage);
@@ -1281,36 +1349,36 @@
 
       var hasKey = Boolean(state.apiConfig && state.apiConfig.apiKey && state.apiConfig.apiKey.trim());
       if (hasKey) {
-        els.hudStatusText.textContent = '已连接云端多模态大模型，正在真图提取配料表...';
+        els.hudStatusText.textContent = '正在调用云端识字提取配料表…';
         callCloudVisionOCR(dataUrl)
           .then(function (res) {
             els.vfScanOverlay.classList.add('hidden');
             els.photoAssistPanel.classList.remove('hidden');
-            els.photoAssistTip.textContent = '✅ 云端 Vision AI 识图成功！您可核对下方提取结果或直接查看报告：';
+            els.photoAssistTip.textContent = '云端识图已完成，核对文字后可直接查看结果：';
             els.photoNameInput.value = res.name || '实拍食品配料';
             els.photoRawTextarea.value = res.ingredients || '';
             triggerLaserScanAndReport({
               name: res.name || '实拍包装食品',
-              emoji: '📸',
+              emoji: '',
               rawText: res.ingredients,
-              servingNote: '真机实拍 · AI 视觉提取',
-              sourceTag: '📸 AI 真图识别'
+              servingNote: '实拍识图提取',
+              sourceTag: '实拍识图'
             });
           })
           .catch(function (err) {
             els.vfScanOverlay.classList.add('hidden');
             els.photoAssistPanel.classList.remove('hidden');
-            els.photoAssistTip.textContent = '⚠️ 云端 API 请求未通 (' + err.message + ')，已无缝切换至端侧离线辅助提取：';
+            els.photoAssistTip.textContent = '云端接口暂未连通 (' + err.message + ')，已切回离线核对：';
             prefillDefaultPhotoSample(file.name);
           });
       } else {
         setTimeout(function () {
           els.vfScanOverlay.classList.add('hidden');
           els.photoAssistPanel.classList.remove('hidden');
-          els.photoAssistTip.textContent = '💡 离线取色扫描已完成！您可手工微调下方识别文本，或点选上方样张一键生成深度报告：';
+          els.photoAssistTip.textContent = '离线模式下可微调下方配料文字，或点选常见样张直接查看：';
           prefillDefaultPhotoSample(file.name);
-          showToast('📸 图像特征扫描完成！确认配料即可秒出排雷报告');
-        }, 900);
+          showToast('照片已载入，确认配料即可核对');
+        }, 700);
       }
     };
     reader.readAsDataURL(file);
@@ -1366,7 +1434,7 @@
       date: getTodayStr(),
       time: formatTimeHM(new Date()),
       name: p.name,
-      emoji: p.emoji || '🍽️',
+      emoji: p.emoji || '查验',
       score: ev.score,
       lamp: ev.lamp,
       action: actionType, // 'avoided' | 'eaten'
@@ -1384,15 +1452,15 @@
 
     if (actionType === 'avoided') {
       SoundFX.verdictGreen();
-      showToast('🛡️ 太棒了！已记入「成功排雷放下」，今日避坑 +1');
+      showToast('已记入「放下没买」');
     } else {
-      showToast('🍽️ 已记入「今日已食记录」，自动追踪风险暴露');
+      showToast('已记入今日已吃记录');
     }
   }
 
   function renderDiaryAndHistory() {
     var today = getTodayStr();
-    document.getElementById('diaryDateLabel').textContent = today + ' 实时统计 · LocalStorage 本地加密保存';
+    document.getElementById('diaryDateLabel').textContent = today + ' · 仅存本机';
 
     var todayEntries = state.diary.filter(function (d) { return d.date === today; });
     var avoidedCount = 0;
@@ -1422,20 +1490,20 @@
 
     // 今日日记时间轴
     if (state.diary.length === 0) {
-      els.diaryTimelineList.innerHTML = '<p class="card-desc" style="text-align:center;padding:14px 0;">暂无排雷日记，扫描食品后点击报告底部的「成功排雷」或「记入已吃」即可统计。</p>';
+      els.diaryTimelineList.innerHTML = '<p class="card-desc" style="text-align:center;padding:14px 0;">暂无记录，核对食品后点底部「放下没买」或「记为已吃」即可记账。</p>';
     } else {
       els.diaryTimelineList.innerHTML = state.diary.map(function (d) {
         var actionTag = d.action === 'avoided'
-          ? '<span class="badge-emerald">🛡️ 已避坑放下</span>'
-          : '<span class="hit-mini-pill hit-yellow">🍽️ 已食用</span>';
-        var scoreBg = d.lamp === 'red' ? 'rgba(239,68,68,0.16)' : (d.lamp === 'yellow' ? 'rgba(245,158,11,0.18)' : 'rgba(16,185,129,0.16)');
-        var scoreCol = d.lamp === 'red' ? '#ef4444' : (d.lamp === 'yellow' ? '#d97706' : '#059669');
-        var hitsDesc = d.hitNames && d.hitNames.length > 0 ? ('检出：' + d.hitNames.join('、')) : '清洁无高危项';
+          ? '<span class="badge-emerald">已放下</span>'
+          : '<span class="hit-mini-pill hit-yellow">已吃</span>';
+        var scoreBg = d.lamp === 'red' ? 'rgba(197,59,44,0.14)' : (d.lamp === 'yellow' ? 'rgba(198,127,20,0.16)' : 'rgba(43,106,74,0.14)');
+        var scoreCol = d.lamp === 'red' ? '#c53b2c' : (d.lamp === 'yellow' ? '#a6670b' : '#1f5138');
+        var hitsDesc = d.hitNames && d.hitNames.length > 0 ? ('留意：' + d.hitNames.join('、')) : '未见忌口项';
         return (
           '<div class="diary-row" data-diary-id="' + d.id + '">' +
             '<div class="diary-row-left">' +
               '<div class="diary-row-title">' +
-                '<span>' + d.emoji + ' ' + escapeHtml(d.name) + '</span>' + actionTag +
+                '<span>' + escapeHtml(d.name) + '</span>' + actionTag +
               '</div>' +
               '<div class="diary-row-sub">' + d.time + ' · ' + escapeHtml(hitsDesc) + '</div>' +
             '</div>' +
@@ -1448,20 +1516,19 @@
       }).join('');
     }
 
-    // 扫描历史列表
     if (state.history.length === 0) {
-      els.scanHistoryList.innerHTML = '<p class="card-desc" style="text-align:center;padding:12px 0;">暂无最近扫描足迹</p>';
+      els.scanHistoryList.innerHTML = '<p class="card-desc" style="text-align:center;padding:12px 0;">暂无最近记录</p>';
     } else {
       els.scanHistoryList.innerHTML = state.history.map(function (h) {
-        var lampDot = h.lamp === 'red' ? '🔴' : (h.lamp === 'yellow' ? '🟡' : '🟢');
+        var dotCls = h.lamp === 'red' ? 'dot-red' : (h.lamp === 'yellow' ? 'dot-amber' : 'dot-green');
         return (
           '<div class="diary-row" data-history-id="' + h.id + '">' +
             '<div class="diary-row-left">' +
-              '<div class="diary-row-title">' + lampDot + ' ' + escapeHtml(h.name) + '</div>' +
+              '<div class="diary-row-title"><span class="risk-dot ' + dotCls + '"></span>' + escapeHtml(h.name) + '</div>' +
               '<div class="diary-row-sub">' + h.time + ' · ' + escapeHtml(h.rawText) + '</div>' +
             '</div>' +
             '<div class="diary-row-right">' +
-              '<span class="count-pill">' + h.score + '分 · 重看 →</span>' +
+              '<span class="count-pill">' + h.score + '分 · 重看 ›</span>' +
             '</div>' +
           '</div>'
         );
@@ -1469,12 +1536,12 @@
     }
   }
 
-  // ==================== 14. 商业化订阅付费墙 (Paywall) & Pro 海报导出 ====================
+  // ==================== 14. 家庭版方案 & 分享长图导出 ====================
   function openPaywallModal(reasonText) {
     document.getElementById('paywallTriggerReason').textContent =
-      reasonText || '解锁无限次实拍秒扫、全家多成员忌口档案与高清体检报告导出';
+      reasonText || '不限次数查配料、切换家人档案与保存核对长图';
     document.getElementById('paywallQuotaNum').textContent = state.isPro
-      ? '已尊享无限次畅扫 👑'
+      ? '不限次数'
       : (state.quota.left + ' / ' + FREE_DAILY_LIMIT + ' 次');
 
     var unlockBtn = document.getElementById('simulateUnlockProBtn');
@@ -1482,11 +1549,11 @@
     var bonusBtn = document.getElementById('bonusFreeQuotaBtn');
 
     if (state.isPro) {
-      unlockBtn.textContent = '✅ SafeBite Pro 家庭护盾已激活（点击关闭）';
+      unlockBtn.textContent = '家庭版已开启（点击关闭）';
       resetBtn.classList.remove('hidden');
       bonusBtn.classList.add('hidden');
     } else {
-      unlockBtn.textContent = '✨ 模拟一键解锁 SafeBite Pro（演示变现闭环）';
+      unlockBtn.textContent = '开启 SafeBite 家庭版';
       resetBtn.classList.add('hidden');
       bonusBtn.classList.remove('hidden');
     }
@@ -1512,7 +1579,7 @@
     applyThemeAndHeaderState();
     renderFamilyBar();
     els.paywallBackdrop.classList.add('hidden');
-    showToast('👑 恭喜！SafeBite Pro 已激活，全家档案与报告导出全部解锁！');
+    showToast('已开启 SafeBite 家庭版');
 
     if (state.pendingScanAfterUnlock) {
       var pending = state.pendingScanAfterUnlock;
@@ -1524,6 +1591,7 @@
   function handleResetFreeMode() {
     state.isPro = false;
     localStorage.setItem(STORAGE_KEYS.IS_PRO, '0');
+    try { localStorage.removeItem('mfsdk_pro_01-diet-scanner'); } catch (e) {}
     state.quota = { date: getTodayStr(), left: FREE_DAILY_LIMIT };
     safeSetJSON(STORAGE_KEYS.QUOTA, state.quota);
     if (state.activeMember !== 'self') {
@@ -1532,10 +1600,10 @@
     applyThemeAndHeaderState();
     renderFamilyBar();
     els.paywallBackdrop.classList.add('hidden');
-    showToast('已恢复免费版状态（剩余 5/5 次），方便重新体验商业化转化漏斗');
+    showToast('已切回免费版（剩余 5/5 次）');
   }
 
-  // Canvas 本地合成高清排雷报告分享长图 (零外部依赖)
+  // Canvas 本地合成棉纸食品标签核对长图
   function drawExportPoster() {
     if (!state.currentScanPayload || !state.currentEvaluation) return;
     var p = state.currentScanPayload;
@@ -1545,98 +1613,136 @@
     var W = canvas.width;
     var H = canvas.height;
 
-    // 背景深色医疗卡片渐变
-    var grad = ctx.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, '#0b1324');
-    grad.addColorStop(1, '#13223b');
-    ctx.fillStyle = grad;
+    var ink = '#1A1C1A';
+    var muted = '#686D66';
+    var paper = '#FAF6EE';
+    var rule = '#D5CEC0';
+    var accent = ev.lamp === 'red' ? '#B83227' : (ev.lamp === 'yellow' ? '#B06A1B' : '#2D6A4F');
+    var accentBg = ev.lamp === 'red' ? '#F9ECEA' : (ev.lamp === 'yellow' ? '#FBF3E4' : '#E9F2EC');
+
+    ctx.fillStyle = paper;
     ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(24, 24, W - 48, H - 48);
 
-    // 顶部装饰条
-    var accent = ev.lamp === 'red' ? '#ef4444' : (ev.lamp === 'yellow' ? '#f59e0b' : '#10b981');
-    ctx.fillStyle = accent;
-    ctx.fillRect(0, 0, W, 14);
+    ctx.fillStyle = ink;
+    ctx.fillRect(24, 24, W - 48, 12);
 
-    // 品牌头
-    ctx.fillStyle = '#10b981';
-    ctx.font = 'bold 28px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('🛡️ 食安秒扫 SafeBite · 深度排雷体检卡', 44, 72);
+    ctx.fillStyle = ink;
+    ctx.font = '900 30px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText('食安秒扫 SafeBite · 配料核对单', 48, 86);
 
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '20px -apple-system, "PingFang SC", sans-serif';
     var profileNames = state.activeProfiles.map(function (id) {
       return PROFILE_META_MAP[id] ? PROFILE_META_MAP[id].shortName : id;
-    }).join(' · ') || '常规清洁标准';
-    ctx.fillText('检测防线：' + profileNames + '  |  ' + getTodayStr(), 44, 108);
+    }).join(' / ') || '常规评估';
+    ctx.fillStyle = muted;
+    ctx.font = '700 18px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText('防线：' + profileNames + '   |   ' + getTodayStr(), 48, 120);
 
-    // 食品标题框
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    roundRect(ctx, 40, 134, W - 80, 195, 22, true);
+    ctx.fillStyle = ink;
+    ctx.fillRect(48, 138, W - 96, 6);
 
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 32px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText((p.emoji || '🍽️') + ' ' + p.name.slice(0, 17), 66, 190);
+    ctx.fillStyle = '#ECE6D9';
+    ctx.fillRect(48, 162, 68, 56);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(48, 162, 68, 56);
+    ctx.fillStyle = ink;
+    ctx.font = '900 18px -apple-system, "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(String(p.emoji || '查验').slice(0, 2), 82, 197);
+    ctx.textAlign = 'left';
 
-    // 分数大字与结论
+    ctx.fillStyle = ink;
+    ctx.font = '900 28px -apple-system, "PingFang SC", sans-serif';
+    var titleRaw = String(p.name || '');
+    ctx.fillText(titleRaw.length > 16 ? titleRaw.slice(0, 15) + '…' : titleRaw, 132, 198);
+
+    ctx.fillStyle = accentBg;
+    ctx.fillRect(48, 236, W - 96, 126);
     ctx.fillStyle = accent;
-    ctx.font = '900 72px -apple-system, sans-serif';
-    ctx.fillText(String(ev.score), 66, 282);
-    ctx.font = 'bold 22px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('/100 安全分', 165, 280);
+    ctx.fillRect(48, 236, 10, 126);
 
     ctx.fillStyle = accent;
-    ctx.font = 'bold 26px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText(ev.lampLabel, 315, 252);
+    ctx.font = '900 74px -apple-system, sans-serif';
+    ctx.fillText(String(ev.score), 80, 322);
+    ctx.font = '700 22px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillStyle = muted;
+    ctx.fillText('/ 100 分', 190, 320);
 
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '20px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('高危 ' + ev.redItems.length + ' 项 · 中危 ' + ev.yellowItems.length + ' 项 · 优质 ' + ev.greenItems.length + ' 项', 315, 290);
+    ctx.fillStyle = accent;
+    ctx.font = '900 26px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText(ev.lampLabel, 320, 286);
 
-    // 重点风险配料展示
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 25px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('🔬 关键配料风险透视', 44, 382);
+    ctx.fillStyle = '#494E49';
+    ctx.font = '700 19px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText('高危 ' + ev.redItems.length + ' 项  ·  中危 ' + ev.yellowItems.length + ' 项  ·  优质 ' + ev.greenItems.length + ' 项', 320, 324);
 
-    var highlightItems = ev.redItems.concat(ev.yellowItems).slice(0, 4);
-    var curY = 406;
+    ctx.fillStyle = ink;
+    ctx.fillRect(48, 386, W - 96, 4);
+    ctx.font = '900 22px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText('关键配料核对明细', 48, 422);
+    ctx.fillStyle = rule;
+    ctx.fillRect(48, 436, W - 96, 1.5);
+
+    var highlightItems = ev.redItems.concat(ev.yellowItems).slice(0, 3);
+    var curY = 456;
     if (highlightItems.length === 0) {
-      ctx.fillStyle = 'rgba(16,185,129,0.16)';
-      roundRect(ctx, 40, curY, W - 80, 100, 16, true);
-      ctx.fillStyle = '#6ee7b7';
-      ctx.font = 'bold 23px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText('🟢 未检出任何高危忌口与争议添加剂，配料干净安心！', 64, curY + 58);
-      curY += 126;
+      ctx.fillStyle = '#E9F2EC';
+      ctx.fillRect(48, curY, W - 96, 86);
+      ctx.fillStyle = '#2D6A4F';
+      ctx.font = '800 22px -apple-system, "PingFang SC", sans-serif';
+      ctx.fillText('未检出高危忌口与争议添加剂，配料清洁。', 70, curY + 51);
+      curY += 110;
     } else {
       highlightItems.forEach(function (it) {
-        ctx.fillStyle = it.level === 'high' ? 'rgba(239,68,68,0.15)' : 'rgba(245,158,11,0.15)';
-        roundRect(ctx, 40, curY, W - 80, 92, 14, true);
-        ctx.fillStyle = it.level === 'high' ? '#fca5a5' : '#fde68a';
-        ctx.font = 'bold 22px -apple-system, "PingFang SC", sans-serif';
-        ctx.fillText((it.level === 'high' ? '🔴 ' : '🟡 ') + it.entry.name + '  [' + it.entry.category + ']', 60, curY + 36);
+        var rowAccent = it.level === 'high' ? '#B83227' : '#B06A1B';
+        ctx.fillStyle = rowAccent;
+        ctx.fillRect(48, curY + 4, 6, 68);
+        ctx.fillStyle = ink;
+        ctx.font = '800 21px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillText(it.entry.name + '  [' + it.entry.category + ']', 68, curY + 30);
 
-        ctx.fillStyle = '#e2e8f0';
-        ctx.font = '18px -apple-system, "PingFang SC", sans-serif';
-        var shortExp = it.entry.explain.slice(0, 32) + (it.entry.explain.length > 32 ? '...' : '');
-        ctx.fillText(shortExp, 60, curY + 70);
-        curY += 104;
+        ctx.fillStyle = '#494E49';
+        ctx.font = '17px -apple-system, "PingFang SC", sans-serif';
+        var shortExp = it.entry.explain.slice(0, 32) + (it.entry.explain.length > 32 ? '…' : '');
+        ctx.fillText(shortExp, 68, curY + 60);
+
+        ctx.fillStyle = rule;
+        ctx.fillRect(48, curY + 82, W - 96, 1);
+        curY += 94;
       });
+      var restCount = ev.redItems.length + ev.yellowItems.length - highlightItems.length;
+      if (restCount > 0) {
+        ctx.fillStyle = muted;
+        ctx.font = '700 16px -apple-system, "PingFang SC", sans-serif';
+        ctx.fillText('另有 ' + restCount + ' 项需留意成分，详见应用内完整配料核对单。', 68, curY + 20);
+      }
     }
 
-    // 健康平替推荐区
-    var topSwap = (state.currentSwaps && state.currentSwaps[0]) || { name: '天然原型少加工清洁食品', desc: '避开果葡糖浆、酵母抽提物与氢化油脂' };
-    ctx.fillStyle = 'rgba(16,185,129,0.16)';
-    roundRect(ctx, 40, H - 185, W - 80, 110, 16, true);
-    ctx.fillStyle = '#34d399';
-    ctx.font = 'bold 22px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('🌿 安全平替建议：' + topSwap.name.slice(0, 22), 62, H - 142);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '19px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText(topSwap.desc.slice(0, 33), 62, H - 104);
+    var topSwap = (state.currentSwaps && state.currentSwaps[0]) || {
+      name: '天然原型少加工清洁食品',
+      desc: '避开果葡糖浆、酵母抽提物与氢化油脂'
+    };
+    ctx.fillStyle = '#E9F2EC';
+    ctx.fillRect(48, H - 208, W - 96, 108);
+    ctx.strokeStyle = '#2D6A4F';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(48, H - 208, W - 96, 108);
 
-    // 底部品牌签名
-    ctx.fillStyle = '#64748b';
-    ctx.font = '18px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('由「食安秒扫 SafeBite Pro」本地毒理词库生成 · 守护全家人饮食安全', 44, H - 32);
+    ctx.fillStyle = '#1B4332';
+    ctx.font = '800 20px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText('同品类替换：' + topSwap.name.slice(0, 22), 68, H - 166);
+    ctx.fillStyle = '#494E49';
+    ctx.font = '17px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText(topSwap.desc.slice(0, 33), 68, H - 128);
+
+    ctx.fillStyle = ink;
+    ctx.fillRect(48, H - 76, W - 96, 2);
+    ctx.fillStyle = muted;
+    ctx.font = '700 16px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText('食安秒扫 SafeBite · 本地配料核对生成（仅供参考，不替代医疗诊断）', 48, H - 46);
   }
 
   function roundRect(ctx, x, y, w, h, r, fill) {
@@ -1663,8 +1769,15 @@
 
   function bindEvents() {
     // 顶部栏动作
-    document.getElementById('brandHomeBtn').addEventListener('click', function () {
+    var brandBtn = document.getElementById('brandHomeBtn');
+    brandBtn.addEventListener('click', function () {
       switchTab('panelScanner', false);
+    });
+    brandBtn.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        switchTab('panelScanner', false);
+      }
     });
 
     els.openPaywallBtn.addEventListener('click', function () {
@@ -1677,7 +1790,7 @@
       localStorage.setItem(STORAGE_KEYS.SOUND, state.soundEnabled ? '1' : '0');
       applyThemeAndHeaderState();
       if (state.soundEnabled) SoundFX.tap();
-      showToast(state.soundEnabled ? '🔊 WebAudio 合成音效已开启' : '🔇 合成音效已静音');
+      showToast(state.soundEnabled ? '音效已开启' : '音效已静音');
     });
 
     document.getElementById('toggleThemeBtn').addEventListener('click', function () {
@@ -1693,6 +1806,18 @@
       if (!btn) return;
       handleSelectFamilyMember(btn.getAttribute('data-member'));
     });
+
+    // 折叠/展开忌口防线
+    var toggleDockBtn = document.getElementById('toggleProfileDockBtn');
+    if (toggleDockBtn) {
+      toggleDockBtn.addEventListener('click', function () {
+        SoundFX.tap();
+        var collapsed = els.profileTagsGrid.classList.toggle('collapsed');
+        toggleDockBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        var hintEl = document.getElementById('profileToggleHint');
+        if (hintEl) hintEl.textContent = collapsed ? '调整 ▾' : '收起 ▴';
+      });
+    }
 
     // 六大忌口画像标签委托
     els.profileTagsGrid.addEventListener('click', function (e) {
@@ -1734,12 +1859,12 @@
       els.photoNameInput.value = '实拍识别：' + sample.name;
       els.photoRawTextarea.value = sample.rawText;
       triggerLaserScanAndReport({
-        name: '实拍识别：' + sample.name,
-        emoji: '📸',
+        name: '实拍：' + sample.name,
+        emoji: '',
         rawText: sample.rawText,
         servingNote: sample.servingNote,
         swaps: sample.swaps,
-        sourceTag: '📸 实拍图像提取'
+        sourceTag: '实拍样张'
       });
     });
 
@@ -1761,11 +1886,11 @@
         return;
       }
       triggerLaserScanAndReport({
-        name: els.photoNameInput.value.trim() || '实拍配料表分析',
-        emoji: '📸',
+        name: els.photoNameInput.value.trim() || '实拍配料核对',
+        emoji: '',
         rawText: raw,
-        servingNote: '实拍光学扫描 + 智能核验',
-        sourceTag: '📸 实拍扫描报告'
+        servingNote: '实拍配料文字核对',
+        sourceTag: '实拍核对'
       });
     });
 
@@ -1776,11 +1901,11 @@
         els.customTitleInput.value = chip.getAttribute('data-title') || '';
         els.customPasteInput.value = chip.getAttribute('data-query') || '';
         triggerLaserScanAndReport({
-          name: chip.getAttribute('data-title') || '热搜菜品配料实测',
-          emoji: '🔥',
+          name: chip.getAttribute('data-title') || '示例菜品配料',
+          emoji: '',
           rawText: chip.getAttribute('data-query'),
-          servingNote: '本地分词引擎秒级匹配',
-          sourceTag: '✍️ 菜名/配料搜索'
+          servingNote: '按当前忌口防线匹配',
+          sourceTag: '菜名搜索'
         });
       });
     });
@@ -1803,10 +1928,10 @@
       var displayName = title || (raw.length <= 14 ? raw : (raw.slice(0, 12) + '...'));
       triggerLaserScanAndReport({
         name: displayName,
-        emoji: '✍️',
+        emoji: '',
         rawText: queryText,
-        servingNote: '自由输入分词排雷',
-        sourceTag: '✍️ 自由粘贴排雷'
+        servingNote: '粘贴配料核对',
+        sourceTag: '粘贴核对'
       });
     });
 
@@ -1833,7 +1958,7 @@
         rawText: sample.rawText,
         servingNote: sample.servingNote,
         swaps: sample.swaps,
-        sourceTag: '🧪 国民样张实测'
+        sourceTag: '样张参考'
       });
     });
 
@@ -1860,10 +1985,10 @@
       if (!sw) return;
       triggerLaserScanAndReport({
         name: sw.name,
-        emoji: '🌿',
+        emoji: '',
         rawText: sw.rawText,
         servingNote: sw.desc,
-        sourceTag: '🌿 安全平替实测'
+        sourceTag: '平替对比'
       });
     });
 
@@ -1879,7 +2004,7 @@
     document.getElementById('exportReportBtn').addEventListener('click', function () {
       SoundFX.tap();
       if (!state.isPro) {
-        openPaywallModal('解锁「体检级高清排雷报告长图」一键生成与保存');
+        openPaywallModal('解锁「配料核对分享长图」保存功能');
         return;
       }
       drawExportPoster();
@@ -1909,7 +2034,7 @@
         rawText: item.rawText,
         servingNote: item.servingNote,
         swaps: item.swaps,
-        sourceTag: '📓 日记快照重看'
+        sourceTag: '历史记录'
       }, false);
       switchTab('panelReport', true);
     });
@@ -1982,26 +2107,26 @@
       document.getElementById('csBrandInput').value = '';
       document.getElementById('csIngredientsInput').value = '';
       document.getElementById('crowdModalSub').textContent = prefillEan
-        ? ('条形码「' + prefillEan + '」暂未收录！补录后将永久写入云端 SQLite 词库，下次任何人再扫直接秒出结果：')
-        : '提交后永久写入云端 SQLite 共享条码库，下次任何人再扫该条码直接 0.1 秒秒出结果！';
+        ? ('条形码「' + prefillEan + '」暂未收录，补录后存入共享库，下次扫码直接出结果：')
+        : '提交后存入共享条码库，下次扫该条码直接出结果';
       els.crowdModalBackdrop.classList.remove('hidden');
     }
 
     function runReportFromBarcodeItem(item, isOfflineFallback) {
-      var srcBadge = item.source === 'crowdsource' ? '🤝 众包共建词条' : '🏛️ 官方条码库';
+      var srcBadge = item.source === 'crowdsource' ? '用户补录' : '条码库';
       var scansNum = Number(item.scans || 1).toLocaleString('zh-CN');
       setBarcodeStatus(
-        (isOfflineFallback ? '📦 本地离线缓存命中：' : '✅ 云端 0.1s 命中：') +
+        (isOfflineFallback ? '本地缓存命中：' : '已命中条码库：') +
           '<strong>' + escapeHtml((item.brand ? item.brand + ' · ' : '') + item.name) + '</strong>' +
           ' ｜ 累计扫码 <strong>' + scansNum + '</strong> 次 (' + srcBadge + ')',
         isOfflineFallback
       );
       triggerLaserScanAndReport({
         name: (item.brand ? item.brand + ' · ' : '') + item.name,
-        emoji: '🔢',
+        emoji: '条码',
         rawText: item.ingredients,
         servingNote: '条码 ' + item.ean + ' · 全网累计扫码 ' + scansNum + ' 次 · ' + srcBadge,
-        sourceTag: '🔢 条码秒查 (' + item.ean + ')'
+        sourceTag: '条码秒查 (' + item.ean + ')'
       });
     }
 
@@ -2020,7 +2145,7 @@
     async function handleBarcodeLookup(rawQuery) {
       var q = String(rawQuery !== undefined ? rawQuery : els.barcodeQueryInput.value).trim();
       if (!q) {
-        showToast('🔢 请输入 13 位商品条形码或点选下方国民条码胶囊');
+        showToast('请输入 13 位商品条形码或点选下方国民条码胶囊');
         els.barcodeQueryInput.focus();
         return;
       }
@@ -2034,31 +2159,31 @@
         }
         var res = await window.MatrixSDK.lookupBarcode(q);
         els.barcodeLookupBtn.disabled = false;
-        els.barcodeLookupBtn.textContent = '⚡ 秒查排雷';
+        els.barcodeLookupBtn.textContent = '查询';
 
         if (res && res.found && res.item) {
           runReportFromBarcodeItem(res.item, false);
         } else {
           setBarcodeStatus(
-            '🤝 云端词库暂未收录条码 <strong>' + escapeHtml(q) + '</strong>，已为您打开众包补录表单！',
+            '共享库暂未收录 <strong>' + escapeHtml(q) + '</strong>，已打开补录表单',
             true
           );
-          showToast('🤝 未收录该条形码，邀您众包补录共建词库！');
+          showToast('未收录该条码，可顺手补录');
           openCrowdsourceModal(q);
         }
       } catch (err) {
         els.barcodeLookupBtn.disabled = false;
-        els.barcodeLookupBtn.textContent = '⚡ 秒查排雷';
+        els.barcodeLookupBtn.textContent = '查询';
         var localHit = lookupLocalFallbackBarcode(q);
         if (localHit) {
-          showToast('📡 云端未连接(file://离线)，已从本地镜像秒查条码！');
+          showToast('离线已从本机查到该条码');
           runReportFromBarcodeItem(localHit, true);
         } else {
           setBarcodeStatus(
-            '📡 当前处于离线模式且本地未收录 <strong>' + escapeHtml(q) + '</strong>，可补录至本机词库！',
+            '当前离线且本地未收录 <strong>' + escapeHtml(q) + '</strong>，可补录至本机',
             true
           );
-          showToast('📡 云端未连接，可先众包补录至本机缓存词库');
+          showToast('离线未查到，可补录至本机');
           openCrowdsourceModal(q);
         }
       }
@@ -2091,29 +2216,29 @@
       document.getElementById('csBrandInput').value = '椰岛工坊';
       document.getElementById('csIngredientsInput').value =
         '水、椰浆、生牛乳、果葡糖浆、植脂末（葡萄糖浆、氢化植物油）、速溶咖啡粉、碳酸氢钠、三聚磷酸钠、食用香精';
-      showToast('⚡ 已填入示例新品配料，点击下方按钮即可写入云端词库！');
+      showToast('已填入示例新品配料，点下方保存');
     });
 
     document.getElementById('submitCrowdsourceBtn').addEventListener('click', async function () {
       var ean = document.getElementById('csEanInput').value.trim();
       var name = document.getElementById('csNameInput').value.trim();
-      var brand = document.getElementById('csBrandInput').value.trim() || '用户众包贡献';
+      var brand = document.getElementById('csBrandInput').value.trim() || '用户补录';
       var ingredients = document.getElementById('csIngredientsInput').value.trim();
 
       if (!ean || !name || !ingredients) {
-        showToast('⚠️ 请完整填写条形码、商品名称与配料表内容');
+        showToast('请填全条形码、商品名称和配料表');
         return;
       }
 
       var submitBtn = document.getElementById('submitCrowdsourceBtn');
       submitBtn.disabled = true;
-      submitBtn.textContent = '☁️ 正在写入云端...';
+      submitBtn.textContent = '保存中...';
 
       var payload = {
         ean: ean,
         name: name,
         brand: brand,
-        category: '众包食品',
+        category: '补录食品',
         ingredients: ingredients
       };
 
@@ -2125,7 +2250,7 @@
         ean: ean,
         name: name,
         brand: brand,
-        category: '众包食品',
+        category: '补录食品',
         ingredients: ingredients,
         scans: 1,
         source: 'crowdsource'
@@ -2138,24 +2263,24 @@
         }
         var res = await window.MatrixSDK.crowdsourceBarcode(payload);
         submitBtn.disabled = false;
-        submitBtn.textContent = '☁️ 写入云端库并立即排雷';
+        submitBtn.textContent = '保存并立即核对';
         if (!res || !res.ok) {
-          showToast('⚠️ ' + ((res && res.error) || '云端提交未成功'));
+          showToast((res && res.error) || '提交未成功');
           return;
         }
         els.crowdModalBackdrop.classList.add('hidden');
         els.barcodeQueryInput.value = ean;
-        showToast('🎉 众包补录成功！已永久写入 SQLite 云端库，下次再扫秒出结果');
+        showToast('补录成功，已存入共享条码库');
         runReportFromBarcodeItem(
           { ean: ean, name: name, brand: brand, ingredients: ingredients, scans: 1, source: 'crowdsource' },
           false
         );
       } catch (err) {
         submitBtn.disabled = false;
-        submitBtn.textContent = '☁️ 写入云端库并立即排雷';
+        submitBtn.textContent = '保存并立即核对';
         els.crowdModalBackdrop.classList.add('hidden');
         els.barcodeQueryInput.value = ean;
-        showToast('📦 云端离线中，已保存至本机众包词库并立即生成排雷报告！');
+        showToast('离线已存至本机条码库');
         runReportFromBarcodeItem(
           { ean: ean, name: name, brand: brand, ingredients: ingredients, scans: 1, source: 'crowdsource' },
           true
@@ -2184,7 +2309,7 @@
       safeSetJSON(STORAGE_KEYS.QUOTA, state.quota);
       applyThemeAndHeaderState();
       els.paywallBackdrop.classList.add('hidden');
-      showToast('🎁 已成功领取 +3 次免费深度扫描额度！');
+      showToast('已成功领取 +3 次免费深度扫描额度！');
       if (state.pendingScanAfterUnlock) {
         var pending = state.pendingScanAfterUnlock;
         state.pendingScanAfterUnlock = null;
@@ -2224,7 +2349,7 @@
       safeSetJSON(STORAGE_KEYS.API_CONFIG, state.apiConfig);
       applyThemeAndHeaderState();
       els.apiModalBackdrop.classList.add('hidden');
-      showToast(state.apiConfig.apiKey ? '✅ Vision API 配置已存入本机' : '已切换为端侧离线光学分析模式');
+      showToast(state.apiConfig.apiKey ? 'Vision API 配置已存入本机' : '已切换为端侧离线光学分析模式');
     });
 
     document.getElementById('clearApiConfigBtn').addEventListener('click', function () {
@@ -2245,7 +2370,7 @@
       link.download = 'SafeBite排雷报告_' + (state.currentScanPayload ? state.currentScanPayload.name : 'report') + '.png';
       link.href = canvas.toDataURL('image/png');
       link.click();
-      showToast('💾 高清 PNG 排雷报告图已开始下载');
+      showToast('高清 PNG 排雷报告图已开始下载');
     });
 
     document.getElementById('copyReportTextBtn').addEventListener('click', function () {
@@ -2258,10 +2383,10 @@
         '推荐平替：' + ((state.currentSwaps && state.currentSwaps[0] && state.currentSwaps[0].name) || '天然原型清洁食品');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(function () {
-          showToast('📋 报告文字摘要已复制到剪贴板');
+          showToast('报告文字摘要已复制到剪贴板');
         });
       } else {
-        showToast('📋 摘要已就绪：' + ev.score + '分 ' + ev.lampLabel);
+        showToast('摘要已就绪：' + ev.score + '分 ' + ev.lampLabel);
       }
     });
   }
@@ -2272,36 +2397,37 @@
     window.MatrixSDK.init({
       appId: '01-diet-scanner',
       appName: '食安秒扫 SafeBite',
-      accent: '#10b981',
+      accent: '#2b6a4a',
+      showFloatingPill: false,
       quizSteps: [
         {
-          kicker: 'STEP 1 / 3 · 隐形刺客踩坑史诊断',
-          title: '过去半年，你或家人是否被包装上的「伪健康宣传」坑过？',
-          sub: '87% 的控糖/痛风人群曾在不知情下买到高危隐藏配料',
+          kicker: 'STEP 1 / 3',
+          title: '过去半年，你或家人是否被「伪健康」包装误导过？',
+          sub: '常见控糖与痛风场景很容易忽略隐藏配料',
           options: [
-            '🦀 痛风/高尿酸，却买到含浓缩骨汤、果葡糖浆的隐形炸弹',
-            '🩸 控糖减脂，结果「0蔗糖」配料表里全是麦芽糊精和代糖',
-            '👶 给孩子/敏宝买零食，密密麻麻小字根本看不过来添加剂'
+            '痛风/高尿酸，买到含浓缩骨汤或果葡糖浆的食品',
+            '控糖减脂，「0蔗糖」里仍有麦芽糊精或代糖',
+            '给孩子选零食，配料表字小又看不懂添加剂'
           ]
         },
         {
-          kicker: 'STEP 2 / 3 · 超市与外卖排雷痛点',
-          title: '逛超市或点外卖看配料时，什么最让你抓狂？',
-          sub: '我们将为你定制毫秒级红黄绿灯毒理分词引擎',
+          kicker: 'STEP 2 / 3',
+          title: '看配料表或点外卖时，最头疼哪一点？',
+          sub: '我们会按你关心的忌口直接标红提醒',
           options: [
-            '😵 化学名词太拗口（如5\'-呈味核苷酸二钠），完全看不懂',
-            '👨‍👩‍👧‍👦 老爸痛风、敏宝忌坚果海鲜，买件东西要挨个搜半天',
-            '🍜 点外卖没有配料表，不知道哪道菜藏着高嘌呤与反式脂'
+            '化学名称太拗口，看一眼不知道能不能吃',
+            '家里每人忌口不同，买东西要反复核对',
+            '外卖没有配料表，容易踩高嘌呤和反式脂'
           ]
         },
         {
-          kicker: 'STEP 3 / 3 · 定制全家食安护盾',
-          title: '开启 SafeBite 护盾后，你最希望优先达成什么改变？',
-          sub: '已为你装载 140+ 毒理词库与云端 EAN-13 条码飞轮',
+          kicker: 'STEP 3 / 3',
+          title: '你最希望怎么用 SafeBite？',
+          sub: '已备好常见配料词库与条形码查询',
           options: [
-            '🔢 0.1秒扫商品条形码/拍配料直接亮红绿灯，当场决定买不买',
-            '🌿 检出雷区立刻推荐同品类高分清洁平替，无需挨饿忌口',
-            '👨‍👩‍👧 一键切换全家多成员忌口档案，守住入口每一道防线'
+            '扫条码或拍配料表，几秒看出能不能买',
+            '遇上忌口时顺手看同类干净平替',
+            '按家人分开保存忌口清单'
           ]
         }
       ],
@@ -2312,8 +2438,8 @@
       },
       planB: {
         title: '反订阅疲劳 · SafeBite 家庭终身买断版',
-        priceDesc: '仅需 ¥98 一次付清 · 永久解锁全家多成员档案 + 无限秒扫 + 体检海报导出',
-        cta: '¥98 终身买断永久守护全家 →'
+        priceDesc: '仅需 ¥128 一次付清 · 永久解锁全家多成员档案 + 无限查验 + 核对单长图导出',
+        cta: '¥128 终身买断永久使用 →'
       },
       onProActivated: function () {
         handleUnlockPro(true);

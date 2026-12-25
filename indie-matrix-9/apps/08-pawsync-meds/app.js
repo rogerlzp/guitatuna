@@ -7,14 +7,31 @@
   var ahaTrackedSession = false;
 
   var SLOT_DEFS = [
-    { key: 'morning', icon: '🌅', title: '早间档', timeHint: '06:00 - 11:00' },
-    { key: 'noon', icon: '☀️', title: '午间档', timeHint: '11:00 - 17:00' },
-    { key: 'evening', icon: '🌙', title: '晚间档', timeHint: '17:00 - 23:59' },
-    { key: 'periodic', icon: '📅', title: '周期驱虫 / 疫苗', timeHint: '按月/隔日计划' }
+    { key: 'morning', icon: '', title: '早间档', timeHint: '06:00–11:00' },
+    { key: 'noon', icon: '', title: '午间档', timeHint: '11:00–17:00' },
+    { key: 'evening', icon: '', title: '晚间档', timeHint: '17:00–23:59' },
+    { key: 'periodic', icon: '', title: '周期驱虫 / 疫苗', timeHint: '按月/隔日' }
   ];
 
-  /* ==================== WebAudio API 治愈合成音效 ==================== */
+  function speciesGlyph(species) {
+    if (species === 'dog') return '犬';
+    if (species === 'cat') return '猫';
+    return '宠';
+  }
+
+  function caregiverInitial(cg) {
+    var name = String((cg && cg.name) || '人').trim();
+    return name.slice(0, 1);
+  }
+
+  /* ==================== WebAudio 药盒脆响 + 20ms 瓷砖短混响 ==================== */
   var audioCtx = null;
+  var roomReverb = null;
+  var roomWet = null;
+
+  function pitchJitter() {
+    return 0.96 + Math.random() * 0.08;
+  }
 
   function ensureAudio() {
     if (!state || !state.soundEnabled) return null;
@@ -23,6 +40,22 @@
       if (!Ctx) return null;
       if (!audioCtx) {
         audioCtx = new Ctx();
+        try {
+          var irLen = Math.max(64, Math.min(360, Math.floor(audioCtx.sampleRate * 0.02)));
+          var ir = audioCtx.createBuffer(1, irLen, audioCtx.sampleRate);
+          var ch = ir.getChannelData(0);
+          for (var i = 0; i < irLen; i++) {
+            ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (irLen * 0.25)) * 0.45;
+          }
+          roomReverb = audioCtx.createConvolver();
+          roomReverb.buffer = ir;
+          roomWet = audioCtx.createGain();
+          roomWet.gain.value = 0.07;
+          roomReverb.connect(roomWet);
+          roomWet.connect(audioCtx.destination);
+        } catch (_) {
+          roomReverb = null;
+        }
       }
       if (audioCtx.state === 'suspended') {
         audioCtx.resume();
@@ -33,131 +66,117 @@
     }
   }
 
-  // 打卡安心叮声 + 猫咪呼噜 / 小狗轻快音效
+  function routeOut(node) {
+    var ctx = ensureAudio();
+    if (!ctx) return;
+    node.connect(ctx.destination);
+    if (roomReverb) node.connect(roomReverb);
+  }
+
+  // 药板铝箔轻压脆响（4ms 带通噪波 + 低频微弹）
+  function playBlisterPop(ctx, now) {
+    var len = Math.max(48, Math.floor(ctx.sampleRate * 0.0045));
+    var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    var d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) {
+      d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    }
+    var src = ctx.createBufferSource();
+    src.buffer = buf;
+    var bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1620 * pitchJitter(), now);
+    bp.Q.setValueAtTime(1.8, now);
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.16, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.006);
+    src.connect(bp);
+    bp.connect(g);
+    routeOut(g);
+    src.start(now);
+
+    var pop = ctx.createOscillator();
+    var pg = ctx.createGain();
+    pop.type = 'triangle';
+    pop.frequency.setValueAtTime(420 * pitchJitter(), now);
+    pop.frequency.exponentialRampToValueAtTime(180 * pitchJitter(), now + 0.032);
+    pg.gain.setValueAtTime(0.11, now);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+    pop.connect(pg);
+    routeOut(pg);
+    pop.start(now);
+    pop.stop(now + 0.04);
+  }
+
   function playCheckinSound(species) {
     var ctx = ensureAudio();
     if (!ctx) return;
     var now = ctx.currentTime;
+    var jit = pitchJitter();
+    playBlisterPop(ctx, now);
 
-    // 1. 温暖安心双音风铃叮声 (C5 -> G5 -> E6)
-    var chimeNotes = [523.25, 783.99, 1318.51];
+    var chimeNotes = [523.25, 783.99, 1046.5];
     chimeNotes.forEach(function (freq, idx) {
       var osc = ctx.createOscillator();
       var gain = ctx.createGain();
       osc.type = idx === 2 ? 'sine' : 'triangle';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.065);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.065);
-      gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.065 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0008, now + idx * 0.065 + 0.42);
+      osc.frequency.setValueAtTime(freq * jit, now + 0.03 + idx * 0.055);
+      gain.gain.setValueAtTime(0.001, now + 0.03 + idx * 0.055);
+      gain.gain.exponentialRampToValueAtTime(0.11, now + 0.03 + idx * 0.055 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.03 + idx * 0.055 + 0.28);
       osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.065);
-      osc.stop(now + idx * 0.065 + 0.45);
+      routeOut(gain);
+      osc.start(now + 0.03 + idx * 0.055);
+      osc.stop(now + 0.03 + idx * 0.055 + 0.3);
     });
 
-    // 2. 物种专属治愈回应音效
-    var offset = now + 0.22;
-    if (species === 'cat') {
-      // 猫咪温柔呼噜颤音 + 甜美小喵尾音
-      var purrOsc = ctx.createOscillator();
-      var lfo = ctx.createOscillator();
-      var lfoGain = ctx.createGain();
-      var purrGain = ctx.createGain();
-
-      purrOsc.type = 'sine';
-      purrOsc.frequency.setValueAtTime(195, offset);
-      purrOsc.frequency.exponentialRampToValueAtTime(245, offset + 0.22);
-      purrOsc.frequency.exponentialRampToValueAtTime(185, offset + 0.48);
-
-      lfo.type = 'sine';
-      lfo.frequency.setValueAtTime(26, offset); // 26Hz 经典猫咪呼噜频率
-      lfoGain.gain.setValueAtTime(38, offset);
-      lfo.connect(lfoGain);
-      lfoGain.connect(purrOsc.frequency);
-
-      purrGain.gain.setValueAtTime(0.001, offset);
-      purrGain.gain.linearRampToValueAtTime(0.11, offset + 0.06);
-      purrGain.gain.exponentialRampToValueAtTime(0.001, offset + 0.5);
-
-      purrOsc.connect(purrGain);
-      purrGain.connect(ctx.destination);
-      lfo.start(offset);
-      purrOsc.start(offset);
-      lfo.stop(offset + 0.52);
-      purrOsc.stop(offset + 0.52);
-    } else if (species === 'dog') {
-      // 小狗轻快跳跃双音汪汪声
-      [0, 0.13].forEach(function (hop, idx) {
-        var osc = ctx.createOscillator();
-        var gain = ctx.createGain();
-        osc.type = 'triangle';
-        var base = idx === 0 ? 420 : 490;
-        osc.frequency.setValueAtTime(base, offset + hop);
-        osc.frequency.exponentialRampToValueAtTime(base * 1.62, offset + hop + 0.075);
-        osc.frequency.exponentialRampToValueAtTime(base * 1.15, offset + hop + 0.11);
-
-        gain.gain.setValueAtTime(0.001, offset + hop);
-        gain.gain.linearRampToValueAtTime(0.14, offset + hop + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, offset + hop + 0.12);
-
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(offset + hop);
-        osc.stop(offset + hop + 0.13);
-      });
-    } else {
-      // 兔兔/异宠轻柔气泡音
-      var popOsc = ctx.createOscillator();
-      var popGain = ctx.createGain();
-      popOsc.type = 'sine';
-      popOsc.frequency.setValueAtTime(580, offset);
-      popOsc.frequency.exponentialRampToValueAtTime(920, offset + 0.11);
-      popGain.gain.setValueAtTime(0.09, offset);
-      popGain.gain.exponentialRampToValueAtTime(0.001, offset + 0.13);
-      popOsc.connect(popGain);
-      popGain.connect(ctx.destination);
-      popOsc.start(offset);
-      popOsc.stop(offset + 0.14);
+    if (species === 'cat' && navigator.vibrate) {
+      try { navigator.vibrate([16, 28, 12]); } catch (_) {}
+    } else if (navigator.vibrate) {
+      try { navigator.vibrate(18); } catch (_) {}
     }
   }
 
-  // 防重喂强拦截警报音效
+  // 防重喂拦截：沉稳双声木鱼警示敲击（非刺耳锯齿波）
   function playOverdoseAlertSound() {
     var ctx = ensureAudio();
     if (!ctx) return;
     var now = ctx.currentTime;
-    [0, 0.18].forEach(function (delay) {
+    var jit = pitchJitter();
+    [0, 0.16].forEach(function (delay) {
       var osc = ctx.createOscillator();
       var gain = ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(310, now + delay);
-      osc.frequency.linearRampToValueAtTime(215, now + delay + 0.14);
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime((delay === 0 ? 320 : 240) * jit, now + delay);
+      osc.frequency.exponentialRampToValueAtTime(140 * jit, now + delay + 0.11);
       gain.gain.setValueAtTime(0.001, now + delay);
-      gain.gain.linearRampToValueAtTime(0.13, now + delay + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.15);
+      gain.gain.linearRampToValueAtTime(0.22, now + delay + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.12);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      routeOut(gain);
       osc.start(now + delay);
-      osc.stop(now + delay + 0.16);
+      osc.stop(now + delay + 0.13);
     });
+    if (navigator.vibrate) {
+      try { navigator.vibrate([60, 40, 60]); } catch (_) {}
+    }
   }
 
-  // 通用轻快操作成功音
   function playSoftTapSound() {
     var ctx = ensureAudio();
     if (!ctx) return;
     var now = ctx.currentTime;
     var osc = ctx.createOscillator();
     var gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(660, now);
-    osc.frequency.exponentialRampToValueAtTime(880, now + 0.09);
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(580 * pitchJitter(), now);
+    osc.frequency.exponentialRampToValueAtTime(760 * pitchJitter(), now + 0.05);
+    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    routeOut(gain);
     osc.start(now);
-    osc.stop(now + 0.12);
+    osc.stop(now + 0.07);
   }
 
   /* ==================== 工具函数 ==================== */
@@ -436,7 +455,7 @@
           id: 'log_1',
           petId: 'pet_juzuo',
           weight: 5.8,
-          tags: ['🎉 精神超棒便便完美'],
+          tags: ['精神好 · 排便正常'],
           note: '吃速诺第5天，今早尿团恢复鸡蛋大小，不再频蹲猫砂盆啦！',
           caregiverName: '爸爸',
           caregiverEmoji: '👨',
@@ -446,7 +465,7 @@
           id: 'log_2',
           petId: 'pet_meiqiu',
           weight: 3.9,
-          tags: ['👂 抓耳朵/甩头'],
+          tags: ['抓耳朵 / 甩头'],
           note: '左耳褐色分泌物比前两天少了一大半，揉耳根很乖没躲床底。',
           caregiverName: '妈妈',
           caregiverEmoji: '👩',
@@ -456,7 +475,7 @@
           id: 'log_3',
           petId: 'pet_doubao',
           weight: 11.5,
-          tags: ['💩 软便/拉稀'],
+          tags: ['软便 / 拉稀'],
           note: '昨晚趁小林不注意偷炫了两口橘座的冻干，早起末端有一点点软便，已控食观察。',
           caregiverName: '室友小林',
           caregiverEmoji: '🧑',
@@ -584,9 +603,15 @@
       return;
     }
 
-    // 检查余药是否为0
-    if (Number(med.stockRemaining) <= 0) {
-      showToast('⚠️ 【' + med.name + '】余药库存为 0，请先点击「+补库」补充药品后再打卡！');
+    // 检查余药是否足够本次剂量
+    var doseCheck = Number(med.doseAmount) || 1;
+    var stockCheck = Number(med.stockRemaining) || 0;
+    if (stockCheck <= 0 || stockCheck < doseCheck) {
+      showToast(
+        stockCheck <= 0
+          ? '【' + med.name + '】余药为 0，请先点「+补库」再打卡。'
+          : '【' + med.name + '】余药仅剩 ' + stockCheck + '，不足本次剂量 ' + doseCheck + '，请先补库。'
+      );
       playOverdoseAlertSound();
       return;
     }
@@ -632,9 +657,9 @@
 
     var leftDoses = calcRemainingDoses(med);
     if (leftDoses <= 3) {
-      showToast('✅ 已记录【' + cg.name + '】投喂！注意：' + med.name + ' 仅剩 ' + leftDoses + ' 次剂量啦');
+      showToast('已记为【' + cg.name + '】投喂；' + med.name + ' 仅剩 ' + leftDoses + ' 次剂量');
     } else {
-      showToast('✅ 安心打卡成功！' + pet.emoji + ' ' + pet.name + ' 乖乖吃药啦');
+      showToast('已记录【' + cg.name + '】喂药：' + pet.name + ' · ' + med.name);
     }
   }
 
@@ -651,7 +676,6 @@
     var detailEl = document.getElementById('overdoseDetailBox');
 
     msgEl.textContent =
-      '⚠️ 防重喂拦截！' +
       checkin.caregiverName +
       '已在 ' +
       checkin.displayTime +
@@ -661,23 +685,22 @@
       med.name +
       ' ' +
       doseLabel +
-      '】，请勿重复投喂导致药物过量！';
+      '】，请勿重复投喂。';
 
     detailEl.innerHTML =
-      '<div>👤 上次操作人：<strong>' +
-      escapeHtml(checkin.caregiverEmoji + ' ' + checkin.caregiverName) +
-      '</strong> · 打卡时间 <strong>' +
+      '<div>上次操作：<strong>' +
+      escapeHtml(checkin.caregiverName) +
+      '</strong> · ' +
       escapeHtml(checkin.displayTime) +
-      '</strong>' +
       (withinTwoHours
-        ? '（<span style="color:#b91c1c;font-weight:800;">距今仅 ' + elapsedMin + ' 分钟 · 2小时高危防重喂锁止中</span>）'
-        : '（本时段今日已完成投喂）') +
+        ? '（<span style="color:#B83B2E;font-weight:800;">距今仅 ' + elapsedMin + ' 分钟 · 2 小时防重喂锁止中</span>）'
+        : '（本时段今日已完成）') +
       '</div>' +
-      '<div style="margin-top:4px;">🐾 守护对象：<strong>' +
-      escapeHtml(pet.emoji + ' ' + pet.name) +
-      '</strong>（体重 ' +
+      '<div style="margin-top:4px;">对象：<strong>' +
+      escapeHtml(pet.name) +
+      '</strong>（' +
       escapeHtml(pet.weight) +
-      'kg，过量投喂可能引发肝肾负担或急性不良反应）</div>';
+      'kg，重复给药可能增加肝肾负担）</div>';
 
     document.getElementById('overdoseModal').hidden = false;
   }
@@ -712,7 +735,7 @@
     playSoftTapSound();
     renderAll();
     autoSyncToCloudRoom('药品补库：' + med.name);
-    showToast('💊 已为【' + med.name + '】补库 +' + addAmount + med.doseUnit + '（够喂 ' + calcRemainingDoses(med) + ' 次）');
+    showToast('已为【' + med.name + '】补库 +' + addAmount + med.doseUnit + '（够喂 ' + calcRemainingDoses(med) + ' 次）');
   }
 
   /* ==================== 界面渲染引擎 ==================== */
@@ -720,14 +743,15 @@
     var d = new Date();
     var weekNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
     document.getElementById('headerDateText').textContent =
-      (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + weekNames[d.getDay()] + ' · 多宠家庭防重喂共享看板';
+      (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + weekNames[d.getDay()] + ' · 护理单';
 
-    document.getElementById('soundToggleBtn').textContent = state.soundEnabled ? '🔊' : '🔇';
+    var soundBtn = document.getElementById('soundToggleBtn');
+    soundBtn.textContent = state.soundEnabled ? '音' : '静';
+    soundBtn.classList.toggle('is-muted', !state.soundEnabled);
     document.getElementById('proBadge').hidden = !state.proUnlocked;
 
     var activeCg = getActiveCaregiver();
-    document.getElementById('activeCaregiverHint').textContent =
-      '打卡将记录为【' + activeCg.emoji + ' ' + activeCg.name + '】';
+    document.getElementById('activeCaregiverHint').textContent = activeCg.name;
 
     var listEl = document.getElementById('caregiverList');
     var html = state.caregivers
@@ -740,7 +764,7 @@
           escapeHtml(cg.id) +
           '">' +
           '<span class="cg-avatar">' +
-          escapeHtml(cg.emoji) +
+          escapeHtml(caregiverInitial(cg)) +
           '</span>' +
           '<span>' +
           escapeHtml(cg.name) +
@@ -751,7 +775,7 @@
       .join('');
 
     html +=
-      '<button type="button" class="caregiver-pill add-cg" id="openAddCgBtn">＋ 加成员</button>';
+      '<button type="button" class="caregiver-pill add-cg" id="openAddCgBtn">＋</button>';
     listEl.innerHTML = html;
   }
 
@@ -762,12 +786,10 @@
       '<div class="pet-chip ' +
       (isAll ? 'active' : '') +
       '" data-pet-filter="all">' +
-      '<span class="pet-chip-emoji">🏡</span>' +
+      '<span class="pet-chip-glyph">全</span>' +
       '<div class="pet-chip-info">' +
-      '<div class="pet-chip-name">全部毛孩子</div>' +
-      '<div class="pet-chip-sub">共 ' +
-      state.pets.length +
-      ' 只同屏守护</div>' +
+      '<div class="pet-chip-name">全部</div>' +
+      '<div class="pet-chip-sub">' + state.pets.length + ' 只</div>' +
       '</div>' +
       '</div>';
 
@@ -779,18 +801,18 @@
         '" data-pet-filter="' +
         escapeHtml(pet.id) +
         '">' +
-        '<span class="pet-chip-emoji">' +
-        escapeHtml(pet.emoji) +
+        '<span class="pet-chip-glyph">' +
+        escapeHtml(speciesGlyph(pet.species)) +
         '</span>' +
         '<div class="pet-chip-info">' +
         '<div class="pet-chip-name">' +
         escapeHtml(pet.name) +
         '<button type="button" class="pet-edit-mini" data-edit-pet="' +
         escapeHtml(pet.id) +
-        '" title="编辑档案">✏️</button>' +
+        '" title="编辑档案">改</button>' +
         '</div>' +
         '<div class="pet-chip-sub">' +
-        escapeHtml(pet.weight + 'kg · ' + (pet.allergy || pet.meta)) +
+        escapeHtml(pet.weight + 'kg') +
         '</div>' +
         '</div>' +
         '</div>';
@@ -805,15 +827,15 @@
         banner.hidden = false;
         banner.innerHTML =
           '<div><strong>' +
-          escapeHtml(selPet.emoji + ' ' + selPet.name) +
+          escapeHtml(selPet.name) +
           '</strong>（' +
           escapeHtml(selPet.meta + ' · ' + selPet.weight + 'kg') +
-          (selPet.allergy ? ' · ⚠️ ' + escapeHtml(selPet.allergy) : '') +
+          (selPet.allergy ? ' · 忌：' + escapeHtml(selPet.allergy) : '') +
           '）</div>' +
-          '<div style="margin-top:4px;">🥣 <strong>口粮：</strong>' +
+          '<div style="margin-top:3px;">口粮：' +
           escapeHtml(selPet.food) +
           '</div>' +
-          '<div style="margin-top:2px;">⚡ <strong>雷区：</strong>' +
+          '<div style="margin-top:2px;">注意：' +
           escapeHtml(selPet.quirk) +
           '</div>';
       } else {
@@ -867,9 +889,9 @@
         .join('、');
       lowBanner.hidden = false;
       lowBanner.innerHTML =
-        '<span>⚠️</span><div><strong>余药库存预警：</strong>' +
+        '<div><strong>余药偏低：</strong>' +
         escapeHtml(names) +
-        ' 快吃完啦，请提前备药或预约兽医复诊！</div>';
+        '，建议提前备药。</div>';
     } else {
       lowBanner.hidden = true;
     }
@@ -902,16 +924,14 @@
         '<section class="slot-group">' +
         '<div class="slot-group-header">' +
         '<h2 class="slot-group-title">' +
-        slotDef.icon +
-        ' ' +
         escapeHtml(slotDef.title) +
-        ' <span style="font-size:11.5px;font-weight:600;color:#78716c;">' +
+        ' <span style="font-size:10.5px;font-weight:500;color:#887F74;">' +
         escapeHtml(slotDef.timeHint) +
         '</span></h2>' +
         '<span class="slot-group-status ' +
         (allGroupDone ? 'done' : '') +
         '">' +
-        (allGroupDone ? '✅ 本档全齐' : '已喂 ' + doneInGroup + '/' + items.length) +
+        (allGroupDone ? '本档全齐' : '已喂 ' + doneInGroup + '/' + items.length) +
         '</span>' +
         '</div>' +
         '<div class="med-cards-stack">';
@@ -941,33 +961,30 @@
           escapeHtml(slotDef.key) +
           '">' +
           '<div class="med-card-top">' +
-          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+          '<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' +
           '<span class="med-pet-tag">' +
-          escapeHtml(pet.emoji + ' ' + pet.name) +
+          escapeHtml(pet.name) +
           ' · ' +
           escapeHtml(pet.weight + 'kg') +
           '</span>' +
           (pet.allergy
-            ? '<span class="allergy-mini-pill">⚠️ ' + escapeHtml(pet.allergy) + '</span>'
+            ? '<span class="allergy-mini-pill">忌：' + escapeHtml(pet.allergy) + '</span>'
             : '') +
           '</div>' +
           '<button type="button" class="med-card-edit-btn" data-edit-med="' +
           escapeHtml(med.id) +
-          '" title="编辑或删除该用药计划">⚙️ 编辑</button>' +
+          '" title="编辑用药计划">编辑</button>' +
           '</div>';
 
-        // 安心绿已打卡翻转状态条
         if (isFed) {
           groupsHtml +=
             '<div class="fed-stamp-banner">' +
-            '<span>✅ ' +
+            '<span>' +
             escapeHtml(checkin.displayTime) +
-            ' 由【' +
+            ' · ' +
             escapeHtml(checkin.caregiverName) +
-            '】已喂 · 距上次 ' +
-            escapeHtml(checkin.gapText) +
-            '</span>' +
-            '<span class="fed-lock-pill">🔒 防重喂锁止</span>' +
+            ' 已喂</span>' +
+            '<span class="fed-lock-pill">防重喂已锁</span>' +
             '</div>';
         }
 
@@ -977,13 +994,13 @@
           '<h3 class="med-name-big">' +
           escapeHtml(med.name) +
           (med.subLabel
-            ? ' <span style="font-size:12.5px;font-weight:700;color:#57534e;">(' +
+            ? ' <span style="font-size:11.5px;font-weight:600;color:#595249;">' +
               escapeHtml(med.subLabel) +
-              ')</span>'
+              '</span>'
             : '') +
           '</h3>' +
           '<div class="med-dose-row">' +
-          '<span class="dose-highlight-badge">精准剂量：' +
+          '<span class="dose-highlight-badge">' +
           escapeHtml(med.doseAmount + ' ' + med.doseUnit) +
           '</span>' +
           (med.targetNote
@@ -1003,7 +1020,7 @@
             escapeHtml(slotDef.key) +
             '">' +
             '<span>喂完打卡</span>' +
-            '<small>扣减 ' +
+            '<small>-' +
             escapeHtml(med.doseAmount + med.doseUnit) +
             '</small>' +
             '</button>';
@@ -1011,7 +1028,7 @@
 
         groupsHtml +=
           '</div>' +
-          '<div class="med-tip-box">💡 <strong>喂药贴士：</strong>' +
+          '<div class="med-tip-box">' +
           escapeHtml(med.tip) +
           '</div>' +
           '<div class="med-meta-footer">';
@@ -1019,28 +1036,26 @@
         if (med.courseTotal && med.courseTotal > 0) {
           groupsHtml +=
             '<div class="course-progress-wrap">' +
-            '<span>疗程 Day ' +
+            '<span>疗程 ' +
             escapeHtml(med.courseCurrent + '/' + med.courseTotal) +
-            '</span>' +
+            ' 天</span>' +
             '<div class="course-bar-track"><div class="course-bar-fill" style="width:' +
             coursePct +
             '%"></div></div>' +
             '</div>';
         } else {
-          groupsHtml += '<div class="course-progress-wrap"><span>🛡️ 日常周期守护</span></div>';
+          groupsHtml += '<div class="course-progress-wrap"><span>日常周期护理</span></div>';
         }
 
         groupsHtml +=
           '<div class="stock-pill ' +
           (isLow ? 'low-stock' : '') +
           '">' +
-          '<span>' +
-          (isLow ? '⚠️ 余药 ' : '📦 余药 ') +
+          '<span>余 ' +
           escapeHtml(med.stockRemaining + med.doseUnit) +
-          '（够 ' +
+          '（' +
           remDoses +
-          ' 次）' +
-          (isLow ? '· 快吃完啦' : '') +
+          '次）' +
           '</span>' +
           '<button type="button" class="restock-mini-btn" data-restock-med="' +
           escapeHtml(med.id) +
@@ -1056,7 +1071,7 @@
     if (!groupsHtml) {
       groupsHtml =
         '<div class="panel-card" style="text-align:center;padding:28px 16px;">' +
-        '<div style="font-size:34px;margin-bottom:6px;">🐾</div>' +
+        '<div style="font-size:15px;font-weight:700;color:#6E665B;margin-bottom:6px;letter-spacing:0.08em;">暂无记录</div>' +
         '<p style="margin:0 0 10px;font-weight:800;">当前筛选条件下暂无喂药任务</p>' +
         '<button type="button" class="secondary-btn" id="clearFilterBtn">显示全部毛孩子任务</button>' +
         '</div>';
@@ -1089,14 +1104,14 @@
       ' ' +
       h +
       '" aria-hidden="true">' +
-      '<polyline fill="none" stroke="#f97316" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" points="' +
+      '<polyline fill="none" stroke="#A85D22" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="' +
       pts +
       '" />' +
       '<circle cx="' +
       lastParts[0] +
       '" cy="' +
       lastParts[1] +
-      '" r="3.5" fill="#10b981" />' +
+      '" r="3.2" fill="#356B4F" />' +
       '</svg>'
     );
   }
@@ -1157,14 +1172,14 @@
     timelineEl.innerHTML = state.logs
       .map(function (log) {
         var pet = getPetById(log.petId);
-        var petLabel = pet ? pet.emoji + ' ' + pet.name : '🐾 毛孩子';
+        var petLabel = pet ? pet.name : '宠物';
         var tagsHtml = (log.tags || [])
           .map(function (t) {
             return '<span class="log-tag-badge">' + escapeHtml(t) + '</span>';
           })
           .join('');
         if (log.weight) {
-          tagsHtml = '<span class="log-weight-badge">⚖️ 体重 ' + escapeHtml(log.weight) + 'kg</span>' + tagsHtml;
+          tagsHtml = '<span class="log-weight-badge">体重 ' + escapeHtml(log.weight) + 'kg</span>' + tagsHtml;
         }
         return (
           '<div class="log-item">' +
@@ -1197,10 +1212,10 @@
 
     var proBtn = document.getElementById('unlockProBtn');
     if (state.proUnlocked) {
-      proBtn.textContent = '🎉 已激活终身家庭版 PRO 全部特权（永久有效）';
+      proBtn.textContent = '已激活终身家庭版 PRO 全部特权（永久有效）';
       proBtn.classList.add('unlocked');
     } else {
-      proBtn.textContent = '✨ 立即买断终身家庭版（¥45 演示一键激活）';
+      proBtn.textContent = '立即买断终身家庭版（¥45 演示一键激活）';
       proBtn.classList.remove('unlocked');
     }
   }
@@ -1243,12 +1258,12 @@
 
   function formatSlotSummaryForCard(med) {
     if (med.freqType === 'monthly') {
-      return '📅 每月' + med.monthDay + '号';
+      return '每月' + med.monthDay + '号';
     }
     if (med.freqType === 'interval') {
-      return '🗓️ 每隔' + (med.intervalDays || 2) + '天';
+      return '每隔' + (med.intervalDays || 2) + '天';
     }
-    var map = { morning: '🌅早间', noon: '☀️午间', evening: '🌙晚间', periodic: '📅周期' };
+    var map = { morning: '早间', noon: '午间', evening: '晚间', periodic: '周期' };
     return (med.slots || ['morning'])
       .map(function (s) {
         return map[s] || s;
@@ -1273,9 +1288,9 @@
         return m.petId === pet.id;
       });
       ctx.font = '600 19px ' + fontStack;
-      var foodLines = wrapCanvasLines(ctx, '🥣 每顿粮克数：' + pet.food, innerTextW);
-      var quirkLines = wrapCanvasLines(ctx, '⚡ 性格与雷区：' + pet.quirk, innerTextW);
-      var hideLines = wrapCanvasLines(ctx, '🏠 藏身角落：' + pet.hiding, innerTextW);
+      var foodLines = wrapCanvasLines(ctx, '每顿粮克数：' + pet.food, innerTextW);
+      var quirkLines = wrapCanvasLines(ctx, '性格与禁忌：' + pet.quirk, innerTextW);
+      var hideLines = wrapCanvasLines(ctx, '藏身角落：' + pet.hiding, innerTextW);
 
       var medLayouts = petMeds.map(function (m) {
         var slotStr = formatSlotSummaryForCard(m);
@@ -1294,7 +1309,7 @@
         ctx.font = '800 17.5px ' + fontStack;
         var titleLines = wrapCanvasLines(ctx, titleLine, innerTextW - 24);
         ctx.font = '600 16.5px ' + fontStack;
-        var tipLines = wrapCanvasLines(ctx, '💡 喂法：' + m.tip, innerTextW - 24);
+        var tipLines = wrapCanvasLines(ctx, '喂法：' + m.tip, innerTextW - 24);
         var boxH = 18 + titleLines.length * 25 + 6 + tipLines.length * 23 + 14;
         return { med: m, titleLines: titleLines, tipLines: tipLines, boxH: boxH };
       });
@@ -1326,14 +1341,14 @@
     ctx.font = '800 19px ' + fontStack;
     var vetTitleLines = wrapCanvasLines(
       ctx,
-      (em.vetName || '常去宠物医院') + '   📞 ' + (em.vetPhone || '—'),
+      (em.vetName || '常去宠物医院') + '  · 电话 ' + (em.vetPhone || '—'),
       innerTextW
     );
     ctx.font = '600 17.5px ' + fontStack;
-    var addrLines = wrapCanvasLines(ctx, '📍 医院地址：' + (em.vetAddr || '—'), innerTextW);
+    var addrLines = wrapCanvasLines(ctx, '医院地址：' + (em.vetAddr || '—'), innerTextW);
     var c1Lines = wrapCanvasLines(ctx, '🆘 紧急联络1：' + (em.contact1 || '—'), innerTextW);
-    var c2Lines = wrapCanvasLines(ctx, '🛡️ 紧急联络2：' + (em.contact2 || '—'), innerTextW);
-    var houseLines = wrapCanvasLines(ctx, '🔑 居家叮嘱：' + (em.houseNote || '—'), innerTextW);
+    var c2Lines = wrapCanvasLines(ctx, '紧急联络2：' + (em.contact2 || '—'), innerTextW);
+    var houseLines = wrapCanvasLines(ctx, '居家叮嘱：' + (em.houseNote || '—'), innerTextW);
 
     var emCardH =
       58 +
@@ -1353,163 +1368,153 @@
     canvas.height = totalH * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // 1. 温暖奶油底色
-    ctx.fillStyle = '#fffaf5';
+    // 1. 亚麻纸底色 + 深松绿药房抬头
+    ctx.fillStyle = '#F6F1E8';
     ctx.fillRect(0, 0, W, totalH);
 
-    // 装饰外边框
-    ctx.strokeStyle = '#fed7aa';
-    ctx.lineWidth = 4;
-    drawRoundRect(ctx, 12, 12, W - 24, totalH - 24, 26);
+    ctx.strokeStyle = '#DFD6C7';
+    ctx.lineWidth = 3;
+    drawRoundRect(ctx, 12, 12, W - 24, totalH - 24, 14);
     ctx.stroke();
 
-    // 2. 顶部暖橙+安心绿渐变头图
     var curY = 26;
-    var grad = ctx.createLinearGradient(padX, curY, padX + cardW, curY + headerH);
-    grad.addColorStop(0, '#f97316');
-    grad.addColorStop(1, '#ea580c');
-    ctx.fillStyle = grad;
-    drawRoundRect(ctx, padX, curY, cardW, headerH, 22);
+    ctx.fillStyle = '#2D4A3E';
+    drawRoundRect(ctx, padX, curY, cardW, headerH, 12);
     ctx.fill();
 
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 30px ' + fontStack;
-    ctx.fillText('🐾 毛孩子上门喂养 · 保姆级交接卡', padX + 24, curY + 52);
+    ctx.fillStyle = '#EADBC4';
+    ctx.font = '800 13px ' + fontStack;
+    ctx.fillText('PAWSYNC · 家庭上门护理交接单', padX + 24, curY + 34);
 
-    ctx.fillStyle = '#ffedd5';
-    ctx.font = '700 19px ' + fontStack;
+    ctx.fillStyle = '#FFFDF9';
+    ctx.font = '900 28px ' + fontStack;
+    ctx.fillText('毛孩子喂养与用药交接卡', padX + 24, curY + 68);
+
+    ctx.fillStyle = '#D7E5DC';
+    ctx.font = '600 17px ' + fontStack;
     ctx.fillText(
-      (em.familyName || '多宠有爱家庭') + ' · 共 ' + state.pets.length + ' 只毛孩子档案',
-      padX + 26,
-      curY + 88
+      (em.familyName || '多宠家庭') + ' · 共 ' + state.pets.length + ' 只档案',
+      padX + 24,
+      curY + 98
     );
 
-    // 防重喂铁律条
-    ctx.fillStyle = '#ecfdf5';
-    drawRoundRect(ctx, padX + 20, curY + 112, cardW - 40, 62, 14);
+    ctx.fillStyle = '#F6F1E8';
+    drawRoundRect(ctx, padX + 20, curY + 118, cardW - 40, 56, 8);
     ctx.fill();
-    ctx.fillStyle = '#065f46';
-    ctx.font = '800 18px ' + fontStack;
-    ctx.fillText('🛡️ 喂药防重喂铁律：每次喂药前先核对看板，喂完立刻打卡！', padX + 34, curY + 140);
-    ctx.font = '600 15px ' + fontStack;
-    ctx.fillStyle = '#047857';
-    ctx.fillText('如不确定家人是否喂过，宁可先发微信确认，切勿凭印象补喂第二遍', padX + 34, curY + 163);
+    ctx.fillStyle = '#2D4A3E';
+    ctx.font = '800 16.5px ' + fontStack;
+    ctx.fillText('防重喂原则：喂前先核对看板，喂完立刻打卡', padX + 34, curY + 143);
+    ctx.font = '500 14px ' + fontStack;
+    ctx.fillStyle = '#595249';
+    ctx.fillText('不确定家人是否喂过时，先发消息确认，切勿重复给药', padX + 34, curY + 164);
 
     curY += headerH + 20;
 
     // 3. 逐只渲染毛孩子全套档案与药单
     petLayouts.forEach(function (pl) {
       var pet = pl.pet;
-      var accentColor = pet.species === 'dog' ? '#10b981' : '#f97316';
+      var accentColor = pet.species === 'dog' ? '#356B4F' : '#A85D22';
 
-      // 卡片白底
-      ctx.fillStyle = '#ffffff';
-      drawRoundRect(ctx, padX, curY, cardW, pl.totalH, 20);
+      ctx.fillStyle = '#FFFDF9';
+      drawRoundRect(ctx, padX, curY, cardW, pl.totalH, 10);
       ctx.fill();
-      ctx.strokeStyle = pet.species === 'dog' ? '#a7f3d0' : '#fed7aa';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#DFD6C7';
+      ctx.lineWidth = 2;
       ctx.stroke();
 
-      // 顶部彩条
       ctx.fillStyle = accentColor;
-      drawRoundRect(ctx, padX, curY, cardW, 10, 6);
-      ctx.fill();
+      ctx.fillRect(padX, curY, cardW, 6);
 
-      // 宠物圆头像徽章
-      ctx.fillStyle = pet.species === 'dog' ? '#ecfdf5' : '#fff7ed';
+      ctx.fillStyle = pet.species === 'dog' ? '#EDF5F0' : '#FDF5EC';
       ctx.beginPath();
-      ctx.arc(padX + 48, curY + 52, 28, 0, Math.PI * 2);
+      ctx.arc(padX + 48, curY + 50, 26, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = accentColor;
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      ctx.font = '32px ' + fontStack;
+      ctx.fillStyle = accentColor;
+      ctx.font = '800 22px ' + fontStack;
       ctx.textAlign = 'center';
-      ctx.fillText(pet.emoji, padX + 48, curY + 63);
+      ctx.fillText(speciesGlyph(pet.species), padX + 48, curY + 58);
       ctx.textAlign = 'left';
 
-      // 宠物名称 + 体征
-      ctx.fillStyle = '#1c1917';
-      ctx.font = '900 25px ' + fontStack;
-      ctx.fillText(pet.name, padX + 90, curY + 48);
+      ctx.fillStyle = '#25211D';
+      ctx.font = '900 24px ' + fontStack;
+      ctx.fillText(pet.name, padX + 88, curY + 46);
 
-      ctx.fillStyle = '#57534e';
-      ctx.font = '700 17px ' + fontStack;
-      ctx.fillText(pet.meta + ' · 体重 ' + pet.weight + 'kg', padX + 90, curY + 74);
+      ctx.fillStyle = '#595249';
+      ctx.font = '600 16px ' + fontStack;
+      ctx.fillText(pet.meta + ' · ' + pet.weight + 'kg', padX + 88, curY + 72);
 
-      // 过敏/禁忌高亮红标
       if (pet.allergy) {
-        ctx.font = '800 16px ' + fontStack;
-        var badgeTxt = '⚠️ ' + pet.allergy;
-        var bw = ctx.measureText(badgeTxt).width + 24;
-        ctx.fillStyle = '#fef2f2';
-        drawRoundRect(ctx, padX + cardW - bw - 22, curY + 28, bw, 34, 17);
+        ctx.font = '800 15px ' + fontStack;
+        var badgeTxt = '忌：' + pet.allergy;
+        var bw = ctx.measureText(badgeTxt).width + 22;
+        ctx.fillStyle = '#FDF1EF';
+        drawRoundRect(ctx, padX + cardW - bw - 22, curY + 28, bw, 32, 6);
         ctx.fill();
-        ctx.strokeStyle = '#fca5a5';
+        ctx.strokeStyle = '#DFABA4';
         ctx.lineWidth = 1.5;
         ctx.stroke();
-        ctx.fillStyle = '#b91c1c';
-        ctx.fillText(badgeTxt, padX + cardW - bw - 10, curY + 51);
+        ctx.fillStyle = '#B83B2E';
+        ctx.fillText(badgeTxt, padX + cardW - bw - 11, curY + 49);
       }
 
-      // 饮食 + 雷区 + 藏身角落底框
-      var infoY = curY + 92;
-      ctx.fillStyle = '#fffaf5';
-      drawRoundRect(ctx, padX + 18, infoY, cardW - 36, pl.infoBoxH, 14);
+      var infoY = curY + 90;
+      ctx.fillStyle = '#F6F1E8';
+      drawRoundRect(ctx, padX + 18, infoY, cardW - 36, pl.infoBoxH, 8);
       ctx.fill();
 
       var lineY = infoY + 27;
-      ctx.font = '600 18.5px ' + fontStack;
-      ctx.fillStyle = '#292524';
+      ctx.font = '600 18px ' + fontStack;
+      ctx.fillStyle = '#25211D';
       pl.foodLines.forEach(function (ln) {
         ctx.fillText(ln, padX + 30, lineY);
         lineY += 26;
       });
       lineY += 4;
-      ctx.fillStyle = '#9a3412';
+      ctx.fillStyle = '#874817';
       pl.quirkLines.forEach(function (ln) {
         ctx.fillText(ln, padX + 30, lineY);
         lineY += 26;
       });
       lineY += 4;
-      ctx.fillStyle = '#374151';
+      ctx.fillStyle = '#595249';
       pl.hideLines.forEach(function (ln) {
         ctx.fillText(ln, padX + 30, lineY);
         lineY += 26;
       });
 
-      // 用药时间剂量表
       var medStartY = infoY + pl.infoBoxH + 14;
       if (pl.medLayouts.length === 0) {
-        ctx.fillStyle = '#059669';
-        ctx.font = '700 17px ' + fontStack;
-        ctx.fillText('✅ 当前无处方药任务，按时换水添粮铲屎即可', padX + 24, medStartY + 22);
+        ctx.fillStyle = '#356B4F';
+        ctx.font = '700 16.5px ' + fontStack;
+        ctx.fillText('当前无处方药任务，按时换水添粮即可', padX + 24, medStartY + 22);
       } else {
-        ctx.fillStyle = '#1f2937';
-        ctx.font = '800 18px ' + fontStack;
-        ctx.fillText('💊 专属用药 / 驱虫剂量时刻表：', padX + 22, medStartY + 18);
+        ctx.fillStyle = '#25211D';
+        ctx.font = '800 17px ' + fontStack;
+        ctx.fillText('用药与驱虫时刻表：', padX + 22, medStartY + 18);
 
         var mY = medStartY + 30;
         pl.medLayouts.forEach(function (ml) {
-          var m = ml.med;
-          ctx.fillStyle = '#ecfdf5';
-          drawRoundRect(ctx, padX + 20, mY, cardW - 40, ml.boxH, 12);
+          ctx.fillStyle = '#EDF5F0';
+          drawRoundRect(ctx, padX + 20, mY, cardW - 40, ml.boxH, 8);
           ctx.fill();
-          ctx.strokeStyle = '#a7f3d0';
+          ctx.strokeStyle = '#9CC0AA';
           ctx.lineWidth = 1.5;
           ctx.stroke();
 
-          ctx.fillStyle = '#065f46';
-          ctx.font = '800 17.5px ' + fontStack;
+          ctx.fillStyle = '#224734';
+          ctx.font = '800 17px ' + fontStack;
           var ty = mY + 28;
           ml.titleLines.forEach(function (tln) {
             ctx.fillText(tln, padX + 32, ty);
             ty += 25;
           });
 
-          ctx.fillStyle = '#374151';
-          ctx.font = '600 16.5px ' + fontStack;
+          ctx.fillStyle = '#43403B';
+          ctx.font = '500 16px ' + fontStack;
           ty += 4;
           ml.tipLines.forEach(function (tl) {
             ctx.fillText(tl, padX + 32, ty);
@@ -1524,26 +1529,26 @@
     });
 
     // 4. 紧急宠物医院与联系人卡
-    ctx.fillStyle = '#fef2f2';
-    drawRoundRect(ctx, padX, curY, cardW, emCardH, 20);
+    ctx.fillStyle = '#FDF1EF';
+    drawRoundRect(ctx, padX, curY, cardW, emCardH, 10);
     ctx.fill();
-    ctx.strokeStyle = '#fca5a5';
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#DFABA4';
+    ctx.lineWidth = 2;
     ctx.stroke();
 
-    ctx.fillStyle = '#991b1b';
-    ctx.font = '900 22px ' + fontStack;
-    ctx.fillText('🏥 常去宠物医院 & 紧急联络卡', padX + 24, curY + 38);
+    ctx.fillStyle = '#8F291E';
+    ctx.font = '900 20px ' + fontStack;
+    ctx.fillText('常去宠物医院与紧急联络', padX + 24, curY + 38);
 
-    ctx.fillStyle = '#1f2937';
-    ctx.font = '800 19px ' + fontStack;
+    ctx.fillStyle = '#25211D';
+    ctx.font = '800 18.5px ' + fontStack;
     var ey = curY + 70;
     vetTitleLines.forEach(function (vln) {
       ctx.fillText(vln, padX + 24, ey);
       ey += 27;
     });
 
-    ctx.font = '600 17.5px ' + fontStack;
+    ctx.font = '500 17px ' + fontStack;
     ey += 4;
     [addrLines, c1Lines, c2Lines, houseLines].forEach(function (group) {
       group.forEach(function (ln) {
@@ -1555,20 +1560,19 @@
 
     curY += emCardH + 24;
 
-    // 5. 页脚印章
-    ctx.fillStyle = '#78716c';
-    ctx.font = '600 15px ' + fontStack;
+    ctx.fillStyle = '#887F74';
+    ctx.font = '600 14.5px ' + fontStack;
     ctx.fillText(
-      '由「毛孩子喂药看板 PawSync」生成 · ' + getTodayKey() + ' ' + formatHHMM(new Date()),
+      'PawSync 生成 · ' + getTodayKey() + ' ' + formatHHMM(new Date()),
       padX + 8,
       curY + 20
     );
 
-    ctx.fillStyle = '#059669';
-    ctx.font = '800 15.5px ' + fontStack;
+    ctx.fillStyle = '#356B4F';
+    ctx.font = '800 14.5px ' + fontStack;
     ctx.textAlign = 'right';
     ctx.fillText(
-      state.proUnlocked ? '★ PRO 家庭终身版超清交接卡' : '🛡️ 多宠家庭零重喂安心守护',
+      state.proUnlocked ? '家庭终身版超清交接卡' : '多宠家庭防重喂护理单',
       W - padX - 8,
       curY + 20
     );
@@ -1589,7 +1593,7 @@
       link.click();
       document.body.removeChild(link);
       playCheckinSound('cat');
-      showToast('🖼️ 高清 PNG 宠托交接长图已下载！可直接发给宠托师或家人');
+      showToast('高清 PNG 宠托交接长图已下载，可直接发给宠托师或家人');
     }
 
     if (canvas.toBlob) {
@@ -1609,7 +1613,7 @@
           URL.revokeObjectURL(url);
         }, 2000);
         playCheckinSound('cat');
-        showToast('🖼️ 高清 PNG 宠托交接长图已下载！可直接发微信群');
+        showToast('高清 PNG 宠托交接长图已下载，可直接发微信群');
       }, 'image/png');
     } else {
       triggerDataUrl();
@@ -1638,7 +1642,7 @@
   function decodeAndApplySyncInput(rawInput) {
     var trimmed = String(rawInput || '').trim();
     if (!trimmed) {
-      showToast('⚠️ 请先粘贴家人发来的同步口令或 JSON 数据');
+      showToast('请先粘贴家人发来的同步口令或 JSON 数据');
       return;
     }
 
@@ -1664,18 +1668,41 @@
     if (data.emergency) {
       state.emergency = data.emergency;
     }
-    if (typeof data.proUnlocked === 'boolean') {
-      state.proUnlocked = data.proUnlocked;
-    }
     state.selectedPetFilter = 'all';
     saveState();
     playCheckinSound('dog');
     renderAll();
-    showToast('🎉 家庭状态同步成功！已更新最新喂药锁止记录与余药库存');
+    showToast('家庭状态同步成功，已更新喂药记录与余药库存');
   }
 
   /* ==================== 弹窗表单交互（新增/编辑宠物、用药计划、成员） ==================== */
+  function isProUnlocked() {
+    if (state.proUnlocked) return true;
+    try {
+      if (window.MatrixSDK && typeof window.MatrixSDK.isPro === 'function' && window.MatrixSDK.isPro()) {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function promptProUpgrade(reasonMsg) {
+    showToast(reasonMsg || '免费版限维护 1 只毛孩子，解锁 Pro 版支持多宠家庭');
+    var modal = document.getElementById('proModal');
+    if (modal) {
+      modal.hidden = false;
+      return;
+    }
+    if (window.MatrixSDK && typeof window.MatrixSDK.openOnboardingFunnel === 'function') {
+      window.MatrixSDK.openOnboardingFunnel(true);
+    }
+  }
+
   function openPetModal(petId) {
+    if (!petId && !isProUnlocked() && state.pets.length >= 1) {
+      promptProUpgrade('免费版限维护 1 只宠物档案，升级终身版可管理无限多宠。');
+      return;
+    }
     var modal = document.getElementById('petModal');
     var delBtn = document.getElementById('deletePetBtn');
     var titleEl = document.getElementById('petModalTitle');
@@ -1683,7 +1710,7 @@
     if (petId) {
       var pet = getPetById(petId);
       if (!pet) return;
-      titleEl.textContent = '✏️ 编辑毛孩子档案';
+      titleEl.textContent = '编辑毛孩子档案';
       document.getElementById('petEditId').value = pet.id;
       document.getElementById('petNameInput').value = pet.name;
       document.getElementById('petSpeciesSelect').value = pet.species || 'cat';
@@ -1696,7 +1723,7 @@
       selectEmojiInGroup('petEmojiPicker', pet.emoji);
       delBtn.hidden = state.pets.length <= 1;
     } else {
-      titleEl.textContent = '🐾 新增毛孩子档案';
+      titleEl.textContent = '新增宠物档案';
       document.getElementById('petForm').reset();
       document.getElementById('petEditId').value = '';
       selectEmojiInGroup('petEmojiPicker', '🐱');
@@ -1745,7 +1772,7 @@
     if (medId) {
       var med = getMedById(medId);
       if (!med) return;
-      titleEl.textContent = '⚙️ 编辑用药 / 驱虫计划';
+      titleEl.textContent = '编辑用药 / 驱虫计划';
       document.getElementById('medEditId').value = med.id;
       petSel.value = med.petId;
       document.getElementById('medNameInput').value = med.name;
@@ -1766,7 +1793,7 @@
       document.getElementById('medTipInput').value = med.tip || '';
       delBtn.hidden = false;
     } else {
-      titleEl.textContent = '💊 新增用药 / 驱虫计划';
+      titleEl.textContent = '新增用药 / 驱虫计划';
       document.getElementById('medForm').reset();
       document.getElementById('medEditId').value = '';
       if (state.selectedPetFilter !== 'all' && getPetById(state.selectedPetFilter)) {
@@ -1806,7 +1833,7 @@
       '，预计够喂 ' +
       count +
       ' 次剂量' +
-      (count <= 3 ? '（⚠️ 已处于 ≤3次 飘黄预警线内！）' : '（≤ 3 次时将自动飘黄预警）');
+      (count <= 3 ? '（已处于 ≤3 次预警线内）' : '（≤3 次时将自动提示补药）');
     previewEl.style.color = count <= 3 ? '#d97706' : '#059669';
   }
 
@@ -1851,7 +1878,7 @@
       saveState();
       renderHeaderAndCaregivers();
       if (state.soundEnabled) playSoftTapSound();
-      showToast(state.soundEnabled ? '🔊 治愈打卡音效已开启' : '🔇 已切换为静音模式');
+      showToast(state.soundEnabled ? '打卡音效已开启' : '已切换为静音模式');
     });
 
     // 顶部与底部快捷跳转交接卡
@@ -1887,7 +1914,7 @@
       var addBtn = e.target.closest('#openAddCgBtn');
       if (addBtn) {
         document.getElementById('caregiverForm').reset();
-        selectEmojiInGroup('cgEmojiPicker', '👵');
+        selectEmojiInGroup('cgEmojiPicker', '外');
         document.getElementById('caregiverModal').hidden = false;
         return;
       }
@@ -1898,7 +1925,7 @@
       playSoftTapSound();
       renderHeaderAndCaregivers();
       var cg = getActiveCaregiver();
-      showToast('👆 已切换当前喂药人为【' + cg.emoji + ' ' + cg.name + '】');
+      showToast('已切换当前喂药人为【' + cg.emoji + ' ' + cg.name + '】');
     });
 
     // 宠物筛选与编辑
@@ -1926,7 +1953,7 @@
       state.onlyLowStock = !state.onlyLowStock;
       saveState();
       renderBoardSlots();
-      showToast(state.onlyLowStock ? '🔍 当前仅展示余药 ≤3次 的预警药品' : '📋 已恢复展示全部用药任务');
+      showToast(state.onlyLowStock ? '当前仅展示余药 ≤3次 的预警药品' : '已恢复展示全部用药任务');
     });
 
     document.getElementById('openAddMedBtn').addEventListener('click', function () {
@@ -2052,6 +2079,11 @@
           existing.hiding = hiding;
         }
       } else {
+        if (!isProUnlocked() && state.pets.length >= 1) {
+          document.getElementById('petModal').hidden = true;
+          promptProUpgrade('免费版限维护 1 只宠物档案，升级终身版可管理无限多宠。');
+          return;
+        }
         var newPet = {
           id: uid('pet'),
           name: name,
@@ -2073,7 +2105,7 @@
       playCheckinSound(species);
       renderAll();
       autoSyncToCloudRoom('更新毛孩子档案：' + name);
-      showToast('🐾 毛孩子【' + name + '】档案已保存！');
+      showToast('宠物【' + name + '】档案已保存');
     });
 
     // 删除宠物
@@ -2141,7 +2173,7 @@
           slots.push(cb.value);
         });
         if (slots.length === 0) {
-          showToast('⚠️ 请至少勾选一个每日投喂时段（早/午/晚）');
+          showToast('请至少勾选一个每日投喂时段（早/午/晚）');
           return;
         }
       } else if (freqType === 'interval') {
@@ -2200,7 +2232,7 @@
       playSoftTapSound();
       renderAll();
       autoSyncToCloudRoom('更新用药计划：' + name);
-      showToast('💊 用药计划【' + name + '】已更新到看板！');
+      showToast('用药计划【' + name + '】已更新到看板！');
     });
 
     document.getElementById('deleteMedBtn').addEventListener('click', function () {
@@ -2228,7 +2260,7 @@
       saveState();
       playSoftTapSound();
       renderHeaderAndCaregivers();
-      showToast('👤 已添加并切换为【' + emoji + ' ' + name + '】');
+      showToast('已添加并切换为【' + emoji + ' ' + name + '】');
     });
 
     // 随手记症状标签选择与提交
@@ -2250,7 +2282,7 @@
       });
 
       if (!hasWeight && tags.length === 0 && !note) {
-        showToast('💡 请至少填写体重、勾选一个状态标签或写一句观察备注');
+        showToast('请至少填写体重、勾选状态标签或写一句观察备注');
         return;
       }
 
@@ -2282,7 +2314,7 @@
       saveState();
       playCheckinSound(pet ? pet.species : 'cat');
       renderAll();
-      showToast('📝 体征日志已记录！复诊时可随时翻阅');
+      showToast('体征日志已记录，复诊时可随时翻阅');
     });
 
     // 交接卡紧急信息编辑与 PNG 下载
@@ -2301,7 +2333,7 @@
       saveState();
       playSoftTapSound();
       renderHandoverCanvas();
-      showToast('✅ 医院与紧急联系人已更新至交接长图！');
+      showToast('医院与紧急联系人已更新至交接长图');
     });
 
     document.getElementById('downloadHandoverPngBtn').addEventListener('click', function () {
@@ -2311,7 +2343,7 @@
     document.getElementById('refreshCanvasBtn').addEventListener('click', function () {
       playSoftTapSound();
       renderHandoverCanvas();
-      showToast('✨ 宠托交接长图已刷新至最新数据');
+      showToast('宠托交接长图已刷新至最新数据');
     });
 
     // 家庭协同同步码导出/导入/恢复示例
@@ -2331,8 +2363,8 @@
         playSoftTapSound();
         showToast(
           ok
-            ? '📤 家庭同步口令已复制到剪贴板！快发到家人群吧'
-            : '📤 同步口令已生成在下方文本框，请全选复制'
+            ? '家庭同步口令已复制到剪贴板'
+            : '同步口令已生成在下方文本框，请全选复制'
         );
       });
     });
@@ -2351,7 +2383,7 @@
         URL.revokeObjectURL(url);
       }, 1500);
       playSoftTapSound();
-      showToast('💾 家庭协同 JSON 备份已下载');
+      showToast('家庭协同 JSON 备份已下载');
     });
 
     document.getElementById('importSyncBtn').addEventListener('click', function () {
@@ -2360,7 +2392,7 @@
         decodeAndApplySyncInput(raw);
       } catch (err) {
         playOverdoseAlertSound();
-        showToast('❌ 同步口令解析失败，请确认粘贴了完整的 PAWSYNC1:... 口令或 JSON');
+        showToast('同步口令解析失败，请确认粘贴了完整的 PAWSYNC1:... 口令或 JSON');
       }
     });
 
@@ -2376,7 +2408,7 @@
     // ¥45 买断终身家庭版演示激活
     document.getElementById('unlockProBtn').addEventListener('click', function () {
       if (state.proUnlocked) {
-        showToast('🌟 您已是尊贵的 PawSync 终身家庭版用户，无需重复购买！');
+        showToast('您已是 PawSync 终身家庭版用户，无需重复购买');
         return;
       }
       state.proUnlocked = true;
@@ -2390,7 +2422,7 @@
       }
       playCheckinSound('dog');
       renderAll();
-      showToast('🎉 演示买断成功！已永久解锁【PawSync 终身家庭版 PRO】超清交接卡与全功能');
+      showToast('演示买断成功，已永久解锁【PawSync 终身家庭版 PRO】');
     });
 
     bindCloudRoomEvents();
@@ -2407,7 +2439,7 @@
           version: Number(saved.version) || 0,
           updatedBy: saved.updatedBy || '',
           offline: false,
-          panelOpen: true,
+          panelOpen: false,
           isSyncing: false
         };
       }
@@ -2418,7 +2450,7 @@
       version: 0,
       updatedBy: '',
       offline: false,
-      panelOpen: true,
+      panelOpen: false,
       isSyncing: false
     };
   })();
@@ -2519,9 +2551,17 @@
 
     if (payload.fullState && Array.isArray(payload.fullState.pets) && Array.isArray(payload.fullState.meds)) {
       var fs = payload.fullState;
+      var todayStr = getTodayKey();
       state.pets = fs.pets;
       state.meds = fs.meds;
-      state.checkins = fs.checkins || {};
+      var mergedCheckins = Object.assign({}, fs.checkins || {});
+      Object.keys(state.checkins || {}).forEach(function (k) {
+        var localEntry = state.checkins[k];
+        if (localEntry && localEntry.dateKey === todayStr && !mergedCheckins[k]) {
+          mergedCheckins[k] = localEntry;
+        }
+      });
+      state.checkins = mergedCheckins;
       if (Array.isArray(fs.caregivers) && fs.caregivers.length > 0) {
         state.caregivers = fs.caregivers;
       }
@@ -2598,41 +2638,41 @@
 
     var passHref = buildPortalPassHref(code);
     openLink.href = passHref;
-    openLink.textContent = '🔗 打开免安装家庭云看板 (pass.html?code=' + code + ') ↗';
+    openLink.textContent = '打开免安装家庭云看板 (' + code + ') ›';
 
     if (cloudSync.connected && !cloudSync.offline) {
       pill.classList.add('is-online');
       panel.classList.add('is-online');
-      headerLabel.textContent = '☁️ 已连 ' + code;
+      headerLabel.textContent = '云 · ' + code;
       badge.className = 'cloud-status-badge online';
-      badge.textContent = '🟢 实时云同步开启 · v' + (cloudSync.version || 1);
+      badge.textContent = '实时同步中 · v' + (cloudSync.version || 1);
       subText.textContent =
         '房间【' +
         code +
-        '】已双向绑定' +
-        (cloudSync.updatedBy ? '（最近由 ' + cloudSync.updatedBy + ' 更新）' : '') +
-        '，每次打卡自动秒级上云！';
-      bindBtn.textContent = '☁️ 立即推送上云';
+        '】已连接' +
+        (cloudSync.updatedBy ? '（最近：' + cloudSync.updatedBy + '）' : '') +
+        '，打卡自动同步。';
+      bindBtn.textContent = '立即推送';
       refreshBtn.hidden = false;
       unlinkBtn.hidden = false;
     } else if (cloudSync.connected && cloudSync.offline) {
       pill.classList.remove('is-online');
       panel.classList.remove('is-online');
-      headerLabel.textContent = '☁️ 离线缓存 ' + code;
+      headerLabel.textContent = '离线 · ' + code;
       badge.className = 'cloud-status-badge offline-warn';
-      badge.textContent = '📡 本地离线模式 (' + code + ')';
-      subText.textContent = '当前未检测到云端服务（file:// 离线），打卡已安全存本机，联网后点击即可上云。';
-      bindBtn.textContent = '☁️ 重试连接云端';
+      badge.textContent = '本地离线 (' + code + ')';
+      subText.textContent = '未连接云端，打卡已存本机，联网后点击重试。';
+      bindBtn.textContent = '重试同步';
       refreshBtn.hidden = false;
       unlinkBtn.hidden = false;
     } else {
       pill.classList.remove('is-online');
       panel.classList.remove('is-online');
-      headerLabel.textContent = '☁️ 家庭云同步';
+      headerLabel.textContent = '云同步';
       badge.className = 'cloud-status-badge';
-      badge.textContent = '⚪ 未绑定云房间';
-      subText.textContent = '一键连接示例房间 DEMO88 或自建 6 位家庭码，全家手机与宠托师实时共享防重喂！';
-      bindBtn.textContent = '☁️ 绑定实时同步';
+      badge.textContent = '未绑定房间';
+      subText.textContent = '连接示例房间 DEMO88 或自建 6 位码，全家实时共享防重喂。';
+      bindBtn.textContent = '绑定同步';
       refreshBtn.hidden = true;
       unlinkBtn.hidden = true;
     }
@@ -2646,7 +2686,7 @@
       .slice(0, 10);
 
     if (cleanCode.length < 4) {
-      showToast('⚠️ 请输入至少 4~6 位字母或数字家庭房间码（如 DEMO88）');
+      showToast('请输入至少 4~6 位字母或数字家庭房间码（如 DEMO88）');
       return;
     }
 
@@ -2673,21 +2713,37 @@
           cloudSync.offline = false;
           cloudSync.version = Number(remote.version) || 1;
           cloudSync.updatedBy = remote.updated_by || '家庭成员';
-          // 若是初始种子房间(无 fullState)，立即回写升级完整双向快照
-          if (!hadFull) {
+          // 示例只读房间 DEMO88 不可回写（后端返回 403），仅对自建房间执行快照升级
+          if (!hadFull && cleanCode !== 'DEMO88') {
             var upRes = await window.MatrixSDK.saveRoom(cleanCode, buildCloudRoomPayload(), operatorLabel);
             if (upRes && upRes.version) cloudSync.version = upRes.version;
           }
           persistCloudMeta();
           renderCloudSyncUI();
           playCheckinSound('cat');
-          showToast('☁️ 已连接家庭房间【' + cleanCode + '】并拉取最新喂药状态！');
+          showToast(
+            cleanCode === 'DEMO88'
+              ? '已连接只读示例房间【DEMO88】，打卡将保存本机；新建 6 位码可全家双向同步。'
+              : '已连接家庭房间【' + cleanCode + '】并拉取最新喂药状态'
+          );
           return;
         }
       }
 
       // 房间不存在或主动推送当前档案与打卡状态上云
       var saveRes = await window.MatrixSDK.saveRoom(cleanCode, buildCloudRoomPayload(), operatorLabel);
+      if (saveRes && saveRes.ok === false) {
+        cloudSync.connected = true;
+        cloudSync.offline = saveRes.status === 403 ? false : true;
+        persistCloudMeta();
+        renderCloudSyncUI();
+        showToast(
+          saveRes.status === 403
+            ? '示例房间【' + cleanCode + '】为只读演示，打卡已存本机；输入新 6 位码即可双向云同步。'
+            : '云端同步失败：' + (saveRes.error || '请稍后重试')
+        );
+        return;
+      }
       cloudSync.connected = true;
       cloudSync.offline = false;
       cloudSync.version = (saveRes && saveRes.version) || 1;
@@ -2695,13 +2751,13 @@
       persistCloudMeta();
       renderCloudSyncUI();
       playCheckinSound('dog');
-      showToast('☁️ 家庭房间【' + cleanCode + '】已实时上云（v' + cloudSync.version + '）！');
+      showToast('家庭房间【' + cleanCode + '】已实时上云（v' + cloudSync.version + '）');
     } catch (err) {
       cloudSync.connected = true;
       cloudSync.offline = true;
       persistCloudMeta();
       renderCloudSyncUI();
-      showToast('📡 云端未连接(离线模式)，已记录房间码【' + cleanCode + '】并安全保存本机');
+      showToast('云端未连接(离线模式)，已记录房间码【' + cleanCode + '】并安全保存本机');
     } finally {
       cloudSync.isSyncing = false;
       if (bindBtn) bindBtn.disabled = false;
@@ -2715,18 +2771,36 @@
       if (!window.MatrixSDK || typeof window.MatrixSDK.saveRoom !== 'function') return;
       var cg = getActiveCaregiver();
       var operatorLabel = cg.emoji + ' ' + cg.name;
-      var res = await window.MatrixSDK.saveRoom(cloudSync.code, buildCloudRoomPayload(), operatorLabel);
+      var expectedVer = cloudSync.version ? Number(cloudSync.version) : null;
+      var res = await window.MatrixSDK.saveRoom(
+        cloudSync.code,
+        buildCloudRoomPayload(),
+        operatorLabel,
+        expectedVer !== null ? { expectedVersion: expectedVer } : undefined
+      );
+      if (res && res.status === 409 && typeof window.MatrixSDK.getRoom === 'function') {
+        var latest = await window.MatrixSDK.getRoom(cloudSync.code);
+        if (latest && latest.found) {
+          mergeRemotePayloadIntoLocal(latest.payload);
+          cloudSync.version = Number(latest.version || 1);
+          res = await window.MatrixSDK.saveRoom(cloudSync.code, buildCloudRoomPayload(), operatorLabel, {
+            expectedVersion: cloudSync.version
+          });
+        }
+      }
       if (res && res.ok) {
         cloudSync.offline = false;
         cloudSync.version = res.version || cloudSync.version + 1;
         cloudSync.updatedBy = operatorLabel;
         persistCloudMeta();
         renderCloudSyncUI();
+      } else if (res && res.status === 403) {
+        showToast('示例房间【' + cloudSync.code + '】为只读演示，打卡已存本机；新建 6 位码即可双向同步。');
       }
     } catch (err) {
       cloudSync.offline = true;
       renderCloudSyncUI();
-      showToast('📡 离线本地打卡已保存（云端暂未连接，' + (reasonLabel || '待恢复同步') + '）');
+      showToast('离线本地打卡已保存（云端暂未连接，' + (reasonLabel || '待恢复同步') + '）');
     }
   }
 
@@ -2741,7 +2815,7 @@
         cloudSync.updatedBy = remote.updated_by || '家人';
         persistCloudMeta();
         renderCloudSyncUI();
-        showToast('☁️ 实时同步：' + cloudSync.updatedBy + ' 刚刚更新了喂药看板 (v' + cloudSync.version + ')');
+        showToast('实时同步：' + cloudSync.updatedBy + ' 刚刚更新了喂药看板 (v' + cloudSync.version + ')');
       }
     } catch (_) {
       // 后台轮询静默容错
@@ -2809,7 +2883,7 @@
         fullUrl;
       copyTextSafe(shareMsg, function (ok) {
         playSoftTapSound();
-        showToast(ok ? '📋 免安装家庭云看板链接已复制！快发给家人或宠托师吧' : '请直接右键复制左侧云看板链接');
+        showToast(ok ? '免安装家庭云看板链接已复制' : '请直接右键复制左侧云看板链接');
       });
     });
 
@@ -2825,55 +2899,56 @@
     window.MatrixSDK.init({
       appId: '08-pawsync-meds',
       appName: '毛孩子喂药看板 PawSync',
-      accent: '#f97316',
+      accent: '#A85D22',
+      showFloatingPill: false,
       quizSteps: [
         {
-          kicker: 'STEP 1 / 3 · 多宠家庭喂药惊魂诊断',
-          title: '家里给猫狗喂处方药/驱虫药时，你最怕发生什么意外？',
-          sub: '多成员养宠家庭中，超过 63% 曾发生过重喂惊魂或漏喂延误疗程',
+          kicker: 'STEP 1 / 3 · 多宠喂药风险',
+          title: '给猫狗喂处方药或驱虫药时，你最担心什么？',
+          sub: '家人没通气时最容易发生重复给药或漏喂',
           options: [
-            '😱 爸妈/伴侣没通气，早晚重复喂了两次消炎药怕肝肾中毒！',
-            '🤔 大家都以为对方已经喂过了，结果毛孩子断药一整天',
-            '📦 处方滴耳液/速诺快见底才发现没备药，半夜买不到急死人'
+            '家人各喂一次，重复吃了双倍药量',
+            '以为对方喂过了，结果整天漏喂',
+            '处方药快见底才发现没提前备货'
           ]
         },
         {
-          kicker: 'STEP 2 / 3 · 微信群沟通痛点归因',
-          title: '以前在「相亲相爱一家人」群发消息记喂药，为什么总乱套？',
-          sub: '碎片聊天流无法承担高风险医疗投喂的锁止与交接职责',
+          kicker: 'STEP 2 / 3 · 群消息容易淹没',
+          title: '在家庭群里记喂药为什么总记不清？',
+          sub: '聊天记录刷屏快，查不到最近一次准确时间',
           options: [
-            '💬 群里聊几句家常就把喂药消息顶没了，出门总怀疑喂没喂',
-            '🐱 家里不止一只毛孩子，剂量、左耳右耳和骗药技巧全靠死记',
-            '🎒 节假日请宠托师上门喂猫，交代性格雷区与急诊电话写到手软'
+            '几句家常就把喂药消息顶走了',
+            '不止一只毛孩子，剂量和左耳右耳容易混',
+            '请宠托师上门，每次都要重写一遍叮嘱'
           ]
         },
         {
-          kicker: 'STEP 3 / 3 · 6位家庭云看板校准',
-          title: '开启 PawSync 全家防重喂看板后，你最期待立竿见影解决什么？',
-          sub: '已就绪 2 小时防重喂强拦截警报 + 6 位房间码多机实时云同步',
+          kicker: 'STEP 3 / 3 · 启用防重喂护理单',
+          title: '你最想先用哪项功能？',
+          sub: '已就绪 2 小时防重喂锁止与 6 位房间同步',
           options: [
-            '🔒 一人喂完打卡秒变安心绿卡，2 小时内家人再点立即弹窗强拦截！',
-            '☁️ 绑定 6 位家庭房间码多手机实时云同步，宠托师免安装点开即看',
-            '📋 一键生成保姆级上门宠托交接 PNG 长图，含急诊医院与藏身角落'
+            '一人打卡立刻变绿锁定，2 小时内再点直接拦截',
+            '6 位家庭房间码多手机实时同步',
+            '一键生成带急诊电话的上门交接长图'
           ]
         }
       ],
       planA: {
-        title: '开启 PawSync 家庭云守护 3 天免费试用',
-        priceDesc: '3 天内 ¥0 畅享多机实时云同步与超清交接卡，之后 ¥58/年（折合 ¥0.15/天）',
-        cta: '0 元开启 3 天全家防重喂守护 →'
+        title: '3 天免费体验家庭云同步',
+        priceDesc: '3 天内 ¥0 体验，之后 ¥58/年（随时取消）',
+        cta: '开始 3 天免费体验 →'
       },
       planB: {
-        title: '一杯猫罐头钱 · PawSync 终身家庭买断版',
-        priceDesc: '仅需 ¥45 一次买断 · 不限毛孩子数量 · 全家 8 人实时云同步 + 2x 超清交接长图',
-        cta: '¥45 终身买断守护毛孩子十年安心 →'
+        title: '¥45 终身家庭买断版',
+        priceDesc: '一次买断 · 不限毛孩子数量 · 最多 8 人共享 + 2x 超清交接卡',
+        cta: '¥45 终身买断 →'
       },
       onProActivated: function () {
         state.proUnlocked = true;
         saveState();
         playCheckinSound('dog');
         renderAll();
-        showToast('👑 已成功激活 PawSync 终身家庭版 PRO 全部特权！');
+        showToast('已解锁终身家庭版');
       }
     });
 

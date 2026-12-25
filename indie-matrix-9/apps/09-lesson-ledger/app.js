@@ -18,9 +18,9 @@
   var INDUSTRY_TEMPLATES = [
     {
       id: 'guitar',
-      icon: '🎸',
-      label: '🎸 指弹木吉他私教课',
-      shortLabel: '🎸 指弹吉他',
+      icon: '弦',
+      label: '指弹木吉他私教',
+      shortLabel: '指弹吉他',
       defaultStudio: '木光原声指弹工作室',
       defaultCoach: '林老师',
       defaultCourse: '指弹木吉他 12节标准包',
@@ -36,9 +36,9 @@
     },
     {
       id: 'fitness',
-      icon: '🏋️',
-      label: '🏋️ 1对1减脂体态私教',
-      shortLabel: '🏋️ 减脂私教',
+      icon: '练',
+      label: '1对1减脂体态私教',
+      shortLabel: '减脂私教',
       defaultStudio: '青松体态运动私教馆',
       defaultCoach: '陈教练',
       defaultCourse: '1对1减脂塑形 24节私教包',
@@ -54,9 +54,9 @@
     },
     {
       id: 'tennis',
-      icon: '🎾',
-      label: '🎾 网球进阶陪练',
-      shortLabel: '🎾 网球陪练',
+      icon: '网',
+      label: '网球进阶陪练',
+      shortLabel: '网球陪练',
       defaultStudio: '绿茵ACE网球私教营',
       defaultCoach: '周教练',
       defaultCourse: '成人网球底线进阶 15节包',
@@ -72,9 +72,9 @@
     },
     {
       id: 'piano',
-      icon: '🎹',
-      label: '🎹 少儿钢琴上门课',
-      shortLabel: '🎹 少儿钢琴',
+      icon: '琴',
+      label: '少儿钢琴上门课',
+      shortLabel: '少儿钢琴',
       defaultStudio: '悦音少儿钢琴工作室',
       defaultCoach: '苏老师',
       defaultCourse: '少儿钢琴启蒙 20节上门课',
@@ -161,9 +161,15 @@
   }
 
   /* ------------------------------------------------------------------------
-     3. WebAudio API 音效合成器（实体红章“咚！”重击声 + 签字完成清脆声）
+     3. WebAudio 物理木桌印章声（24ms 短混响 + ±4% 微抖动 + 钢笔轻触）
      ------------------------------------------------------------------------ */
   var audioCtx = null;
+  var deskReverb = null;
+  var deskWet = null;
+
+  function pitchJitter() {
+    return 0.96 + Math.random() * 0.08;
+  }
 
   function ensureAudioCtx() {
     if (!state.studio || !state.studio.soundEnabled) return null;
@@ -171,6 +177,22 @@
     if (!AudioCtx) return null;
     if (!audioCtx) {
       audioCtx = new AudioCtx();
+      try {
+        var irLen = Math.max(64, Math.min(420, Math.floor(audioCtx.sampleRate * 0.024)));
+        var ir = audioCtx.createBuffer(1, irLen, audioCtx.sampleRate);
+        var ch = ir.getChannelData(0);
+        for (var i = 0; i < irLen; i++) {
+          ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (irLen * 0.26)) * 0.55;
+        }
+        deskReverb = audioCtx.createConvolver();
+        deskReverb.buffer = ir;
+        deskWet = audioCtx.createGain();
+        deskWet.gain.value = 0.09;
+        deskReverb.connect(deskWet);
+        deskWet.connect(audioCtx.destination);
+      } catch (_) {
+        deskReverb = null;
+      }
     }
     if (audioCtx.state === 'suspended') {
       audioCtx.resume().catch(function () {});
@@ -178,7 +200,37 @@
     return audioCtx;
   }
 
-  // 极有质感的实体木柄橡胶红章盖戳声：“啪—咚！”
+  function routeDesk(node) {
+    var ctx = ensureAudioCtx();
+    if (!ctx) return;
+    node.connect(ctx.destination);
+    if (deskReverb) node.connect(deskReverb);
+  }
+
+  function playNibTouchSound() {
+    var ctx = ensureAudioCtx();
+    if (!ctx) return;
+    var now = ctx.currentTime;
+    var len = Math.max(32, Math.floor(ctx.sampleRate * 0.003));
+    var buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    var d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) {
+      d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    }
+    var src = ctx.createBufferSource();
+    src.buffer = buf;
+    var hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(2200 * pitchJitter(), now);
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.032, now);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.004);
+    src.connect(hp);
+    hp.connect(g);
+    routeDesk(g);
+    src.start(now);
+  }
+
   function playStampSound() {
     var ctx = ensureAudioCtx();
     if (navigator.vibrate) {
@@ -189,83 +241,83 @@
     if (!ctx) return;
 
     var now = ctx.currentTime;
+    var jit = pitchJitter();
 
-    // 1) 低频桌面共振重击 (Sub Thud: 145Hz -> 36Hz)
+    // 1) 低频木案共振 (Sub Thud)
     var subOsc = ctx.createOscillator();
     var subGain = ctx.createGain();
     subOsc.type = 'sine';
-    subOsc.frequency.setValueAtTime(145, now);
-    subOsc.frequency.exponentialRampToValueAtTime(36, now + 0.19);
+    subOsc.frequency.setValueAtTime(145 * jit, now);
+    subOsc.frequency.exponentialRampToValueAtTime(36 * jit, now + 0.19);
     subGain.gain.setValueAtTime(0.001, now);
-    subGain.gain.linearRampToValueAtTime(0.88, now + 0.008);
+    subGain.gain.linearRampToValueAtTime(0.82, now + 0.005);
     subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
     subOsc.connect(subGain);
-    subGain.connect(ctx.destination);
+    routeDesk(subGain);
     subOsc.start(now);
     subOsc.stop(now + 0.23);
 
-    // 2) 木质印章腔体敲击共鸣 (Wood Body: 270Hz -> 88Hz)
+    // 2) 黄杨木印章体共鸣
     var woodOsc = ctx.createOscillator();
     var woodGain = ctx.createGain();
     woodOsc.type = 'triangle';
-    woodOsc.frequency.setValueAtTime(270, now);
-    woodOsc.frequency.exponentialRampToValueAtTime(88, now + 0.085);
-    woodGain.gain.setValueAtTime(0.45, now);
+    woodOsc.frequency.setValueAtTime(275 * jit, now);
+    woodOsc.frequency.exponentialRampToValueAtTime(92 * jit, now + 0.085);
+    woodGain.gain.setValueAtTime(0.42, now);
     woodGain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
     woodOsc.connect(woodGain);
-    woodGain.connect(ctx.destination);
+    routeDesk(woodGain);
     woodOsc.start(now);
     woodOsc.stop(now + 0.1);
 
-    // 3) 印泥拍击厚卡纸瞬态噪波 (Crisp Paper Ink Slap)
-    var bufferSize = Math.floor(ctx.sampleRate * 0.075);
+    // 3) 朱砂印泥落棉纸瞬态
+    var bufferSize = Math.floor(ctx.sampleRate * 0.068);
     var noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     var output = noiseBuffer.getChannelData(0);
     for (var i = 0; i < bufferSize; i++) {
-      output[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.28));
+      output[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.26));
     }
     var whiteNoise = ctx.createBufferSource();
     whiteNoise.buffer = noiseBuffer;
 
     var bandpass = ctx.createBiquadFilter();
     bandpass.type = 'bandpass';
-    bandpass.frequency.setValueAtTime(1050, now);
+    bandpass.frequency.setValueAtTime(1080 * jit, now);
     bandpass.Q.setValueAtTime(1.3, now);
 
     var slapGain = ctx.createGain();
-    slapGain.gain.setValueAtTime(0.55, now);
-    slapGain.gain.exponentialRampToValueAtTime(0.01, now + 0.07);
+    slapGain.gain.setValueAtTime(0.5, now);
+    slapGain.gain.exponentialRampToValueAtTime(0.01, now + 0.065);
 
     whiteNoise.connect(bandpass);
     bandpass.connect(slapGain);
-    slapGain.connect(ctx.destination);
+    routeDesk(slapGain);
     whiteNoise.start(now);
   }
 
-  // 签字落笔确认 / 续课完成 / 生成凭证清脆双音铃声
   function playCrispChime() {
     var ctx = ensureAudioCtx();
     if (!ctx) return;
     var now = ctx.currentTime;
-    var freqs = [587.33, 880.0, 1174.66]; // D5 - A5 - D6
+    var jit = pitchJitter();
+    var freqs = [587.33, 880.0, 1174.66];
 
     freqs.forEach(function (f, idx) {
       var start = now + idx * 0.055;
       var osc = ctx.createOscillator();
       var gain = ctx.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(f, start);
+      osc.frequency.setValueAtTime(f * jit, start);
       gain.gain.setValueAtTime(0.001, start);
-      gain.gain.linearRampToValueAtTime(0.2 - idx * 0.03, start + 0.012);
+      gain.gain.linearRampToValueAtTime(0.18 - idx * 0.03, start + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.28);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      routeDesk(gain);
       osc.start(start);
       osc.stop(start + 0.3);
     });
   }
 
-  // 清空重写纸张轻拂声
   function playPaperClearSound() {
     var ctx = ensureAudioCtx();
     if (!ctx) return;
@@ -280,13 +332,13 @@
     src.buffer = buf;
     var filter = ctx.createBiquadFilter();
     filter.type = 'highpass';
-    filter.frequency.setValueAtTime(1400, now);
+    filter.frequency.setValueAtTime(1400 * pitchJitter(), now);
     var gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.setValueAtTime(0.12, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    routeDesk(gain);
     src.start(now);
   }
 
@@ -765,18 +817,18 @@
     document.getElementById('headerIndustryIcon').textContent = tpl.icon;
     document.getElementById('headerStudioName').textContent = state.studio.studioName;
     document.getElementById('headerStudioSub').textContent =
-      state.studio.coachName + ' · ' + tpl.label.replace(/^[^\s]+\s*/, '') + ' · 零抽成手写存证';
+      state.studio.coachName + ' · ' + tpl.label + ' · 零抽成手写存证';
 
-    document.getElementById('soundIcon').textContent = state.studio.soundEnabled ? '🔊' : '🔇';
+    document.getElementById('soundIcon').textContent = state.studio.soundEnabled ? '音' : '静';
 
     var proBtn = document.getElementById('btnOpenProModal');
     var proText = document.getElementById('proBadgeText');
     if (state.studio.isPro) {
       proBtn.classList.add('unlocked');
-      proText.textContent = '👑 终身版已激活';
+      proText.textContent = '终身版已开';
     } else {
       proBtn.classList.remove('unlocked');
-      proText.textContent = '💎 ¥68买断';
+      proText.textContent = '¥68 买断';
     }
 
     // 渲染顶部行业快捷胶囊
@@ -912,13 +964,13 @@
           badgeHtml = '<span class="sc-badge urgent">已上完 · 待续费</span>';
         } else if (st.isLow) {
           badgeHtml =
-            '<span class="sc-badge urgent">⚠️ 仅剩 ' +
+            '<span class="sc-badge urgent">剩 ' +
             fmtLesson(st.remainingLessons) +
-            ' 节 · 急需续费</span>';
+            ' 节 · 待续费</span>';
         } else if (st.usedLessons <= 2 && st.totalLessons >= 20) {
-          badgeHtml = '<span class="sc-badge fresh">✨ 刚续大课包</span>';
+          badgeHtml = '<span class="sc-badge fresh">新续大课包</span>';
         } else {
-          badgeHtml = '<span class="sc-badge normal">正常上课中</span>';
+          badgeHtml = '<span class="sc-badge normal">在读</span>';
         }
 
         var latest = stu.records && stu.records.length > 0 ? stu.records[0] : null;
@@ -974,7 +1026,7 @@
           '  <div class="sc-mini-dots">' +
           buildMiniStampDotsHtml(st) +
           '</div>' +
-          '  <span class="sc-strip-hint">💮 集章卡详情 ›</span>' +
+          '  <span class="sc-strip-hint">集章详情 ›</span>' +
           '</div>' +
           '<div class="sc-last-log">' +
           lastLogHtml +
@@ -982,18 +1034,18 @@
           '<div class="sc-actions">' +
           '  <button type="button" class="btn-card-checkin" data-action="checkin" data-id="' +
           escapeHtml(stu.id) +
-          '">🖋️ 下课签到消课</button>' +
+          '">签字消课</button>' +
           '  <button type="button" class="btn-card-sub cloud-pass-card-btn" data-action="cloudpass" data-id="' +
           escapeHtml(stu.id) +
-          '">☁️ 云核对</button>' +
+          '">云核对</button>' +
           '  <button type="button" class="btn-card-sub voucher-btn" data-action="voucher" data-id="' +
           escapeHtml(stu.id) +
-          '">📤 凭证图</button>' +
+          '">凭证图</button>' +
           '  <button type="button" class="' +
           renewBtnCls +
           '" data-action="renew" data-id="' +
           escapeHtml(stu.id) +
-          '">➕ 续课</button>' +
+          '">续课</button>' +
           '</div>' +
           '</article>'
         );
@@ -1069,6 +1121,7 @@
       if (e.button !== undefined && e.button !== 0) return;
       e.preventDefault();
       ensureAudioCtx();
+      playNibTouchSound();
 
       if (canvas.setPointerCapture && e.pointerId !== undefined) {
         try {
@@ -1475,8 +1528,8 @@
       var afterStats = getStudentStats(stu);
       showToast(
         state.selectedDeduct === 0
-          ? '✅ 已盖章记录请假顺延（未扣课时）'
-          : '💮 盖章消课成功！剩余 ' + fmtLesson(afterStats.remainingLessons) + ' 节（已自动上云）',
+          ? '已盖章记录请假顺延（未扣课时）'
+          : '盖章消课成功 · 剩余 ' + fmtLesson(afterStats.remainingLessons) + ' 节（已自动上云）',
         'teal'
       );
       // 自动打开学员直观集章卡视图，并展示云核对实时同步提示条！
@@ -1566,7 +1619,7 @@
     if (postBanner) {
       if (state.justStampedDetail) {
         document.getElementById('postCheckinCloudText').textContent =
-          '✅ 盖章消课成功！云核对码【' + passCode + '】已自动同步最新剩余 ' + fmtLesson(st.remainingLessons) + ' 节';
+          '盖章消课成功 · 云核对码【' + passCode + '】已自动同步最新剩余 ' + fmtLesson(st.remainingLessons) + ' 节';
         postBanner.classList.remove('hidden');
       } else {
         postBanner.classList.add('hidden');
@@ -1622,10 +1675,10 @@
         var tilt = ((slot.index * 7) % 11) - 5; // 自然手工盖章微倾角 (-5deg ~ +5deg)
         var chopLabel = slot.type === 'half' ? '半节<br>0.5' : '已消<br>确认';
         var cls = slot.type === 'half' ? 'stamp-cell half-slot' : 'stamp-cell stamped-slot';
-        var sigImgHtml =
-          rec && rec.signatureDataUrl
-            ? '<img class="cell-sig-thumb" src="' + rec.signatureDataUrl + '" alt="签名" />'
-            : '';
+        var safeSigThumb = isSafeSignatureDataUrl(rec && rec.signatureDataUrl);
+        var sigImgHtml = safeSigThumb
+          ? '<img class="cell-sig-thumb" src="' + safeSigThumb + '" alt="签名" />'
+          : '';
 
         return (
           '<div class="' +
@@ -1692,8 +1745,8 @@
             '  </div>' +
             '  <div class="tl-right">' +
             '    <div class="tl-sig-box">' +
-            (r.signatureDataUrl
-              ? '<img src="' + r.signatureDataUrl + '" alt="亲笔签字" />'
+            (isSafeSignatureDataUrl(r.signatureDataUrl)
+              ? '<img src="' + isSafeSignatureDataUrl(r.signatureDataUrl) + '" alt="亲笔签字" />'
               : '<span style="font-size:10px;color:#94a3b8;">已签认</span>') +
             '      <span class="tl-sig-stamp">' +
             (isLeave ? '备案' : '已消') +
@@ -1745,7 +1798,39 @@
   /* ------------------------------------------------------------------------
      12. 新建学员 & 购买/续充课时包 Modal
      ------------------------------------------------------------------------ */
+  var MAX_FREE_STUDENTS = 5;
+
+  function isSafeSignatureDataUrl(url) {
+    if (typeof url !== 'string') return '';
+    var trimmed = url.trim();
+    if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+      return trimmed;
+    }
+    return '';
+  }
+
+  function isLedgerProActive() {
+    if (state.studio && state.studio.isPro) return true;
+    try {
+      if (window.MatrixSDK && typeof window.MatrixSDK.isPro === 'function' && window.MatrixSDK.isPro()) {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function openProUpgradeForCap() {
+    showToast('🆓 免费版最多建档 ' + MAX_FREE_STUDENTS + ' 位学员，升级终身专业版享无限学员！', 'cinnabar');
+    var label = document.getElementById('proCtaLabel');
+    if (label) label.textContent = '立即体验解锁终身专业版 (¥68)';
+    openModal('proModal');
+  }
+
   function openNewStudentModal() {
+    if (!isLedgerProActive() && state.students.length >= MAX_FREE_STUDENTS) {
+      openProUpgradeForCap();
+      return;
+    }
     state.packageModalMode = 'new';
     state.renewStudentId = null;
 
@@ -1776,7 +1861,7 @@
     state.renewStudentId = studentId;
 
     document.getElementById('packageModalEyebrow').textContent = 'RENEW LESSON PACKAGE';
-    document.getElementById('packageModalTitle').textContent = '➕ 续充 / 加购新课时包';
+    document.getElementById('packageModalTitle').textContent = '续充 / 加购新课时包';
     document.getElementById('newStudentFields').classList.add('hidden');
     document.getElementById('renewTargetBanner').classList.remove('hidden');
     document.getElementById('renewStudentNameDisplay').textContent = stu.name;
@@ -1827,6 +1912,11 @@
     };
 
     if (state.packageModalMode === 'new') {
+      if (!isLedgerProActive() && state.students.length >= MAX_FREE_STUDENTS) {
+        closeModal('packageModal');
+        openProUpgradeForCap();
+        return;
+      }
       var name = document.getElementById('inputStudentName').value.trim();
       var phone = document.getElementById('inputStudentPhone').value.trim();
       if (!name) {
@@ -1851,7 +1941,7 @@
       playCrispChime();
       state.activeFilter = 'all';
       renderAll();
-      showToast('🎉 已新建学员「' + name + '」并入账 ' + fmtLesson(regularLessons + bonusLessons) + ' 节', 'teal');
+      showToast('已新建学员「' + name + '」并入账 ' + fmtLesson(regularLessons + bonusLessons) + ' 节', 'teal');
     } else {
       var target = findStudent(state.renewStudentId);
       if (!target) return;
@@ -1869,7 +1959,7 @@
         renderDetailModalContent();
       }
       showToast(
-        '✅ 已为「' + target.name + '」续充 ' + fmtLesson(regularLessons + bonusLessons) + ' 节课时！',
+        '已为「' + target.name + '」续充 ' + fmtLesson(regularLessons + bonusLessons) + ' 节课时！',
         'teal'
       );
     }
@@ -1991,8 +2081,8 @@
     var ctx = canvas.getContext('2d');
     ctx.scale(dpr, dpr);
 
-    // 1. 外部温润底纹背景 + 内部白卡主体
-    ctx.fillStyle = '#e7efee';
+    // 1. 棉纸底色 + 账册内页
+    ctx.fillStyle = '#F3ECE0';
     ctx.fillRect(0, 0, W, totalH);
 
     var cardX = 14;
@@ -2001,87 +2091,86 @@
     var cardH = totalH - 28;
 
     ctx.save();
-    ctx.shadowColor = 'rgba(15, 23, 42, 0.08)';
-    ctx.shadowBlur = 16;
+    ctx.shadowColor = 'rgba(30, 35, 40, 0.08)';
+    ctx.shadowBlur = 14;
     ctx.shadowOffsetY = 4;
-    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 16);
-    ctx.fillStyle = '#ffffff';
+    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 8);
+    ctx.fillStyle = '#FAF6EE';
     ctx.fill();
     ctx.restore();
 
-    // 2. 顶部青绿工作室防伪抬头横幅
+    ctx.strokeStyle = '#DCD2C0';
+    ctx.lineWidth = 1;
+    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 8);
+    ctx.stroke();
+
+    // 2. 顶部靛青线装抬头横幅
     var headerH = 104;
     ctx.save();
-    drawRoundedRect(ctx, cardX, cardY, cardW, headerH, 16);
+    drawRoundedRect(ctx, cardX, cardY, cardW, headerH, 8);
     ctx.clip();
-    var grad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + headerH);
-    grad.addColorStop(0, '#0f766e');
-    grad.addColorStop(1, '#115e59');
-    ctx.fillStyle = grad;
+    ctx.fillStyle = '#263B4D';
     ctx.fillRect(cardX, cardY, cardW, headerH);
-    // 修正下半圆角为平直衔接
-    ctx.fillRect(cardX, cardY + headerH - 16, cardW, 16);
     ctx.restore();
 
-    var tpl = getActiveTemplate();
-    ctx.fillStyle = '#ccfbf1';
+    ctx.fillStyle = '#DCD2C0';
     ctx.font = 'bold 11px -apple-system, "PingFang SC", sans-serif';
     ctx.fillText(
-      tpl.icon + ' ' + state.studio.studioName + ' · ' + state.studio.coachName,
+      state.studio.studioName + ' · ' + state.studio.coachName,
       cardX + 18,
       cardY + 28
     );
 
     if (state.studio.isPro) {
-      ctx.fillStyle = 'rgba(253, 230, 138, 0.2)';
-      drawRoundedRect(ctx, cardX + cardW - 96, cardY + 14, 80, 20, 10);
+      ctx.fillStyle = 'rgba(154, 120, 54, 0.35)';
+      drawRoundedRect(ctx, cardX + cardW - 96, cardY + 14, 80, 20, 4);
       ctx.fill();
-      ctx.fillStyle = '#fde68a';
+      ctx.fillStyle = '#F3E6CA';
       ctx.font = 'bold 10px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText('★ 实名存证版', cardX + cardW - 88, cardY + 28);
+      ctx.fillText('实名存证版', cardX + cardW - 82, cardY + 28);
     }
 
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 21px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillStyle = '#FAF6EE';
+    ctx.font = 'bold 21px "Songti SC", "STSong", -apple-system, "PingFang SC", serif';
     ctx.fillText('学员课时核对凭证单', cardX + 18, cardY + 58);
 
     var now = new Date();
     var voucherNo = generateSerialNo(now);
-    ctx.fillStyle = 'rgba(240, 253, 250, 0.82)';
+    ctx.fillStyle = 'rgba(243, 236, 224, 0.78)';
     ctx.font = '10.5px monospace, -apple-system, sans-serif';
     ctx.fillText(
-      '防伪编号: ' + voucherNo + '   生成时间: ' + formatDateTime(now),
+      'NO.' + voucherNo + '   ' + formatDateTime(now),
       cardX + 18,
       cardY + 84
     );
 
     // 3. 学员信息与三栏核心数据统计卡
     var curY = cardY + headerH + 16;
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#1E2328';
     ctx.font = 'bold 16px -apple-system, "PingFang SC", sans-serif';
     ctx.fillText('学员：' + stu.name, cardX + 18, curY + 16);
 
-    ctx.fillStyle = '#64748b';
+    ctx.fillStyle = '#766F64';
     ctx.font = '11.5px -apple-system, "PingFang SC", sans-serif';
     ctx.textAlign = 'right';
     ctx.fillText('有效期至：' + (stu.expiryDate || '长期有效'), cardX + cardW - 18, curY + 16);
     ctx.textAlign = 'left';
 
-    ctx.fillStyle = '#475569';
+    ctx.fillStyle = '#5A554C';
     ctx.font = '12px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('所报课程：' + stu.courseTitle, cardX + 18, curY + 36);
+    ctx.fillText('课程：' + stu.courseTitle, cardX + 18, curY + 36);
 
     curY += 48;
     var boxW = (cardW - 36 - 16) / 3;
     var metrics = [
-      { label: '累计购入总课时', val: fmtLesson(st.totalLessons) + ' 节', bg: '#f8fafc', border: '#e2e8f0', color: '#1e293b' },
-      { label: '已签字消课', val: fmtLesson(st.usedLessons) + ' 节', bg: '#fff1f2', border: '#fecdd3', color: '#e11d48' },
+      { label: '累计购入', val: fmtLesson(st.totalLessons) + ' 节', bg: '#F3ECE0', border: '#DCD2C0', color: '#1E2328' },
+      { label: '已签字消课', val: fmtLesson(st.usedLessons) + ' 节', bg: '#FBF1EE', border: '#E4B8B0', color: '#B83227' },
       {
-        label: '当前剩余可用',
+        label: '剩余可用',
         val: fmtLesson(st.remainingLessons) + ' 节',
-        bg: st.isLow ? '#fff1f2' : '#f0fdfa',
-        border: st.isLow ? '#fda4af' : '#99f6e4',
-        color: st.isLow ? '#be123c' : '#0d9488'
+        bg: st.isLow ? '#FBF1EE' : '#EEF2F5',
+        border: st.isLow ? '#D99E96' : '#B8C7D4',
+        color: st.isLow ? '#99251C' : '#263B4D'
       }
     ];
 
@@ -2108,14 +2197,14 @@
 
     // 低余量温馨续费提示条
     if (st.isLow) {
-      drawRoundedRect(ctx, cardX + 18, curY, cardW - 36, 28, 7);
-      ctx.fillStyle = '#fffbeb';
+      drawRoundedRect(ctx, cardX + 18, curY, cardW - 36, 28, 5);
+      ctx.fillStyle = '#F8F2E3';
       ctx.fill();
-      ctx.strokeStyle = '#fde68a';
+      ctx.strokeStyle = '#DDC28D';
       ctx.stroke();
-      ctx.fillStyle = '#b45309';
+      ctx.fillStyle = '#7E6027';
       ctx.font = 'bold 11px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillText('🔔 温馨提示：当前剩余课时已不足 3 节，欢迎联系老师预约续课排期。', cardX + 26, curY + 18);
+      ctx.fillText('温馨提示：剩余课时已不足 3 节，可联系老师预约续课排期。', cardX + 26, curY + 18);
       curY += 38;
     }
 
@@ -2126,10 +2215,10 @@
     ctx.strokeStyle = '#eadfce';
     ctx.stroke();
 
-    ctx.fillStyle = '#334155';
+    ctx.fillStyle = '#3E3A34';
     ctx.font = 'bold 11.5px -apple-system, "PingFang SC", sans-serif';
     ctx.fillText(
-      '💮 课时集章核销进度（红章=已上课时，空心=剩余待上）',
+      '课时集章核销进度（朱砂章=已消课，空心=待上）',
       cardX + 28,
       curY + 21
     );
@@ -2147,33 +2236,33 @@
       ctx.beginPath();
       ctx.arc(cx, cy, 10.5, 0, Math.PI * 2);
       if (dIdx + 1 <= st.usedLessons) {
-        ctx.fillStyle = 'rgba(225, 29, 72, 0.12)';
+        ctx.fillStyle = 'rgba(184, 50, 39, 0.14)';
         ctx.fill();
-        ctx.strokeStyle = '#e11d48';
+        ctx.strokeStyle = '#B83227';
         ctx.lineWidth = 1.4;
         ctx.stroke();
-        ctx.fillStyle = '#be123c';
+        ctx.fillStyle = '#99251C';
         ctx.font = 'bold 9.5px "Songti SC", serif';
         ctx.textAlign = 'center';
         ctx.fillText('印', cx, cy + 3.5);
       } else if (dIdx < st.usedLessons && st.usedLessons < dIdx + 1) {
-        ctx.fillStyle = 'rgba(225, 29, 72, 0.08)';
+        ctx.fillStyle = 'rgba(184, 50, 39, 0.08)';
         ctx.fill();
-        ctx.strokeStyle = '#e11d48';
+        ctx.strokeStyle = '#B83227';
         ctx.setLineDash([2, 2]);
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = '#be123c';
+        ctx.fillStyle = '#99251C';
         ctx.font = 'bold 8.5px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('0.5', cx, cy + 3);
       } else {
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = '#FAF6EE';
         ctx.fill();
-        ctx.strokeStyle = '#cbd5e1';
+        ctx.strokeStyle = '#CFC5B2';
         ctx.lineWidth = 1;
         ctx.stroke();
-        ctx.fillStyle = '#94a3b8';
+        ctx.fillStyle = '#948C7F';
         ctx.font = '9px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(String(dIdx + 1), cx, cy + 3);
@@ -2183,9 +2272,9 @@
     curY += stampMatrixBoxH;
 
     // 5. 最近 8 次上课时间 + 课程点评 + 亲笔手写签名缩略图明细表
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#1E2328';
     ctx.font = 'bold 13px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('📜 最近上课签到与手写签名记录（展示最近 ' + preparedRows.length + ' 条）', cardX + 18, curY + 14);
+    ctx.fillText('最近上课签到与签名记录（' + preparedRows.length + ' 条）', cardX + 18, curY + 14);
     curY += 24;
 
     // 表头
@@ -2265,15 +2354,15 @@
       });
     }
 
-    // 6. 右下角工作室朱砂红双圈防伪公章 + 底部声明
+    // 6. 右下角工作室矿物朱砂防伪公章 + 底部声明
     var sealCenterX = cardX + cardW - 72;
     var sealCenterY = curY + 40;
     ctx.save();
     ctx.translate(sealCenterX, sealCenterY);
     ctx.rotate((-14 * Math.PI) / 180);
-    ctx.globalAlpha = 0.84;
+    ctx.globalAlpha = 0.88;
 
-    ctx.strokeStyle = '#e11d48';
+    ctx.strokeStyle = '#B83227';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.arc(0, 0, 36, 0, Math.PI * 2);
@@ -2284,10 +2373,10 @@
     ctx.arc(0, 0, 31, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.fillStyle = '#e11d48';
+    ctx.fillStyle = '#B83227';
     ctx.textAlign = 'center';
     ctx.font = 'bold 8px "Songti SC", serif';
-    ctx.fillText('★ ' + (state.studio.sealText || '消课印章本').slice(0, 8) + ' ★', 0, -11);
+    ctx.fillText((state.studio.sealText || '消课印章本').slice(0, 8), 0, -11);
 
     ctx.font = 'bold 12px "Songti SC", serif';
     ctx.fillText('已核对无误', 0, 4);
@@ -2315,7 +2404,7 @@
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    showToast('💾 高清核对凭证 PNG 已保存，可直接发送微信！', 'teal');
+    showToast('高清核对凭证 PNG 已保存，可直接发送微信', 'teal');
   }
 
   /* ------------------------------------------------------------------------
@@ -2414,7 +2503,7 @@
     setTimeout(function () {
       URL.revokeObjectURL(url);
     }, 1000);
-    showToast('✅ 全量账本 JSON 已导出保存！', 'teal');
+    showToast('全量账本 JSON 已导出保存', 'teal');
   }
 
   function handleImportBackupJson(file) {
@@ -2428,15 +2517,29 @@
           return;
         }
         if (parsed.studio && typeof parsed.studio === 'object') {
-          state.studio = Object.assign(createDefaultStudio(), parsed.studio);
+          var safeStudio = Object.assign({}, parsed.studio);
+          delete safeStudio.isPro;
+          state.studio = Object.assign(createDefaultStudio(), state.studio, safeStudio);
           saveStudio();
         }
-        state.students = parsed.students;
+        state.students = parsed.students.map(function (stu) {
+          if (!stu || typeof stu !== 'object') return stu;
+          if (Array.isArray(stu.records)) {
+            stu.records = stu.records.map(function (rec) {
+              if (!rec || typeof rec !== 'object') return rec;
+              if (rec.signatureDataUrl) {
+                rec.signatureDataUrl = isSafeSignatureDataUrl(rec.signatureDataUrl);
+              }
+              return rec;
+            });
+          }
+          return stu;
+        });
         saveStudents();
         closeModal('backupModal');
         playCrispChime();
         renderAll();
-        showToast('🎉 成功恢复 ' + state.students.length + ' 位学员全量课时与签字记录！', 'teal');
+        showToast('已恢复 ' + state.students.length + ' 位学员全量课时与签字记录！', 'teal');
       } catch (_) {
         showToast('读取失败：JSON 文件已损坏或格式不正确', 'cinnabar');
       }
@@ -2470,13 +2573,13 @@
       saveStudio();
       renderHeader();
       if (state.studio.soundEnabled) playCrispChime();
-      showToast(state.studio.soundEnabled ? '🔊 已开启印章与落笔音效' : '🔇 已静音', 'teal');
+      showToast(state.studio.soundEnabled ? '已开启印章与落笔音效' : '已静音', 'teal');
     });
 
     document.getElementById('btnOpenProModal').addEventListener('click', function () {
       document.getElementById('proCtaLabel').textContent = state.studio.isPro
-        ? '👑 您已解锁终身买断专业版（点击可查看权益）'
-        : '✨ 立即体验解锁终身专业版 (¥68)';
+        ? '已解锁终身买断专业版（点击可查看权益）'
+        : '立即体验解锁终身专业版 (¥68)';
       openModal('proModal');
     });
 
@@ -2493,7 +2596,7 @@
       playStampSound();
       renderHeader();
       closeModal('proModal');
-      showToast('👑 已激活独立手艺人终身买断版！对账单防伪认证已开启', 'teal');
+      showToast('已激活独立手艺人终身买断版，对账单认证已开启', 'teal');
     });
 
     document.getElementById('templateBar').addEventListener('click', function (e) {
@@ -2633,8 +2736,8 @@
         escapeHtml(rec.note) +
         '</span>' +
         '</div>' +
-        (rec.signatureDataUrl
-          ? '<img class="sib-sig-img" src="' + rec.signatureDataUrl + '" alt="当次亲笔签字" />'
+        (isSafeSignatureDataUrl(rec.signatureDataUrl)
+          ? '<img class="sib-sig-img" src="' + isSafeSignatureDataUrl(rec.signatureDataUrl) + '" alt="当次亲笔签字" />'
           : '');
     });
 
@@ -2725,7 +2828,7 @@
       closeModal('studioModal');
       playCrispChime();
       renderAll();
-      showToast('✅ 工作室抬头与快捷评语已更新', 'teal');
+      showToast('工作室抬头与快捷评语已更新', 'teal');
     });
 
     // 备份导入导出 & 重置预置演示数据
@@ -2756,7 +2859,7 @@
       saveStudents();
       playCrispChime();
       renderAll();
-      showToast('🔄 已恢复 5 位预置演示学员与手写签字流水', 'teal');
+      showToast('已恢复 5 位预置演示学员与手写签字流水', 'teal');
     });
 
     window.addEventListener('resize', function () {
@@ -2843,10 +2946,10 @@
     var pillEl = document.getElementById('cloudPassStatusPill');
     if (isOffline) {
       pillEl.className = 'cph-status-pill is-offline';
-      pillEl.textContent = '📡 离线预览模式 · 待连接云端后生效';
+      pillEl.textContent = '离线预览模式 · 待连接云端后生效';
     } else {
       pillEl.className = 'cph-status-pill';
-      pillEl.textContent = '🟢 已同步至云端 SQLite · 版本 v' + (version || 1);
+      pillEl.textContent = '已实时同步云端 · 版本 v' + (version || 1);
     }
 
     document.getElementById('cloudPassCodeBadge').textContent = passCode;
@@ -2863,7 +2966,7 @@
     document.getElementById('cloudPassUrlInput').value = fullUrl;
     document.getElementById('btnOpenCloudPassPreview').href = relHref;
     document.getElementById('btnOpenCloudPassPreview').textContent =
-      '🔗 直接点开预览免安装云核对页 (pass.html?code=' + passCode + ') ↗';
+      '预览免安装云核对页 (pass.html?code=' + passCode + ') ↗';
   }
 
   async function syncStudentCloudPass(stu, shouldOpenModal) {
@@ -2873,21 +2976,43 @@
     var instructorName = state.studio.coachName || '主理老师';
 
     try {
+      if (passCode === 'PASS88') {
+        if (shouldOpenModal) {
+          populateCloudPassModalUI(stu, passCode, 1, false);
+          playCrispChime();
+          openModal('cloudPassModal');
+          showToast('示例核对码【PASS88】为公开只读预览；新增学员将自动分配独立可写核对码。', 'teal');
+        }
+        return;
+      }
       if (!window.MatrixSDK || typeof window.MatrixSDK.saveRoom !== 'function') {
         throw new Error('MatrixSDK unavailable');
       }
       var res = await window.MatrixSDK.saveRoom(passCode, snapshot, instructorName);
+      if (!res || res.ok === false) {
+        if (shouldOpenModal) {
+          populateCloudPassModalUI(stu, passCode, (res && res.version) || 1, true);
+          openModal('cloudPassModal');
+          showToast(
+            res && res.status === 403
+              ? '示例核对码【' + passCode + '】为只读预览，未写入云端。'
+              : '云端同步暂未成功：' + ((res && res.error) || '已保留本机账本'),
+            'cinnabar'
+          );
+        }
+        return;
+      }
       if (shouldOpenModal) {
         populateCloudPassModalUI(stu, passCode, res && res.version, false);
         playCrispChime();
         openModal('cloudPassModal');
-        showToast('☁️ 已生成并同步云核对码【' + passCode + '】！', 'teal');
+        showToast('已生成并同步云核对码【' + passCode + '】', 'teal');
       }
     } catch (err) {
       if (shouldOpenModal) {
         populateCloudPassModalUI(stu, passCode, 1, true);
         openModal('cloudPassModal');
-        showToast('📡 当前为 file:// 离线模式，已生成本地预览链接（连云端后实时生效）', 'cinnabar');
+        showToast('当前为离线模式，已生成本地预览链接（联网后同步云端）', 'cinnabar');
       }
     }
   }
@@ -2898,7 +3023,7 @@
     var shareText =
       '【' +
       (state.studio.studioName || '课时核对卡') +
-      ' · 免安装实时云对账】\n' +
+      ' · 实时课时核对】\n' +
       '学员：' +
       info.studentName +
       '（' +
@@ -2913,7 +3038,7 @@
       ' 节\n' +
       '专属核对码：' +
       info.passCode +
-      '\n👉 免下载直接点开核对最新集章流水：\n' +
+      '\n打开以下链接核对最新集章流水：\n' +
       info.url;
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -2921,7 +3046,7 @@
         .writeText(shareText)
         .then(function () {
           playCrispChime();
-          showToast('📋 微信云核对链接与课时话术已复制！直接粘贴发给家长即可', 'teal');
+          showToast('核对链接与课时摘要已复制，可直接发给家长', 'teal');
         })
         .catch(function () {
           fallbackSelectCopy();
@@ -2937,7 +3062,7 @@
         input.select();
         try {
           document.execCommand('copy');
-          showToast('📋 云核对链接已复制到剪贴板！', 'teal');
+          showToast('云核对链接已复制到剪贴板', 'teal');
         } catch (_) {
           showToast('请长按上方链接框手动复制', 'teal');
         }
@@ -2950,47 +3075,48 @@
     window.MatrixSDK.init({
       appId: '09-lesson-ledger',
       appName: '消课印章本 PunchPass',
-      accent: '#0f766e',
+      accent: '#263B4D',
+      showFloatingPill: false,
       quizSteps: [
         {
-          kicker: 'STEP 1 / 3 · 独立私教记课时扯皮诊断',
-          title: '做独立老师/私教工作室，你在记课时和对账上最头疼什么？',
-          sub: '79% 的独立私教曾因微信聊天记录刷屏或漏记请假引发家长误会',
+          kicker: 'STEP 1 / 3 · 课时对账痛点',
+          title: '独立私教记课时，哪件事最容易造成误会？',
+          sub: '聊天记录刷屏快，纸本也容易漏记请假顺延',
           options: [
-            '😬 微信聊天记录太碎，家长突然问「怎么只剩2节了？」当场翻半天',
-            '📝 纸质签到本容易忘带或弄丢，月底算确认课消营收和剩余负债头大',
-            '💸 教培 SaaS 动辄年费 ¥2,980 还要收款抽成、逼家长装带广告小程序'
+            '家长突然问「怎么只剩 2 节了」，当场翻聊天记录',
+            '纸质签到本忘带或弄丢，月底不好算课消',
+            '教培 SaaS 年费贵还要抽成，逼家长装小程序'
           ]
         },
         {
-          kicker: 'STEP 2 / 3 · 续费转化与专业信任感',
-          title: '给学员或家长发剩余课时提醒时，什么最影响你的续课率？',
-          sub: '体面的手写签字红章凭证，能让学员续费率平均提升 34%',
+          kicker: 'STEP 2 / 3 · 续费信任感',
+          title: '提醒学员续课时，哪种凭证更体面？',
+          sub: '带当面亲笔签字和日期红章的账页最让人放心',
           options: [
-            '🙈 纯文字发「还剩2节请续费」太生硬像催债，缺乏仪式感与凭证感',
-            '✍️ 没有当面手写签字存证，遇到连上两节课或请假顺延容易记混',
-            '📱 家长反感关注一堆第三方公众号和注册小程序才能查剩余课时'
+            '只发文字「还剩 2 节请续费」太生硬',
+            '没有当面签字存证，两节连上或请假容易记混',
+            '家长不想关注第三方公众号才能查余额'
           ]
         },
         {
-          kicker: 'STEP 3 / 3 · 零抽成印章台账+云核对校准',
-          title: '启用《消课印章本》后，你最想立刻跑通哪个专业闭环？',
-          sub: '已为你配置压感贝塞尔手写板 + 朱砂红章 + 免安装实时云核对页',
+          kicker: 'STEP 3 / 3 · 启用棉纸账册',
+          title: '你最想先跑通哪一步？',
+          sub: '已备好压感手写签字板、朱砂印章和云核对页',
           options: [
-            '💮 下课递手机给学员当面压感手写签字，咚一声盖上工作室朱砂红章',
-            '☁️ 一键生成免安装实时云核对链接发微信，每次盖章自动更新剩余课时',
-            '📊 自动统计本月确认课消收入与 ≤3 节待续费预警，续课率翻倍'
+            '下课递手机当面签字，咚一声盖章消课',
+            '生成免安装云核对链接发给家长随时查',
+            '自动统计本月课消和 ≤3 节待续费名单'
           ]
         }
       ],
       planA: {
-        title: '开启 PunchPass 独立名师版 3 天免费试用',
-        priceDesc: '0% 平台抽成 · 3 天免费体验无限学员与免安装云核对，之后 ¥88/年',
-        cta: '0 元开启 3 天专业私教台账体验 →'
+        title: '3 天免费体验独立名师版',
+        priceDesc: '0% 平台抽成 · 3 天免费试用，之后 ¥88/年',
+        cta: '开始 3 天免费体验 →'
       },
       planB: {
-        title: '反教培 SaaS 割韭菜 · ¥68 独立手艺人终身买断',
-        priceDesc: '仅需 ¥68 一次买断（对比 SaaS ¥2,980/年）· 无限学员 + 专属篆刻红章 + 实时云核对',
+        title: '¥68 独立手艺人终身买断',
+        priceDesc: '一次买断 · 无限学员 · 专属朱砂篆章 · 实时云核对',
         cta: '¥68 终身买断永久零抽成 →'
       },
       onProActivated: function () {
@@ -2999,7 +3125,7 @@
         playStampSound();
         renderHeader();
         closeModal('proModal');
-        showToast('👑 已激活 PunchPass 独立手艺人终身专业版！', 'teal');
+        showToast('已激活 PunchPass 独立手艺人终身专业版', 'teal');
       }
     });
 

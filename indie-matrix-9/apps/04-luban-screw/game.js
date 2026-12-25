@@ -11,6 +11,37 @@
 
   var Physics = global.LubanPhysics;
   var Levels = global.LubanLevels;
+  var I18n = global.LubanI18n;
+
+  function tr(key, vars) {
+    return I18n && typeof I18n.t === 'function' ? I18n.t(key, vars) : key;
+  }
+
+  function colorLabel(colorId) {
+    if (I18n && typeof I18n.getColorName === 'function') {
+      return I18n.getColorName(colorId);
+    }
+    return Levels.SCREW_COLORS[colorId % Levels.SCREW_COLORS.length].name;
+  }
+
+  function getLocalizedStage(stageNum) {
+    var base = COURTYARD_STAGES[Math.max(0, Math.min(COURTYARD_STAGES.length - 1, (stageNum || 1) - 1))];
+    if (I18n && typeof I18n.getCourtyardStage === 'function') {
+      var loc = I18n.getCourtyardStage(stageNum);
+      if (loc) {
+        return {
+          stage: base.stage,
+          woodCost: base.woodCost,
+          bpCost: base.bpCost,
+          shortName: loc.shortName,
+          name: loc.name,
+          buffText: loc.buffText,
+          summaryTag: loc.summaryTag
+        };
+      }
+    }
+    return base;
+  }
 
   var LOGICAL_W = 390;
   var LOGICAL_H = 608;
@@ -126,6 +157,14 @@
     }
   }
 
+  function nativeVibrate(style) {
+    if (global.LubanAndroidBridge && typeof global.LubanAndroidBridge.vibrate === 'function') {
+      try {
+        global.LubanAndroidBridge.vibrate(style || 'light');
+      } catch (e) {}
+    }
+  }
+
   // ============================================================================
   // WebAudio API 纯程序化合成音效引擎（零外部音频文件）
   // ============================================================================
@@ -133,6 +172,16 @@
     var ctx = null;
     var enabled = safeGetStorage(STORAGE_KEYS.SOUND, '1') !== '0';
     var noiseBuffer = null;
+    var dryBus = null;
+    var wetBus = null;
+
+    function jitterPitch(f) {
+      return f * (0.96 + Math.random() * 0.08);
+    }
+
+    function jitterGain(g) {
+      return g * (0.84 + Math.random() * 0.34);
+    }
 
     function ensureCtx() {
       if (!enabled) return null;
@@ -152,6 +201,39 @@
           data[i] = Math.random() * 2 - 1;
         }
       }
+      // <800B procedural 25ms wooden cabinet resonator impulse (~9% wet send)
+      if (ctx && !dryBus && typeof ctx.createGain === 'function') {
+        try {
+          dryBus = ctx.createGain();
+          dryBus.gain.value = 1.0;
+          dryBus.connect(ctx.destination);
+          if (typeof ctx.createConvolver === 'function') {
+            var csr = ctx.sampleRate || 44100;
+            var irLen = Math.floor(csr * 0.025);
+            var ir = ctx.createBuffer(1, irLen, csr);
+            var idata = ir.getChannelData(0);
+            for (var j = 0; j < irLen; j++) {
+              var env = Math.exp((-j / irLen) * 5.2);
+              var t = j / csr;
+              idata[j] = env * (
+                0.42 * Math.sin(2 * Math.PI * 380 * t) +
+                0.30 * Math.sin(2 * Math.PI * 920 * t) +
+                0.16 * Math.sin(2 * Math.PI * 1680 * t) +
+                0.12 * (Math.random() * 2 - 1)
+              );
+            }
+            var conv = ctx.createConvolver();
+            conv.buffer = ir;
+            wetBus = ctx.createGain();
+            wetBus.gain.value = 0.09;
+            conv.connect(wetBus);
+            wetBus.connect(ctx.destination);
+            dryBus.connect(conv);
+          }
+        } catch (e) {
+          dryBus = null;
+        }
+      }
       return ctx;
     }
 
@@ -161,16 +243,18 @@
       var t0 = ac.currentTime + (delaySec || 0);
       var osc = ac.createOscillator();
       var gain = ac.createGain();
+      var jf0 = jitterPitch(freqStart);
+      var jf1 = freqEnd ? jitterPitch(freqEnd) : jf0;
       osc.type = type || 'sine';
-      osc.frequency.setValueAtTime(freqStart, t0);
+      osc.frequency.setValueAtTime(jf0, t0);
       if (freqEnd && freqEnd !== freqStart) {
-        osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), t0 + duration);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, jf1), t0 + duration);
       }
       gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.linearRampToValueAtTime(gainPeak || 0.14, t0 + Math.min(0.012, duration * 0.25));
+      gain.gain.linearRampToValueAtTime(jitterGain(gainPeak || 0.14), t0 + Math.min(0.012, duration * 0.25));
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
       osc.connect(gain);
-      gain.connect(ac.destination);
+      gain.connect(dryBus || ac.destination);
       osc.start(t0);
       osc.stop(t0 + duration + 0.01);
     }
@@ -183,14 +267,14 @@
       src.buffer = noiseBuffer;
       var filter = ac.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(filterFreq, t0);
+      filter.frequency.setValueAtTime(jitterPitch(filterFreq), t0);
       filter.Q.setValueAtTime(q || 3, t0);
       var gain = ac.createGain();
-      gain.gain.setValueAtTime(gainPeak || 0.12, t0);
+      gain.gain.setValueAtTime(jitterGain(gainPeak || 0.12), t0);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(ac.destination);
+      gain.connect(dryBus || ac.destination);
       src.start(t0);
       src.stop(t0 + duration + 0.01);
     }
@@ -212,24 +296,38 @@
         ensureCtx();
       },
       playUnscrew: function () {
-        playNoiseBurst(3400, 5.5, 0.032, 0.11, 0);
-        playNoiseBurst(3900, 6.0, 0.032, 0.11, 0.036);
-        playTone(1180, 1760, 0.075, 'triangle', 0.12, 0);
-        playTone(1680, 2480, 0.11, 'sine', 0.13, 0.045);
+        playNoiseBurst(920, 7.5, 0.022, 0.09, 0);
+        playNoiseBurst(2800, 6.0, 0.026, 0.09, 0.028);
+        playTone(860, 1180, 0.055, 'triangle', 0.09, 0);
+        playTone(1320, 1720, 0.08, 'sine', 0.10, 0.036);
+      },
+      playMortiseSlide: function () {
+        playNoiseBurst(900, 8.0, 0.05, 0.12, 0);
+        playNoiseBurst(1700, 10.0, 0.036, 0.08, 0.024);
+        playTone(180, 96, 0.075, 'triangle', 0.14, 0);
+        playTone(520, 690, 0.068, 'sine', 0.10, 0.048);
       },
       playBlocked: function () {
-        playTone(210, 125, 0.065, 'triangle', 0.16, 0);
-        playTone(175, 108, 0.07, 'triangle', 0.14, 0.055);
+        playNoiseBurst(900, 8.0, 0.028, 0.14, 0);
+        playNoiseBurst(1700, 10.0, 0.024, 0.10, 0.008);
+        playTone(180, 90, 0.08, 'triangle', 0.18, 0);
+        playTone(145, 78, 0.06, 'triangle', 0.12, 0.055);
       },
       playSwingStart: function () {
-        playTone(340, 250, 0.11, 'sine', 0.06, 0.02);
+        playNoiseBurst(740, 6.5, 0.045, 0.06, 0.01);
+        playTone(290, 210, 0.11, 'sine', 0.06, 0.02);
       },
       playBoardDrop: function (layer) {
-        var base = 155 + (layer % 3) * 14;
-        playTone(base, 54, 0.19, 'triangle', 0.22, 0);
-        playNoiseBurst(480, 2.2, 0.11, 0.18, 0);
-        playTone(base * 1.45, 78, 0.11, 'sine', 0.12, 0.068);
-        playNoiseBurst(620, 2.8, 0.065, 0.11, 0.068);
+        var base = 175 + (layer % 3) * 14;
+        playTone(base, 86, 0.16, 'triangle', 0.22, 0);
+        playNoiseBurst(900, 8.0, 0.07, 0.15, 0);
+        playNoiseBurst(1700, 10.0, 0.045, 0.10, 0.014);
+      },
+      playPlateCollide: function (impulse) {
+        var strength = Math.min(1, Math.max(0.25, (impulse || 2) / 8));
+        playTone(180, 92, 0.085, 'triangle', 0.14 * strength, 0);
+        playNoiseBurst(900, 8.0, 0.032, 0.11 * strength, 0);
+        playNoiseBurst(1700, 10.0, 0.022, 0.07 * strength, 0.008);
       },
       playBufferLand: function (slotIndex) {
         var f = 410 + slotIndex * 52;
@@ -589,7 +687,7 @@
         c.fillStyle = '#fde047';
         c.font = 'bold 9.5px sans-serif';
         c.textAlign = 'center';
-        c.fillText('天工开物', cx, 62.5);
+        c.fillText(tr('plaque_text'), cx, 62.5);
 
         // 檐下 4 盏随风微摆的皇家朱红宫灯
         var lanternXs = [-98, -58, 58, 98];
@@ -781,11 +879,15 @@
     var cyCanvas = document.getElementById('courtyardCanvas');
     var cyCtx = cyCanvas ? cyCanvas.getContext('2d') : null;
 
-    // 1. 初始化统一增长与云排行 SDK
+    // 1. 初始化多语言与统一增长 SDK
+    if (I18n) {
+      I18n.setLang(I18n.getLang());
+      I18n.applyDomTranslations();
+    }
     if (global.MatrixSDK && typeof global.MatrixSDK.init === 'function') {
       global.MatrixSDK.init({
         appId: '04-luban-screw',
-        appName: '榫卯打螺丝 · 鲁班营造司',
+        appName: tr('sdk_app_name'),
         accent: '#d97706',
         showFloatingPill: false
       });
@@ -800,6 +902,8 @@
       hudScoreText: document.getElementById('hudScoreText'),
       hudChapterText: document.getElementById('hudChapterText'),
       btnOpenLevels: document.getElementById('btnOpenLevels'),
+      btnLang: document.getElementById('btnLang'),
+      btnHelp: document.getElementById('btnHelp'),
       btnSound: document.getElementById('btnSound'),
       btnRestart: document.getElementById('btnRestart'),
 
@@ -821,13 +925,16 @@
       badgeHammer: document.getElementById('badgeHammer'),
       subHammer: document.getElementById('subHammer'),
       btnPropClear: document.getElementById('btnPropClear'),
+      badgeClear: document.getElementById('badgeClear'),
 
       crisisModal: document.getElementById('crisisModal'),
+      crisisBadge: document.getElementById('crisisBadge'),
+      crisisTitle: document.getElementById('crisisTitle'),
       crisisDesc: document.getElementById('crisisDesc'),
       crisisProgressBar: document.getElementById('crisisProgressBar'),
       crisisProgressLabel: document.getElementById('crisisProgressLabel'),
+      crisisReviveQuota: document.getElementById('crisisReviveQuota'),
       btnCrisisClear: document.getElementById('btnCrisisClear'),
-      btnCrisisExpand: document.getElementById('btnCrisisExpand'),
       btnCrisisCoinRevive: document.getElementById('btnCrisisCoinRevive'),
       btnCrisisRestart: document.getElementById('btnCrisisRestart'),
 
@@ -835,9 +942,15 @@
       winTitle: document.getElementById('winTitle'),
       winStars: document.getElementById('winStars'),
       winStats: document.getElementById('winStats'),
+      winLootTitle: document.getElementById('winLootTitle'),
       winLootWood: document.getElementById('winLootWood'),
       winLootBp: document.getElementById('winLootBp'),
       winLootCoins: document.getElementById('winLootCoins'),
+      winKnowledgeCard: document.getElementById('winKnowledgeCard'),
+      wkCategory: document.getElementById('wkCategory'),
+      wkTitle: document.getElementById('wkTitle'),
+      wkEra: document.getElementById('wkEra'),
+      wkSummary: document.getElementById('wkSummary'),
       btnWinDoubleLoot: document.getElementById('btnWinDoubleLoot'),
       btnNextLevel: document.getElementById('btnNextLevel'),
       btnWinCourtyard: document.getElementById('btnWinCourtyard'),
@@ -867,8 +980,17 @@
       rankList: document.getElementById('rankList'),
 
       levelModal: document.getElementById('levelModal'),
+      levelModalTitle: document.getElementById('levelModalTitle'),
+      levelUnlockSummary: document.getElementById('levelUnlockSummary'),
+      btnLevelPrevPage: document.getElementById('btnLevelPrevPage'),
+      btnLevelNextPage: document.getElementById('btnLevelNextPage'),
+      levelPageLabel: document.getElementById('levelPageLabel'),
       btnCloseLevels: document.getElementById('btnCloseLevels'),
       levelGrid: document.getElementById('levelGrid'),
+
+      helpModal: document.getElementById('helpModal'),
+      btnCloseHelp: document.getElementById('btnCloseHelp'),
+      btnHelpGotIt: document.getElementById('btnHelpGotIt'),
 
       adModal: document.getElementById('adModal'),
       adCountdownText: document.getElementById('adCountdownText'),
@@ -889,12 +1011,12 @@
       clearedMap = {};
     }
     var unlockedLevel = Physics.clamp(parseInt(safeGetStorage(STORAGE_KEYS.UNLOCKED, '1'), 10) || 1, 1, Levels.TOTAL_LEVELS);
-    var currentLevelNum = Physics.clamp(parseInt(safeGetStorage(STORAGE_KEYS.CURRENT, '1'), 10) || 1, 1, Levels.TOTAL_LEVELS);
+    var currentLevelNum = Physics.clamp(parseInt(safeGetStorage(STORAGE_KEYS.CURRENT, '1'), 10) || 1, 1, unlockedLevel);
 
     var defaultSuffix = String(Math.floor(1000 + Math.random() * 9000));
     var meta = {
       playerId: 'lb_' + Date.now().toString(36) + '_' + defaultSuffix,
-      nickname: '鲁班传人#' + defaultSuffix,
+      nickname: tr('default_nick_prefix') + defaultSuffix,
       wood: 10,       // 新手起步礼：通关第1关即可立即点亮第1阶青石须弥座！
       blueprints: 0,
       coins: 20,
@@ -962,11 +1084,22 @@
       bufferSlots: [null, null, null, null, null, null, null],
       externalTray: [],
       flyingScrews: [],
+      slidingPins: [],
       particles: [],
       shards: [],
       floatingTexts: [],
       hammerMode: false,
       adsUsedThisLevel: 0,
+      adRevivesUsed: 0,
+      coinRevivesUsed: 0,
+      hardFailed: false,
+      propsUsedThisLevel: 0,
+      clearUsesThisLevel: 0,
+      hammerUsesThisLevel: 0,
+      pendingWood: 0,
+      pendingBp: 0,
+      retriesByLevel: {},
+      levelPage: 0,
       comboCount: 0,
       comboTimer: 0,
       levelScore: 0,
@@ -977,32 +1110,50 @@
       shakeMag: 0,
       toastTimer: null,
       adSession: null,
-      lastWinLoot: { wood: 0, bp: 0, coins: 0, doubled: false },
+      lastWinLoot: { wood: 0, bp: 0, coins: 0, doubled: false, isFirstClear: true },
       selectedCyStage: 1,
       cyAnimTime: 0,
       cyParticles: []
     };
 
+    var fallingWorld = (global.LubanFallingPhysics && typeof global.LubanFallingPhysics.createFallingWorld === 'function')
+      ? global.LubanFallingPhysics.createFallingWorld({
+          width: LOGICAL_W,
+          playBottom: 594,
+          onCollision: function (cx, cy, impulse) {
+            sound.playPlateCollide(impulse);
+            spawnDustBurst(Physics.clamp(cx, 36, LOGICAL_W - 36), Physics.clamp(cy, 200, 588), 3);
+          }
+        })
+      : null;
+
     var physicsWorld = Physics.createPhysicsWorld({
       width: LOGICAL_W,
       playBottom: 594,
       occlusionThreshold: 3.5,
+      fallingAdapter: fallingWorld,
       onBoardSwingStart: function (plate, pivotScrew) {
         sound.playSwingStart();
-        spawnFloatingText(pivotScrew.x, pivotScrew.y - 18, '单钉摆动!', '#fde68a', 11);
+        spawnFloatingText(pivotScrew.x, pivotScrew.y - 18, tr('float_swing'), '#fde68a', 11);
       },
       onBoardImpactDrop: function (plate) {
         sound.playBoardDrop(plate.layer);
+        nativeVibrate('medium');
         triggerScreenShake(3.6, 0.15);
         spawnDustBurst(Physics.clamp(plate.x, 48, 342), 584, 10);
       }
     });
 
     // ========================================================================
-    // 关卡加载与局外被动增益注入
+    // 关卡加载与局外被动增益注入（严禁重开/跳关刷金币）
     // ========================================================================
-    function startLevel(lvNum, grantStartBonus) {
-      currentLevelNum = Physics.clamp(lvNum, 1, Levels.TOTAL_LEVELS);
+    function startLevel(lvNum) {
+      var targetLv = Physics.clamp(Math.floor(lvNum) || 1, 1, Levels.TOTAL_LEVELS);
+      if (targetLv > unlockedLevel) {
+        showToast(tr('toast_locked', { lv: unlockedLevel }), 1800);
+        return false;
+      }
+      currentLevelNum = targetLv;
       safeSetStorage(STORAGE_KEYS.CURRENT, currentLevelNum);
       refreshDailyFreeProps();
 
@@ -1030,7 +1181,7 @@
       }
       state.activeBoxIdx = 0;
       state.outgoingBoxes = [];
-      state.bufferCapacity = buffs.startBufferCap; // 6阶泮池落成后开局直接 6 孔！
+      state.bufferCapacity = buffs.startBufferCap; // 6阶泮池落成后开局直接 6 孔
       state.bufferSlots = [null, null, null, null, null, null, null];
       state.externalTray = [];
       state.flyingScrews = [];
@@ -1039,28 +1190,43 @@
       state.floatingTexts = [];
       state.hammerMode = false;
       state.adsUsedThisLevel = 0;
+      state.adRevivesUsed = 0;
+      state.coinRevivesUsed = 0;
+      state.hardFailed = false;
+      state.propsUsedThisLevel = 0;
+      state.clearUsesThisLevel = 0;
+      state.hammerUsesThisLevel = 0;
+      state.pendingWood = 0;
+      state.pendingBp = 0;
       state.comboCount = 0;
       state.comboTimer = 0;
       state.levelScore = 0;
       state.levelStartTime = performance.now();
+      if (state.winTimerId) {
+        clearTimeout(state.winTimerId);
+        state.winTimerId = null;
+      }
+      state.levelRunToken = (state.levelRunToken || 0) + 1;
       state.winTriggered = false;
       state.crisisShown = false;
       state.shakeTime = 0;
 
-      // 发放古建第1/6阶「每关开局额外奖励金币」被动增益（仅首次进入该关而非无限点重玩刷钱）
-      if (grantStartBonus !== false && buffs.startCoins > 0) {
-        meta.coins += buffs.startCoins;
-        saveMeta();
-        spawnFloatingText(195, 224, '🏯 古建赐福: 开局 +' + buffs.startCoins + ' 🪙', '#fde047', 12);
-      }
-
       sdkTrack('game_start', {
         level: currentLevelNum,
+        packVersion: spec.packVersion || Levels.PACK_VERSION,
+        tier: spec.tier || 'normal',
         pavilionStage: meta.pavilionStage
+      });
+      sdkTrack('level_attempt_start', {
+        level: currentLevelNum,
+        packVersion: spec.packVersion || Levels.PACK_VERSION,
+        tier: spec.tier || 'normal',
+        predictedFailRate: spec.metrics ? spec.metrics.predictedFailRate : 0
       });
 
       hideAllModals();
       updateHudAndPropUI();
+      return true;
     }
 
     function canAffordNextCourtyardStage() {
@@ -1076,17 +1242,34 @@
     function updateHudAndPropUI() {
       var spec = state.levelSpec;
       if (!spec) return;
-      dom.hudLevelText.textContent = '第 ' + spec.level + ' 关';
-      dom.hudChapterText.textContent = spec.title;
-      dom.hudScoreText.textContent = (meta.totalScore + state.levelScore) + '分';
+      dom.hudLevelText.textContent = tr('hud_level', { lv: spec.level });
+      dom.hudChapterText.textContent = I18n
+        ? I18n.getLevelTitle(spec.level, spec.tier, spec.title)
+        : spec.title;
+      dom.hudScoreText.textContent = tr('hud_score', { score: meta.totalScore + state.levelScore });
+      if (dom.btnLang) {
+        dom.btnLang.textContent = tr('btn_lang_label');
+      }
 
-      if (spec.isBoss) {
+      dom.hudBossTag.classList.remove('tier-super-hard', 'tier-relief');
+      if (spec.tier === 'super_hard') {
+        dom.hudBossTag.textContent = tr('tier_super_hard');
+        dom.hudBossTag.classList.add('tier-super-hard');
+        dom.hudBossTag.classList.remove('hidden');
+      } else if (spec.tier === 'hard') {
+        dom.hudBossTag.textContent = tr('tier_hard');
+        dom.hudBossTag.classList.remove('hidden');
+      } else if (spec.tier === 'relief') {
+        dom.hudBossTag.textContent = tr('tier_relief');
+        dom.hudBossTag.classList.add('tier-relief');
         dom.hudBossTag.classList.remove('hidden');
       } else {
         dom.hudBossTag.classList.add('hidden');
       }
 
-      dom.btnSound.textContent = sound.isEnabled() ? '🔊' : '🔇';
+      dom.btnSound.innerHTML = sound.isEnabled()
+        ? '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
 
       // 局外资源与古建进度百分比实时刷新
       dom.hudWoodCount.textContent = String(meta.wood);
@@ -1102,23 +1285,26 @@
 
       // 底部道具角标（含古建解锁的每日免费鲁班神锤！）
       if (state.bufferCapacity >= 7) {
-        dom.subExpand.textContent = '已满 7/7 孔';
-        dom.badgeExpand.textContent = '已满级';
+        dom.subExpand.textContent = tr('prop_expand_sub_max');
+        dom.badgeExpand.textContent = tr('badge_max');
         dom.btnPropExpand.classList.add('prop-disabled');
       } else {
-        dom.subExpand.textContent = '当前 ' + state.bufferCapacity + '/7 孔';
-        dom.badgeExpand.textContent = '🎬 免费';
+        dom.subExpand.textContent = tr('prop_expand_sub', { cur: state.bufferCapacity });
+        dom.badgeExpand.textContent = tr('badge_ad_free');
         dom.btnPropExpand.classList.remove('prop-disabled');
       }
 
       if (meta.freeHammerLeft > 0) {
-        dom.badgeHammer.textContent = '🎁 免广×' + meta.freeHammerLeft;
+        dom.badgeHammer.textContent = tr('badge_free_hammer', { n: meta.freeHammerLeft });
         dom.badgeHammer.classList.add('ad-badge-free');
-        dom.subHammer.textContent = '古建特权直敲';
+        dom.subHammer.textContent = tr('prop_hammer_sub_free');
       } else {
-        dom.badgeHammer.textContent = '🎬 免费';
+        dom.badgeHammer.textContent = tr('badge_ad_free');
         dom.badgeHammer.classList.remove('ad-badge-free');
-        dom.subHammer.textContent = '敲碎任意木板';
+        dom.subHammer.textContent = tr('prop_hammer_sub');
+      }
+      if (dom.badgeClear) {
+        dom.badgeClear.textContent = tr('badge_ad_free');
       }
 
       if (state.hammerMode) {
@@ -1143,6 +1329,7 @@
       dom.levelModal.classList.add('hidden');
       dom.courtyardModal.classList.add('hidden');
       dom.rankModal.classList.add('hidden');
+      if (dom.helpModal) dom.helpModal.classList.add('hidden');
       dom.adModal.classList.add('hidden');
     }
 
@@ -1152,7 +1339,8 @@
         !dom.winModal.classList.contains('hidden') ||
         !dom.levelModal.classList.contains('hidden') ||
         !dom.courtyardModal.classList.contains('hidden') ||
-        !dom.rankModal.classList.contains('hidden')
+        !dom.rankModal.classList.contains('hidden') ||
+        (dom.helpModal && !dom.helpModal.classList.contains('hidden'))
       );
     }
 
@@ -1292,15 +1480,15 @@
       state.comboCount = state.comboTimer > 0 ? state.comboCount + 1 : 1;
       state.comboTimer = 3.5;
       sound.playBoxSeal(state.comboCount);
+      nativeVibrate('medium');
 
       // 连击得分计算（受第2阶/第5阶古建连击得分加成增益影响！）
       var gainedScore = Math.round(90 * state.comboCount * buffs.comboScoreMul);
       state.levelScore += gainedScore;
 
-      // 连消额外暴击掉落金丝楠木！
+      // 连消暂存掉落金丝楠木（通关后正式入库，防止重开刷资源）
       var sealWood = state.comboCount >= 2 ? 2 : 1;
-      meta.wood += sealWood;
-      saveMeta();
+      state.pendingWood += sealWood;
 
       var colSpec = Levels.SCREW_COLORS[finishedBox.color];
       spawnSparkBurst(
@@ -1311,8 +1499,8 @@
       );
       var sealText =
         state.comboCount >= 2
-          ? '连消×' + state.comboCount + ' +' + gainedScore + '分 +🪵' + sealWood
-          : '封箱 +' + gainedScore + '分 +🪵1';
+          ? tr('float_combo', { combo: state.comboCount, score: gainedScore, wood: sealWood })
+          : tr('float_sealed', { score: gainedScore });
       spawnFloatingText(ACTIVE_BOX_RECT.x + 112, ACTIVE_BOX_RECT.y + 34, sealText, '#fde68a', 12.5);
       updateHudAndPropUI();
 
@@ -1345,7 +1533,11 @@
 
       if (state.activeBoxIdx >= state.boxQueue.length && state.flyingScrews.length === 0) {
         state.winTriggered = true;
-        setTimeout(function () {
+        var expectedToken = state.levelRunToken;
+        if (state.winTimerId) clearTimeout(state.winTimerId);
+        state.winTimerId = setTimeout(function () {
+          state.winTimerId = null;
+          if (state.levelRunToken !== expectedToken || !state.winTriggered) return;
           onLevelWin();
         }, 380);
         return;
@@ -1371,29 +1563,69 @@
     function triggerCrisisModal() {
       state.crisisShown = true;
       sound.playSlotFullAlarm();
+      nativeVibrate('error');
       triggerScreenShake(5.5, 0.28);
 
       var totalScrews = state.levelSpec.screws.length;
       var remScrews = physicsWorld.getRemainingScrewCount();
       var remPlates = physicsWorld.getRemainingPlateCount();
-      var pct = Math.min(98, Math.max(12, Math.round(((totalScrews - remScrews) / totalScrews) * 100)));
+      var pct = Math.round(((totalScrews - remScrews) / Math.max(1, totalScrews)) * 100);
 
-      dom.crisisDesc.textContent =
-        '已拆解 ' + pct + '%！场上仅剩最后 ' + Math.max(1, remPlates) + ' 块板（' + remScrews + ' 颗螺丝）！';
+      var adLeft = Math.max(0, 1 - state.adRevivesUsed);
+      var coinLeft = Math.max(0, 1 - state.coinRevivesUsed);
+      var canRevive = adLeft > 0 || coinLeft > 0;
+      state.hardFailed = !canRevive;
+
       dom.crisisProgressBar.style.width = pct + '%';
-      dom.crisisProgressLabel.textContent = '本关完成度 ' + pct + '% · 差一点就过关了！';
+      dom.crisisProgressLabel.textContent = tr('crisis_progress', { pct: pct });
+      dom.crisisReviveQuota.textContent = tr('crisis_quota', { ad: adLeft, coin: coinLeft });
 
-      if (state.bufferCapacity >= 7) {
-        dom.btnCrisisExpand.classList.add('hidden');
-      } else {
-        dom.btnCrisisExpand.classList.remove('hidden');
-      }
+      if (canRevive) {
+        dom.crisisBadge.textContent = tr('crisis_badge');
+        dom.crisisTitle.textContent = tr('crisis_title');
+        dom.crisisDesc.textContent = tr('crisis_desc', {
+          pct: pct,
+          plates: Math.max(1, remPlates),
+          screws: remScrews
+        });
 
-      // 若玩家拥有足够古建赏银，开放免广告铜钱清空复活选项！
-      if (meta.coins >= 90) {
-        dom.btnCrisisCoinRevive.classList.remove('hidden');
+        if (adLeft > 0) {
+          dom.btnCrisisClear.classList.remove('hidden');
+          dom.btnCrisisClear.querySelector('span').textContent = tr('crisis_btn_ad');
+        } else {
+          dom.btnCrisisClear.classList.add('hidden');
+        }
+
+        if (coinLeft > 0) {
+          dom.btnCrisisCoinRevive.classList.remove('hidden');
+          dom.btnCrisisCoinRevive.disabled = meta.coins < 90;
+          dom.btnCrisisCoinRevive.querySelector('span').textContent =
+            meta.coins >= 90
+              ? tr('crisis_btn_coin')
+              : tr('crisis_btn_coin_low', { coins: meta.coins });
+        } else {
+          dom.btnCrisisCoinRevive.classList.add('hidden');
+        }
+        dom.btnCrisisRestart.textContent = tr('crisis_btn_abandon');
       } else {
+        dom.crisisBadge.textContent = tr('crisis_fail_badge');
+        dom.crisisTitle.textContent = tr('crisis_fail_title');
+        dom.crisisDesc.textContent = tr('crisis_fail_desc', { pct: pct });
+        dom.btnCrisisClear.classList.add('hidden');
         dom.btnCrisisCoinRevive.classList.add('hidden');
+        dom.btnCrisisRestart.textContent = tr('crisis_btn_retry');
+
+        var lvNum = state.levelSpec.level;
+        state.retriesByLevel[lvNum] = (state.retriesByLevel[lvNum] || 0) + 1;
+        sdkTrack('level_fail', {
+          level: lvNum,
+          packVersion: state.levelSpec.packVersion || Levels.PACK_VERSION,
+          tier: state.levelSpec.tier || 'normal',
+          realProgressPct: pct,
+          revivesUsed: state.adRevivesUsed + state.coinRevivesUsed,
+          propsUsed: state.propsUsedThisLevel,
+          reason: 'hard_fail_revives_exhausted'
+        });
       }
 
       dom.crisisModal.classList.remove('hidden');
@@ -1407,6 +1639,7 @@
       }
 
       var lv = state.levelSpec.level;
+      var isFirstClear = !clearedMap[lv];
       var stars = state.adsUsedThisLevel === 0 ? 3 : 2;
       clearedMap[lv] = Math.max(clearedMap[lv] || 0, stars);
       safeSetStorage(STORAGE_KEYS.CLEARED, JSON.stringify(clearedMap));
@@ -1416,16 +1649,29 @@
         safeSetStorage(STORAGE_KEYS.UNLOCKED, unlockedLevel);
       }
 
-      // 计算通关掉落：「🪵 金丝楠木」与「📜 鲁班秘传榫卯图纸」与「🪙 营造赏银」
       var buffs = getCourtyardBuffs();
-      var dropWood = Math.round((13 + lv * 2.5 + (state.levelSpec.isBoss ? 12 : 0)) * buffs.woodDropMul);
-      var dropBp = 1 + (state.levelSpec.isBoss ? 1 : 0) + (stars === 3 && lv % 3 === 0 ? 1 : 0);
-      var dropCoins = 28 + lv * 4 + (stars === 3 ? 12 : 0);
+      var tierMul = state.levelSpec.rewardMul || 1.0;
+      var dropWood = 0;
+      var dropBp = 0;
+      var dropCoins = 0;
+
+      if (isFirstClear) {
+        dropWood = Math.round((13 + lv * 1.4) * tierMul * buffs.woodDropMul) + state.pendingWood;
+        dropBp = Math.max(1, Math.round((1 + (state.levelSpec.isSuperHard ? 2 : state.levelSpec.isHard ? 1 : 0)) )) + state.pendingBp;
+        dropCoins = Math.round((28 + Math.min(80, lv * 2) + (stars === 3 ? 12 : 0)) * tierMul) + buffs.startCoins;
+        meta.totalScore += state.levelScore + lv * 100;
+      } else {
+        // 重复挑战已通关关卡：仅发放少量练习楠木，禁止刷赏银/图纸
+        dropWood = 3;
+        dropBp = 0;
+        dropCoins = 0;
+      }
 
       meta.wood += dropWood;
       meta.blueprints += dropBp;
       meta.coins += dropCoins;
-      meta.totalScore += state.levelScore + lv * 100;
+      state.pendingWood = 0;
+      state.pendingBp = 0;
       state.levelScore = 0;
       saveMeta();
 
@@ -1433,13 +1679,15 @@
         wood: dropWood,
         bp: dropBp,
         coins: dropCoins,
-        doubled: false
+        doubled: false,
+        isFirstClear: isFirstClear
       };
 
       var elapsed = ((performance.now() - state.levelStartTime) / 1000).toFixed(1);
+      var retriesBeforeWin = state.retriesByLevel[lv] || 0;
+      state.retriesByLevel[lv] = 0;
 
-      // 第 1 关通关上报 aha_moment 至增长漏斗大盘！
-      if (lv === 1) {
+      if (lv === 1 && isFirstClear) {
         sdkTrack('aha_moment', {
           level: 1,
           elapsedSec: Number(elapsed),
@@ -1448,38 +1696,72 @@
       }
       sdkTrack('level_win', {
         level: lv,
+        packVersion: state.levelSpec.packVersion || Levels.PACK_VERSION,
+        tier: state.levelSpec.tier || 'normal',
         stars: stars,
+        isFirstClear: isFirstClear,
+        revivesUsed: state.adRevivesUsed + state.coinRevivesUsed,
+        propsUsed: state.propsUsedThisLevel,
+        retriesBeforeWin: retriesBeforeWin,
+        predictedFailRate: state.levelSpec.metrics ? state.levelSpec.metrics.predictedFailRate : 0,
         unlockedLevel: unlockedLevel,
         pavilionStage: meta.pavilionStage
       });
 
-      // 自动提交最新闯关进度与古建等阶至全服云排行榜！
       syncScoreToCloudLeaderboard();
-
       updateHudAndPropUI();
 
+      var tierTagText = state.levelSpec.isSuperHard
+        ? tr('win_tag_super_hard')
+        : state.levelSpec.isHard
+          ? tr('win_tag_hard')
+          : '';
       dom.winTitle.textContent =
         lv === Levels.TOTAL_LEVELS
-          ? '🏆 榫卯宗师 · 50关大满贯！'
-          : '巧夺天工 · 第 ' + lv + ' 关通过！';
+          ? tr('win_grand_title', { total: Levels.TOTAL_LEVELS })
+          : tr('win_title', { lv: lv, tag: tierTagText });
       dom.winStars.textContent = stars === 3 ? '★★★' : '★★☆';
-      dom.winStats.textContent =
-        '用时 ' + elapsed + ' 秒 · 拆解 ' + state.levelSpec.plates.length + ' 块榫板 · 总分 ' + meta.totalScore;
+      dom.winStats.textContent = tr('win_stats', {
+        sec: elapsed,
+        plates: state.levelSpec.plates.length,
+        score: meta.totalScore
+      });
 
+      dom.winLootTitle.textContent = isFirstClear
+        ? (tierMul > 1 ? tr('win_loot_title_mul', { mul: tierMul }) : tr('win_loot_title'))
+        : tr('win_loot_title_practice');
       dom.winLootWood.textContent = '+' + dropWood;
       dom.winLootBp.textContent = '+' + dropBp;
       dom.winLootCoins.textContent = '+' + dropCoins;
-      dom.btnWinDoubleLoot.disabled = false;
-      dom.btnWinDoubleLoot.querySelector('span').textContent = '🎬 看视频双倍领取楠木与图纸 ×2';
+
+      if (isFirstClear) {
+        dom.btnWinDoubleLoot.classList.remove('hidden');
+        dom.btnWinDoubleLoot.disabled = false;
+        dom.btnWinDoubleLoot.querySelector('span').textContent = tr('win_double_btn');
+      } else {
+        dom.btnWinDoubleLoot.classList.add('hidden');
+      }
+
+      var rawCard = state.levelSpec.knowledgeCard;
+      var card = rawCard && I18n ? I18n.getKnowledgeCard(rawCard) : rawCard;
+      if (card) {
+        dom.winKnowledgeCard.classList.remove('hidden');
+        dom.wkCategory.textContent = card.category || '';
+        dom.wkTitle.textContent = card.title;
+        dom.wkEra.textContent = card.era || '';
+        dom.wkSummary.textContent = card.summary;
+      } else {
+        dom.winKnowledgeCard.classList.add('hidden');
+      }
 
       dom.btnWinCourtyard.textContent = canAffordNextCourtyardStage()
-        ? '🏯 古建工坊可升级! (立即点亮 ●)'
-        : '🏯 前往古建工坊 (' + getCourtyardPercent() + '%)';
+        ? tr('win_courtyard_up')
+        : tr('win_courtyard_go', { pct: getCourtyardPercent() });
 
       dom.btnNextLevel.querySelector('span').textContent =
         lv < Levels.TOTAL_LEVELS
-          ? '下一关（第 ' + (lv + 1) + ' 关）▶'
-          : '再挑战一次第 1 关 ▶';
+          ? tr('win_next_btn', { lv: lv + 1 })
+          : tr('win_next_replay');
 
       dom.winModal.classList.remove('hidden');
     }
@@ -1508,20 +1790,23 @@
       if (state.hammerMode) {
         var targetPlate = physicsWorld.pickTopPlateAt(lx, ly);
         if (!targetPlate) {
-          showToast('🔨 请直接点击场上要敲碎的木板！', 1400);
+          showToast(tr('toast_hammer_pick'), 1400);
           return;
         }
         executeHammerOnPlate(targetPlate);
         return;
       }
 
-      var screw = physicsWorld.pickScrewAt(lx, ly, 22);
+      var screw = physicsWorld.pickScrewAt(lx, ly, 28);
       if (!screw) return;
 
       if (screw.occluded) {
         screw.shakeTimer = 0.34;
+        if (screw.occludingPlateId && physicsWorld.plateById[screw.occludingPlateId]) {
+          physicsWorld.plateById[screw.occludingPlateId].hoverHighlight = 0.72;
+        }
         sound.playBlocked();
-        spawnFloatingText(screw.x, screw.y - 16, '🔒 被上层板挡住', '#fca5a5', 11);
+        triggerScreenShake(2.2, 0.09);
         return;
       }
 
@@ -1576,30 +1861,63 @@
       });
     }
 
+    function getMortiseSlotAngle(screw, plate) {
+      if (!plate || !plate.holes || plate.holes.length < 2) return 0;
+      var h0 = plate.holes[0];
+      var h1 = plate.holes[1];
+      return plate.angle + Math.atan2(h0.ly - h1.ly, h0.lx - h1.lx);
+    }
+
+    function isMortisePin(screw, plate) {
+      if (currentLevelNum < 2 || !plate || plate.layer < 1 || !plate.holes || plate.holes.length < 2) {
+        return false;
+      }
+      var mat = Levels.LAYER_MATERIALS[plate.layer % Levels.LAYER_MATERIALS.length];
+      if (!mat || mat.kind !== 'wood') return false;
+      return screw.id === plate.holes[0].screwId || screw.holeIndex === 0;
+    }
+
     function detachScrewWithEffects(screw) {
       var colSpec = Levels.SCREW_COLORS[screw.color];
-      sound.playUnscrew();
-      spawnSparkBurst(screw.x, screw.y, colSpec.light, 9);
+      var plate = physicsWorld.plateById[screw.plateId];
+      var mortise = isMortisePin(screw, plate);
+      if (mortise) {
+        var slotAng = getMortiseSlotAngle(screw, plate);
+        sound.playMortiseSlide();
+        state.slidingPins.push({
+          x: screw.x,
+          y: screw.y,
+          angle: slotAng,
+          color: screw.color,
+          radius: screw.radius,
+          t: 0,
+          duration: 0.11
+        });
+        spawnSparkBurst(screw.x + Math.cos(slotAng) * 8, screw.y + Math.sin(slotAng) * 8, '#e8cfa0', 6);
+      } else {
+        sound.playUnscrew();
+        spawnSparkBurst(screw.x, screw.y, colSpec.light, 9);
+      }
+      nativeVibrate('light');
 
       if (!meta.firstScrewTracked) {
         meta.firstScrewTracked = true;
         sdkTrack('onboarding_complete', { action: 'first_unscrew' });
       }
 
-      // 每次拧下螺丝实时掉落金丝楠木！（若连拧拆空一整块榫板还概率掉图纸）
+      // 局内拆钉掉落暂存，通关后一并入账（防重开刷资源）
       var buffs = getCourtyardBuffs();
       var woodGain = buffs.woodDropMul > 1.2 && screw.id % 2 === 0 ? 2 : 1;
-      meta.wood += woodGain;
+      state.pendingWood += woodGain;
 
       var res = physicsWorld.detachScrew(screw.id);
       if (res && res.plate && res.plate.state === 'falling' && res.plate.layer >= 3 && res.plate.id % 4 === 0) {
-        meta.blueprints += 1;
-        spawnFloatingText(screw.x, screw.y - 20, '+🪵' + woodGain + ' +📜秘传图纸!', '#fde047', 11.5);
+        state.pendingBp += 1;
+        spawnFloatingText(screw.x, screw.y - 20, tr('float_drop_bp', { wood: woodGain }), '#fde047', 11);
       } else {
-        spawnFloatingText(screw.x, screw.y - 14, '+🪵' + woodGain, '#fcd34d', 10.5);
+        spawnFloatingText(screw.x, screw.y - 14, tr('float_drop_wood', { wood: woodGain }), '#fcd34d', 10.5);
       }
 
-      saveMeta();
       updateHudAndPropUI();
     }
 
@@ -1612,31 +1930,42 @@
 
       if (propType === 'expand') {
         if (state.bufferCapacity >= 7) {
-          showToast('本关备用孔位已扩至上限（7孔）！', 1600);
+          showToast(tr('toast_expand_max'), 1600);
           return;
         }
       } else if (propType === 'hammer') {
+        if (state.hammerUsesThisLevel >= 2) {
+          showToast(tr('toast_hammer_max'), 1600);
+          return;
+        }
         if (state.hammerMode) {
-          showToast('🔨 神锤已处于就绪态，请点击场上木板！', 1500);
+          showToast(tr('toast_hammer_ready'), 1500);
           return;
         }
         if (physicsWorld.getRemainingPlateCount() <= 0) {
-          showToast('场上已无木板可敲碎！', 1400);
+          showToast(tr('toast_hammer_empty'), 1400);
           return;
         }
         // 检查是否拥有「🏯 古建营造司」赋予的每日免费神锤次数！
         if (meta.freeHammerLeft > 0) {
           meta.freeHammerLeft--;
+          state.hammerUsesThisLevel++;
+          state.propsUsedThisLevel++;
           saveMeta();
           sound.playPropGrant();
           state.hammerMode = true;
+          sdkTrack('prop_used', { level: currentLevelNum, propType: 'hammer', source: 'courtyard_free' });
           updateHudAndPropUI();
-          showToast('🏯 已启用古建免费神锤特权（今日剩余 ' + meta.freeHammerLeft + ' 次）！', 2200);
+          showToast(tr('toast_hammer_free', { left: meta.freeHammerLeft }), 2200);
           return;
         }
       } else if (propType === 'clear') {
+        if (state.clearUsesThisLevel >= 1) {
+          showToast(tr('toast_clear_max'), 1600);
+          return;
+        }
         if (countOccupiedBufferSlots() === 0) {
-          showToast('当前备用孔为空，无需清空暂存！', 1500);
+          showToast(tr('toast_clear_empty'), 1500);
           return;
         }
       }
@@ -1645,20 +1974,22 @@
     }
 
     function openSimulatedRewardedAd(propType) {
-      var adInfo = FAKE_ADS[(state.adsUsedThisLevel + currentLevelNum) % FAKE_ADS.length];
+      var adsPool = I18n && typeof I18n.getFakeAds === 'function' ? I18n.getFakeAds() : FAKE_ADS;
+      var adInfo = adsPool[(state.adsUsedThisLevel + currentLevelNum) % adsPool.length];
       dom.adHeroEmoji.textContent = adInfo.emoji;
       dom.adHeadline.textContent = adInfo.headline;
       dom.adSlogan.textContent = adInfo.slogan;
 
       var rewardNames = {
-        expand: '➕ 扩充 +1 备用孔位',
-        hammer: '🔨 鲁班神锤（敲碎任意木板）',
-        clear: '🧹 清空暂存（移至场外托盘）',
-        double_loot: '🪵📜 通关楠木与图纸双倍入库'
+        expand: tr('ad_reward_expand'),
+        hammer: tr('ad_reward_hammer'),
+        clear: tr('ad_reward_clear'),
+        crisis_clear: tr('ad_reward_crisis_clear'),
+        double_loot: tr('ad_reward_double_loot')
       };
-      dom.adRewardPreview.textContent = '看完立得奖励：' + (rewardNames[propType] || '鲁班秘宝');
+      dom.adRewardPreview.textContent = tr('ad_reward_prefix', { name: rewardNames[propType] || tr('ad_reward_default') });
       dom.adProgressBar.style.width = '0%';
-      dom.adCountdownText.textContent = '激励广告 · 3s 后自动发奖';
+      dom.adCountdownText.textContent = tr('ad_countdown', { sec: 3 });
       dom.adModal.classList.remove('hidden');
 
       state.adSession = {
@@ -1684,7 +2015,7 @@
       sound.playPropGrant();
 
       if (propType === 'double_loot') {
-        if (!state.lastWinLoot.doubled) {
+        if (state.lastWinLoot.isFirstClear && !state.lastWinLoot.doubled) {
           state.lastWinLoot.doubled = true;
           meta.wood += state.lastWinLoot.wood;
           meta.blueprints += state.lastWinLoot.bp;
@@ -1694,12 +2025,12 @@
           dom.winLootBp.textContent = '+' + (state.lastWinLoot.bp * 2);
           dom.winLootCoins.textContent = '+' + (state.lastWinLoot.coins * 2);
           dom.btnWinDoubleLoot.disabled = true;
-          dom.btnWinDoubleLoot.querySelector('span').textContent = '✓ 已双倍入库！快去修缮古建';
+          dom.btnWinDoubleLoot.querySelector('span').textContent = tr('win_double_done');
           dom.btnWinCourtyard.textContent = canAffordNextCourtyardStage()
-            ? '🏯 古建工坊可升级! (立即点亮 ●)'
-            : '🏯 前往古建工坊 (' + getCourtyardPercent() + '%)';
+            ? tr('win_courtyard_up')
+            : tr('win_courtyard_go', { pct: getCourtyardPercent() });
           updateHudAndPropUI();
-          showToast('🎉 双倍楠木与秘传图纸已入库！', 2000);
+          showToast(tr('toast_double_ok'), 2000);
         }
         return;
       }
@@ -1707,17 +2038,24 @@
       dom.crisisModal.classList.add('hidden');
       state.crisisShown = false;
       state.adsUsedThisLevel++;
+      state.propsUsedThisLevel++;
+      sdkTrack('prop_used', { level: currentLevelNum, propType: propType, source: 'rewarded_ad' });
 
       if (propType === 'expand') {
         state.bufferCapacity = Math.min(7, state.bufferCapacity + 1);
         updateHudAndPropUI();
-        showToast('🎉 成功扩充至 ' + state.bufferCapacity + ' 个备用螺丝孔位！', 2000);
+        showToast(tr('toast_expand_ok', { cap: state.bufferCapacity }), 2000);
         evaluateCrisisOrVictory();
       } else if (propType === 'hammer') {
+        state.hammerUsesThisLevel++;
         state.hammerMode = true;
         updateHudAndPropUI();
-        showToast('🔨 鲁班神锤已就绪：点击任意挡路木板敲碎！', 2400);
+        showToast(tr('toast_hammer_aim'), 2400);
       } else if (propType === 'clear') {
+        state.clearUsesThisLevel++;
+        executeClearBufferToTray();
+      } else if (propType === 'crisis_clear') {
+        state.adRevivesUsed++;
         executeClearBufferToTray();
       }
     }
@@ -1749,7 +2087,7 @@
         }
       }
       if (moved > 0) {
-        showToast('🧹 已将 ' + moved + ' 颗螺丝移至场外托盘，备用孔全空！', 2000);
+        showToast(tr('toast_clear_ok', { moved: moved }), 2000);
       }
     }
 
@@ -1765,14 +2103,14 @@
       if (!res) return;
 
       sound.playHammerSmash();
+      nativeVibrate('heavy');
       triggerScreenShake(7.5, 0.26);
       spawnPlateShatterShards(px, py, mat.fill, mat.edge, 14);
 
-      // 神锤碎板额外掉落 3 根金丝楠木！
-      meta.wood += 3;
-      saveMeta();
+      // 神锤碎板额外暂存 3 根金丝楠木（通关后正式入库，防止重开刷木）
+      state.pendingWood += 3;
       updateHudAndPropUI();
-      spawnFloatingText(px, py - 12, '🔨 鲁班神锤击碎! +🪵3', '#fde68a', 13.5);
+      spawnFloatingText(px, py - 12, tr('float_smash'), '#fde68a', 13);
 
       for (var i = 0; i < res.releasedScrews.length; i++) {
         var s = res.releasedScrews[i];
@@ -1818,33 +2156,33 @@
 
     function refreshCourtyardModalUI() {
       var pct = getCourtyardPercent();
-      dom.cyProgressText.textContent = '修缮进度 ' + pct + '% (' + meta.pavilionStage + '/6阶)';
+      dom.cyProgressText.textContent = tr('cy_progress', { pct: pct, stage: meta.pavilionStage });
       dom.cyWoodText.textContent = String(meta.wood);
       dom.cyBpText.textContent = String(meta.blueprints);
       dom.cyCoinText.textContent = String(meta.coins);
 
       // 已激活被动增益横条
       if (meta.pavilionStage === 0) {
-        dom.cyBuffSummary.textContent = '✨ 点亮第 1 阶须弥座即可永久获得：每关开局额外 +30 赏银！';
+        dom.cyBuffSummary.textContent = tr('cy_buff_zero');
       } else {
         var tags = [];
         for (var i = 0; i < meta.pavilionStage; i++) {
-          tags.push(COURTYARD_STAGES[i].summaryTag);
+          tags.push(getLocalizedStage(i + 1).summaryTag);
         }
-        dom.cyBuffSummary.textContent = '👑 已生效增益：' + tags.join(' · ');
+        dom.cyBuffSummary.textContent = tr('cy_buff_active', { tags: tags.join(' · ') });
       }
 
       // 6 阶页签丸
       dom.cyStageTabs.innerHTML = '';
       for (var s = 0; s < COURTYARD_STAGES.length; s++) {
-        var cfg = COURTYARD_STAGES[s];
+        var cfg = getLocalizedStage(s + 1);
         var isBuilt = meta.pavilionStage >= cfg.stage;
         var isSel = state.selectedCyStage === cfg.stage;
         var tab = document.createElement('button');
         tab.type = 'button';
         tab.className = 'cy-tab-btn' + (isBuilt ? ' is-built' : '') + (isSel ? ' is-selected' : '');
         tab.innerHTML =
-          '<span>' + (isBuilt ? '✓' : cfg.stage + '阶') + '</span>' +
+          '<span>' + (isBuilt ? '✓' : tr('cy_tab_stage', { stage: cfg.stage })) + '</span>' +
           '<span>' + cfg.shortName + '</span>';
         (function (stNum) {
           tab.addEventListener('click', function () {
@@ -1856,42 +2194,45 @@
       }
 
       // 当前选中阶段详情
-      var selCfg = COURTYARD_STAGES[state.selectedCyStage - 1] || COURTYARD_STAGES[0];
+      var selCfg = getLocalizedStage(state.selectedCyStage);
       dom.cyDetailName.textContent = selCfg.name;
       dom.cyDetailBuff.textContent = selCfg.buffText;
-      dom.cyDetailCost.textContent = '所需建材: 🪵' + selCfg.woodCost + ' · 📜' + selCfg.bpCost;
+      dom.cyDetailCost.textContent = tr('cy_cost', { wood: selCfg.woodCost, bp: selCfg.bpCost });
 
       if (meta.pavilionStage >= selCfg.stage) {
-        dom.cyDetailBadge.textContent = '✓ 已落成发光';
+        dom.cyDetailBadge.textContent = tr('cy_badge_built');
         dom.btnUpgradeStage.disabled = true;
         dom.btnUpgradeStage.querySelector('span').textContent =
           meta.pavilionStage >= 6
-            ? '🏯 六阶天工古建已圆满落成！'
-            : '✓ 本阶已落成 · 请点选第 ' + (meta.pavilionStage + 1) + ' 阶';
+            ? tr('cy_btn_all_built')
+            : tr('cy_btn_built_next', { next: meta.pavilionStage + 1 });
       } else if (selCfg.stage === meta.pavilionStage + 1) {
         var enough = meta.wood >= selCfg.woodCost && meta.blueprints >= selCfg.bpCost;
-        dom.cyDetailBadge.textContent = enough ? '🔨 建材齐备 · 可修缮' : '⏳ 正在筹集建材';
+        dom.cyDetailBadge.textContent = enough ? tr('cy_badge_ready') : tr('cy_badge_need');
         dom.btnUpgradeStage.disabled = !enough;
         dom.btnUpgradeStage.querySelector('span').textContent = enough
-          ? '🔨 消耗 🪵' + selCfg.woodCost + ' 📜' + selCfg.bpCost + ' · 立即修缮点亮！'
-          : '还差 🪵' + Math.max(0, selCfg.woodCost - meta.wood) + ' · 📜' + Math.max(0, selCfg.bpCost - meta.blueprints) + '（去闯关收集）';
+          ? tr('cy_btn_upgrade', { wood: selCfg.woodCost, bp: selCfg.bpCost })
+          : tr('cy_btn_shortage', {
+              wood: Math.max(0, selCfg.woodCost - meta.wood),
+              bp: Math.max(0, selCfg.bpCost - meta.blueprints)
+            });
       } else {
-        dom.cyDetailBadge.textContent = '🔒 需先修缮前序部件';
+        dom.cyDetailBadge.textContent = tr('cy_badge_locked');
         dom.btnUpgradeStage.disabled = true;
-        dom.btnUpgradeStage.querySelector('span').textContent = '🔒 请先按工序修缮第 ' + (meta.pavilionStage + 1) + ' 阶';
+        dom.btnUpgradeStage.querySelector('span').textContent = tr('cy_btn_locked', { next: meta.pavilionStage + 1 });
       }
 
       dom.btnBuyWoodPack.textContent =
         meta.coins >= 80
-          ? '🪙 花费 80 赏银采购建材包 (+16🪵 +1📜)'
-          : '🪙 赏银满 80 可兑建材包 (当前 ' + meta.coins + ')';
+          ? tr('cy_pack_btn')
+          : tr('cy_pack_btn_low', { coins: meta.coins });
     }
 
     function handleUpgradeCourtyardStage() {
       if (meta.pavilionStage >= COURTYARD_STAGES.length) return;
-      var nextCfg = COURTYARD_STAGES[meta.pavilionStage];
+      var nextCfg = getLocalizedStage(meta.pavilionStage + 1);
       if (meta.wood < nextCfg.woodCost || meta.blueprints < nextCfg.bpCost) {
-        showToast('金丝楠木或秘传图纸不足，继续闯关即可掉落！', 1800);
+        showToast(tr('toast_cy_lack'), 1800);
         return;
       }
 
@@ -1932,12 +2273,12 @@
       refreshCourtyardModalUI();
       updateHudAndPropUI();
       syncScoreToCloudLeaderboard();
-      showToast('🏯 恭喜落成「' + nextCfg.name + '」！永久增益已激活！', 2400);
+      showToast(tr('toast_cy_ok', { name: nextCfg.name }), 2400);
     }
 
     function handleBuyWoodPackWithCoins() {
       if (meta.coins < 80) {
-        showToast('🪙 营造赏银不足 80，通关与古建赐福均可获得赏银！', 1800);
+        showToast(tr('toast_coin_lack_pack'), 1800);
         return;
       }
       meta.coins -= 80;
@@ -1947,7 +2288,7 @@
       sound.playPropGrant();
       refreshCourtyardModalUI();
       updateHudAndPropUI();
-      showToast('📦 成功采购建材包：金丝楠木 +16、秘传图纸 +1！', 1800);
+      showToast(tr('toast_pack_ok'), 1800);
     }
 
     // ========================================================================
@@ -1975,7 +2316,7 @@
     function openLeaderboardModal() {
       sound.unlock();
       dom.rankNicknameInput.value = meta.nickname;
-      dom.rankCloudStatus.textContent = '☁️ 正在拉取全服榜...';
+      dom.rankCloudStatus.textContent = tr('rank_loading');
       dom.rankModal.classList.remove('hidden');
       loadAndRenderLeaderboard();
     }
@@ -1994,15 +2335,15 @@
         })
         .then(function (data) {
           if (data && data.ok && Array.isArray(data.entries)) {
-            dom.rankCloudStatus.textContent = '☁️ 全服实时云榜';
+            dom.rankCloudStatus.textContent = tr('rank_online');
             renderLeaderboardRows(data.entries, true);
           } else {
-            dom.rankCloudStatus.textContent = '📴 离线本地榜';
+            dom.rankCloudStatus.textContent = tr('rank_offline');
             renderLeaderboardRows([], false);
           }
         })
         .catch(function () {
-          dom.rankCloudStatus.textContent = '📴 离线本地榜';
+          dom.rankCloudStatus.textContent = tr('rank_offline');
           renderLeaderboardRows([], false);
         });
     }
@@ -2043,7 +2384,7 @@
         if (!byKey[npc.entry_key]) {
           byKey[npc.entry_key] = {
             entry_key: npc.entry_key,
-            display_name: npc.display_name,
+            display_name: I18n ? I18n.getNpcMasterName(npc.entry_key, npc.display_name) : npc.display_name,
             score: npc.score,
             pavilionStage: npc.pavilionStage,
             isMe: false,
@@ -2069,8 +2410,12 @@
         }
       }
 
-      dom.rankMyStrip.textContent =
-        '👤 ' + meta.nickname + ' · 当前全服第 #' + myRank + ' 名 · 闯至第 ' + unlockedLevel + ' 关 · 古建 ' + meta.pavilionStage + '/6 阶';
+      dom.rankMyStrip.textContent = tr('rank_my_strip', {
+        nick: meta.nickname,
+        rank: myRank,
+        lv: unlockedLevel,
+        stage: meta.pavilionStage
+      });
 
       dom.rankList.innerHTML = '';
       var topList = merged.slice(0, 15);
@@ -2081,11 +2426,11 @@
 
         var medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : String(idx + 1);
         var stageTitle = rowItem.pavilionStage >= 6
-          ? '🏯 六阶大宗师'
+          ? tr('rank_stage_max')
           : rowItem.pavilionStage > 0
-            ? '🏯 古建 ' + rowItem.pavilionStage + '/6 阶'
-            : '🪵 营造学徒';
-        var tagLabel = rowItem.isMe ? ' (我)' : (rowItem.isCloud ? ' · 全服玩家' : '');
+            ? tr('rank_stage_n', { stage: rowItem.pavilionStage })
+            : tr('rank_stage_0');
+        var tagLabel = rowItem.isMe ? tr('rank_tag_me') : (rowItem.isCloud ? tr('rank_tag_cloud') : '');
 
         rowEl.innerHTML =
           '<div class="rank-pos">' + medal + '</div>' +
@@ -2093,7 +2438,7 @@
             '<div class="rank-name"></div>' +
             '<div class="rank-meta">' + stageTitle + tagLabel + '</div>' +
           '</div>' +
-          '<div class="rank-score">第 ' + rowItem.score + ' 关</div>';
+          '<div class="rank-score">' + tr('rank_score_lv', { lv: rowItem.score }) + '</div>';
 
         rowEl.querySelector('.rank-name').textContent = rowItem.display_name;
         dom.rankList.appendChild(rowEl);
@@ -2168,16 +2513,37 @@
     }
 
     // ========================================================================
-    // 选关面板渲染
+    // 520关分段选关面板渲染（严格按通关解锁，绝不跳关）
     // ========================================================================
-    function openLevelSelectModal() {
+    var LEVELS_PER_PAGE = 50;
+
+    function renderLevelGridPage(pageIdx) {
+      var totalPages = Math.max(1, Math.ceil(Levels.TOTAL_LEVELS / LEVELS_PER_PAGE));
+      state.levelPage = Physics.clamp(pageIdx, 0, totalPages - 1);
+      var startLv = state.levelPage * LEVELS_PER_PAGE + 1;
+      var endLv = Math.min(Levels.TOTAL_LEVELS, startLv + LEVELS_PER_PAGE - 1);
+
+      dom.levelModalTitle.textContent = tr('level_modal_title', { total: Levels.TOTAL_LEVELS });
+      dom.levelUnlockSummary.textContent = tr('level_unlock_summary', {
+        unlocked: unlockedLevel,
+        total: Levels.TOTAL_LEVELS
+      });
+      dom.levelPageLabel.textContent = tr('level_page_range', { start: startLv, end: endLv });
+      dom.btnLevelPrevPage.disabled = state.levelPage <= 0;
+      dom.btnLevelNextPage.disabled = state.levelPage >= totalPages - 1;
+
       dom.levelGrid.innerHTML = '';
-      for (var lv = 1; lv <= Levels.TOTAL_LEVELS; lv++) {
+      for (var lv = startLv; lv <= endLv; lv++) {
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'lv-cell';
+        var isUnlocked = lv <= unlockedLevel;
+        var lvMeta = Levels.getLevelMeta(lv);
         if (clearedMap[lv]) btn.classList.add('lv-cleared');
         if (lv === currentLevelNum) btn.classList.add('lv-current');
+        if (!isUnlocked) btn.classList.add('lv-locked');
+        if (lvMeta.tier === 'hard') btn.classList.add('lv-hard');
+        if (lvMeta.tier === 'super_hard') btn.classList.add('lv-super-hard');
 
         var numSpan = document.createElement('span');
         numSpan.textContent = String(lv);
@@ -2187,28 +2553,37 @@
         starSpan.className = 'lv-cell-star';
         if (clearedMap[lv]) {
           starSpan.textContent = clearedMap[lv] >= 3 ? '★★★' : '★★☆';
-        } else if (lv <= unlockedLevel) {
-          starSpan.textContent = '可战';
+        } else if (isUnlocked) {
+          starSpan.textContent = tr('level_playable');
         } else {
-          starSpan.textContent = '跳关';
+          starSpan.textContent = '🔒';
         }
         btn.appendChild(starSpan);
 
-        if (lv % 5 === 0) {
+        if (lvMeta.tier === 'super_hard' || lvMeta.tier === 'hard') {
           var bossDot = document.createElement('span');
           bossDot.className = 'lv-boss-dot';
-          bossDot.textContent = '难';
+          bossDot.textContent = lvMeta.tier === 'super_hard' ? '💀' : '🔥';
           btn.appendChild(bossDot);
         }
 
-        (function (targetLv) {
+        (function (targetLv, canPlay) {
           btn.addEventListener('click', function () {
-            startLevel(targetLv, true);
+            if (!canPlay) {
+              showToast(tr('toast_locked_target', { unlocked: unlockedLevel, target: targetLv }), 1700);
+              return;
+            }
+            startLevel(targetLv);
           });
-        })(lv);
+        })(lv, isUnlocked);
 
         dom.levelGrid.appendChild(btn);
       }
+    }
+
+    function openLevelSelectModal() {
+      var initialPage = Math.floor((currentLevelNum - 1) / LEVELS_PER_PAGE);
+      renderLevelGridPage(initialPage);
       dom.levelModal.classList.remove('hidden');
     }
 
@@ -2290,13 +2665,13 @@
         ctx.fillStyle = 'rgba(255, 240, 218, 0.8)';
         ctx.font = 'bold 10px sans-serif';
         ctx.textAlign = 'left';
-        ctx.fillText('下一盒 · ' + nCol.name, nx + 10, ny + 16);
+        ctx.fillText(tr('box_next', { color: colorLabel(nextBox.color) }), nx + 10, ny + 16);
 
         if (remainAfterNext > 0) {
           ctx.fillStyle = '#fde68a';
           ctx.font = 'bold 10px sans-serif';
           ctx.textAlign = 'right';
-          ctx.fillText('+' + remainAfterNext + '盒', nx + nw - 8, ny + 16);
+          ctx.fillText(tr('box_more', { n: remainAfterNext }), nx + nw - 8, ny + 16);
         }
 
         for (var ns = 0; ns < 3; ns++) {
@@ -2317,7 +2692,7 @@
         ctx.fillStyle = 'rgba(253, 230, 138, 0.65)';
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('✨ 最后一盒！加油！', NEXT_BOX_RECT.x + NEXT_BOX_RECT.w * 0.5, 50);
+        ctx.fillText(tr('box_final'), NEXT_BOX_RECT.x + NEXT_BOX_RECT.w * 0.5, 50);
       }
 
       var activeBox = state.boxQueue[state.activeBoxIdx];
@@ -2350,7 +2725,7 @@
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'left';
-        ctx.fillText('目标盒：' + aCol.name, bx + 12, by + 18);
+        ctx.fillText(tr('box_target', { color: colorLabel(activeBox.color) }), bx + 12, by + 18);
 
         ctx.textAlign = 'right';
         ctx.fillStyle = '#fef08a';
@@ -2390,7 +2765,7 @@
         ctx.fillStyle = '#fef08a';
         ctx.font = 'bold 16px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('✓ 已封箱!', 0, 6);
+        ctx.fillText(tr('box_sealed'), 0, 6);
         ctx.restore();
       }
     }
@@ -2460,18 +2835,31 @@
             drawMetallicScrew(tp.x, tp.y - 2, 10.5, tEntry.color, t * 0.3, false);
           }
         }
-      } else {
-        ctx.fillStyle = 'rgba(26, 15, 9, 0.45)';
+      } else if (nearFull || state.hammerMode) {
+        ctx.fillStyle = 'rgba(26, 15, 9, 0.56)';
         ctx.fill();
-        ctx.fillStyle = nearFull ? '#fca5a5' : 'rgba(248, 222, 188, 0.68)';
+        ctx.fillStyle = nearFull ? '#fca5a5' : '#fde68a';
         ctx.font = 'bold 10.5px sans-serif';
         ctx.textAlign = 'center';
-        var guideText = nearFull
-          ? '⚠️ 备用孔仅剩 ' + (state.bufferCapacity - occupied) + ' 位！优先拧当前目标盒同色螺丝！'
-          : currentLevelNum === 1
-            ? '👆 新手提示：拧下顶层红螺丝掉金丝楠木，过关修缮鲁班古建！'
-            : '备用孔 (' + occupied + '/' + state.bufferCapacity + ') · 每次拆钉与通关均掉落楠木修缮古建工坊';
-        ctx.fillText(guideText, 195, 156);
+        ctx.fillText(
+          nearFull
+            ? tr('buf_near_full', { left: state.bufferCapacity - occupied })
+            : tr('toast_hammer_pick'),
+          195,
+          156
+        );
+      } else {
+        // Clean woodworker bench inlay ticks instead of instructional prose
+        ctx.fillStyle = 'rgba(26, 15, 9, 0.34)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(210, 174, 124, 0.16)';
+        ctx.lineWidth = 1;
+        for (var tx = 44; tx <= 346; tx += 18) {
+          ctx.beginPath();
+          ctx.moveTo(tx, 149);
+          ctx.lineTo(tx, tx % 36 === 0 ? 156 : 153);
+          ctx.stroke();
+        }
       }
     }
 
@@ -2547,8 +2935,22 @@
         for (var sIdx = 0; sIdx < screws.length; sIdx++) {
           var screw = screws[sIdx];
           if (screw.layer !== layer || screw.state !== 'pinned') continue;
-          var shakeX = screw.shakeTimer > 0 ? Math.sin(screw.shakeTimer * 62) * 4.2 : 0;
-          drawMetallicScrew(screw.x + shakeX, screw.y, screw.radius, screw.color, screw.spinAngle, screw.occluded);
+          var sPlate = physicsWorld.plateById[screw.plateId];
+          if (isMortisePin(screw, sPlate)) {
+            var mAngle = getMortiseSlotAngle(screw, sPlate);
+            var kick = screw.shakeTimer > 0 ? Math.sin(screw.shakeTimer * 52) * 4.5 : 0;
+            drawMortisePin(
+              screw.x + Math.cos(mAngle) * kick,
+              screw.y + Math.sin(mAngle) * kick,
+              screw.radius,
+              screw.color,
+              mAngle,
+              screw.occluded
+            );
+          } else {
+            var shakeX = screw.shakeTimer > 0 ? Math.sin(screw.shakeTimer * 62) * 4.2 : 0;
+            drawMetallicScrew(screw.x + shakeX, screw.y, screw.radius, screw.color, screw.spinAngle, screw.occluded);
+          }
         }
       }
     }
@@ -2566,6 +2968,9 @@
     function drawSinglePlate(plate) {
       var mat = Levels.LAYER_MATERIALS[plate.layer % Levels.LAYER_MATERIALS.length];
       ctx.save();
+      if (plate.state === 'falling' && typeof plate.fallAlpha === 'number') {
+        ctx.globalAlpha = Math.max(0, plate.fallAlpha);
+      }
 
       ctx.save();
       ctx.translate(plate.x, plate.y + 4 + plate.layer * 1.6);
@@ -2614,19 +3019,93 @@
 
       ctx.beginPath();
       plate.geom.traceContour(ctx);
-      ctx.strokeStyle = state.hammerMode ? '#fde047' : mat.highlight;
-      ctx.lineWidth = state.hammerMode ? 2.4 : 1.5;
+      if (plate.hoverHighlight > 0) {
+        ctx.strokeStyle = '#f87171';
+        ctx.lineWidth = 3.2;
+      } else {
+        ctx.strokeStyle = state.hammerMode ? '#fde047' : mat.highlight;
+        ctx.lineWidth = state.hammerMode ? 2.4 : 1.5;
+      }
       ctx.stroke();
 
       for (var k = 0; k < plate.holes.length; k++) {
         var hole = plate.holes[k];
-        ctx.beginPath();
-        ctx.arc(hole.lx, hole.ly, 10.2, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(55, 34, 18, 0.55)';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
+        if (currentLevelNum >= 2 && mat.kind === 'wood' && plate.layer >= 1 && plate.holes.length >= 2 && k === 0) {
+          // Carved mortise slot groove for sliding wooden dovetail pin
+          var gAng = Math.atan2(hole.ly - plate.holes[1].ly, hole.lx - plate.holes[1].lx);
+          ctx.save();
+          ctx.translate(hole.lx, hole.ly);
+          ctx.rotate(gAng);
+          drawRoundedRectPath(ctx, -10, -5.5, 28, 11, 4);
+          ctx.fillStyle = 'rgba(28, 15, 7, 0.56)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(232, 200, 150, 0.32)';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.beginPath();
+          ctx.arc(hole.lx, hole.ly, 10.2, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(55, 34, 18, 0.55)';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        }
       }
 
+      ctx.restore();
+    }
+
+    function drawMortisePin(x, y, radius, colorIdx, slotAngle, isOccluded) {
+      var col = Levels.SCREW_COLORS[colorIdx % Levels.SCREW_COLORS.length];
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(slotAngle);
+      if (isOccluded) ctx.globalAlpha = 0.52;
+
+      // Cast wood shadow
+      drawRoundedRectPath(ctx, -radius * 0.85, -radius * 0.62 + 2.2, radius * 2.15, radius * 1.24, 4);
+      ctx.fillStyle = 'rgba(10, 5, 2, 0.42)';
+      ctx.fill();
+
+      // Carved dovetail hardwood pin body
+      var wGrad = ctx.createLinearGradient(0, -radius * 0.62, 0, radius * 0.62);
+      wGrad.addColorStop(0, '#DFBE8C');
+      wGrad.addColorStop(0.55, '#B78852');
+      wGrad.addColorStop(1, '#7A512B');
+      drawRoundedRectPath(ctx, -radius * 0.85, -radius * 0.62, radius * 2.15, radius * 1.24, 4);
+      ctx.fillStyle = wGrad;
+      ctx.fill();
+      ctx.strokeStyle = '#5B3A1D';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Mineral lacquer color inlay so color matching stays instantaneous
+      drawRoundedRectPath(ctx, -radius * 0.58, -radius * 0.38, radius * 1.16, radius * 0.76, 3);
+      ctx.fillStyle = col.hex;
+      ctx.fill();
+      ctx.strokeStyle = col.light;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      // Carved directional pull notch
+      ctx.beginPath();
+      ctx.moveTo(radius * 0.78, -radius * 0.28);
+      ctx.lineTo(radius * 1.05, 0);
+      ctx.lineTo(radius * 0.78, radius * 0.28);
+      ctx.strokeStyle = '#F7E7C6';
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+
+      if (isOccluded) {
+        ctx.globalAlpha = 0.78;
+        ctx.setLineDash([2.5, 2.5]);
+        drawRoundedRectPath(ctx, -radius * 0.96, -radius * 0.74, radius * 2.36, radius * 1.48, 5);
+        ctx.strokeStyle = 'rgba(255,255,255,0.58)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -2750,6 +3229,22 @@
         ctx.restore();
       }
 
+      for (var spIdx = 0; spIdx < state.slidingPins.length; spIdx++) {
+        var sp = state.slidingPins[spIdx];
+        var ease = 1 - Math.pow(1 - Math.min(1, sp.t), 3);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - sp.t * 0.85);
+        drawMortisePin(
+          sp.x + Math.cos(sp.angle) * (ease * 22),
+          sp.y + Math.sin(sp.angle) * (ease * 22),
+          sp.radius,
+          sp.color,
+          sp.angle,
+          false
+        );
+        ctx.restore();
+      }
+
       for (var f = 0; f < state.flyingScrews.length; f++) {
         var fs = state.flyingScrews[f];
         ctx.save();
@@ -2804,7 +3299,7 @@
         var remain = Math.max(0, state.adSession.duration - state.adSession.elapsed);
         var pct = Math.min(100, (state.adSession.elapsed / state.adSession.duration) * 100);
         dom.adProgressBar.style.width = pct.toFixed(1) + '%';
-        dom.adCountdownText.textContent = '激励广告 · ' + Math.ceil(remain) + 's 后自动发奖';
+        dom.adCountdownText.textContent = tr('ad_countdown', { sec: Math.ceil(remain) });
         if (state.adSession.elapsed >= state.adSession.duration) {
           finishAdAndGrantReward();
         }
@@ -2812,6 +3307,12 @@
       }
 
       physicsWorld.step(dt);
+
+      for (var hp = 0; hp < physicsWorld.plates.length; hp++) {
+        if (physicsWorld.plates[hp].hoverHighlight > 0) {
+          physicsWorld.plates[hp].hoverHighlight = Math.max(0, physicsWorld.plates[hp].hoverHighlight - dt);
+        }
+      }
 
       if (state.comboTimer > 0) {
         state.comboTimer = Math.max(0, state.comboTimer - dt);
@@ -2832,6 +3333,12 @@
         if (ob.alpha <= 0) {
           state.outgoingBoxes.splice(o, 1);
         }
+      }
+
+      for (var spUp = state.slidingPins.length - 1; spUp >= 0; spUp--) {
+        var spItem = state.slidingPins[spUp];
+        spItem.t += dt / spItem.duration;
+        if (spItem.t >= 1) state.slidingPins.splice(spUp, 1);
       }
 
       for (var i = state.flyingScrews.length - 1; i >= 0; i--) {
@@ -2876,6 +3383,154 @@
       }
     }
 
+    function findFirstPinnedScrew(predicate) {
+      for (var i = physicsWorld.screws.length - 1; i >= 0; i--) {
+        var s = physicsWorld.screws[i];
+        if (s.state === 'pinned' && predicate(s)) return s;
+      }
+      return null;
+    }
+
+    function renderTutorialOverlay() {
+      if (currentLevelNum > 3 || state.winTriggered || state.hammerMode || isAnyModalOpen() || state.adSession) {
+        return;
+      }
+
+      var targetScrew = null;
+      var blockedScrew = null;
+      var mainText = '';
+      var subText = '';
+      var arrowTarget = null;
+      var useSpotlight = false;
+      var activeBox = state.boxQueue[state.activeBoxIdx];
+      var wantCol = activeBox ? activeBox.color : -1;
+      var removedCount = state.levelSpec.screws.length - physicsWorld.getRemainingScrewCount();
+
+      if (currentLevelNum === 1) {
+        blockedScrew = findFirstPinnedScrew(function (s) { return s.occluded; });
+        targetScrew = findFirstPinnedScrew(function (s) { return !s.occluded && s.color === wantCol; }) ||
+          findFirstPinnedScrew(function (s) { return !s.occluded; });
+
+        if (state.activeBoxIdx === 0 && removedCount === 0) {
+          useSpotlight = true;
+          arrowTarget = getActiveBoxSlotPos(0);
+          mainText = tr('tut1_step1_main');
+          subText = tr('tut1_step1_sub');
+        } else if (state.activeBoxIdx === 0) {
+          arrowTarget = getActiveBoxSlotPos(Math.min(2, activeBox ? activeBox.assigned : 0));
+          mainText = tr('tut1_step2_main');
+          subText = tr('tut1_step2_sub', { left: Math.max(1, 3 - (activeBox ? activeBox.assigned : 0)) });
+        } else if (state.activeBoxIdx === 1) {
+          arrowTarget = getActiveBoxSlotPos(Math.min(2, activeBox ? activeBox.assigned : 0));
+          mainText = tr('tut1_step3_main');
+          subText = tr('tut1_step3_sub');
+        } else {
+          arrowTarget = getActiveBoxSlotPos(Math.min(2, activeBox ? activeBox.assigned : 0));
+          mainText = tr('tut1_step4_main');
+          subText = tr('tut1_step4_sub');
+        }
+      } else if (currentLevelNum === 2) {
+        var topBar = physicsWorld.plateById[4];
+        var screw6 = physicsWorld.screwById[6];
+        if (topBar && topBar.state === 'pinned') {
+          targetScrew = findFirstPinnedScrew(function (s) { return s.plateId === 4 && !s.occluded; });
+          blockedScrew = screw6 && screw6.state === 'pinned' && screw6.occluded ? screw6 : null;
+          mainText = tr('tut2_step1_main');
+          subText = tr('tut2_step1_sub');
+        } else if (topBar && topBar.state === 'swinging' && !topBar.swingSettled) {
+          mainText = tr('tut2_step2_main');
+          subText = tr('tut2_step2_sub');
+        } else if (screw6 && screw6.state === 'pinned' && !screw6.occluded) {
+          targetScrew = screw6;
+          arrowTarget = getActiveBoxSlotPos(Math.min(2, activeBox ? activeBox.assigned : 0));
+          mainText = tr('tut2_step3_main');
+          subText = tr('tut2_step3_sub');
+        } else {
+          targetScrew = findFirstPinnedScrew(function (s) { return !s.occluded && s.color === wantCol; }) ||
+            findFirstPinnedScrew(function (s) { return !s.occluded; });
+          mainText = tr('tut2_step4_main');
+          subText = tr('tut2_step4_sub');
+        }
+      } else if (currentLevelNum === 3) {
+        var topTri = physicsWorld.plateById[4];
+        if (topTri && topTri.state !== 'gone' && topTri.state !== 'falling') {
+          targetScrew = findFirstPinnedScrew(function (s) { return s.plateId === 4 && !s.occluded; });
+          arrowTarget = getBufferSlotPos(Math.min(countOccupiedBufferSlots(), state.bufferCapacity - 1));
+          mainText = tr('tut3_step1_main');
+          subText = tr('tut3_step1_sub');
+        } else {
+          targetScrew = findFirstPinnedScrew(function (s) { return !s.occluded && s.color === wantCol; }) ||
+            findFirstPinnedScrew(function (s) { return !s.occluded; });
+          mainText = tr('tut3_step2_main');
+          subText = tr('tut3_step2_sub');
+        }
+      }
+
+      if (!mainText) return;
+
+      var pulse = 0.5 + 0.5 * Math.sin(state.cyAnimTime * 6);
+
+      // 首关首步柔和聚光灯：只照亮目标红螺丝与上方红色目标盒
+      if (useSpotlight && targetScrew) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(8, 4, 2, 0.56)';
+        ctx.beginPath();
+        ctx.rect(0, 0, LOGICAL_W, LOGICAL_H);
+        // 镂空目标盒
+        ctx.rect(ACTIVE_BOX_RECT.x - 4, ACTIVE_BOX_RECT.y - 4, ACTIVE_BOX_RECT.w + 8, ACTIVE_BOX_RECT.h + 8);
+        // 镂空目标螺丝
+        ctx.moveTo(targetScrew.x + 28, targetScrew.y);
+        ctx.arc(targetScrew.x, targetScrew.y, 28, 0, Math.PI * 2, true);
+        ctx.fill('evenodd');
+        ctx.restore();
+      }
+
+      if (blockedScrew) {
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(blockedScrew.x, blockedScrew.y, 17 + pulse * 3, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.9)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (arrowTarget && targetScrew) {
+        ctx.save();
+        ctx.setLineDash([6, 4]);
+        ctx.lineDashOffset = -(state.cyAnimTime * 28) % 20;
+        ctx.beginPath();
+        ctx.moveTo(targetScrew.x, targetScrew.y - 16);
+        ctx.quadraticCurveTo(
+          (targetScrew.x + arrowTarget.x) * 0.5 - 48,
+          (targetScrew.y + arrowTarget.y) * 0.5,
+          arrowTarget.x,
+          arrowTarget.y + 18
+        );
+        ctx.strokeStyle = 'rgba(245, 232, 200, 0.85)';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (targetScrew) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(targetScrew.x, targetScrew.y, 17 + pulse * 4, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(245, 232, 200, 0.90)';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.arc(targetScrew.x, targetScrew.y, 23 + pulse * 5, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(245, 232, 200, 0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     function renderFrame() {
       ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
       ctx.clearRect(0, 0, view.width, view.height);
@@ -2897,6 +3552,7 @@
       renderBackboardAndBaseHoles();
       renderLayeredPlatesAndScrews();
       renderForegroundEffects();
+      renderTutorialOverlay();
 
       ctx.restore();
 
@@ -2949,10 +3605,53 @@
       updateHudAndPropUI();
     });
 
+    if (dom.btnHelp) {
+      dom.btnHelp.addEventListener('click', function () {
+        sound.unlock();
+        dom.helpModal.classList.remove('hidden');
+      });
+    }
+    if (dom.btnCloseHelp) {
+      dom.btnCloseHelp.addEventListener('click', function () {
+        dom.helpModal.classList.add('hidden');
+      });
+    }
+    if (dom.btnHelpGotIt) {
+      dom.btnHelpGotIt.addEventListener('click', function () {
+        dom.helpModal.classList.add('hidden');
+      });
+    }
+
+    if (dom.btnLang) {
+      dom.btnLang.addEventListener('click', function () {
+        if (!I18n) return;
+        var oldDefaultPrefix = I18n.isEn() ? 'Luban#' : '鲁班传人#';
+        var nextLang = I18n.toggleLang();
+        var newDefaultPrefix = nextLang === 'en' ? 'Luban#' : '鲁班传人#';
+        if (meta.nickname && meta.nickname.indexOf(oldDefaultPrefix) === 0) {
+          meta.nickname = newDefaultPrefix + meta.nickname.slice(oldDefaultPrefix.length);
+          saveMeta();
+        }
+        I18n.applyDomTranslations();
+        updateHudAndPropUI();
+        if (!dom.courtyardModal.classList.contains('hidden')) {
+          refreshCourtyardModalUI();
+        }
+        if (!dom.levelModal.classList.contains('hidden')) {
+          renderLevelGridPage(state.levelPage);
+        }
+        if (!dom.rankModal.classList.contains('hidden')) {
+          dom.rankNicknameInput.value = meta.nickname;
+          loadAndRenderLeaderboard();
+        }
+        showToast(tr('toast_lang_switched'), 1400);
+      });
+    }
+
     dom.btnRestart.addEventListener('click', function () {
       sound.unlock();
-      startLevel(currentLevelNum, false);
-      showToast('↻ 已重置第 ' + currentLevelNum + ' 关', 1200);
+      startLevel(currentLevelNum);
+      showToast(tr('toast_restart', { lv: currentLevelNum }), 1200);
     });
 
     dom.btnOpenLevels.addEventListener('click', function () {
@@ -2964,13 +3663,12 @@
       dom.levelModal.classList.add('hidden');
     });
 
-    var jumpChips = document.querySelectorAll('.jump-chip');
-    for (var jc = 0; jc < jumpChips.length; jc++) {
-      jumpChips[jc].addEventListener('click', function (ev) {
-        var lv = parseInt(ev.currentTarget.getAttribute('data-jump'), 10) || 1;
-        startLevel(lv, true);
-      });
-    }
+    dom.btnLevelPrevPage.addEventListener('click', function () {
+      renderLevelGridPage(state.levelPage - 1);
+    });
+    dom.btnLevelNextPage.addEventListener('click', function () {
+      renderLevelGridPage(state.levelPage + 1);
+    });
 
     // 古建工坊与云排行榜入口
     dom.btnOpenCourtyard.addEventListener('click', openCourtyardModal);
@@ -2987,13 +3685,13 @@
     dom.btnSaveNickname.addEventListener('click', function () {
       var raw = (dom.rankNicknameInput.value || '').trim();
       if (!raw) {
-        showToast('请输入有效的匠师名号！', 1400);
+        showToast(tr('toast_nick_empty'), 1400);
         return;
       }
       meta.nickname = raw.slice(0, 14);
       saveMeta();
       sound.playPropGrant();
-      showToast('✓ 已保存昵称「' + meta.nickname + '」并上传全服榜！', 1800);
+      showToast(tr('toast_nick_saved', { nick: meta.nickname }), 1800);
       loadAndRenderLeaderboard();
     });
 
@@ -3008,17 +3706,22 @@
       requestPropWithAd('clear');
     });
 
-    // 卡位危机弹窗按钮
+    // 卡位危机 / 硬失败弹窗按钮（每关限 1 次广告复活 + 1 次赏银复活）
     dom.btnCrisisClear.addEventListener('click', function () {
-      openSimulatedRewardedAd('clear');
-    });
-    dom.btnCrisisExpand.addEventListener('click', function () {
-      openSimulatedRewardedAd('expand');
+      if (state.adRevivesUsed >= 1) return;
+      openSimulatedRewardedAd('crisis_clear');
     });
     dom.btnCrisisCoinRevive.addEventListener('click', function () {
-      if (meta.coins < 90) return;
+      if (state.coinRevivesUsed >= 1) return;
+      if (meta.coins < 90) {
+        showToast(tr('toast_coin_lack_revive'), 1600);
+        return;
+      }
       meta.coins -= 90;
+      state.coinRevivesUsed++;
+      state.propsUsedThisLevel++;
       saveMeta();
+      sdkTrack('prop_used', { level: currentLevelNum, propType: 'crisis_clear', source: 'coins' });
       dom.crisisModal.classList.add('hidden');
       state.crisisShown = false;
       sound.playPropGrant();
@@ -3026,18 +3729,34 @@
       executeClearBufferToTray();
     });
     dom.btnCrisisRestart.addEventListener('click', function () {
-      startLevel(currentLevelNum, false);
+      if (!state.hardFailed) {
+        var totalScrews = state.levelSpec.screws.length;
+        var remScrews = physicsWorld.getRemainingScrewCount();
+        var pct = Math.round(((totalScrews - remScrews) / Math.max(1, totalScrews)) * 100);
+        var lvNum = state.levelSpec.level;
+        state.retriesByLevel[lvNum] = (state.retriesByLevel[lvNum] || 0) + 1;
+        sdkTrack('level_fail', {
+          level: lvNum,
+          packVersion: state.levelSpec.packVersion || Levels.PACK_VERSION,
+          tier: state.levelSpec.tier || 'normal',
+          realProgressPct: pct,
+          revivesUsed: state.adRevivesUsed + state.coinRevivesUsed,
+          propsUsed: state.propsUsedThisLevel,
+          reason: 'player_abandoned_revive'
+        });
+      }
+      startLevel(currentLevelNum);
     });
 
     // 通关结算弹窗按钮
     dom.btnWinDoubleLoot.addEventListener('click', function () {
-      if (!state.lastWinLoot.doubled) {
+      if (state.lastWinLoot.isFirstClear && !state.lastWinLoot.doubled) {
         openSimulatedRewardedAd('double_loot');
       }
     });
     dom.btnNextLevel.addEventListener('click', function () {
       var nextLv = currentLevelNum < Levels.TOTAL_LEVELS ? currentLevelNum + 1 : 1;
-      startLevel(nextLv, true);
+      startLevel(nextLv);
     });
     dom.btnWinCourtyard.addEventListener('click', function () {
       openCourtyardModal();
@@ -3055,9 +3774,49 @@
       cancelAdSession();
     });
 
+    // Android 原生返回键拦截：先关闭游戏内打开的弹窗，否则返回 false 触发原生退出提示
+    global.__lubanHandleBack = function () {
+      if (state.adSession) {
+        cancelAdSession();
+        return true;
+      }
+      if (!dom.levelModal.classList.contains('hidden')) {
+        dom.levelModal.classList.add('hidden');
+        return true;
+      }
+      if (!dom.courtyardModal.classList.contains('hidden')) {
+        dom.courtyardModal.classList.add('hidden');
+        return true;
+      }
+      if (!dom.rankModal.classList.contains('hidden')) {
+        dom.rankModal.classList.add('hidden');
+        return true;
+      }
+      if (dom.helpModal && !dom.helpModal.classList.contains('hidden')) {
+        dom.helpModal.classList.add('hidden');
+        return true;
+      }
+      if (state.hammerMode) {
+        state.hammerMode = false;
+        updateHudAndPropUI();
+        return true;
+      }
+      return false;
+    };
+
+    if (global.LubanAndroidBridge && typeof document !== 'undefined' && document.body) {
+      document.body.classList.add('is-android-app');
+    }
+
     // 启动初始化
     resizeCanvas();
-    startLevel(currentLevelNum, true);
+    setTimeout(resizeCanvas, 120);
+    if (typeof global.ResizeObserver === 'function') {
+      try {
+        new global.ResizeObserver(resizeCanvas).observe(canvasStage);
+      } catch (e) {}
+    }
+    startLevel(currentLevelNum);
 
     var lastTs = performance.now();
     function loop(now) {

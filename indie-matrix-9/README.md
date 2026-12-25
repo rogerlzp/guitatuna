@@ -1,6 +1,6 @@
 # Indie Matrix 9 v2.0 · 头部应用工厂工业化完全体矩阵
 
-对标 **Bending Spoons / 杭州睿琪软件 (Glority) / 海彼 Habby / Voodoo** 工业化架构打造的 **“统一云中台 + 高转化增长漏斗 SDK + 9 款完全体应用 + 3 款微信/抖音原生小游戏工程 + 2 款打穿 Android 系统底层权限原生工程”** 全栈产品矩阵。
+对标 **Bending Spoons / 杭州睿琪软件 (Glority) / 海彼 Habby / Voodoo** 工业化架构打造的 **“统一云中台 + 高转化增长漏斗 SDK + 9 款完全体应用 + 3 款微信/抖音原生小游戏工程 + 5 款 Android 原生 Release 工程（5 APK + 1 出海 AAB）”** 全栈产品矩阵。
 
 ---
 
@@ -8,15 +8,17 @@
 
 ```bash
 cd indie-matrix-9
+# 默认仅监听本机 127.0.0.1；若需局域网手机真机预览可追加 --host 0.0.0.0
 python3 serve.py --port 9090
 ```
 - **💻 总控演播台（含 9 款真机舱 + 老板漏斗 BI 赛马大盘 + 多端交付仓）**：`http://127.0.0.1:9090/portal/`
 - **☁️ 免安装学员实时消课核对卡示例**：`http://127.0.0.1:9090/portal/pass.html?code=PASS88`
 - **🐾 免安装多宠家庭实时喂药云看板示例**：`http://127.0.0.1:9090/portal/pass.html?code=DEMO88`
 
-### 运行全栈自动化验收（JS 语法 + 微信包体红线 + 云 API 联调）
+### 运行全栈自动化验收与四阶段 QA 门禁
 ```bash
 python3 verify_all.py
+python3 tools/05_qa/run_qa_all.py
 ```
 
 ---
@@ -28,8 +30,8 @@ python3 verify_all.py
 | **01** | 应用市场爆款 | **食安秒扫 SafeBite** | [`apps/01-diet-scanner/`](./apps/01-diet-scanner/) | `Cal AI` / `Yuka` | 六维忌口画像（痛风/控糖/过敏原）+ 140+ 词条毒理库 + **EAN-13 条码秒查与众包补录飞轮** + A/B 诊断漏斗 |
 | **02** | 应用市场爆款 | **硬核断网锁 BrickLock** | [`apps/02-focus-brick/`](./apps/02-focus-brick/) | `Quittr` / `Brick` / `Opal` | 玄关物理二维码 + 45 字禁粘贴誓言锁 + 多巴胺 5 阶段恢复进度 + **Android 无障碍真锁死 / NFC 一碰解锁 / 桌面小组件** |
 | **03** | 应用市场爆款 | **滑滑清相册 SwipePurge** | [`apps/03-swipe-clean/`](./apps/03-swipe-clean/) | `SwipeWipe` | 端侧 8×8 dHash 连拍聚类 + 拉普拉斯模糊检测 + 探探式左滑删除 + **Android `MediaStore` 真机物理删图释放闪存** |
-| **04** | 超休闲小游戏 | **榫卯打螺丝 Screw Jam** | [`apps/04-luban-screw/`](./apps/04-luban-screw/) | 微信《打螺丝》/ `Screw Jam` | 2D 刚体单钉摆动与坠落物理 + 逆向可解 50 关 + **「鲁班古建营造司」6 阶局外修缮养成** + 微信原生包 (`129.0 KB`) |
-| **05** | 超休闲小游戏 | **抓大鹅·童年小卖部** | [`apps/05-goose-market/`](./apps/05-goose-market/) | 《抓大鹅》/ `Goods Sort` | 多层立体杂物拨动 + 陀螺仪摇一摇颠锅 + 30 种图鉴 + **90年代小卖部经营 & 15级通行证** + 云端省份战力榜 + 微信原生包 (`107.7 KB`) |
+| **04** | 超休闲小游戏 | **榫卯打螺丝 Screw Jam** | [`apps/04-luban-screw/`](./apps/04-luban-screw/) | 微信《打螺丝》/ `Screw Jam` | 2D 刚体单钉摆动与坠落物理 + 逆向可解 **520 关** + **「鲁班古建营造司」6 阶局外修缮养成** + CN APK & Global AAB |
+| **05** | 超休闲小游戏 | **翻翻小卖部·童年杂货铺** | [`apps/05-goose-market/`](./apps/05-goose-market/) | 头部物理翻找三消 + 订单经营 | 限时三星与限次道具挑战 + 3格暂存 + 相似度可控 36 种原创怀旧物 + **街坊订单经营 & 营业通行证** + 云端省份榜 + 微信原生包 |
 | **06** | 超休闲小游戏 | **工位背包保卫战** | [`apps/06-desk-backpack/`](./apps/06-desk-backpack/) | 《花园特攻》/《背包乱斗》 | 5×5 异形骨牌旋转收纳 + 二合一升阶羁绊 + 10 波割草 + **5 阶职级天赋树 & 装备盲盒十连抽** + 微信原生包 (`125.9 KB`) |
 | **07** | Reddit 痛点刚需 | **脑雾破冰 Unfreeze** | [`apps/07-adhd-unfreeze/`](./apps/07-adhd-unfreeze/) | `r/ADHD` / `Goblin.tools` | 聊天流 Brain Dump 秒拆 + 1～5 级辣椒微步骤 + Time Timer 红色时间圆盘 + 4 级渐进连环夺命提醒链 + 社恐语气判官 |
 | **08** | Reddit 痛点刚需 | **毛孩子喂药看板 PawSync** | [`apps/08-pawsync-meds/`](./apps/08-pawsync-meds/) | `r/SomebodyMakeThis` | 多宠早中晚用药分组 + 2 小时防重喂强拦截 + 余药库存预警 + 宠托交接长图 + **6 位家庭房间码多机实时云同步** |
@@ -49,7 +51,7 @@ indie-matrix-9/
 │   ├── 02-focus-brick/     # 硬核断网锁 BrickLock
 │   ├── 03-swipe-clean/     # 滑滑清相册 SwipePurge
 │   ├── 04-luban-screw/     # 榫卯打螺丝（含鲁班古建工坊）
-│   ├── 05-goose-market/    # 抓大鹅·童年小卖部（含小卖部经营 + 通行证 + 省份云榜）
+│   ├── 05-goose-market/    # 翻翻小卖部·童年杂货铺（含街坊订单经营 + 通行证 + 省份云榜）
 │   ├── 06-desk-backpack/   # 工位背包保卫战（含职级天赋树 + 盲盒抽卡）
 │   ├── 07-adhd-unfreeze/   # 脑雾破冰 Unfreeze
 │   ├── 08-pawsync-meds/    # 毛孩子喂药看板 PawSync
@@ -58,9 +60,12 @@ indie-matrix-9/
 │   ├── 04-luban-screw-wx/
 │   ├── 05-goose-market-wx/
 │   └── 06-desk-backpack-wx/
-├── native-android/         # 2 套 Kotlin + Jetpack Compose 系统级权限原生 Android 源码工程
+├── native-android/         # 5 套 Android 原生源码工程（2 款系统底层权限工具 + 3 款爆款游戏原生壳）
 │   ├── swipe-purge-apk/    # MediaStore 扫描与物理删除 + 端侧 dHash 聚类（零联网权限）
-│   └── brick-lock-apk/     # UsageStatsManager + AccessibilityService 拦截 + NFC 刷卡解锁 + 桌面小组件
+│   ├── brick-lock-apk/     # UsageStatsManager + AccessibilityService 拦截 + NFC 刷卡解锁 + 桌面小组件
+│   ├── luban-screw-apk/    # 榫卯打螺丝国内 CN APK + 出海 Global AAB（自动同步 Web 资产）
+│   ├── fanfan-market-apk/  # 翻翻小卖部·童年杂货铺原生壳（安全区 + 返回键弹窗拦截）
+│   └── desk-backpack-apk/  # 工位背包保卫战原生壳（确定性战斗引擎离线直载）
 ├── docs/                   # 商业化拆解与立项变现手册
 ├── manifest.json           # 矩阵产品元数据清单
 ├── serve.py                # 演播中心 + 云端 SQLite API 一体化本地/局域网服务
@@ -79,31 +84,30 @@ indie-matrix-9/
 ### 🎮 升级二：3 款混合休闲完全体 + 微信/抖音原生小游戏直出工程
 - **微信/抖音开发者工具直接导入**：打开微信开发者工具 → 小游戏 → 导入 `wechat-minigames/` 下任一子目录（测试号开箱即跑，已封装 `wx.createRewardedVideoAd` 流量主激励视频接口与裂变分享卡，单包体积仅 `107.7 ~ 129.0 KB`，远低于微信 2 MB 主包上限）。
 
-### 📱 升级三：2 款打穿 Android 系统底层权限的原生工程（Kotlin + Jetpack Compose）
+### 📱 升级三：5 款 Android 原生工程（5 正式签名 APK + 1 出海 AAB）
 1. **滑滑清相册原生版 `SwipePurge`**（[`native-android/swipe-purge-apk/`](./native-android/swipe-purge-apk/)）
    - 调用 Android `MediaStore` 扫描本机真实照片 + 端侧 Kotlin 64-bit dHash 连拍聚类与拉普拉斯模糊检测 + Android 11+ `MediaStore.createDeleteRequest` **从手机闪存真正物理删除废片释放空间**（Manifest 零联网权限保障绝对隐私）。
 2. **硬核断网锁原生版 `BrickLock`**（[`native-android/brick-lock-apk/`](./native-android/brick-lock-apk/)）
    - 调用 `UsageStatsManager` 统计本机今日真实屏幕使用时长 + `AccessibilityService` **无障碍服务毫秒级拦截封锁应用** + `NfcAdapter` **刷真实公交卡/门禁卡/NFC 贴纸物理一碰解锁** + **Android 主屏幕原生桌面小组件 (`AppWidgetProvider`)**。
+3. **三款超休闲爆款游戏原生壳**（`luban-screw-apk`、`fanfan-market-apk`、`desk-backpack-apk`）
+   - 接入 `WebViewAssetLoader` 安全隔离域、`syncWebAssets` Gradle 编译期自动同步任务、刘海屏安全区与系统返回键拦截闭环，产出 `LubanScrew-CN-v2.0.0-release.apk`、`MortiseScrew-Global-v2.0.0-release.aab`、`FanfanMarket-CN-v2.0.0-release.apk` 与 `DeskBackpack-CN-v2.0.0-release.apk`。
 
 #### 从源码构建 Android 安装包
-> 为保障仓库安全与轻量化，签名私钥（`keystore/*.jks`）、Gradle 构建缓存及编译产出的 `releases/*.apk` 均已通过 `.gitignore` 排除。全新克隆后可按如下方式本地编译：
+> 为保障仓库安全与轻量化，签名私钥（`keystore/*.jks` / `keystore/keystore.properties`）、`local.properties`、Gradle 构建缓存及编译产出的 `releases/*.apk`、`*.aab` 均已通过 `.gitignore` 排除。全新克隆后可按如下方式本地编译：
 
 ```bash
-# 1. 在新克隆环境配置本地 Android SDK 路径
+# 1. 在对应工程配置本地 local.properties 与 keystore/keystore.properties
 echo "sdk.dir=/你的/Android/sdk/路径" > native-android/swipe-purge-apk/local.properties
-echo "sdk.dir=/你的/Android/sdk/路径" > native-android/brick-lock-apk/local.properties
 
 # 2. 直接编译可安装调试的 Debug APK（无需任何 keystore）
 cd native-android/swipe-purge-apk && ./gradlew assembleDebug --no-daemon
-cd ../brick-lock-apk && ./gradlew assembleDebug --no-daemon
 
-# 3. 若需编译正式 Release 签名包，放置对应的 keystore/*.jks 并通过环境变量传入签名口令：
-#    SwipePurge: SWIPEPURGE_STORE_PASSWORD / SWIPEPURGE_KEY_ALIAS / SWIPEPURGE_KEY_PASSWORD
-#    BrickLock:  BRICKLOCK_STORE_PASSWORD  / BRICKLOCK_KEY_ALIAS  / BRICKLOCK_KEY_PASSWORD
-./gradlew assembleRelease --no-daemon
+# 3. 正式 Release 签名打包：通过 keystore/keystore.properties 或环境变量传入签名口令
+#    LubanScrew 国内 APK + Google Play 出海 AAB：
+cd ../luban-screw-apk && ./gradlew assembleCnRelease bundleGlobalRelease --no-daemon
 
 # 4. USB 安装到真机
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r releases/SwipePurge-Native-v2.0.0-release.apk
 ```
 
 ---

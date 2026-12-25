@@ -8,44 +8,69 @@
 
   function resolveApiBase() {
     try {
-      if (location.protocol === "http:" || location.protocol === "https:") {
+      if (typeof global.MATRIX_API_BASE === "string" && global.MATRIX_API_BASE.trim()) {
+        return global.MATRIX_API_BASE.trim().replace(/\/+$/, "");
+      }
+      const host = (location && location.hostname) || "";
+      if ((location.protocol === "http:" || location.protocol === "https:") && !/^appassets\./i.test(host)) {
         return location.origin + "/api/v1";
       }
     } catch (_) {}
     return "http://127.0.0.1:9090/api/v1";
   }
 
+  function resolveOpsHubBase() {
+    try {
+      if (typeof global.OPS_HUB_BASE === "string" && global.OPS_HUB_BASE.trim()) {
+        return global.OPS_HUB_BASE.trim().replace(/\/+$/, "");
+      }
+    } catch (_) {}
+    return "";
+  }
+
+  function readAttributionParams() {
+    try {
+      const q = new URLSearchParams(location.search || "");
+      return {
+        channel: q.get("channel") || "",
+        creative_id: q.get("creative_id") || ""
+      };
+    } catch (_) {
+      return { channel: "", creative_id: "" };
+    }
+  }
+
   const API_BASE = resolveApiBase();
 
   const DEFAULT_QUIZ = [
     {
-      kicker: "STEP 1 / 3 · 痛点频率诊断",
+      kicker: "第 1 / 3 步 · 使用频率",
       title: "这个问题在过去一周困扰了你多少次？",
-      sub: "我们将根据你的真实使用频率定制专属干预方案",
+      sub: "根据你的使用频率配置默认偏好",
       options: [
-        "🔥 几乎每天都会遇到，非常抓狂",
-        "⚡ 每周 3～4 次，经常浪费时间",
-        "🌱 偶尔遇到，想提前建立好习惯"
+        "几乎每天都会遇到",
+        "每周 3～4 次",
+        "偶尔遇到，想提前养成习惯"
       ]
     },
     {
-      kicker: "STEP 2 / 3 · 历史挫败归因",
-      title: "以前试过的工具为什么没能坚持下来？",
-      sub: "超过 82% 的用户并非缺乏毅力，而是工具摩擦太大",
+      kicker: "第 2 / 3 步 · 常见困扰",
+      title: "之前用过的工具为什么没坚持下来？",
+      sub: "减少操作步骤与打扰，才能用得长久",
       options: [
-        "😤 步骤太繁琐，打开就要填一堆表单",
-        "💸 动不动就强制注册和暗藏自动扣费",
-        "🔔 提醒太弱，忙起来滑掉通知就忘了"
+        "步骤繁琐，打开要填很多项",
+        "强制注册或担心自动续费",
+        "提醒不够清楚，滑掉就忘了"
       ]
     },
     {
-      kicker: "STEP 3 / 3 · 期望达成目标",
-      title: "接下来 14 天你最希望看到什么改变？",
-      sub: "已为你匹配端侧隐私引擎与个性化参数",
+      kicker: "第 3 / 3 步 · 目标偏好",
+      title: "接下来 14 天最希望达成什么效果？",
+      sub: "所有数据默认优先保存在本机",
       options: [
-        "🚀 每次 10 秒内快速搞定，立竿见影",
-        "📊 看到清晰的数据战报与连胜正反馈",
-        "🤝 和家人/学员顺畅同步，不再反复沟通"
+        "每次 10 秒内快速完成",
+        "看到清晰的记录与统计",
+        "和家人或学员顺畅同步"
       ]
     }
   ];
@@ -63,7 +88,7 @@
         {
           appId: "00-unknown",
           appName: "Indie App",
-          accent: "#6366f1",
+          accent: "#C49A45",
           quizSteps: DEFAULT_QUIZ,
           planA: {
             title: "开启 3 天免费全功能体验",
@@ -89,7 +114,19 @@
         localStorage.setItem("mfsdk_ab_" + this.config.appId, this.variant);
       }
 
-      this.track("app_open", { ua: navigator.userAgent.slice(0, 60) });
+      try {
+        const openKey = "mfsdk_opened_" + this.config.appId;
+        if (!sessionStorage.getItem(openKey)) {
+          sessionStorage.setItem(openKey, "1");
+          this.track("app_open", { ua: navigator.userAgent.slice(0, 60) });
+        }
+      } catch (_) {
+        this.track("app_open", { ua: navigator.userAgent.slice(0, 60) });
+      }
+      this.flushOfflineEvents();
+      if (typeof global.addEventListener === "function") {
+        global.addEventListener("online", () => this.flushOfflineEvents());
+      }
       if (this.config.showFloatingPill !== false) {
         this._mountFab();
       }
@@ -100,10 +137,121 @@
       return localStorage.getItem("mfsdk_pro_" + this.config.appId) === "1";
     },
 
+    reportToOpsHub: async function (productId, eventName, props) {
+      const hubBase = resolveOpsHubBase();
+      if (!hubBase) return false;
+      const attr = readAttributionParams();
+      let sid = "";
+      try {
+        sid = sessionStorage.getItem("mfsdk_sid") || "";
+        if (!sid) {
+          sid = "sess_" + Math.random().toString(36).slice(2, 12);
+          sessionStorage.setItem("mfsdk_sid", sid);
+        }
+      } catch (_) {
+        sid = "sess_" + Date.now();
+      }
+      const ev = {
+        event_id: "ev_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8),
+        event_name: eventName,
+        ts: Date.now(),
+        app: productId,
+        product_id: productId,
+        app_version: "2.0.0",
+        platform: "web",
+        os_version: navigator.platform || "web",
+        device_model: navigator.userAgent.slice(0, 60),
+        session_id: sid,
+        channel_hint: attr.channel || "direct",
+        creative_id: attr.creative_id || "",
+        experiment_variant: this.variant,
+        props: props || {}
+      };
+      try {
+        await fetch(hubBase + "/events", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ batch: [ev] })
+        });
+        return true;
+      } catch (_) {
+        return false;
+      }
+    },
+
+    _queueOfflineEvent: function (ev) {
+      try {
+        const key = "mfsdk_offline_events";
+        const arr = JSON.parse(localStorage.getItem(key) || "[]");
+        arr.push(ev);
+        localStorage.setItem(key, JSON.stringify(arr.slice(-100)));
+      } catch (_e) {}
+    },
+
+    flushOfflineEvents: async function () {
+      if (this._flushingOffline) return 0;
+      let arr = [];
+      try {
+        arr = JSON.parse(localStorage.getItem("mfsdk_offline_events") || "[]");
+      } catch (_) {
+        return 0;
+      }
+      if (!Array.isArray(arr) || arr.length === 0) return 0;
+      this._flushingOffline = true;
+      let flushed = 0;
+      const remaining = [];
+      try {
+        for (let i = 0; i < arr.length; i++) {
+          const item = arr[i];
+          try {
+            const res = await fetch(API_BASE + "/telemetry/event", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                app_id: item.appId || "unknown",
+                event_name: item.eventName || "app_open",
+                variant: item.variant || "A",
+                meta: item.meta || { replayed: true, queuedAt: item.ts }
+              })
+            });
+            if (res && res.ok) {
+              flushed++;
+            } else {
+              remaining.push(item);
+            }
+          } catch (_) {
+            remaining.push(item);
+            for (let j = i + 1; j < arr.length; j++) remaining.push(arr[j]);
+            break;
+          }
+        }
+        try {
+          if (remaining.length === 0) {
+            localStorage.removeItem("mfsdk_offline_events");
+          } else {
+            localStorage.setItem("mfsdk_offline_events", JSON.stringify(remaining.slice(-100)));
+          }
+        } catch (_e) {}
+      } finally {
+        this._flushingOffline = false;
+      }
+      return flushed;
+    },
+
     track: async function (eventName, meta) {
       const appId = (this.config && this.config.appId) || "unknown";
+      const mappedProduct = appId === "03-swipe-clean" ? "swipe_purge" : appId === "02-focus-brick" ? "brick_lock" : appId;
+      this.reportToOpsHub(mappedProduct, eventName === "app_open" ? "app_launch" : eventName, meta || {});
       try {
-        await fetch(API_BASE + "/telemetry/event", {
+        if (global.parent && global.parent !== global) {
+          global.parent.postMessage(
+            { type: "matrix_sdk_event", viaSdk: true, appId, eventName, variant: this.variant, meta: meta || {} },
+            "*"
+          );
+        }
+      } catch (_) {}
+      try {
+        const res = await fetch(API_BASE + "/telemetry/event", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -113,14 +261,11 @@
             meta: meta || {}
           })
         });
+        if (!res || !res.ok) {
+          this._queueOfflineEvent({ appId, eventName, variant: this.variant, meta: meta || {}, ts: Date.now() });
+        }
       } catch (_) {
-        // 离线或 file:// 模式静默降级至本地缓冲
-        try {
-          const key = "mfsdk_offline_events";
-          const arr = JSON.parse(localStorage.getItem(key) || "[]");
-          arr.push({ appId, eventName, variant: this.variant, ts: Date.now() });
-          localStorage.setItem(key, JSON.stringify(arr.slice(-100)));
-        } catch (_e) {}
+        this._queueOfflineEvent({ appId, eventName, variant: this.variant, meta: meta || {}, ts: Date.now() });
       }
     },
 
@@ -149,7 +294,7 @@
       btn.className = "mfsdk-fab";
       btn.type = "button";
       btn.innerHTML = `<span class="mfsdk-dot"></span><span>${
-        this.isPro() ? "👑 Pro已激活 · 漏斗演示" : "🧪 头部诊断漏斗(" + this.variant + "组)"
+        this.isPro() ? "PRO 已开启" : "偏好定制"
       }</span>`;
       btn.addEventListener("click", () => this.openOnboardingFunnel(false));
       document.body.appendChild(btn);
@@ -159,7 +304,7 @@
       const btn = document.getElementById("mfsdk-growth-fab");
       if (!btn) return;
       btn.innerHTML = `<span class="mfsdk-dot"></span><span>${
-        this.isPro() ? "👑 Pro已激活 · 漏斗演示" : "🧪 头部诊断漏斗(" + this.variant + "组)"
+        this.isPro() ? "PRO 已开启" : "偏好定制"
       }</span>`;
     },
 
@@ -167,7 +312,7 @@
       if (this.overlayEl) return;
       const el = document.createElement("div");
       el.className = "mfsdk-overlay mfsdk-hidden";
-      el.style.setProperty("--mfsdk-accent", this.config.accent || "#6366f1");
+      el.style.setProperty("--mfsdk-accent", this.config.accent || "#C49A45");
       el.innerHTML = `<div class="mfsdk-sheet" id="mfsdk-sheet"></div>`;
       el.addEventListener("click", (e) => {
         if (e.target === el) this.closeFunnel();
@@ -189,7 +334,7 @@
         sheet.innerHTML = `
           <div class="mfsdk-top">
             <div class="mfsdk-progress"><div class="mfsdk-progress-bar" style="width:${pct}%"></div></div>
-            <button type="button" class="mfsdk-skip" id="mfsdk-skip-btn">跳过直达</button>
+            <button type="button" class="mfsdk-skip" id="mfsdk-skip-btn">跳过</button>
           </div>
           <span class="mfsdk-kicker">${q.kicker}</span>
           <h3 class="mfsdk-title">${q.title}</h3>
@@ -219,10 +364,10 @@
         this.track("onboarding_complete", { answers_count: this.answers.length });
         sheet.innerHTML = `
           <div style="text-align:center;padding:24px 8px;">
-            <span class="mfsdk-kicker">AI 引擎定制校准中</span>
+            <span class="mfsdk-kicker">偏好配置中</span>
             <div class="mfsdk-loader-ring"></div>
-            <h3 class="mfsdk-title">正在生成你的《${this.config.appName}》专属配置...</h3>
-            <p class="mfsdk-sub">已根据你的 ${this.answers.length} 项痛点偏好匹配最优本地引擎策略</p>
+            <h3 class="mfsdk-title">正在为你准备《${this.config.appName}》默认设置…</h3>
+            <p class="mfsdk-sub">已根据你的 ${this.answers.length} 项选择调整本机配置</p>
           </div>
         `;
         setTimeout(() => {
@@ -239,15 +384,15 @@
 
       sheet.innerHTML = `
         <div class="mfsdk-top">
-          <span class="mfsdk-kicker">✨ 专属方案已就绪 · 高转化付费墙</span>
-          <button type="button" class="mfsdk-skip" id="mfsdk-close-pw">暂不开启 ✕</button>
+          <span class="mfsdk-kicker">方案选择</span>
+          <button type="button" class="mfsdk-skip" id="mfsdk-close-pw">暂不开启 ×</button>
         </div>
 
         <div class="mfsdk-ab-bar">
-          <span>🧪 工厂 A/B 实时实验组：</span>
+          <span>计费方式：</span>
           <div class="mfsdk-ab-btns">
-            <button type="button" class="mfsdk-ab-btn ${isA ? "active" : ""}" data-ab="A">A组: 3天试用年卡</button>
-            <button type="button" class="mfsdk-ab-btn ${!isA ? "active" : ""}" data-ab="B">B组: 终身买断</button>
+            <button type="button" class="mfsdk-ab-btn ${isA ? "active" : ""}" data-ab="A">年卡（含 3 天免费体验）</button>
+            <button type="button" class="mfsdk-ab-btn ${!isA ? "active" : ""}" data-ab="B">一次买断终身版</button>
           </div>
         </div>
 
@@ -259,24 +404,24 @@
             ? `
           <div class="mfsdk-timeline">
             <div class="mfsdk-tl-row">
-              <div class="mfsdk-tl-icon">🔓</div>
+              <div class="mfsdk-tl-icon">01</div>
               <div class="mfsdk-tl-text">
-                <strong>今天 · 立即解锁全部高级特权</strong>
-                <span>0 元畅享完整专业版功能，不扣任何费用</span>
+                <strong>今天 · 立即开启全部功能</strong>
+                <span>0 元试用完整版，今日不产生扣费</span>
               </div>
             </div>
             <div class="mfsdk-tl-row">
-              <div class="mfsdk-tl-icon">🔔</div>
+              <div class="mfsdk-tl-icon">02</div>
               <div class="mfsdk-tl-text">
-                <strong>第 2 天 · 到期前 24 小时透明提醒</strong>
-                <span>主动弹窗通知，绝无暗扣套路（消除 84% 首日焦虑退订）</span>
+                <strong>第 2 天 · 到期前 24 小时提醒</strong>
+                <span>提前通知提醒，无隐蔽扣费</span>
               </div>
             </div>
             <div class="mfsdk-tl-row">
-              <div class="mfsdk-tl-icon">👑</div>
+              <div class="mfsdk-tl-icon">03</div>
               <div class="mfsdk-tl-text">
                 <strong>第 3 天 · 自由决定去留</strong>
-                <span>满意再续订，随时一键无条件取消</span>
+                <span>满意再续订，随时可在商店取消</span>
               </div>
             </div>
           </div>
@@ -284,17 +429,17 @@
             : `
           <div class="mfsdk-timeline">
             <div class="mfsdk-tl-row">
-              <div class="mfsdk-tl-icon">💎</div>
+              <div class="mfsdk-tl-icon">01</div>
               <div class="mfsdk-tl-text">
-                <strong>反订阅疲劳 · 一次付费终身买断</strong>
-                <span>无自动续费、无云端隐私上传、后续更新全部免费包含</span>
+                <strong>一次付费，长期可用</strong>
+                <span>无自动续费、数据优先存本机、后续更新免费包含</span>
               </div>
             </div>
             <div class="mfsdk-tl-row">
-              <div class="mfsdk-tl-icon">☁️</div>
+              <div class="mfsdk-tl-icon">02</div>
               <div class="mfsdk-tl-text">
-                <strong>包含家庭/多端实时云同步与高清导出特权</strong>
-                <span>支持无限额度、自定义模板与优先功能解锁</span>
+                <strong>含多端同步与高清导出</strong>
+                <span>不限使用次数，含模板与导出能力</span>
               </div>
             </div>
           </div>
@@ -302,7 +447,7 @@
         }
 
         <button type="button" class="mfsdk-cta" id="mfsdk-convert-btn">${plan.cta}</button>
-        <div class="mfsdk-foot">数据实时回传总控台《老板增长漏斗 BI 大盘》验证转化率</div>
+        <div class="mfsdk-foot">支持本地离线使用 · 随时可在设置中管理</div>
       `;
 
       sheet.querySelector("#mfsdk-close-pw").onclick = () => this.closeFunnel();
@@ -327,9 +472,9 @@
         }
         sheet.innerHTML = `
           <div style="text-align:center;padding:24px 10px;">
-            <div style="font-size:44px;margin-bottom:8px;">🎉</div>
-            <h3 class="mfsdk-title">已成功解锁《${this.config.appName}》Pro 完全体！</h3>
-            <p class="mfsdk-sub">本次转化（实验组 ${this.variant}）已实时计入总控台 BI 漏斗大盘。</p>
+            <div style="display:inline-block;padding:4px 12px;border-radius:4px;background:rgba(45,106,79,0.25);color:#8FD0B0;font-size:12px;font-weight:800;margin-bottom:10px;">已开通</div>
+            <h3 class="mfsdk-title">已开启《${this.config.appName}》完整版</h3>
+            <p class="mfsdk-sub">当前方案：${this.variant === "B" ? "一次买断终身版" : "年卡体验版"}，全部功能已解锁。</p>
             <button type="button" class="mfsdk-cta" id="mfsdk-done-btn">立即开始使用</button>
           </div>
         `;
@@ -357,18 +502,42 @@
       return await res.json();
     },
 
-    saveRoom: async function (roomCode, payload, updatedBy) {
+    saveRoom: async function (roomCode, payload, updatedBy, opts) {
       const appId = (this.config && this.config.appId) || "unknown";
-      const res = await fetch(API_BASE + "/rooms/" + encodeURIComponent(roomCode), {
+      const cleanCode = String(roomCode || "").trim().toUpperCase();
+      const options = opts && typeof opts === "object" ? opts : {};
+      let storedToken = "";
+      try {
+        storedToken = localStorage.getItem("mfsdk_room_token_" + cleanCode) || "";
+      } catch (_) {}
+      const tokenToSend = options.writeToken || options.write_token || storedToken || "";
+      const bodyObj = {
+        app_id: appId,
+        payload: payload,
+        updated_by: updatedBy || "成员"
+      };
+      const expectedVer = options.expectedVersion !== undefined ? options.expectedVersion : options.expected_version;
+      if (expectedVer !== undefined && expectedVer !== null) {
+        bodyObj.expected_version = expectedVer;
+      }
+      if (tokenToSend) {
+        bodyObj.write_token = tokenToSend;
+      }
+      const res = await fetch(API_BASE + "/rooms/" + encodeURIComponent(cleanCode), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          app_id: appId,
-          payload: payload,
-          updated_by: updatedBy || "成员"
-        })
+        body: JSON.stringify(bodyObj)
       });
-      return await res.json();
+      const data = await res.json();
+      if (data && data.status === undefined) {
+        data.status = res.status;
+      }
+      if (data && data.ok && tokenToSend) {
+        try {
+          localStorage.setItem("mfsdk_room_token_" + cleanCode, tokenToSend);
+        } catch (_) {}
+      }
+      return data;
     },
 
     getLeaderboard: async function (gameId) {
@@ -393,4 +562,4 @@
   };
 
   global.MatrixSDK = MatrixSDK;
-})(window);
+})(typeof window !== "undefined" ? window : globalThis);

@@ -556,7 +556,7 @@
       ctx.fillRect(38, 336, w - 76, 44);
       ctx.fillStyle = '#dc2626';
       ctx.font = 'bold 13px -apple-system, sans-serif';
-      ctx.fillText('⚠️ 包裹已于 12月01日 取出，此截图无留存价值', 48, 363);
+      ctx.fillText('包裹已于 12月01日 取出，此截图无留存价值', 48, 363);
 
       // Bottom skeleton rows
       ctx.fillStyle = '#ffffff';

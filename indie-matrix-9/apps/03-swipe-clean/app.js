@@ -49,6 +49,9 @@
   };
 
   // DOM References
+  var SVG_SOUND_ON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+  var SVG_SOUND_OFF = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+
   var dom = {};
 
   function getTodayKey() {
@@ -314,25 +317,25 @@
 
     // Pro & Quota display
     if (state.isPro) {
-      dom.proBadgeText.textContent = '👑 Pro终身版';
+      dom.proBadgeText.textContent = 'Pro 终身版';
       dom.btnOpenPaywall.classList.add('is-pro');
-      dom.quotaPill.textContent = '♾️ 终身无限畅滑';
+      dom.quotaPill.textContent = '终身无限畅滑';
       dom.quotaPill.classList.remove('low-quota');
     } else {
-      dom.proBadgeText.textContent = '👑 终身版 ¥28';
+      dom.proBadgeText.textContent = '终身版 ¥28';
       dom.btnOpenPaywall.classList.remove('is-pro');
-      dom.quotaPill.textContent = '⚡ 今日免费 ' + state.dailyQuota.remaining + '/' + FREE_DAILY_LIMIT;
+      dom.quotaPill.textContent = '今日免费 ' + state.dailyQuota.remaining + '/' + FREE_DAILY_LIMIT;
       dom.quotaPill.classList.toggle('low-quota', state.dailyQuota.remaining <= 5);
     }
 
     // Sound icon
-    dom.soundIcon.textContent = window.SwipePurgeAudio.isSoundEnabled() ? '🔊' : '🔇';
+    dom.soundIcon.innerHTML = window.SwipePurgeAudio.isSoundEnabled() ? SVG_SOUND_ON : SVG_SOUND_OFF;
 
     // Source indicator tag
     if (state.albumSource === 'local') {
-      dom.sourceTag.textContent = '📂 真机本地 (' + state.localPhotos.length + '张) · 点此切回演示';
+      dom.sourceTag.textContent = '本地导入 (' + state.localPhotos.length + '张) · 点此切回示例';
     } else {
-      dom.sourceTag.textContent = '✨ 演示相册 (30张) · 点此重置';
+      dom.sourceTag.textContent = '示例相册 (30张) · 点此重置';
     }
 
     // Undo button state
@@ -392,7 +395,7 @@
         btn.type = 'button';
         btn.className = 'sub-pill' + (state.selectedMonth === mObj.month ? ' active' : '');
         btn.textContent =
-          mObj.month + (mObj.pending === 0 ? ' ✅已通关' : ' (' + mObj.pending + ')');
+          mObj.month + (mObj.pending === 0 ? ' 已清空' : ' (' + mObj.pending + ')');
         btn.addEventListener('click', function () {
           state.selectedMonth = mObj.month;
           renderAll();
@@ -429,7 +432,7 @@
           if (gm.isGroupBest) {
             var cr = document.createElement('span');
             cr.className = 'burst-crown';
-            cr.textContent = '👑';
+            cr.textContent = '首';
             tw.appendChild(cr);
           }
           thumbs.appendChild(tw);
@@ -451,7 +454,7 @@
           var smartBtn = document.createElement('button');
           smartBtn.type = 'button';
           smartBtn.className = 'smart-action-chip';
-          smartBtn.textContent = '⚡ 留最佳删其余';
+          smartBtn.textContent = '留最佳删其余';
           smartBtn.addEventListener('click', function () {
             smartCleanBurstGroup(topPhoto.similarGroupId);
           });
@@ -462,7 +465,7 @@
       } else {
         var infoSim = document.createElement('span');
         infoSim.className = 'burst-info-txt';
-        infoSim.textContent = '🧠 8×8 dHash 汉明距离 ≤ 10 连拍聚类已完成';
+        infoSim.textContent = '已归组相似连拍 · 每组预选最清晰 1 张';
         dom.contextBar.appendChild(infoSim);
       }
     } else if (mode === 'screenshot' || mode === 'blurry') {
@@ -470,15 +473,15 @@
       info.className = 'burst-info-txt';
       info.textContent =
         mode === 'screenshot'
-          ? '📱 宽高比 ≤ 0.59 + 顶部状态栏像素扫描'
-          : '🌫️ 2D 拉普拉斯梯度方差 < 92 模糊检测';
+          ? '已筛选手机长截图与过期凭证'
+          : '已挑出手抖失焦与模糊照';
       dom.contextBar.appendChild(info);
 
       if (queue.length > 0) {
         var batchBtn = document.createElement('button');
         batchBtn.type = 'button';
         batchBtn.className = 'smart-action-chip';
-        batchBtn.textContent = '⚡ 一键全移回收站 (' + queue.length + '张)';
+        batchBtn.textContent = '一键全移回收站 (' + queue.length + '张)';
         batchBtn.addEventListener('click', function () {
           batchTrashCurrentQueue(queue);
         });
@@ -544,7 +547,7 @@
     window.SwipePurgeAudio.playSwipeLeft();
     pulseTrashButton();
     updateSpaceCounter(addedMB);
-    showToast('👑 已保留组内最高清最佳照，其余 ' + trashedCnt + ' 张移入回收站');
+    showToast('已保留组内最高清最佳照，其余 ' + trashedCnt + ' 张移入回收站');
     renderAll();
   }
 
@@ -579,7 +582,7 @@
     window.SwipePurgeAudio.playSwipeLeft();
     pulseTrashButton();
     updateSpaceCounter(addedMB);
-    showToast('🗑️ 已批量将 ' + slice.length + ' 张废片移入待删回收站');
+    showToast('已批量将 ' + slice.length + ' 张废片移入待删回收站');
     renderAll();
 
     if (allowedCount < queue.length) {
@@ -616,31 +619,26 @@
 
     var isTallScreenshot = photo.cv && photo.cv.isScreenshot;
 
-    // CV Badges HTML
+    // Darkroom Badges HTML (matte, emoji-free, zero algorithm jargon)
     var badgesHtml = '';
     if (photo.cv && photo.cv.isBlurry) {
-      badgesHtml +=
-        '<span class="cv-badge cv-badge-blur">⚠️ 疑似模糊 · 清晰度 ' +
-        photo.cv.sharpness +
-        '</span>';
+      badgesHtml += '<span class="cv-badge cv-badge-blur">疑似模糊</span>';
     }
     if (photo.cv && photo.cv.isScreenshot) {
-      badgesHtml += '<span class="cv-badge cv-badge-screen">📱 截图</span>';
+      badgesHtml += '<span class="cv-badge cv-badge-screen">截图</span>';
     }
     if (photo.similarGroupId) {
       badgesHtml +=
-        '<span class="cv-badge cv-badge-sim">👯 疑似连拍相似 #' +
+        '<span class="cv-badge cv-badge-sim">连拍 #' +
         photo.similarGroupIndex +
-        ' (' +
-        photo.similarityPct +
-        '%)</span>';
+        '</span>';
       if (photo.isGroupBest) {
-        badgesHtml += '<span class="cv-badge cv-badge-best">👑 AI推荐最佳画质</span>';
+        badgesHtml += '<span class="cv-badge cv-badge-best">推荐留存</span>';
       }
     }
 
     var heavyClass = photo.sizeMB >= 16 ? ' heavy-file' : '';
-    var sizeText = photo.sizeMB >= 16 ? '🐘 ' + photo.sizeMB.toFixed(1) + ' MB' : photo.sizeMB.toFixed(1) + ' MB';
+    var sizeText = photo.sizeMB.toFixed(1) + ' MB';
 
     card.innerHTML =
       '<div class="card-media-box">' +
@@ -652,12 +650,12 @@
       '  <div class="cv-badges-col">' + badgesHtml + '</div>' +
       '  <div class="size-chip-group">' +
       '    <span class="card-size-pill' + heavyClass + '">' + sizeText + '</span>' +
-      '    <button type="button" class="card-inspect-btn" data-inspect="' + photo.id + '">🔍 AI参数</button>' +
+      '    <button type="button" class="card-inspect-btn" data-inspect="' + photo.id + '">详情</button>' +
       '  </div>' +
       '</div>' +
       '<div class="swipe-stamp stamp-delete">删除 DELETE</div>' +
       '<div class="swipe-stamp stamp-keep">保留 KEEP</div>' +
-      '<div class="swipe-stamp stamp-star">⭐ 年度精选</div>' +
+      '<div class="swipe-stamp stamp-star">年度精选</div>' +
       '<div class="card-meta-footer">' +
       '  <div class="card-title-row">' +
       '    <h3 class="card-photo-title">' + escapeHtml(photo.title) + '</h3>' +
@@ -666,8 +664,7 @@
       '  <div class="card-exif-row">' +
       '    <span>' + photo.exifW + '×' + photo.exifH + '</span>' +
       '    <span>· ' + escapeHtml(photo.camera) + '</span>' +
-      '    <span class="telemetry-tag">dHash:' + photo.cv.dhashHex.slice(0, 8) + '</span>' +
-      '    <span class="telemetry-tag">锐度:' + photo.cv.sharpness + '</span>' +
+      (photo.cv && photo.cv.isBlurry ? '    <span class="telemetry-tag">画面偏糊</span>' : '    <span class="telemetry-tag">画面清晰</span>') +
       '  </div>' +
       '</div>';
 
@@ -960,6 +957,7 @@
       photo.trashSelected = true;
       pulseTrashButton();
       updateSpaceCounter(photo.sizeMB);
+      showUndoToast('已移入待删 · 点此撤回 ↩');
       if (!ahaTrackedSession && window.MatrixSDK) {
         ahaTrackedSession = true;
         window.MatrixSDK.track('aha_moment', {
@@ -979,6 +977,9 @@
     var usedQuota = state.isPro ? 0 : 1;
     consumeQuota(1);
     state.lifetimeStats.reviewedCount++;
+    if (state.lifetimeStats.reviewedCount > 0 && state.lifetimeStats.reviewedCount % 20 === 0) {
+      showToast('已连审 ' + state.lifetimeStats.reviewedCount + ' 张 · 节奏真棒！');
+    }
     state.undoStack.push({
       items: [{ photoId: photo.id, prevStatus: prevStatus, wasStarred: action === 'star' }],
       quotaUsed: usedQuota
@@ -1097,7 +1098,7 @@
     dom.emptyCtaGroup.innerHTML = '';
 
     if (trashList.length > 0) {
-      dom.emptyIcon.textContent = '🔥';
+      dom.emptyIcon.textContent = '已完成';
       dom.emptyTitle.textContent = '本分类审阅完毕！待删区已就绪';
       dom.emptyDesc.textContent =
         '待删回收站共有 ' +
@@ -1110,13 +1111,13 @@
       goTrashBtn.type = 'button';
       goTrashBtn.className = 'danger-pill-btn';
       goTrashBtn.textContent =
-        '🗑️ 前往待删回收站粉碎 (' + trashList.length + '张 · ' + trashMB.toFixed(1) + ' MB)';
+        '前往待删回收站粉碎 (' + trashList.length + '张 · ' + trashMB.toFixed(1) + ' MB)';
       goTrashBtn.addEventListener('click', function () {
         switchMode('trash');
       });
       dom.emptyCtaGroup.appendChild(goTrashBtn);
     } else {
-      dom.emptyIcon.textContent = '🎉';
+      dom.emptyIcon.textContent = '已完成';
       dom.emptyTitle.textContent = '太清爽了！当前分类零待审照片';
       dom.emptyDesc.textContent =
         allPending > 0
@@ -1128,7 +1129,7 @@
       var allMonthBtn = document.createElement('button');
       allMonthBtn.type = 'button';
       allMonthBtn.className = 'primary-pill-btn';
-      allMonthBtn.textContent = '📅 查看全部剩余待审照片 (' + allPending + '张)';
+      allMonthBtn.textContent = '查看全部剩余待审照片 (' + allPending + '张)';
       allMonthBtn.addEventListener('click', function () {
         state.selectedMonth = 'ALL';
         switchMode('month');
@@ -1140,7 +1141,7 @@
     resetBtn.type = 'button';
     resetBtn.className = 'secondary-pill-btn';
     resetBtn.textContent =
-      state.albumSource === 'demo' ? '🔄 重新加载 30 张演示相册再玩一次' : '✨ 切换回 30 张内置演示相册';
+      state.albumSource === 'demo' ? '重新加载 30 张演示相册' : '切换回 30 张内置演示相册';
     resetBtn.addEventListener('click', function () {
       resetOrSwitchToDemo(true);
     });
@@ -1177,10 +1178,10 @@
       var cell = document.createElement('div');
       cell.className = 'trash-item ' + (photo.trashSelected ? 'checked' : 'unchecked');
 
-      var tagLabel = '👈 待删';
-      if (photo.cv && photo.cv.isBlurry) tagLabel = '⚠️ 模糊';
-      else if (photo.cv && photo.cv.isScreenshot) tagLabel = '📱 截图';
-      else if (photo.similarGroupId) tagLabel = '👯 连拍';
+      var tagLabel = '待删';
+      if (photo.cv && photo.cv.isBlurry) tagLabel = '模糊';
+      else if (photo.cv && photo.cv.isScreenshot) tagLabel = '截图';
+      else if (photo.similarGroupId) tagLabel = '连拍';
 
       cell.innerHTML =
         '<img src="' + photo.src + '" alt="' + escapeHtml(photo.title) + '" />' +
@@ -1219,7 +1220,7 @@
     dom.btnPurgeConfirm.disabled = checkedCount === 0;
     dom.btnPurgeConfirm.querySelector('span').textContent =
       checkedCount > 0
-        ? '🔥 彻底粉碎释放 (' + formatSpace(checkedMB).full + ')'
+        ? '彻底粉碎释放 (' + formatSpace(checkedMB).full + ')'
         : '请勾选要粉碎的废片';
   }
 
@@ -1350,7 +1351,7 @@
     dom.reportDateStr.textContent =
       formatDateCN() + ' · 本次粉碎 ' + justPurgedCount + ' 张 (' + justFreedMB.toFixed(1) + ' MB)';
     dom.reportHeroSpace.textContent = fmt.full;
-    dom.reportVideoEquiv.textContent = '🎬 折算可多拍约 ' + videoMins + ' 分钟 4K 高清视频';
+    dom.reportVideoEquiv.textContent = '折算可多拍约 ' + videoMins + ' 分钟 4K 高清视频';
     dom.reportReviewedCount.textContent = String(state.lifetimeStats.reviewedCount);
     dom.reportPurgedCount.textContent = String(state.lifetimeStats.purgedCount);
     dom.reportStarredCount.textContent = String(state.lifetimeStats.starredCount);
@@ -1389,14 +1390,14 @@
 
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 20px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('✨ 手机瘦身战报卡 · SWIPEPURGE', w / 2, 85);
+    ctx.fillText('手机瘦身战报卡 · SWIPEPURGE', w / 2, 85);
 
     ctx.font = '900 44px -apple-system, "PingFang SC", sans-serif';
     ctx.fillText('相册废片清理大作战', w / 2, 168);
 
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.font = '22px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText(formatDateCN() + ' · 100% 端侧AI隐私计算', w / 2, 212);
+    ctx.fillText(formatDateCN() + ' · 100% 本机离线隐私计算', w / 2, 212);
 
     // Hero Space Box
     ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
@@ -1421,7 +1422,7 @@
 
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 25px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('🎬 折算可多拍约 ' + videoMins + ' 分钟 4K 高清视频', w / 2, 474);
+    ctx.fillText('折算可多拍约 ' + videoMins + ' 分钟 4K 高清视频', w / 2, 474);
 
     // 3 Stats Columns
     var statsArr = [
@@ -1448,7 +1449,7 @@
     // Footer Seal
     ctx.fillStyle = 'rgba(255,255,255,0.88)';
     ctx.font = 'bold 22px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('滑滑清相册 SwipePurge · 左滑删废片 · 感知哈希防重防糊', w / 2, 805);
+    ctx.fillText('滑滑清相册 · 本机隐私选片 · 连拍防重防糊', w / 2, 805);
     ctx.fillStyle = 'rgba(255,255,255,0.68)';
     ctx.font = '18px -apple-system, "PingFang SC", sans-serif';
     ctx.fillText('纯本地像素引擎 · 0 字节云端上传 · 守护每一份珍贵回忆', w / 2, 845);
@@ -1459,7 +1460,7 @@
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    showToast('📥 高清战报卡 PNG 已保存！');
+    showToast('高清战报卡 PNG 已保存');
   }
 
   /* ==========================================================================
@@ -1468,8 +1469,8 @@
   function openPaywallModal(customReason) {
     if (state.isPro) {
       dom.paywallReasonText.textContent =
-        '🎉 您已激活「滑滑清相册 Pro 终身买断版」，永久享有无限张数极速清理权益！';
-      dom.btnUnlockProNow.querySelector('span').textContent = '✅ 已永久解锁终身 Pro 权益';
+        '您已激活「滑滑清相册 Pro 终身买断版」，永久享有无限张数极速清理权益！';
+      dom.btnUnlockProNow.querySelector('span').textContent = '已永久解锁终身 Pro 权益';
       dom.btnClaimFreeBonus.classList.add('hidden');
       dom.btnResetProDemo.classList.remove('hidden');
     } else {
@@ -1481,7 +1482,7 @@
           FREE_DAILY_LIMIT +
           ' 张 · 一次买断 ¥28 永久告别订阅套路！';
       dom.btnUnlockProNow.querySelector('span').textContent =
-        '⚡ 立即 ¥28 一次买断解锁终身版（演示激活）';
+        '立即 ¥28 一次买断解锁终身版（演示激活）';
       dom.btnClaimFreeBonus.classList.toggle('hidden', !!state.dailyQuota.bonusClaimed);
       dom.btnResetProDemo.classList.add('hidden');
     }
@@ -1494,7 +1495,7 @@
       return;
     }
     var btnSpan = dom.btnUnlockProNow.querySelector('span');
-    btnSpan.textContent = '🔐 正在验证本机买断授权...';
+    btnSpan.textContent = '正在验证本机买断授权...';
     dom.btnUnlockProNow.disabled = true;
 
     setTimeout(function () {
@@ -1510,7 +1511,7 @@
       dom.btnUnlockProNow.disabled = false;
       dom.paywallModal.classList.add('hidden');
       window.SwipePurgeAudio.playSwipeUp();
-      showToast('👑 已成功激活 ¥28 终身买断版，无限畅滑已开启！');
+      showToast('已成功激活 ¥28 终身买断版，无限畅滑已开启！');
       renderAll();
     }, 450);
   }
@@ -1525,10 +1526,10 @@
       ['拍摄月份 / 时间', photo.dateStr],
       ['文件体积 / 分辨率', photo.sizeMB.toFixed(1) + ' MB · ' + photo.exifW + '×' + photo.exifH],
       ['相机 / 来源', photo.camera],
-      ['8×8 dHash 感知指纹', '0x' + photo.cv.dhashHex],
+      ['画面相似特征', photo.similarGroupId ? ('连拍同组 · #' + photo.similarGroupIndex) : '独立画面'],
       [
-        '拉普拉斯清晰度方差',
-        photo.cv.sharpness + (photo.cv.isBlurry ? ' (⚠️ <92 疑似模糊)' : ' (✅ 边缘清晰)')
+        '画面清晰度',
+        photo.cv.isBlurry ? '偏糊（建议清理）' : '清晰'
       ],
       [
         '相似连拍聚类',
@@ -1537,10 +1538,10 @@
           : '独立画面 (无近似重片)'
       ],
       [
-        '手机截图特征识别',
+        '画面类型',
         photo.cv.isScreenshot
-          ? '📱 命中截图 (置信度 ' + Math.round(photo.cv.screenshotConfidence * 100) + '%)'
-          : '普通相机画幅 (' + photo.cv.aspectRatio + ')'
+          ? '屏幕截图'
+          : '相机拍摄 (' + photo.cv.aspectRatio + ')'
       ]
     ];
 
@@ -1575,7 +1576,7 @@
     }
 
     if (files.length === 0) {
-      showToast('⚠️ 请选择有效的图片文件');
+      showToast('请选择有效的图片文件');
       return;
     }
 
@@ -1622,7 +1623,7 @@
         }).length;
 
         showToast(
-          '✅ 已导入 ' +
+          '已导入 ' +
             imported.length +
             ' 张：揪出相似 ' +
             simCount +
@@ -1714,7 +1715,7 @@
     state.undoStack = [];
     updateSpaceCounter(0);
     renderAll();
-    showToast(resetDemoProgress ? '✨ 已重置全部 30 张演示相册状态' : '✨ 已切换至内置演示相册');
+    showToast(resetDemoProgress ? '已重置全部 30 张演示相册状态' : '已切换至内置演示相册');
   }
 
   /* ==========================================================================
@@ -1744,11 +1745,31 @@
   var toastTimer = null;
   function showToast(msg) {
     dom.toastMsg.textContent = msg;
+    dom.toastMsg.onclick = null;
+    dom.toastMsg.style.pointerEvents = 'none';
+    dom.toastMsg.style.cursor = 'default';
     dom.toastMsg.classList.remove('hidden');
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () {
       dom.toastMsg.classList.add('hidden');
     }, 2100);
+  }
+
+  function showUndoToast(msg) {
+    dom.toastMsg.textContent = msg;
+    dom.toastMsg.style.pointerEvents = 'auto';
+    dom.toastMsg.style.cursor = 'pointer';
+    dom.toastMsg.onclick = function () {
+      dom.toastMsg.classList.add('hidden');
+      dom.toastMsg.onclick = null;
+      handleUndo();
+    };
+    dom.toastMsg.classList.remove('hidden');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      dom.toastMsg.classList.add('hidden');
+      dom.toastMsg.onclick = null;
+    }, 2200);
   }
 
   function escapeHtml(str) {
@@ -1858,9 +1879,9 @@
     dom.btnSoundToggle.addEventListener('click', function () {
       var next = !window.SwipePurgeAudio.isSoundEnabled();
       window.SwipePurgeAudio.setSoundEnabled(next);
-      dom.soundIcon.textContent = next ? '🔊' : '🔇';
+      dom.soundIcon.innerHTML = next ? SVG_SOUND_ON : SVG_SOUND_OFF;
       if (next) window.SwipePurgeAudio.playSwipeRight();
-      showToast(next ? '🔊 解压音效已开启' : '🔇 音效已静音');
+      showToast(next ? '音效已开启' : '音效已静音');
     });
 
     // Paywall triggers
@@ -1880,7 +1901,7 @@
       savePersistedMeta();
       dom.paywallModal.classList.add('hidden');
       window.SwipePurgeAudio.playSwipeRight();
-      showToast('🎁 已获赠 +15 张今日免费清理额度！');
+      showToast('已获赠 +15 张今日免费清理额度');
       renderAll();
     });
     dom.btnResetProDemo.addEventListener('click', function () {
@@ -1889,7 +1910,7 @@
       state.dailyQuota.bonusClaimed = false;
       savePersistedMeta();
       dom.paywallModal.classList.add('hidden');
-      showToast('🔄 已切回免费版（剩余 5 张额度可测弹窗）');
+      showToast('已切回免费版（剩余 5 张额度可测弹窗）');
       renderAll();
     });
 
@@ -1952,7 +1973,7 @@
         return !p.trashSelected;
       });
       if (unchecked.length === 0) {
-        showToast('💡 请先点击缩略图取消勾选您想恢复的照片');
+        showToast('请先点击缩略图取消勾选您想恢复的照片');
         return;
       }
       var restoredMB = 0;
@@ -2022,16 +2043,17 @@
     window.MatrixSDK.init({
       appId: '03-swipe-clean',
       appName: '滑滑清相册 SwipePurge',
-      accent: '#6366f1',
+      accent: '#3e6a50',
+      showFloatingPill: false,
       quizSteps: [
         {
           kicker: 'STEP 1 / 3 · 手机存储爆满焦虑诊断',
           title: '你的手机相册现在囤积了多少张「占内存却懒得翻」的废片？',
           sub: '平均每部 256G 手机里有 38% 空间被相似连拍、糊片和过期截图霸占',
           options: [
-            '🚨 存储空间常年飘红告警，拍视频或装系统更新都要现删照片',
-            '📸 连拍重片、取件码/账单截图成千上万，看着密密麻麻就窒息',
-            '🐢 相册滑到底要半分钟，真正珍贵的旅行与家人照片全被淹没'
+            '存储空间常年飘红告警，拍视频或装系统更新都要现删照片',
+            '连拍重片、取件码/账单截图成千上万，看着密密麻麻就头疼',
+            '相册滑到底要半分钟，真正珍贵的旅行与家人照片全被淹没'
           ]
         },
         {
@@ -2039,19 +2061,19 @@
           title: '以前为什么一直没能把手机相册痛痛快快清干净？',
           sub: '工具交互反人类与流氓订阅套路，是阻碍相册瘦身的头号元凶',
           options: [
-            '😤 系统相册九宫格太小，点开看清再点删除来回切换手指要断了',
-            '💸 下过清理 App，结果一打开就诱导签约 ¥48/周 的天价自动扣费！',
-            '🔒 担心第三方清理工具偷偷把私密照片上传云端服务器泄露隐私'
+            '系统相册九宫格太小，点开看清再点删除来回切换手指累',
+            '下过清理 App，结果一打开就诱导签约 ¥48/周 自动扣费',
+            '担心第三方清理工具偷偷把私密照片上传云端泄露隐私'
           ]
         },
         {
-          kicker: 'STEP 3 / 3 · 端侧 AI 极速瘦身目标',
+          kicker: 'STEP 3 / 3 · 本机离线 极速瘦身目标',
           title: '像刷探探一样左滑删废片，今天你想先腾出多少空间？',
-          sub: '100% 端侧 8×8 dHash 感知哈希本地运算，0 字节上传云端',
+          sub: '100% 本机离线整理，0 字节上传云端',
           options: [
-            '👈 先把成堆的过期截图、付款码和手抖糊片左滑一键粉碎',
-            '👯 用端侧 AI 揪出相似连拍组 PK，只留最清晰那张皇冠照',
-            '🎬 3 分钟无痛释放好几个 GB，生成可多拍 4K 视频的解压战报'
+            '先把成堆的过期截图、付款码和手抖糊片左滑一键移入待删',
+            '本机离线归组相似连拍，每组只留最清晰的一张',
+            '3 分钟无痛释放好几个 GB，生成可多拍 4K 视频的解压战报'
           ]
         }
       ],
@@ -2070,7 +2092,7 @@
         savePersistedMeta();
         if (dom.paywallModal) dom.paywallModal.classList.add('hidden');
         if (window.SwipePurgeAudio) window.SwipePurgeAudio.playSwipeUp();
-        showToast('👑 已激活滑滑清相册 Pro 终身无限畅滑特权！');
+        showToast('已激活滑滑清相册 Pro 终身无限畅滑特权！');
         renderAll();
       }
     });

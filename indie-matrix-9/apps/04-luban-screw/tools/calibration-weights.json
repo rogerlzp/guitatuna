@@ -1,0 +1,15 @@
+{
+  "updatedAt": "2026-12-07T03:21:58.744Z",
+  "source": "validation_benchmark",
+  "sampleCount": 104,
+  "trainCount": 62,
+  "testCount": 42,
+  "weights": {
+    "random": 0.0788,
+    "greedy": 0.2675,
+    "careless": 0.4444,
+    "lookahead": 0.2092
+  },
+  "spearmanHoldout": 0.947,
+  "spearmanOverall": 0.9918
+}

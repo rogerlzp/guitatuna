@@ -5,8 +5,18 @@
   var STORAGE_KEY = 'im9_05_sound_on';
   var ctx = null;
   var noiseBuffer = null;
+  var dryBus = null;
+  var wetBus = null;
   var enabled = true;
   var lastRummageAt = 0;
+
+  function jitterPitch(f) {
+    return f * (0.96 + Math.random() * 0.08);
+  }
+
+  function jitterGain(g) {
+    return g * (0.84 + Math.random() * 0.32);
+  }
 
   try {
     var saved = window.localStorage.getItem(STORAGE_KEY);
@@ -35,7 +45,78 @@
         data[i] = Math.random() * 2 - 1;
       }
     }
+    // <800B procedural 26ms glass-jar + wood-counter resonator (~8% wet)
+    if (ctx && !dryBus && typeof ctx.createGain === 'function') {
+      try {
+        dryBus = ctx.createGain();
+        dryBus.gain.value = 0.96;
+        dryBus.connect(ctx.destination);
+        if (typeof ctx.createConvolver === 'function') {
+          var sr = ctx.sampleRate || 44100;
+          var irLen = Math.floor(sr * 0.026);
+          var ir = ctx.createBuffer(1, irLen, sr);
+          var d = ir.getChannelData(0);
+          var idx1 = Math.floor(sr * 0.0042);
+          var idx2 = Math.floor(sr * 0.0095);
+          for (var j = 0; j < irLen; j++) {
+            var env = Math.exp((-j / irLen) * 5.0);
+            var t = j / sr;
+            var val = env * (Math.random() * 2 - 1) * 0.35;
+            if (j >= idx1 && j < idx1 + 48) {
+              val += 0.35 * Math.sin(2 * Math.PI * 2140 * t) * Math.exp(-(j - idx1) / 14);
+            }
+            if (j >= idx2 && j < idx2 + 48) {
+              val += 0.22 * Math.sin(2 * Math.PI * 3280 * t) * Math.exp(-(j - idx2) / 14);
+            }
+            d[j] = val;
+          }
+          var conv = ctx.createConvolver();
+          conv.buffer = ir;
+          wetBus = ctx.createGain();
+          wetBus.gain.value = 0.08;
+          conv.connect(wetBus);
+          wetBus.connect(ctx.destination);
+          dryBus.connect(conv);
+        }
+      } catch (e) {
+        dryBus = null;
+      }
+    }
     return ctx;
+  }
+
+  // 零食包装袋颗粒云 (20-38 个 1-3ms 随机脉冲 + 2kHz 高通)
+  function playWrapperCloud(pulseCount, durSec, peakGain, hpFreq) {
+    var ac = ensureCtx();
+    if (!ac) return;
+    try {
+      var sr = ac.sampleRate || 44100;
+      var totalLen = Math.max(256, Math.floor(sr * durSec));
+      var buf = ac.createBuffer(1, totalLen, sr);
+      var ch = buf.getChannelData(0);
+      for (var p = 0; p < pulseCount; p++) {
+        var pos = Math.floor(Math.random() * Math.max(1, totalLen - Math.floor(sr * 0.0032)));
+        var pLen = Math.max(12, Math.floor(sr * (0.001 + Math.random() * 0.002)));
+        var amp = 0.25 + Math.random() * 0.75;
+        for (var k = 0; k < pLen && (pos + k) < totalLen; k++) {
+          ch[pos + k] += (Math.random() * 2 - 1) * amp;
+        }
+      }
+      var src = ac.createBufferSource();
+      src.buffer = buf;
+      var hp = ac.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime((hpFreq || 2000) * (0.95 + Math.random() * 0.1), ac.currentTime);
+      hp.Q.value = 0.7;
+      var g = ac.createGain();
+      g.gain.setValueAtTime(jitterGain(peakGain || 0.16), ac.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + durSec);
+      src.connect(hp);
+      hp.connect(g);
+      g.connect(dryBus || ac.destination);
+      src.start(ac.currentTime);
+      src.stop(ac.currentTime + durSec + 0.01);
+    } catch (e) {}
   }
 
   function setEnabled(val) {
@@ -70,36 +151,36 @@
     osc.stop(now + 0.055);
   }
 
-  // Q弹抓取音
+  // 指腹捏起零食包装瞬态 + 木托盘轻响
   function playPick() {
     var ac = ensureCtx();
     if (!ac) return;
     var now = ac.currentTime;
+    playWrapperCloud(9, 0.065, 0.14, 2150);
 
     var osc = ac.createOscillator();
     var gain = ac.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(330, now);
-    osc.frequency.exponentialRampToValueAtTime(740, now + 0.085);
-    gain.gain.setValueAtTime(0.22, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(jitterPitch(185), now);
+    osc.frequency.exponentialRampToValueAtTime(jitterPitch(92), now + 0.045);
+    gain.gain.setValueAtTime(jitterGain(0.18), now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
     osc.connect(gain);
-    gain.connect(ac.destination);
+    gain.connect(dryBus || ac.destination);
     osc.start(now);
-    osc.stop(now + 0.11);
+    osc.stop(now + 0.06);
 
-    // 啵啵泛音
     var osc2 = ac.createOscillator();
     var gain2 = ac.createGain();
-    osc2.type = 'triangle';
-    osc2.frequency.setValueAtTime(660, now + 0.02);
-    osc2.frequency.exponentialRampToValueAtTime(1120, now + 0.08);
-    gain2.gain.setValueAtTime(0.09, now + 0.02);
-    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(jitterPitch(560), now + 0.012);
+    osc2.frequency.exponentialRampToValueAtTime(jitterPitch(860), now + 0.075);
+    gain2.gain.setValueAtTime(jitterGain(0.09), now + 0.012);
+    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
     osc2.connect(gain2);
-    gain2.connect(ac.destination);
-    osc2.start(now + 0.02);
-    osc2.stop(now + 0.095);
+    gain2.connect(dryBus || ac.destination);
+    osc2.start(now + 0.012);
+    osc2.stop(now + 0.09);
   }
 
   // 被上层压住轻敲反馈音
@@ -120,48 +201,33 @@
     osc.stop(now + 0.085);
   }
 
-  // 杂物哗啦翻动音（手指划拉拨弄时触发）
+  // 零食包装袋颗粒云翻动音（手指划拉拨弄时触发）
   function playRummage(speedNorm) {
     var ac = ensureCtx();
-    if (!ac || !noiseBuffer) return;
+    if (!ac) return;
     var nowMs = Date.now();
-    if (nowMs - lastRummageAt < 68) return;
+    if (nowMs - lastRummageAt < 48) return;
     lastRummageAt = nowMs;
 
+    var sn = Math.max(0, Math.min(1, speedNorm || 0.5));
+    var pulses = Math.round(20 + 18 * sn);
+    var dur = 0.085 + 0.095 * sn;
+    playWrapperCloud(pulses, dur, 0.09 + sn * 0.11, 2000);
+
+    // 玻璃罐与木托盘轻碰瞬态
     var now = ac.currentTime;
-    var vol = Math.min(0.14, 0.04 + (speedNorm || 0.5) * 0.09);
-
-    // 塑料/竹筐摩擦沙沙声
-    var src = ac.createBufferSource();
-    src.buffer = noiseBuffer;
-    var filter = ac.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1100 + Math.random() * 750, now);
-    filter.Q.value = 2.6;
-
-    var gain = ac.createGain();
-    gain.gain.setValueAtTime(vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(ac.destination);
-    src.start(now);
-    src.stop(now + 0.07);
-
-    // 小物件碰撞清脆咔哒粒子
     var knock = ac.createOscillator();
     var kGain = ac.createGain();
     knock.type = 'triangle';
-    var baseFreq = 720 + Math.random() * 620;
+    var baseFreq = jitterPitch(165 + sn * 65);
     knock.frequency.setValueAtTime(baseFreq, now);
-    knock.frequency.exponentialRampToValueAtTime(baseFreq * 0.65, now + 0.035);
-    kGain.gain.setValueAtTime(vol * 0.8, now);
-    kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+    knock.frequency.exponentialRampToValueAtTime(baseFreq * 0.56, now + 0.036);
+    kGain.gain.setValueAtTime(jitterGain(0.04 + sn * 0.05), now);
+    kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
     knock.connect(kGain);
-    kGain.connect(ac.destination);
+    kGain.connect(dryBus || ac.destination);
     knock.start(now);
-    knock.stop(now + 0.045);
+    knock.stop(now + 0.048);
   }
 
   // 颠锅晃动抛起哗啦音效
@@ -285,7 +351,7 @@
     }
   }
 
-  // 通关抓鹅庆典号角
+  // 通关小卖部庆典号角
   function playVictory() {
     var ac = ensureCtx();
     if (!ac) return;

@@ -2,12 +2,14 @@
 (function () {
   'use strict';
 
+  var Core = window.MarketCore;
   var Items = window.GooseItems;
   var AudioSys = window.GooseAudio;
 
   // ==================== LocalStorage 键名（统一 im9_05_ 前缀） ====================
   var LS_KEYS = {
     LEVEL: 'im9_05_level',
+    LEVEL_STARS: 'im9_05_level_stars',
     THEME: 'im9_05_theme',
     PROVINCE: 'im9_05_province',
     PROV_CONTRIB: 'im9_05_prov_contrib',
@@ -25,6 +27,9 @@
     PASS_GOLD: 'im9_05_pass_gold',
     PASS_CLAIMED_FREE: 'im9_05_pass_claimed_free',
     PASS_CLAIMED_GOLD: 'im9_05_pass_claimed_gold',
+    ORDERS_COMPLETED: 'im9_05_orders_completed',
+    ORDER_PROGRESS: 'im9_05_order_progress',
+    TRACKED_ORDER: 'im9_05_tracked_order',
     CLOUD_LB_CACHE: 'im9_05_cloud_lb_cache',
     CLOUD_PENDING: 'im9_05_cloud_pending'
   };
@@ -41,9 +46,7 @@
   function lsSet(key, val) {
     try {
       window.localStorage.setItem(key, String(val));
-    } catch (e) {
-      // ignore private mode error
-    }
+    } catch (e) {}
   }
 
   function lsGetJSON(key, fallback) {
@@ -59,9 +62,7 @@
   function lsSetJSON(key, obj) {
     try {
       window.localStorage.setItem(key, JSON.stringify(obj));
-    } catch (e) {
-      // ignore
-    }
+    } catch (e) {}
   }
 
   function getTodayKey() {
@@ -71,10 +72,18 @@
     return d.getFullYear() + '-' + m + '-' + day;
   }
 
+  function formatTimeSec(sec) {
+    var s = Math.max(0, Math.ceil(sec));
+    var mm = String(Math.floor(s / 60)).padStart(2, '0');
+    var ss = String(s % 60).padStart(2, '0');
+    return mm + ':' + ss;
+  }
+
   // ==================== 全局存档与游戏状态 ====================
   var state = {
     screen: 'home', // 'home' | 'game'
     level: Math.max(1, parseInt(lsGet(LS_KEYS.LEVEL, '1'), 10) || 1),
+    levelStars: lsGetJSON(LS_KEYS.LEVEL_STARS, {}),
     themeId: lsGet(LS_KEYS.THEME, 'school_shop'),
     provinceId: lsGet(LS_KEYS.PROVINCE, 'gd'),
     provContrib: {},
@@ -84,7 +93,7 @@
     totalClears: parseInt(lsGet(LS_KEYS.TOTAL_CLEARS, '0'), 10) || 0,
     selectedDexId: 'goose_boss',
 
-    // 混合休闲局外经营：小卖部装修进货 + 抓鹅通行证 + 云端排行
+    // 混合休闲局外经营：小卖部装修进货 + 街坊订单 + 营业通行证 + 云端排行
     coins: parseInt(lsGet(LS_KEYS.COINS, '60'), 10) || 0,
     adVouchers: parseInt(lsGet(LS_KEYS.VOUCHERS, '0'), 10) || 0,
     facilities: Object.assign(
@@ -104,26 +113,48 @@
     passGoldUnlocked: lsGet(LS_KEYS.PASS_GOLD, '0') === '1',
     passClaimedFree: lsGetJSON(LS_KEYS.PASS_CLAIMED_FREE, {}),
     passClaimedGold: lsGetJSON(LS_KEYS.PASS_CLAIMED_GOLD, {}),
+    completedOrders: lsGetJSON(LS_KEYS.ORDERS_COMPLETED, []),
+    orderProgress: lsGetJSON(LS_KEYS.ORDER_PROGRESS, {}),
+    trackedOrderId: lsGet(LS_KEYS.TRACKED_ORDER, ''),
     shopActiveTab: 'shop',
     cloudScores: lsGetJSON(LS_KEYS.CLOUD_LB_CACHE, {}),
     pendingCloudDeltas: lsGetJSON(LS_KEYS.CLOUD_PENDING, {}),
     cloudOnline: false,
 
-    // 本局统计
+    // 本局统计与挑战状态
     runTriplets: 0,
     runCoinsEarned: 0,
+    runOrdersDone: 0,
+    levelSeed: 'LV1',
+    levelVariant: 0,
+    timeLimit: 65,
+    timeLeft: 65,
+    revivesUsed: 0,
+    reviveReason: 'full', // 'full' | 'timeout'
+    freeShakesLeft: 3,
+    maxFreeShakes: 3,
+    shakeSeq: 0,
+    boosterUses: {
+      moveOut: 1,
+      autoMatch: 1,
+      superToss: 2,
+      revive: 1
+    },
 
     // 局内运行态
     playing: false,
     pausedForModal: false,
-    pileItems: [],      // 筐内立体杂物堆
-    flyingItems: [],    // 飞往收集槽途中的物件
-    slotItems: [],      // 底部 7 槽位存活物件
-    slotExplosions: [], // 正在放大三消合并爆炸的特效物件
-    stagedItems: [],    // 移出三格暂存托盘物件
-    particles: [],      // 星星与礼花粒子
-    floatTexts: [],     // 飘字特效
-    fingerTrail: [],    // 手指拨动轨迹
+    pileItems: [],
+    flyingItems: [],
+    slotItems: [],
+    slotExplosions: [],
+    stagedItems: [],
+    trayDipY: 0,
+    trayDipVy: 0,
+    longPressLabel: null,
+    particles: [],
+    floatTexts: [],
+    fingerTrail: [],
     newUnlockedThisRun: [],
 
     combo: 0,
@@ -145,11 +176,9 @@
     slotW: 350,
     slotH: 52,
 
-    // 庆祝彩带粒子
     confetti: []
   };
 
-  // 校验每日省份贡献存档
   (function initDailyProvinceData() {
     var today = getTodayKey();
     var savedDate = lsGet(LS_KEYS.PROV_DATE, '');
@@ -170,28 +199,35 @@
       'btnHomeSound', 'mascotCanvas', 'mascotSpeech', 'homeThemeList', 'rankOvertakeHint',
       'homeRankList', 'btnChangeProvince2', 'btnOpenDex', 'homeDexCount', 'btnOpenSkins',
       'homeSkinCount', 'btnStartGame', 'startBtnSub', 'btnReplayLv1',
-      'btnBackHome', 'btnGameTheme', 'hudThemeText', 'hudLevelText', 'hudRemainCount',
+      'btnBackHome', 'btnGameTheme', 'hudThemeText', 'hudLevelText', 'hudStarsPreview',
+      'hudTimerText', 'hudRemainCount', 'hudSeedTag',
       'btnGameDex', 'btnGameSound', 'basketStage', 'gameCanvas', 'hudProvinceTag',
-      'comboBanner', 'btnQuickShake', 'shakeCdText', 'stagingBar', 'stagingPlaceholder',
-      'stagingItems', 'slotTrayWrap', 'slotCanvas',
+      'orderBanner', 'orderAvatar', 'orderCustomerName', 'orderStoryMini', 'orderReqsWrap', 'orderRewardTag',
+      'comboBanner', 'btnQuickShake', 'shakeUsesText', 'shakeCdText',
+      'stagingBar', 'stagingCountBadge', 'stagingSlotsGrid', 'stagingPlaceholder', 'stagingItems',
+      'slotTrayWrap', 'slotCanvas',
       'boosterMoveOut', 'boosterAutoMatch', 'boosterSuperToss', 'boosterRevive',
+      'boosterMoveOutCount', 'boosterAutoMatchCount', 'boosterSuperTossCount', 'boosterReviveCount',
       'provinceModal', 'provinceGrid', 'themeModal', 'modalThemeList',
       'dexModal', 'tabBtnDex', 'tabBtnSkins', 'dexTabPanel', 'skinsTabPanel',
       'dexDetailBox', 'dexGrid', 'skinsGrid',
-      'reviveModal', 'reviveRemainDesc', 'btnWatchReviveAd', 'btnGiveUpRetry', 'btnGiveUpHome',
-      'winModal', 'confettiCanvas', 'winGooseCanvas', 'winUnlockBox', 'winProvinceLabel',
-      'winOvertakeBanner', 'winMiniRankList', 'btnNextLevel', 'nextLevelMainText',
-      'nextLevelSubText', 'btnWinHome',
+      'reviveModal', 'reviveModalBadge', 'reviveModalTitle', 'reviveRemainDesc',
+      'reviveModalTip', 'btnWatchReviveAd', 'reviveBtnMain', 'reviveBtnSub',
+      'btnGiveUpRetry', 'btnGiveUpHome',
+      'winModal', 'confettiCanvas', 'winStarsRow', 'winTimeMeta', 'winGooseCanvas',
+      'winUnlockBox', 'winProvinceLabel', 'winOvertakeBanner', 'winMiniRankList',
+      'btnNextLevel', 'nextLevelMainText', 'nextLevelSubText', 'btnWinHome',
       'adModal', 'adCountdownBadge', 'adRetroIcon', 'adTitle', 'adDesc',
       'adProgressBar', 'adRewardTip', 'toastBox',
       'btnHomeCoinPill', 'homeCoinCount', 'cloudStatusBadge',
       'btnOpenShopHome', 'homePassBadge', 'homeShopSub', 'homeShopActionTag', 'homeShopRedDot',
       'btnHudShop', 'hudCoinCount',
       'winShopLootBox', 'winCloudSyncTag', 'btnWinOpenShop', 'winShopCoinBadge',
-      'shopModal', 'tabBtnShop', 'tabBtnPass', 'passTabDot',
+      'shopModal', 'tabBtnShop', 'tabBtnOrders', 'ordersTabBadge', 'tabBtnPass', 'passTabDot',
       'shopCoinVal', 'shopRateVal', 'shopVoucherVal',
       'shopTabPanel', 'shopSceneCanvas', 'offlineClaimBar', 'offlinePendingVal',
       'btnClaimOffline', 'btnClaimOffline2x', 'shopStockStrip', 'shopFacilitiesList',
+      'ordersTabPanel', 'ordersSummaryStrip', 'ordersList',
       'passTabPanel', 'passCurrentLv', 'passExpSub', 'btnUnlockGoldPass',
       'passExpFill', 'btnClaimAllPass', 'passTiersList'
     ];
@@ -226,12 +262,8 @@
     var map = Object.assign({}, state.cloudScores || {});
     for (var i = 0; i < entries.length; i++) {
       var en = entries[i];
-      if (en && en.entry_key) {
-        map[en.entry_key] = Number(en.score) || 0;
-      }
-      if (en && en.display_name) {
-        map[en.display_name] = Number(en.score) || 0;
-      }
+      if (en && en.entry_key) map[en.entry_key] = Number(en.score) || 0;
+      if (en && en.display_name) map[en.display_name] = Number(en.score) || 0;
     }
     state.cloudScores = map;
     lsSetJSON(LS_KEYS.CLOUD_LB_CACHE, map);
@@ -243,7 +275,7 @@
         els.cloudStatusBadge.textContent = '☁️ 实时云榜';
         els.cloudStatusBadge.classList.remove('offline');
       } else {
-        els.cloudStatusBadge.textContent = '📦 本地缓存';
+        els.cloudStatusBadge.textContent = '本地缓存';
         els.cloudStatusBadge.classList.add('offline');
       }
     }
@@ -256,7 +288,6 @@
       return;
     }
 
-    // 若本地存在断网积压的省份 +1 战力，联网后优先补交至云端 SQLite
     var pendingKeys = Object.keys(state.pendingCloudDeltas || {});
     var flushPromise = Promise.resolve();
     if (pendingKeys.length > 0 && typeof window.MatrixSDK.submitScore === 'function') {
@@ -291,9 +322,7 @@
           state.cloudOnline = true;
           applyCloudEntriesToCache(res.entries);
           updateCloudBadgesUI();
-          if (state.screen === 'home') {
-            refreshHomeUI();
-          }
+          if (state.screen === 'home') refreshHomeUI();
         }
       })
       .catch(function () {
@@ -307,27 +336,23 @@
     for (var i = 0; i < Items.PROVINCES_DB.length; i++) {
       var p = Items.PROVINCES_DB[i];
       var cloudVal = state.cloudScores[p.cloudName];
-      if (typeof cloudVal !== 'number') {
-        cloudVal = state.cloudScores[p.name];
-      }
+      if (typeof cloudVal !== 'number') cloudVal = state.cloudScores[p.name];
       var pendingDelta = state.pendingCloudDeltas[p.cloudName] || 0;
       var userAdd = state.provContrib[p.id] || 0;
 
       var baseScore;
       if (typeof cloudVal === 'number') {
-        // 云端预置大省分数 >= 1000 直接采用真实云端值；新上榜省份叠加基线与云端真实增量
         baseScore = cloudVal >= 1000 ? cloudVal : (p.base + cloudVal);
       } else {
         baseScore = p.base;
       }
 
-      var score = baseScore + pendingDelta;
       list.push({
         id: p.id,
         name: p.name,
         cloudName: p.cloudName,
         tag: p.tag,
-        score: score,
+        score: baseScore + pendingDelta,
         userAdd: userAdd,
         isMine: p.id === state.provinceId
       });
@@ -338,13 +363,11 @@
       return a.isMine ? -1 : 1;
     });
 
-    for (var r = 0; r < list.length; r++) {
-      list[r].rank = r + 1;
-    }
+    for (var r = 0; r < list.length; r++) list[r].rank = r + 1;
     return list;
   }
 
-  // ==================== 🏪 90年代小卖部经营与赛季通行证核心计算 ====================
+  // ==================== 🏪 小卖部经营、特权与街坊订单系统 ====================
   function getFacilityLevel(facId) {
     return parseInt(state.facilities[facId], 10) || 0;
   }
@@ -370,19 +393,18 @@
     return Math.max(1.4, 3.2 - carLv * 0.35);
   }
 
+  function getMaxFreeShakesPerLevel() {
+    var carLv = getFacilityLevel('rocking_car');
+    return Core.DEFAULT_FREE_SHAKES + (carLv >= 4 ? 1 : 0);
+  }
+
+  function getFreezerTimeBonusSec() {
+    return getFacilityLevel('popsicle_freezer') * 3;
+  }
+
   function getComboWindowMs() {
     var arcLv = getFacilityLevel('arcade_cabinet');
     return 3400 + arcLv * 650;
-  }
-
-  function getStartAutoStageCount() {
-    var fzLv = getFacilityLevel('popsicle_freezer');
-    var vpLv = getFacilityLevel('video_parlor');
-    var count = 0;
-    if (fzLv >= 3) count += 2;
-    else if (fzLv >= 1) count += 1;
-    if (vpLv >= 1) count += 1;
-    return count;
   }
 
   function getCurrentPassLevel() {
@@ -410,9 +432,7 @@
   function hasAffordableFacility() {
     for (var i = 0; i < Items.SHOP_FACILITIES.length; i++) {
       var f = Items.SHOP_FACILITIES[i];
-      if (getFacilityLevel(f.id) < f.maxLv && state.coins >= getFacilityUpgradeCost(f)) {
-        return true;
-      }
+      if (getFacilityLevel(f.id) < f.maxLv && state.coins >= getFacilityUpgradeCost(f)) return true;
     }
     return false;
   }
@@ -431,17 +451,137 @@
     syncCurrencyUI();
   }
 
+  function getActiveTrackedOrder() {
+    var activeList = Core.getActiveOrders(state.completedOrders);
+    if (state.trackedOrderId) {
+      for (var i = 0; i < activeList.length; i++) {
+        if (activeList[i].id === state.trackedOrderId) return activeList[i];
+      }
+    }
+    var picked = Core.pickPrimaryOrder(state.completedOrders, state.themeId);
+    state.trackedOrderId = picked.id;
+    lsSet(LS_KEYS.TRACKED_ORDER, picked.id);
+    return picked;
+  }
+
+  function getOrderItemProgress(orderId, itemId) {
+    var map = state.orderProgress[orderId];
+    return map ? (parseInt(map[itemId], 10) || 0) : 0;
+  }
+
+  function renderOrderBanner() {
+    if (!els.orderBanner) return;
+    var order = getActiveTrackedOrder();
+    els.orderAvatar.textContent = order.avatar;
+    els.orderCustomerName.textContent = order.customerName + ' · ' + order.roleTag;
+    els.orderStoryMini.textContent = order.story;
+
+    var parlorLv = getFacilityLevel('video_parlor');
+    var tipCoins = Math.round(order.rewardCoins * (1 + parlorLv * 0.15));
+    els.orderRewardTag.textContent = '+' + tipCoins + '币' + (order.rewardVouchers ? ' · 券' : '');
+
+    els.orderReqsWrap.innerHTML = '';
+    for (var i = 0; i < order.requests.length; i++) {
+      var req = order.requests[i];
+      var doneCnt = Math.min(req.triplets, getOrderItemProgress(order.id, req.itemId));
+      var meta = Items.ITEM_MAP[req.itemId];
+      var chip = document.createElement('span');
+      chip.className = 'order-req-chip' + (doneCnt >= req.triplets ? ' done' : '');
+      chip.textContent = (meta ? meta.shortTag : req.itemId) + ' ' + doneCnt + '/' + req.triplets;
+      els.orderReqsWrap.appendChild(chip);
+    }
+  }
+
+  function advanceOrdersOnMatch(itemId) {
+    var activeList = Core.getActiveOrders(state.completedOrders);
+    var changed = false;
+    for (var i = 0; i < activeList.length; i++) {
+      var ord = activeList[i];
+      var prog = state.orderProgress[ord.id] || {};
+      var matchedReq = false;
+      var allDone = true;
+
+      for (var r = 0; r < ord.requests.length; r++) {
+        var req = ord.requests[r];
+        var cur = parseInt(prog[req.itemId], 10) || 0;
+        if (req.itemId === itemId && cur < req.triplets) {
+          cur += 1;
+          prog[req.itemId] = cur;
+          matchedReq = true;
+          changed = true;
+        }
+        if (cur < req.triplets) allDone = false;
+      }
+
+      if (matchedReq) {
+        state.orderProgress[ord.id] = prog;
+        if (allDone) {
+          if (state.completedOrders.indexOf(ord.id) === -1) {
+            state.completedOrders.push(ord.id);
+            lsSetJSON(LS_KEYS.ORDERS_COMPLETED, state.completedOrders);
+          } else {
+            // 循环 VIP 复购单重置进度
+            state.orderProgress[ord.id] = {};
+          }
+          state.runOrdersDone += 1;
+          var parlorLv = getFacilityLevel('video_parlor');
+          var rewardC = Math.round(ord.rewardCoins * (1 + parlorLv * 0.15));
+          state.runCoinsEarned += rewardC;
+          addCoins(rewardC);
+          if (ord.rewardVouchers > 0) addVouchers(ord.rewardVouchers);
+          AudioSys.playUpgrade();
+          showToast(
+            ord.avatar + ' 完成【' + ord.customerName + '】订单！' + ord.thankYou + ' +' + rewardC + '🪙',
+            2600
+          );
+          if (state.trackedOrderId === ord.id) {
+            state.trackedOrderId = '';
+            lsSet(LS_KEYS.TRACKED_ORDER, '');
+          }
+        }
+      }
+    }
+
+    if (changed) {
+      lsSetJSON(LS_KEYS.ORDER_PROGRESS, state.orderProgress);
+      renderOrderBanner();
+      syncCurrencyUI();
+    }
+  }
+
   function syncBoosterCornerTags() {
     var btns = [els.boosterMoveOut, els.boosterAutoMatch, els.boosterSuperToss, els.boosterRevive];
+    var keys = ['moveOut', 'autoMatch', 'superToss', 'revive'];
+    var countEls = [
+      els.boosterMoveOutCount,
+      els.boosterAutoMatchCount,
+      els.boosterSuperTossCount,
+      els.boosterReviveCount
+    ];
     for (var i = 0; i < btns.length; i++) {
       if (!btns[i]) continue;
+      var rem = state.boosterUses[keys[i]] || 0;
+      if (countEls[i]) countEls[i].textContent = '×' + rem;
+      if (rem <= 0) btns[i].classList.add('exhausted');
+      else btns[i].classList.remove('exhausted');
+
       var corner = btns[i].querySelector('.ad-corner');
       if (!corner) continue;
-      if (state.adVouchers > 0) {
+      if (rem <= 0) {
+        corner.textContent = '已用完';
+      } else if (state.adVouchers > 0) {
         corner.textContent = '🎟️免广';
       } else {
         corner.textContent = i === 3 ? '🎬救命' : '🎬免费';
       }
+    }
+
+    if (els.shakeUsesText) {
+      els.shakeUsesText.textContent = state.freeShakesLeft + '/' + state.maxFreeShakes;
+    }
+    if (els.btnQuickShake) {
+      if (state.freeShakesLeft <= 0) els.btnQuickShake.classList.add('exhausted');
+      else els.btnQuickShake.classList.remove('exhausted');
     }
   }
 
@@ -459,32 +599,28 @@
     if (els.shopRateVal) els.shopRateVal.textContent = '+' + rate + '/分';
     if (els.shopVoucherVal) els.shopVoucherVal.textContent = String(state.adVouchers);
     if (els.offlinePendingVal) els.offlinePendingVal.textContent = pendingOffline + ' 🪙';
+    if (els.ordersTabBadge) {
+      els.ordersTabBadge.textContent = state.completedOrders.length + '/' + Core.CUSTOMER_ORDERS.length;
+    }
 
     if (els.homePassBadge) {
-      els.homePassBadge.textContent = '🎟️ 通行证 Lv.' + passLv;
+      els.homePassBadge.textContent = '通行证 Lv.' + passLv;
     }
     if (els.homeShopSub) {
       if (pendingOffline >= 10) {
-        els.homeShopSub.textContent = '💰 存钱罐已攒 ' + pendingOffline + ' 币待领 · 自动产币 +' + rate + '/分';
+        els.homeShopSub.textContent = '💰 存钱罐攒 ' + pendingOffline + ' 币 · 已接 ' + state.completedOrders.length + ' 单';
       } else {
-        els.homeShopSub.textContent = '自动产币 +' + rate + '/分 · 累计进货 ' + state.totalTriplets + ' 组';
+        els.homeShopSub.textContent = '街坊订单 ' + state.completedOrders.length + '/' + Core.CUSTOMER_ORDERS.length + ' · 自动产币 +' + rate + '/分';
       }
     }
     if (els.homeShopActionTag) {
-      if (passReady > 0) {
-        els.homeShopActionTag.textContent = '领奖(' + passReady + ') ▸';
-      } else if (canUpg) {
-        els.homeShopActionTag.textContent = '可升级 ▸';
-      } else {
-        els.homeShopActionTag.textContent = '进店经营 ▸';
-      }
+      if (passReady > 0) els.homeShopActionTag.textContent = '领奖(' + passReady + ') ▸';
+      else if (canUpg) els.homeShopActionTag.textContent = '可升级 ▸';
+      else els.homeShopActionTag.textContent = '进店经营 ▸';
     }
     if (els.homeShopRedDot) {
-      if (passReady > 0 || canUpg || pendingOffline >= 15) {
-        els.homeShopRedDot.classList.remove('hidden');
-      } else {
-        els.homeShopRedDot.classList.add('hidden');
-      }
+      if (passReady > 0 || canUpg || pendingOffline >= 15) els.homeShopRedDot.classList.remove('hidden');
+      else els.homeShopRedDot.classList.add('hidden');
     }
     if (els.passTabDot) {
       if (passReady > 0) els.passTabDot.classList.remove('hidden');
@@ -494,7 +630,6 @@
     syncBoosterCornerTags();
   }
 
-  // 计算离线期间小卖部自动产出的怀旧游戏币（上限 8 小时）
   function initOfflineEarnings() {
     var now = Date.now();
     var lastTs = parseInt(lsGet(LS_KEYS.LAST_TICK_TS, String(now)), 10) || now;
@@ -555,49 +690,20 @@
         '<div class="rank-num' + topCls + '">' + row.rank + '</div>' +
         '<div class="rank-prov-name">' + row.name + mineBadge + '</div>' +
         '<div class="rank-bar-wrap"><div class="rank-bar-fill" style="width:' + pct + '%"></div></div>' +
-        '<div class="rank-score">' + row.score.toLocaleString() + ' 🪿</div>';
+        '<div class="rank-score">' + row.score.toLocaleString() + ' 分</div>';
       container.appendChild(div);
     }
   }
 
   // ==================== 首页与顶部 UI 同步 ====================
   function syncSoundButtons() {
-    var icon = AudioSys.isEnabled() ? '🔊' : '🔇';
+    var icon = AudioSys.isEnabled() ? '音' : '静';
     if (els.btnHomeSound) els.btnHomeSound.textContent = icon;
     if (els.btnGameSound) els.btnGameSound.textContent = icon;
   }
 
   function getLevelPlan(lv) {
-    if (lv === 1) {
-      return {
-        triplets: 6,
-        totalItems: 18,
-        layers: 2,
-        label: '第 1 关 · 热身爽关 (18件)'
-      };
-    }
-    if (lv === 2) {
-      return {
-        triplets: 28,
-        totalItems: 84,
-        layers: 5,
-        label: '第 2 关 · 上头大筐 (84件)'
-      };
-    }
-    if (lv === 3) {
-      return {
-        triplets: 32,
-        totalItems: 96,
-        layers: 5,
-        label: '第 3 关 · 满筐深藏 (96件)'
-      };
-    }
-    return {
-      triplets: 36,
-      totalItems: 108,
-      layers: 6,
-      label: '第 ' + lv + ' 关 · 王牌挑战 (108件)'
-    };
+    return Core.getLevelConfig(lv);
   }
 
   function refreshHomeUI() {
@@ -618,17 +724,16 @@
     if (myIdx === 0) {
       var lead = myRow.score - rankings[1].score;
       els.rankOvertakeHint.textContent =
-        '👑 稳居全国榜首！领先' + rankings[1].name + ' ' + Math.max(1, lead) + ' 只鹅！';
+        '全国榜首 · 领先' + rankings[1].name + ' ' + Math.max(1, lead) + ' 分';
     } else {
       var prev = rankings[myIdx - 1];
       var diff = Math.max(1, prev.score - myRow.score);
       els.rankOvertakeHint.textContent =
-        '🔥 距反超 #' + prev.rank + ' ' + prev.name + ' 仅差 ' + diff + ' 只鹅（我已献 ' + myRow.userAdd + ' 只）';
+        '🔥 距反超 #' + prev.rank + ' ' + prev.name + ' 仅差 ' + diff + ' 分（我已贡献 ' + myRow.userAdd + '）';
     }
 
     renderRankRows(els.homeRankList, rankings, false);
 
-    // 主题快捷切换栏
     els.homeThemeList.innerHTML = '';
     for (var t = 0; t < Items.THEMES_DB.length; t++) {
       (function (theme) {
@@ -653,243 +758,71 @@
     els.homeSkinCount.textContent = state.unlockedSkins.length + '/' + Items.GOOSE_SKINS.length;
 
     var plan = getLevelPlan(state.level);
-    els.startBtnSub.textContent = plan.label;
-    if (state.level > 1) {
-      els.btnReplayLv1.classList.remove('hidden');
-    } else {
-      els.btnReplayLv1.classList.add('hidden');
-    }
+    els.startBtnSub.textContent = plan.label + ' · 限时 ' + plan.timeLimitSec + 's';
+    if (state.level > 1) els.btnReplayLv1.classList.remove('hidden');
+    else els.btnReplayLv1.classList.add('hidden');
 
     syncSoundButtons();
     updateCloudBadgesUI();
     syncCurrencyUI();
   }
 
-  // ==================== 严格 3 的倍数关卡生成器 ====================
+  // ==================== 种子生成 + 严格 3 倍数校验 ====================
+  function gatherAllInPlayItems() {
+    var all = [];
+    var i;
+    for (i = 0; i < state.pileItems.length; i++) all.push(state.pileItems[i].id);
+    for (i = 0; i < state.flyingItems.length; i++) all.push(state.flyingItems[i].id);
+    for (i = 0; i < state.slotItems.length; i++) {
+      if (!state.slotItems[i].removing) all.push(state.slotItems[i].id);
+    }
+    for (i = 0; i < state.stagedItems.length; i++) all.push(state.stagedItems[i].id);
+    return all;
+  }
+
+  function assertMultiplesOfThree() {
+    return Core.assertMultiplesOfThreeStrict(gatherAllInPlayItems());
+  }
+
   function buildLevelItems(levelNum) {
-    var plan = getLevelPlan(levelNum);
     var theme = getThemeObj(state.themeId);
-    var totalTriplets = plan.triplets; // 每组严格 3 个！
-
-    // 第 1 组固定为压箱底「镇店大白鹅 goose_boss」
-    var chosenTripletIds = ['goose_boss'];
-
-    // 组建候选池（优先当前主题高频怀旧物件，再补全全部 30 种图鉴物件）
-    var nonBossPool = [];
-    var seen = { goose_boss: true };
-    for (var i = 0; i < theme.coreItems.length; i++) {
-      var cid = theme.coreItems[i];
-      if (!seen[cid] && Items.ITEM_MAP[cid]) {
-        nonBossPool.push(cid);
-        seen[cid] = true;
-      }
-    }
-    for (var j = 0; j < Items.ITEMS_DB.length; j++) {
-      var id = Items.ITEMS_DB[j].id;
-      if (!seen[id]) {
-        nonBossPool.push(id);
-        seen[id] = true;
-      }
+    var activeOrder = getActiveTrackedOrder();
+    var orderItemIds = [];
+    for (var r = 0; r < activeOrder.requests.length; r++) {
+      orderItemIds.push(activeOrder.requests[r].itemId);
     }
 
-    // 第 1 关只取前 5 种主题核心物件 + 1 组大白鹅 = 6 种共 18 件
-    if (levelNum === 1) {
-      for (var k = 0; k < 5; k++) {
-        chosenTripletIds.push(nonBossPool[k]);
-      }
-    } else {
-      // 洗牌前段非重点部分增加局间新鲜感，同时保留主题特色
-      var rest = nonBossPool.slice();
-      for (var s = rest.length - 1; s > 0; s--) {
-        var rIdx = Math.floor(Math.random() * (s + 1));
-        var tmp = rest[s];
-        rest[s] = rest[rIdx];
-        rest[rIdx] = tmp;
-      }
-      var idx = 0;
-      while (chosenTripletIds.length < totalTriplets) {
-        if (idx < rest.length) {
-          chosenTripletIds.push(rest[idx]);
-        } else {
-          // 超过 30 组时从当前主题核心池额外追加整组(×3)
-          var extraId = theme.coreItems[idx % theme.coreItems.length];
-          chosenTripletIds.push(extraId);
-        }
-        idx++;
-      }
-    }
+    var generated = Core.generateVerifiedLevel({
+      levelNum: levelNum,
+      themeId: state.themeId,
+      themeCoreItems: theme.coreItems,
+      basketCx: state.basketCx,
+      basketCy: state.basketCy,
+      basketR: state.basketR,
+      orderItemIds: orderItemIds,
+      seedVariant: state.levelVariant
+    });
 
-    // 计算物件物理半径（第 1 关大号怀旧物件，进阶关紧凑高辨识度尺寸）
-    var baseR = levelNum === 1
-      ? Math.min(state.basketR * 0.255, 38)
-      : Math.min(state.basketR * 0.178, 27.5);
-
-    // 展开成精确 3 倍数实例列表
-    var bossList = [];
-    var regularIds = [];
-    for (var g = 0; g < chosenTripletIds.length; g++) {
-      var tid = chosenTripletIds[g];
-      for (var copy = 0; copy < 3; copy++) {
-        if (tid === 'goose_boss') {
-          bossList.push(tid);
-        } else {
-          regularIds.push(tid);
-        }
-      }
-    }
-
-    // 打乱普通物件顺序，但第1关让同种物件略微靠近更爽快
-    for (var m = regularIds.length - 1; m > 0; m--) {
-      var swapIdx = Math.floor(Math.random() * (m + 1));
-      var tVal = regularIds[m];
-      regularIds[m] = regularIds[swapIdx];
-      regularIds[swapIdx] = tVal;
-    }
-
-    var allOrderedIds = bossList.concat(regularIds); // bossList 位于索引 0,1,2 -> 最底层压箱底！
-    var created = [];
-    var uidCounter = 1;
-
-    for (var n = 0; n < allOrderedIds.length; n++) {
-      var itemId = allOrderedIds[n];
-      var isBoss = itemId === 'goose_boss';
-      var itemR = isBoss ? baseR * 1.12 : baseR;
-      var layerProgress = n / Math.max(1, allOrderedIds.length - 1);
-
-      var posX, posY;
-      if (isBoss) {
-        // 三只压箱底王牌大白鹅呈三角分布在竹筐中下部，拨开上层即可窥见红冠白羽！
-        var bossAng = (Math.PI * 2 * n) / 3 - Math.PI / 2 + (Math.random() - 0.5) * 0.35;
-        var bossDist = state.basketR * (levelNum === 1 ? 0.34 : 0.3);
-        posX = state.basketCx + Math.cos(bossAng) * bossDist;
-        posY = state.basketCy + Math.sin(bossAng) * bossDist;
-      } else {
-        // 黄金螺旋 + 随机扰动铺满圆润大竹筐，顶层略收拢形成真实鼓包杂物堆感
-        var maxSpread = state.basketR - itemR * 1.05;
-        var layerShrink = 1 - layerProgress * 0.14;
-        var dist = Math.sqrt((n + 0.5) / allOrderedIds.length) * maxSpread * layerShrink;
-        var goldenAng = n * 2.39996 + (Math.random() - 0.5) * 0.55;
-        // 混合随机极坐标让堆叠层次自然错落
-        if (Math.random() < 0.45) {
-          dist = Math.sqrt(Math.random()) * maxSpread * layerShrink;
-        }
-        posX = state.basketCx + Math.cos(goldenAng) * dist;
-        posY = state.basketCy + Math.sin(goldenAng) * dist;
-      }
-
-      created.push({
-        uid: uidCounter++,
-        id: itemId,
-        isBoss: isBoss,
-        x: posX,
-        y: posY,
-        vx: 0,
-        vy: 0,
-        r: itemR,
-        depthOrder: n,
-        hopZ: 28 + layerProgress * 75, // 开局从空中哗啦落入竹筐的Q弹入场！
-        vz: 0,
-        angle: (Math.random() - 0.5) * 0.42,
-        vAngle: (Math.random() - 0.5) * 1.2,
-        isBuried: false,
-        coverAmount: 0,
-        pressScale: 1,
-        wiggleTimer: 0
-      });
-    }
-
-    state.pileItems = created;
+    state.levelSeed = generated.seed;
+    state.timeLimit = generated.config.timeLimitSec + getFreezerTimeBonusSec();
+    state.timeLeft = state.timeLimit;
+    state.pileItems = generated.items;
     recomputeOcclusion();
     assertMultiplesOfThree();
+    return generated;
   }
 
-  // 严格校验场上全部未消除物件每种数量必须为 3 的整数倍
-  function assertMultiplesOfThree() {
-    var counts = {};
-    var i, id;
-    for (i = 0; i < state.pileItems.length; i++) {
-      id = state.pileItems[i].id;
-      counts[id] = (counts[id] || 0) + 1;
-    }
-    for (i = 0; i < state.flyingItems.length; i++) {
-      id = state.flyingItems[i].id;
-      counts[id] = (counts[id] || 0) + 1;
-    }
-    for (i = 0; i < state.slotItems.length; i++) {
-      if (!state.slotItems[i].removing) {
-        id = state.slotItems[i].id;
-        counts[id] = (counts[id] || 0) + 1;
-      }
-    }
-    for (i = 0; i < state.stagedItems.length; i++) {
-      id = state.stagedItems[i].id;
-      counts[id] = (counts[id] || 0) + 1;
-    }
-
-    var keys = Object.keys(counts);
-    for (i = 0; i < keys.length; i++) {
-      if (counts[keys[i]] % 3 !== 0) {
-        // 防御式兜底修正（理论上绝不触发）
-        var rem = counts[keys[i]] % 3;
-        var needFix = 3 - rem;
-        for (var f = 0; f < needFix; f++) {
-          state.pileItems.push({
-            uid: 90000 + Math.floor(Math.random() * 9000),
-            id: keys[i],
-            isBoss: keys[i] === 'goose_boss',
-            x: state.basketCx + (Math.random() - 0.5) * 40,
-            y: state.basketCy + (Math.random() - 0.5) * 40,
-            vx: 0,
-            vy: 0,
-            r: 27,
-            depthOrder: state.pileItems.length,
-            hopZ: 20,
-            vz: 0,
-            angle: 0,
-            vAngle: 0,
-            isBuried: false,
-            coverAmount: 0,
-            pressScale: 1,
-            wiggleTimer: 0
-          });
-        }
-      }
-    }
-  }
-
-  // ==================== 遮挡压叠计算（实时支持拨开上层露出底层！） ====================
-  function sortPileByDepth() {
-    state.pileItems.sort(function (a, b) {
-      return a.depthOrder - b.depthOrder;
-    });
-    for (var i = 0; i < state.pileItems.length; i++) {
-      state.pileItems[i].depthOrder = i;
-    }
-  }
-
+  // ==================== 遮挡压叠计算（接入 Core.computeOcclusionGraph） ====================
   function recomputeOcclusion() {
     var items = state.pileItems;
-    var len = items.length;
-    for (var i = 0; i < len; i++) {
+    var prevBuried = {};
+    for (var k = 0; k < items.length; k++) {
+      prevBuried[items[k].uid] = !!items[k].isBuried;
+    }
+    Core.computeOcclusionGraph(items);
+    for (var i = 0; i < items.length; i++) {
       var cur = items[i];
-      var cover = 0;
-      for (var j = i + 1; j < len; j++) {
-        var upper = items[j];
-        var dx = upper.x - cur.x;
-        var dy = upper.y - cur.y;
-        var sumR = (cur.r + upper.r) * 0.76;
-        var d2 = dx * dx + dy * dy;
-        if (d2 < sumR * sumR) {
-          var d = Math.sqrt(d2);
-          cover += (1 - d / sumR) * 1.15;
-          if (cover >= 0.65) break;
-        }
-      }
-      var wasBuried = cur.isBuried;
-      cur.coverAmount = cover;
-      cur.isBuried = cover >= 0.62;
-      if (wasBuried && !cur.isBuried && cur.hopZ <= 0.5) {
-        // 刚被手指拨开重见天日时轻微Q弹反馈
+      if (prevBuried[cur.uid] && !cur.isBuried && cur.hopZ <= 0.5) {
         cur.pressScale = 1.09;
       }
     }
@@ -901,7 +834,7 @@
     if (els.basketStage && els.gameCanvas) {
       var rect = els.basketStage.getBoundingClientRect();
       var w = Math.max(280, Math.floor(rect.width));
-      var h = Math.max(260, Math.floor(rect.height));
+      var h = Math.max(240, Math.floor(rect.height));
       var prevCx = state.basketCx;
       var prevCy = state.basketCy;
 
@@ -912,9 +845,8 @@
 
       state.basketCx = w / 2;
       state.basketCy = h / 2 - 4;
-      state.basketR = Math.max(115, Math.min(w * 0.46, h * 0.44));
+      state.basketR = Math.max(108, Math.min(w * 0.46, h * 0.44));
 
-      // 若局内发生窗口尺寸微调，平移筐内坐标保持相对居中
       if (state.pileItems.length > 0 && prevCx > 0) {
         var shiftX = state.basketCx - prevCx;
         var shiftY = state.basketCy - prevCy;
@@ -936,8 +868,19 @@
     }
   }
 
-  function startLevel(targetLv) {
+  function nativeVibrate(ms) {
+    try {
+      if (window.MarketAndroidBridge && typeof window.MarketAndroidBridge.vibrate === 'function') {
+        window.MarketAndroidBridge.vibrate(ms || 14);
+        return;
+      }
+      if (navigator.vibrate) navigator.vibrate(ms || 14);
+    } catch (_) {}
+  }
+
+  function startLevel(targetLv, incrementVariant) {
     var lv = targetLv || state.level;
+    if (incrementVariant) state.levelVariant = (state.levelVariant + 1) % 1000;
     state.screen = 'game';
     els.homeScreen.classList.remove('active');
     els.gameScreen.classList.add('active');
@@ -945,6 +888,11 @@
     closeAllModals();
     resizeGameCanvases();
 
+    if (state.winTimerId) {
+      clearTimeout(state.winTimerId);
+      state.winTimerId = null;
+    }
+    state.levelRunToken = (state.levelRunToken || 0) + 1;
     state.playing = true;
     state.pausedForModal = false;
     state.flyingItems = [];
@@ -960,40 +908,36 @@
     state.quickShakeCooldown = 0;
     state.runTriplets = 0;
     state.runCoinsEarned = 0;
+    state.runOrdersDone = 0;
+    state.revivesUsed = 0;
+    state.shakeSeq = 0;
+    state.maxFreeShakes = getMaxFreeShakesPerLevel();
+    state.freeShakesLeft = state.maxFreeShakes;
+    state.boosterUses = {
+      moveOut: Core.BOOSTER_LIMITS.moveOut,
+      autoMatch: Core.BOOSTER_LIMITS.autoMatch,
+      superToss: Core.BOOSTER_LIMITS.superToss,
+      revive: Core.BOOSTER_LIMITS.revive
+    };
+
     els.comboBanner.classList.add('hidden');
     els.slotTrayWrap.classList.remove('danger-pulse');
 
-    buildLevelItems(lv);
+    var gen = buildLevelItems(lv);
     state.activeLevelPlaying = lv;
 
-    // 🏪 小卖部永久特权生效：老式冰棍大冰柜 & 二楼录像厅 开局自动移出顶层杂物至暂存区！
-    var autoStageMax = getStartAutoStageCount();
-    var autoMoved = 0;
-    if (autoStageMax > 0 && state.pileItems.length > 9) {
-      for (var pIdx = state.pileItems.length - 1; pIdx >= 0 && autoMoved < autoStageMax; pIdx--) {
-        if (!state.pileItems[pIdx].isBoss) {
-          var popped = state.pileItems.splice(pIdx, 1)[0];
-          state.stagedItems.push({ id: popped.id });
-          autoMoved++;
-        }
-      }
-      if (autoMoved > 0) {
-        recomputeOcclusion();
-        assertMultiplesOfThree();
-      }
-    }
-
+    renderOrderBanner();
     updateHudInfo();
     renderStagingBar();
     syncCurrencyUI();
     AudioSys.playWokToss(false);
 
-    if (autoMoved > 0) {
-      showToast('🏪 小卖部特权触发：开局自动移出 ' + autoMoved + ' 件顶层杂物至暂存区！', 2400);
-    } else if (lv === 1) {
-      showToast('第 1 关热身：找齐 3 个相同物件，抓出底部大白鹅！', 2300);
-    } else {
-      showToast('第 ' + lv + ' 关：按住划拉翻找，清完压箱底大白鹅！', 2300);
+    var bonusT = getFreezerTimeBonusSec();
+    var swipeHintEl = document.querySelector('.swipe-hint');
+    if (swipeHintEl) {
+      swipeHintEl.textContent = lv === 1
+        ? '👆 按住划拉拨开杂物 · 凑齐3件交订单'
+        : '第' + lv + '关 #' + gen.seed + ' · 限时' + Math.round(state.timeLimit) + 's' + (bonusT > 0 ? ' (+' + bonusT + 's)' : '');
     }
   }
 
@@ -1007,7 +951,24 @@
 
     var remainInPileAndStage = state.pileItems.length + state.stagedItems.length;
     els.hudRemainCount.textContent = String(remainInPileAndStage);
-    els.hudProvinceTag.textContent = '🚩 ' + prov.name + ' · 冲榜中';
+    els.hudProvinceTag.textContent = prov.name + ' · 冲榜中';
+    if (els.hudSeedTag) els.hudSeedTag.textContent = '#' + state.levelSeed;
+
+    if (els.hudTimerText) {
+      els.hudTimerText.textContent = formatTimeSec(state.timeLeft);
+      els.hudTimerText.classList.remove('warning', 'danger');
+      if (state.timeLeft <= 15) els.hudTimerText.classList.add('danger');
+      else if (state.timeLeft <= 30) els.hudTimerText.classList.add('warning');
+    }
+
+    if (els.hudStarsPreview) {
+      var curStars = Core.evaluateStars({
+        timeLeft: state.timeLeft,
+        timeLimit: state.timeLimit,
+        revivesUsed: state.revivesUsed
+      });
+      els.hudStarsPreview.textContent = '★'.repeat(curStars) + '☆'.repeat(3 - curStars);
+    }
   }
 
   // ==================== 槽位坐标与自动归拢三消核心 ====================
@@ -1021,65 +982,41 @@
     };
   }
 
-  // 统计当前槽位+飞行中占用的有效格数（排除正在爆炸合并消除的格位）
   function getProjectedSlotItems(extraItemId) {
     var virtual = [];
     var i;
     for (i = 0; i < state.slotItems.length; i++) {
-      if (!state.slotItems[i].removing) {
-        virtual.push(state.slotItems[i].id);
-      }
+      if (!state.slotItems[i].removing) virtual.push(state.slotItems[i].id);
     }
-    for (i = 0; i < state.flyingItems.length; i++) {
-      virtual.push(state.flyingItems[i].id);
-    }
-    if (extraItemId) {
-      virtual.push(extraItemId);
-    }
+    for (i = 0; i < state.flyingItems.length; i++) virtual.push(state.flyingItems[i].id);
+    if (extraItemId) virtual.push(extraItemId);
 
-    // 模拟三消抵消后的净占格数
     var counts = {};
-    for (i = 0; i < virtual.length; i++) {
-      counts[virtual[i]] = (counts[virtual[i]] || 0) + 1;
-    }
+    for (i = 0; i < virtual.length; i++) counts[virtual[i]] = (counts[virtual[i]] || 0) + 1;
     var netUsed = 0;
     var keys = Object.keys(counts);
-    for (i = 0; i < keys.length; i++) {
-      netUsed += counts[keys[i]] % 3;
-    }
-    return {
-      rawTotal: virtual.length,
-      netUsed: netUsed
-    };
+    for (i = 0; i < keys.length; i++) netUsed += counts[keys[i]] % 3;
+    return { rawTotal: virtual.length, netUsed: netUsed };
   }
 
   function canAcceptIntoSlot(itemId) {
     if (!state.playing || state.pausedForModal) return false;
     var proj = getProjectedSlotItems(itemId);
-    // 若加入该物件可凑齐三消，允许在 6 格甚至刚满瞬间丝滑消除；否则不超过 7 格上限
     var activeInBar = 0;
     for (var i = 0; i < state.slotItems.length; i++) {
       if (!state.slotItems[i].removing) activeInBar++;
     }
     var totalPending = activeInBar + state.flyingItems.length;
-    if (totalPending >= 7 && proj.netUsed >= 7) {
-      return false;
-    }
+    if (totalPending >= 7 && proj.netUsed >= 7) return false;
     return proj.netUsed <= 7 && totalPending < 7;
   }
 
-  // 计算同种物品自动归拢插入槽位下标
   function findGroupingInsertIndex(itemId) {
     var lastSame = -1;
     for (var i = 0; i < state.slotItems.length; i++) {
-      if (!state.slotItems[i].removing && state.slotItems[i].id === itemId) {
-        lastSame = i;
-      }
+      if (!state.slotItems[i].removing && state.slotItems[i].id === itemId) lastSame = i;
     }
-    if (lastSame !== -1) {
-      return lastSame + 1;
-    }
-    return state.slotItems.length;
+    return lastSame !== -1 ? lastSame + 1 : state.slotItems.length;
   }
 
   function pickPileItem(item) {
@@ -1089,23 +1026,19 @@
       return;
     }
 
-    // 从筐内移除
     var idx = state.pileItems.indexOf(item);
     if (idx === -1) return;
     state.pileItems.splice(idx, 1);
     recomputeOcclusion();
 
     AudioSys.playPick();
-    if (item.id === 'goose_boss') {
-      AudioSys.playGooseHonk(false);
-    }
+    if (item.id === 'goose_boss') AudioSys.playGooseHonk(false);
 
     launchItemToSlot(item.id, item.x, item.y, item.r);
     updateHudInfo();
   }
 
   function launchItemToSlot(itemId, startCanvasX, startCanvasY, startR) {
-    // 转换目标槽位在主游戏舞台坐标系中的落点，用于抛物线飞行动画
     var gameRect = els.gameCanvas.getBoundingClientRect();
     var slotRect = els.slotCanvas.getBoundingClientRect();
     var approxIdx = Math.min(6, findGroupingInsertIndex(itemId));
@@ -1129,15 +1062,18 @@
   function landItemIntoSlotBar(itemId) {
     var insertIdx = findGroupingInsertIndex(itemId);
     var slotCenter = getSlotCenter(insertIdx);
-    var entry = {
+    state.slotItems.splice(insertIdx, 0, {
       id: itemId,
       displayX: slotCenter.x,
-      scale: 1.24,
+      vx: 0,
+      scale: 1.18,
+      scaleY: 0.86,
+      scaleVy: 0,
       removing: false,
       removeTimer: 0,
       mergeTargetX: slotCenter.x
-    };
-    state.slotItems.splice(insertIdx, 0, entry);
+    });
+    state.trayDipVy = 54;
     checkSlotTripletMatch();
     refreshSlotDangerState();
   }
@@ -1147,15 +1083,11 @@
     for (var i = 0; i < state.slotItems.length; i++) {
       if (!state.slotItems[i].removing) activeCount++;
     }
-    if (activeCount >= 6) {
-      els.slotTrayWrap.classList.add('danger-pulse');
-    } else {
-      els.slotTrayWrap.classList.remove('danger-pulse');
-    }
+    if (activeCount >= 6) els.slotTrayWrap.classList.add('danger-pulse');
+    else els.slotTrayWrap.classList.remove('danger-pulse');
 
-    // 当全部飞行物件落定且 7 个槽位全满且无可消除组合时，弹出满槽复活窗
     if (activeCount >= 7 && state.flyingItems.length === 0 && state.playing && !state.pausedForModal) {
-      triggerFullSlotModal();
+      triggerFailModal('full');
     }
   }
 
@@ -1177,9 +1109,7 @@
 
         for (var m = 0; m < 3; m++) {
           var rmIdx = state.slotItems.indexOf(trio[m]);
-          if (rmIdx !== -1) {
-            state.slotItems.splice(rmIdx, 1);
-          }
+          if (rmIdx !== -1) state.slotItems.splice(rmIdx, 1);
           state.slotExplosions.push({
             id: trio[m].id,
             displayX: trio[m].displayX,
@@ -1203,17 +1133,15 @@
 
   function onTripletMatched(itemId, slotCenterX) {
     var now = Date.now();
-    if (now - state.lastMatchAt < getComboWindowMs()) {
-      state.combo += 1;
-    } else {
-      state.combo = 1;
-    }
+    if (now - state.lastMatchAt < getComboWindowMs()) state.combo += 1;
+    else state.combo = 1;
     state.lastMatchAt = now;
 
     unlockDexItem(itemId);
     AudioSys.playMatch(state.combo);
+    state.trayDipVy = Math.max(state.trayDipVy, 95);
+    nativeVibrate(14);
 
-    // 🏪 小卖部进货转化：每消除一组怀旧零食/玩具自动入库并产出怀旧游戏币 + 推进通行证等级！
     state.totalTriplets += 1;
     lsSet(LS_KEYS.TOTAL_TRIPLETS, state.totalTriplets);
     state.runTriplets += 1;
@@ -1227,6 +1155,9 @@
     state.runCoinsEarned += gainCoins;
     addCoins(gainCoins);
 
+    // 推进街坊顾客订单
+    advanceOrdersOnMatch(itemId);
+
     if (state.combo >= 2) {
       els.comboBanner.textContent = '🔥 连消 COMBO x' + state.combo + '!';
       els.comboBanner.classList.remove('hidden');
@@ -1235,7 +1166,6 @@
       els.comboBanner.style.animation = '';
     }
 
-    // 在槽位上方爆出彩色星星粒子与飘字
     var gameRect = els.gameCanvas.getBoundingClientRect();
     var slotRect = els.slotCanvas.getBoundingClientRect();
     var burstX = (slotRect.left - gameRect.left) + slotCenterX;
@@ -1246,9 +1176,9 @@
     var itemMeta = Items.ITEM_MAP[itemId];
     if (itemId === 'goose_boss') {
       AudioSys.playGooseHonk(true);
-      spawnFloatText(state.basketCx, state.basketCy, '🪿 抓到大白鹅！+' + gainCoins + '🪙', '#ff4d2e', 19);
+      spawnFloatText(state.basketCx, state.basketCy, '🪿 找到招财鹅！+' + gainCoins + '🪙', '#ff4d2e', 19);
     } else if (state.combo >= 2) {
-      spawnFloatText(burstX, burstY - 28, itemMeta.shortTag + ' x' + state.combo + ' · +' + gainCoins + '🪙', '#ff8811', 14);
+      spawnFloatText(burstX, burstY - 28, (itemMeta ? itemMeta.shortTag : '') + ' x' + state.combo + ' · +' + gainCoins + '🪙', '#ff8811', 14);
     } else {
       spawnFloatText(burstX, burstY - 24, '进货 +' + gainCoins + '🪙', '#d97706', 13);
     }
@@ -1286,18 +1216,14 @@
     });
   }
 
-  // ==================== 临时暂存区（移出三格托盘）渲染与取回 ====================
+  // ==================== 硬限 3 格临时暂存区渲染与取回 ====================
   function renderStagingBar() {
-    if (!els.stagingItems || !els.stagingPlaceholder) return;
-    if (state.stagedItems.length === 0) {
-      els.stagingPlaceholder.classList.remove('hidden');
-      els.stagingItems.innerHTML = '';
-      return;
+    if (!els.stagingItems) return;
+    if (els.stagingCountBadge) {
+      els.stagingCountBadge.textContent = '暂存 ' + state.stagedItems.length + '/' + Core.MAX_STAGING_SLOTS;
     }
 
-    els.stagingPlaceholder.classList.add('hidden');
     els.stagingItems.innerHTML = '';
-
     for (var i = 0; i < state.stagedItems.length; i++) {
       (function (stagedObj, idx) {
         var meta = Items.ITEM_MAP[stagedObj.id];
@@ -1312,11 +1238,7 @@
         var sp = Items.getItemSprite(stagedObj.id, false, state.equippedSkin);
         mCtx.drawImage(sp, 0, 0, 56, 56);
 
-        var label = document.createElement('span');
-        label.textContent = meta ? meta.shortTag : '';
-
         chip.appendChild(miniCvs);
-        chip.appendChild(label);
 
         chip.addEventListener('click', function () {
           if (!canAcceptIntoSlot(stagedObj.id)) {
@@ -1336,90 +1258,54 @@
     }
   }
 
-  // ==================== 物理颠锅晃动（免费轻颠筐 + 强力颠锅 + 陀螺仪摇一摇） ====================
+  // ==================== 确定性物理颠筐（接入 Core.simulateDeterministicShake） ====================
   function execBasketToss(isSuper) {
     if (!state.playing || state.pausedForModal) return;
     var items = state.pileItems;
     if (items.length === 0) return;
 
     AudioSys.playWokToss(isSuper);
+    nativeVibrate(isSuper ? 26 : 16);
+    state.shakeSeq += 1;
 
-    // 竹筐整体向上颠动弹跳
     state.basketVelY = isSuper ? -18 : -11;
-    state.basketVelX = (Math.random() - 0.5) * 14;
+    state.basketVelX = (state.shakeSeq % 2 === 0 ? 1 : -1) * 7;
 
-    // 分离压箱底大白鹅与普通物件层次
-    var bosses = [];
-    var normals = [];
-    for (var i = 0; i < items.length; i++) {
-      if (items[i].isBoss && items.length > 21 && !isSuper) {
-        bosses.push(items[i]);
-      } else {
-        normals.push(items[i]);
-      }
+    Core.simulateDeterministicShake(
+      state.pileItems,
+      state.basketCx,
+      state.basketCy,
+      state.basketR,
+      state.levelSeed,
+      state.shakeSeq,
+      isSuper
+    );
+
+    // 赋予弹性视觉抛起动画
+    for (var i = 0; i < state.pileItems.length; i++) {
+      state.pileItems[i].hopZ = Math.max(state.pileItems[i].hopZ || 0, isSuper ? 26 : 14);
     }
 
-    // 颠锅核心爽点：将压在底下的物品翻到面上！（反转层次并掺入适度随机洗牌）
-    normals.reverse();
-    for (var k = 0; k < normals.length; k++) {
-      var swapWindow = isSuper ? 4 : 3;
-      var target = Math.min(normals.length - 1, k + Math.floor(Math.random() * swapWindow));
-      var tmp = normals[k];
-      normals[k] = normals[target];
-      normals[target] = tmp;
-    }
-
-    // 强力颠锅时若剩余物件不多，连大白鹅也一起翻上来；前期大白鹅稳坐底部压箱底但露出边缘
-    var merged = bosses.concat(normals);
-    for (var idx = 0; idx < merged.length; idx++) {
-      var it = merged[idx];
-      it.depthOrder = idx;
-      var maxDist = state.basketR - it.r * 1.08;
-
-      if (isSuper) {
-        // 强力颠锅：全场高抛翻滚并均匀摊开团块
-        var ang = (idx * 2.39996) + (Math.random() - 0.5) * 0.7;
-        var rad = Math.sqrt((idx + 0.5) / merged.length) * maxDist * 0.92;
-        var goalX = state.basketCx + Math.cos(ang) * rad;
-        var goalY = state.basketCy + Math.sin(ang) * rad;
-        it.vx = (goalX - it.x) * 4.2 + (Math.random() - 0.5) * 180;
-        it.vy = (goalY - it.y) * 4.2 + (Math.random() - 0.5) * 180;
-        it.vz = 420 + Math.random() * 280;
-        it.vAngle = (Math.random() - 0.5) * 9;
-      } else {
-        // 轻颠筐/手机摇一摇：弹性抛起位移翻滚
-        var pushAng = Math.random() * Math.PI * 2;
-        var spd = 140 + Math.random() * 210;
-        it.vx += Math.cos(pushAng) * spd;
-        it.vy += Math.sin(pushAng) * spd;
-        it.vz = 260 + Math.random() * 200;
-        it.vAngle = (Math.random() - 0.5) * 6.5;
-      }
-    }
-
-    state.pileItems = merged;
     recomputeOcclusion();
     spawnStarBurst(state.basketCx, state.basketCy, isSuper ? 26 : 12);
     spawnFloatText(
       state.basketCx,
       state.basketCy - 30,
-      isSuper ? '🍳 强力颠锅！底层好物全翻面！' : '👋 哗啦颠筐！底下物件露出来啦~',
+      isSuper ? '强力颠筐！底层好物全翻面！' : '👋 哗啦颠筐！剩 ' + state.freeShakesLeft + ' 次~',
       '#e8590c',
       14
     );
+    syncBoosterCornerTags();
   }
 
-  // ==================== 四大 IAA 激励视频道具系统（含 3 秒模拟视频弹窗 + BI 实时上报） ====================
+  // ==================== 四大限次 IAA 激励视频道具系统 ====================
   var adTimerInterval = null;
 
   function openSimulatedRewardedAd(rewardTitle, propKey, onComplete, allowVoucher) {
-    // 若拥有赛季通行证发放的免广券且允许抵扣，可直接秒发道具
     if (allowVoucher && state.adVouchers > 0) {
       addVouchers(-1);
       AudioSys.playMatch(2);
-      if (typeof onComplete === 'function') {
-        onComplete(true);
-      }
+      if (typeof onComplete === 'function') onComplete(true);
       return;
     }
 
@@ -1454,22 +1340,73 @@
         els.adModal.classList.add('hidden');
         state.pausedForModal = false;
         AudioSys.playMatch(2);
-        // 实时上报总控台 BI 大盘：每次观看完 3 秒激励视频触发 ad_watched
         trackBiEvent('ad_watched', { prop: propKey || rewardTitle });
-        if (typeof onComplete === 'function') {
-          onComplete(false);
-        }
+        if (typeof onComplete === 'function') onComplete(false);
       }
     }, 60);
   }
 
-  // 道具 1：📤 移出三格
+  // 将指定物品安全移到暂存区（硬限 3 格），超出部分弹回竹筐顶层以保持总件数严格 3 倍数
+  function moveSlotItemsSafely(targetItemsList) {
+    var toStage = 0;
+    var toPile = 0;
+    var cfg = getLevelPlan(state.activeLevelPlaying || state.level);
+    var baseR = (state.activeLevelPlaying || state.level) === 1
+      ? Math.min(state.basketR * 0.255, 36)
+      : Math.min(state.basketR * 0.178, 27.5);
+
+    for (var i = 0; i < targetItemsList.length; i++) {
+      var itemId = targetItemsList[i].id;
+      if (state.stagedItems.length < Core.MAX_STAGING_SLOTS) {
+        state.stagedItems.push({ id: itemId });
+        toStage++;
+      } else {
+        var ang = (i * 2.1) + 0.5;
+        state.pileItems.push({
+          uid: 80000 + state.pileItems.length + i + Math.floor(state.timeLeft * 10),
+          id: itemId,
+          isBoss: itemId === 'goose_boss',
+          x: state.basketCx + Math.cos(ang) * state.basketR * 0.35,
+          y: state.basketCy + Math.sin(ang) * state.basketR * 0.35,
+          vx: 0,
+          vy: 0,
+          r: itemId === 'goose_boss' ? baseR * 1.12 : baseR,
+          depthOrder: state.pileItems.length,
+          hopZ: 34,
+          vz: 0,
+          angle: 0,
+          vAngle: 0,
+          isBuried: false,
+          coverAmount: 0,
+          buryDepth: 0,
+          coveredBy: [],
+          pressScale: 1.08,
+          wiggleTimer: 0
+        });
+        toPile++;
+      }
+    }
+    if (toPile > 0) recomputeOcclusion();
+    return { toStage: toStage, toPile: toPile, totalBudgetUsed: cfg.triplets };
+  }
+
+  // 道具 1：📤 移出三格（每关限 1 次，暂存区硬限 3 格）
   function useBoosterMoveOut() {
+    if (state.boosterUses.moveOut <= 0) {
+      AudioSys.playBlocked();
+      showToast('本关「移出三格」次数已用完！');
+      return;
+    }
+    var stageSpace = Core.MAX_STAGING_SLOTS - state.stagedItems.length;
+    if (stageSpace <= 0) {
+      AudioSys.playBlocked();
+      showToast('暂存区已满 3 格上限！请先消除或取回暂存物品~');
+      return;
+    }
+
     var validIndices = [];
     for (var i = 0; i < state.slotItems.length; i++) {
-      if (!state.slotItems[i].removing) {
-        validIndices.push(i);
-      }
+      if (!state.slotItems[i].removing) validIndices.push(i);
     }
     if (validIndices.length === 0) {
       showToast('收集槽现在是空的，先抓几个物件吧~');
@@ -1477,11 +1414,13 @@
     }
 
     openSimulatedRewardedAd('📤 移出三格', 'moveOut', function (usedVoucher) {
+      state.boosterUses.moveOut = Math.max(0, state.boosterUses.moveOut - 1);
+      var maxCanMove = Math.min(3, Core.MAX_STAGING_SLOTS - state.stagedItems.length);
       var moved = 0;
       var nextSlots = [];
       for (var k = 0; k < state.slotItems.length; k++) {
         var sIt = state.slotItems[k];
-        if (!sIt.removing && moved < 3) {
+        if (!sIt.removing && moved < maxCanMove) {
           state.stagedItems.push({ id: sIt.id });
           moved++;
         } else {
@@ -1492,13 +1431,19 @@
       renderStagingBar();
       refreshSlotDangerState();
       updateHudInfo();
+      syncBoosterCornerTags();
       assertMultiplesOfThree();
-      showToast((usedVoucher ? '🎟️ 免广抵扣！' : '📤 ') + '已将前 ' + moved + ' 格物品移至暂存托盘！');
+      showToast((usedVoucher ? '🎟️ 免广抵扣！' : '📤 ') + '已将 ' + moved + ' 格移至暂存区（限3格）！');
     }, true);
   }
 
-  // 道具 2：🪄 自动凑三（直接从杂物堆深处吸出凑成一组消除！）
+  // 道具 2：🪄 自动凑三（每关限 1 次）
   function useBoosterAutoMatch() {
+    if (state.boosterUses.autoMatch <= 0) {
+      AudioSys.playBlocked();
+      showToast('本关「自动凑三」次数已用完！');
+      return;
+    }
     var totalLeft = state.pileItems.length + state.stagedItems.length + state.slotItems.length;
     if (totalLeft === 0 || state.flyingItems.length > 0) {
       showToast('请等飞行动画落定后再使用哦~');
@@ -1506,7 +1451,7 @@
     }
 
     openSimulatedRewardedAd('🪄 自动凑三', 'autoMatch', function (usedVoucher) {
-      // 优先选择已经在槽位里的非大白鹅物品（顺便帮槽位减压！）
+      state.boosterUses.autoMatch = Math.max(0, state.boosterUses.autoMatch - 1);
       var slotCounts = {};
       var i;
       for (i = 0; i < state.slotItems.length; i++) {
@@ -1518,34 +1463,19 @@
 
       var targetId = null;
       var sKeys = Object.keys(slotCounts);
-      // 优先凑已有 2 个的，其次已有 1 个的
       for (i = 0; i < sKeys.length; i++) {
-        if (slotCounts[sKeys[i]] === 2) {
-          targetId = sKeys[i];
-          break;
-        }
+        if (slotCounts[sKeys[i]] === 2) { targetId = sKeys[i]; break; }
       }
-      if (!targetId && sKeys.length > 0) {
-        targetId = sKeys[0];
-      }
-      // 若槽位为空，则从竹筐深处（底层优先，除非仅剩大白鹅否则优先吸普通物件留大白鹅压轴）挑选
+      if (!targetId && sKeys.length > 0) targetId = sKeys[0];
       if (!targetId) {
         for (i = 0; i < state.pileItems.length; i++) {
-          if (!state.pileItems[i].isBoss) {
-            targetId = state.pileItems[i].id;
-            break;
-          }
+          if (!state.pileItems[i].isBoss) { targetId = state.pileItems[i].id; break; }
         }
       }
-      if (!targetId && state.pileItems.length > 0) {
-        targetId = state.pileItems[0].id;
-      }
-      if (!targetId && state.stagedItems.length > 0) {
-        targetId = state.stagedItems[0].id;
-      }
+      if (!targetId && state.pileItems.length > 0) targetId = state.pileItems[0].id;
+      if (!targetId && state.stagedItems.length > 0) targetId = state.stagedItems[0].id;
       if (!targetId) return;
 
-      // 统计并移除槽位中该类型的现有碎片
       var removedFromSlot = 0;
       var remainSlot = [];
       for (i = 0; i < state.slotItems.length; i++) {
@@ -1558,8 +1488,6 @@
       state.slotItems = remainSlot;
 
       var stillNeed = 3 - removedFromSlot;
-
-      // 优先从竹筐最深处（低 depthOrder）吸出所需数量
       if (stillNeed > 0) {
         var nextPile = [];
         for (i = 0; i < state.pileItems.length; i++) {
@@ -1574,15 +1502,11 @@
         state.pileItems = nextPile;
       }
 
-      // 若竹筐不足则从暂存托盘补齐剩余数量
       if (stillNeed > 0) {
         var nextStaged = [];
         for (i = 0; i < state.stagedItems.length; i++) {
-          if (state.stagedItems[i].id === targetId && stillNeed > 0) {
-            stillNeed--;
-          } else {
-            nextStaged.push(state.stagedItems[i]);
-          }
+          if (state.stagedItems[i].id === targetId && stillNeed > 0) stillNeed--;
+          else nextStaged.push(state.stagedItems[i]);
         }
         state.stagedItems = nextStaged;
       }
@@ -1591,31 +1515,41 @@
       renderStagingBar();
       refreshSlotDangerState();
       updateHudInfo();
+      syncBoosterCornerTags();
       onTripletMatched(targetId, state.slotW / 2);
       spawnStarBurst(state.basketCx, state.basketCy, 24);
       var meta = Items.ITEM_MAP[targetId];
-      showToast((usedVoucher ? '🎟️ 免广抵扣！' : '🪄 ') + '已从深处吸出凑齐 3 个【' + (meta ? meta.name : '') + '】！');
+      showToast((usedVoucher ? '🎟️ 免广抵扣！' : '🪄 ') + '已从深处凑齐 3 个【' + (meta ? meta.name : '') + '】！');
 
       assertMultiplesOfThree();
       checkVictoryCondition();
     }, true);
   }
 
-  // 道具 3：🍳 强力颠锅
+  // 道具 3：强力颠筐（每关限 2 次）
   function useBoosterSuperToss() {
+    if (state.boosterUses.superToss <= 0) {
+      AudioSys.playBlocked();
+      showToast('本关「强力颠筐」次数已用完！');
+      return;
+    }
     if (state.pileItems.length === 0) {
       showToast('竹筐已经空空如也啦！');
       return;
     }
-    openSimulatedRewardedAd('🍳 强力颠锅', 'superToss', function () {
+    openSimulatedRewardedAd('强力颠筐', 'superToss', function () {
+      state.boosterUses.superToss = Math.max(0, state.boosterUses.superToss - 1);
       execBasketToss(true);
+      syncBoosterCornerTags();
     }, true);
   }
 
-  // 道具 4：💖 满槽复活（支持满槽弹窗内触发 & 局内紧急护盾腾格）
-  function executeReviveMoveBack() {
-    var moved = 0;
-    // 优先腾出槽位中落单（仅 1 个）的物件，帮玩家最大化保留成对组合
+  // 道具 4：💖 急救复活（每关总计限 1 次，支持满槽退3格 & 超时+35秒）
+  function executeReviveMoveBack(reason) {
+    state.revivesUsed += 1;
+    state.boosterUses.revive = Math.max(0, state.boosterUses.revive - 1);
+    var activeReason = reason || state.reviveReason || 'full';
+
     var counts = {};
     var i;
     for (i = 0; i < state.slotItems.length; i++) {
@@ -1625,66 +1559,105 @@
       }
     }
 
+    var needMove = activeReason === 'timeout' ? (state.slotItems.length >= 6 ? 2 : 0) : 3;
+    var removedList = [];
     var nextSlots = [];
-    // 第一遍先移出单张物件
+
     for (i = 0; i < state.slotItems.length; i++) {
       var it = state.slotItems[i];
-      if (!it.removing && moved < 3 && counts[it.id] === 1) {
-        state.stagedItems.push({ id: it.id });
-        moved++;
+      if (!it.removing && removedList.length < needMove && counts[it.id] === 1) {
+        removedList.push(it);
       } else {
         nextSlots.push(it);
       }
     }
-    // 若不足 3 个再从前排补足 3 个
-    if (moved < 3) {
+    if (removedList.length < needMove) {
       var secondPass = [];
       for (i = 0; i < nextSlots.length; i++) {
         var it2 = nextSlots[i];
-        if (!it2.removing && moved < 3) {
-          state.stagedItems.push({ id: it2.id });
-          moved++;
-        } else {
-          secondPass.push(it2);
-        }
+        if (!it2.removing && removedList.length < needMove) removedList.push(it2);
+        else secondPass.push(it2);
       }
       nextSlots = secondPass;
     }
 
     state.slotItems = nextSlots;
+    var moveRes = moveSlotItemsSafely(removedList);
+
+    if (activeReason === 'timeout') {
+      state.timeLeft = Math.max(state.timeLeft, 35);
+    }
+
     els.reviveModal.classList.add('hidden');
     state.pausedForModal = false;
     renderStagingBar();
     refreshSlotDangerState();
     updateHudInfo();
+    syncBoosterCornerTags();
     assertMultiplesOfThree();
-    showToast('💖 满血复活！已退回 ' + moved + ' 格至暂存区，继续抓鹅！');
+
+    if (activeReason === 'timeout') {
+      showToast('⏱️ 急救续命成功！时间 +35 秒，继续冲刺！', 2200);
+    } else {
+      var extraNote = moveRes.toPile > 0 ? ('（暂存满3格，' + moveRes.toPile + '件已弹回筐顶）') : '';
+      showToast('💖 满血复活！已腾出 ' + removedList.length + ' 格槽位' + extraNote, 2200);
+    }
   }
 
   function useBoosterReviveToolbar() {
+    if (state.boosterUses.revive <= 0) {
+      AudioSys.playBlocked();
+      showToast('每关仅限 1 次急救复活，本关已使用过啦！');
+      return;
+    }
     var activeCount = 0;
     for (var i = 0; i < state.slotItems.length; i++) {
       if (!state.slotItems[i].removing) activeCount++;
     }
-    if (activeCount === 0) {
-      showToast('槽位充裕！满槽时可看视频退回 3 格救命哦~');
+    if (activeCount === 0 && state.timeLeft > 20) {
+      showToast('槽位与时间充裕！危急时刻再点我急救~');
       return;
     }
-    openSimulatedRewardedAd('💖 救命腾三格', 'reviveShield', function () {
-      executeReviveMoveBack();
+    var reason = state.timeLeft <= 20 ? 'timeout' : 'full';
+    openSimulatedRewardedAd('💖 急救护盾', 'reviveShield', function () {
+      executeReviveMoveBack(reason);
     }, true);
   }
 
-  function triggerFullSlotModal() {
+  function triggerFailModal(reason) {
+    state.reviveReason = reason;
     state.pausedForModal = true;
     AudioSys.playFail();
     var leftTotal = state.pileItems.length + state.stagedItems.length + state.slotItems.length;
-    els.reviveRemainDesc.textContent =
-      '场上仅剩 ' + leftTotal + ' 件杂物，压箱底大白鹅就在眼前！';
+    var canRevive = state.boosterUses.revive > 0;
+
+    if (reason === 'timeout') {
+      els.reviveModalBadge.textContent = '⏱️ 本关倒计时结束！';
+      els.reviveModalTitle.textContent = '差一点就能理清全部货筐啦！';
+      els.reviveRemainDesc.textContent = '货筐还剩 ' + leftTotal + ' 件怀旧杂物，要不要加班 35 秒？';
+      els.reviveModalTip.textContent = canRevive
+        ? '观看 3 秒小卖部怀旧短片，立即续命 +35 秒继续理货（每关限 1 次）！'
+        : '本关唯一 1 次复活机会已用完，重新整理货筐再来一局吧！';
+      els.reviveBtnMain.textContent = canRevive ? '🎬 免费续命（+35 秒）' : '本关复活已用完';
+      els.reviveBtnSub.textContent = canRevive ? '每关限 1 次 · 立马接着翻' : '点击下方重新开始本关';
+    } else {
+      els.reviveModalBadge.textContent = '😱 7 个收集槽位已满！';
+      els.reviveModalTitle.textContent = '差一点就翻出压箱底好货啦！';
+      els.reviveRemainDesc.textContent = '场上仅剩 ' + leftTotal + ' 件杂物，别让好货溜走！';
+      els.reviveModalTip.textContent = canRevive
+        ? '观看 3 秒小卖部怀旧短片，立即腾空 3 格继续挑战（每关限 1 次）！'
+        : '本关唯一 1 次复活机会已用完，重新整理货筐再来一局吧！';
+      els.reviveBtnMain.textContent = canRevive ? '🎬 免费复活（腾出 3 格）' : '本关复活已用完';
+      els.reviveBtnSub.textContent = canRevive ? '每关限 1 次 · 立马接着翻' : '点击下方重新开始本关';
+    }
+
+    if (canRevive) els.btnWatchReviveAd.classList.remove('hidden');
+    else els.btnWatchReviveAd.classList.add('hidden');
+
     els.reviveModal.classList.remove('hidden');
   }
 
-  // ==================== 通关判定与超炫全屏抓鹅庆典 ====================
+  // ==================== 通关判定与三星庆典 ====================
   function checkVictoryCondition() {
     if (!state.playing) return;
     var activeSlot = 0;
@@ -1698,7 +1671,11 @@
       activeSlot === 0
     ) {
       state.playing = false;
-      setTimeout(function () {
+      var runToken = state.levelRunToken;
+      if (state.winTimerId) clearTimeout(state.winTimerId);
+      state.winTimerId = setTimeout(function () {
+        state.winTimerId = null;
+        if (state.levelRunToken !== runToken || state.screen !== 'game') return;
         showVictoryCelebration();
       }, 260);
     }
@@ -1708,7 +1685,28 @@
     AudioSys.playVictory();
     state.pausedForModal = true;
 
-    // 1. 记录通关前本省排名与前一名信息，用于实时超车播报
+    var clearedLv = state.activeLevelPlaying || state.level;
+    var stars = Core.evaluateStars({
+      timeLeft: state.timeLeft,
+      timeLimit: state.timeLimit,
+      revivesUsed: state.revivesUsed
+    });
+
+    var prevBestStars = parseInt(state.levelStars[clearedLv], 10) || 0;
+    if (stars > prevBestStars) {
+      state.levelStars[clearedLv] = stars;
+      lsSetJSON(LS_KEYS.LEVEL_STARS, state.levelStars);
+    }
+
+    if (els.winStarsRow) {
+      els.winStarsRow.textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+    }
+    if (els.winTimeMeta) {
+      var reviveNote = state.revivesUsed === 0 ? '无复活' : ('已复活' + state.revivesUsed + '次');
+      els.winTimeMeta.textContent =
+        '剩余 ' + Math.ceil(state.timeLeft) + ' 秒 · ' + reviveNote + ' · ' + stars + '星评价 · #' + state.levelSeed;
+    }
+
     var beforeList = computeProvinceRankings();
     var beforeRank = 1;
     var rivalBefore = null;
@@ -1720,7 +1718,6 @@
       }
     }
 
-    // 2. 本省战力 +1（本地乐观入账 + 真实写入云端 SQLite 排行榜）
     var myProv = getProvinceObj(state.provinceId);
     var provCloudKey = myProv.cloudName || myProv.name;
 
@@ -1733,33 +1730,33 @@
     state.totalClears += 1;
     lsSet(LS_KEYS.TOTAL_CLEARS, state.totalClears);
 
-    var clearedLv = state.activeLevelPlaying || state.level;
     if (clearedLv >= state.level) {
       state.level = clearedLv + 1;
       lsSet(LS_KEYS.LEVEL, state.level);
     }
 
-    // 通关触发 aha_moment 实时回传总控台 BI！
     trackBiEvent('aha_moment', {
       level: clearedLv,
+      stars: stars,
+      timeLeft: Math.round(state.timeLeft),
+      seed: state.levelSeed,
       province: provCloudKey,
       theme: state.themeId,
       totalClears: state.totalClears
     });
 
-    // 小卖部通关分红结算（霓虹招牌特权 + 二楼录像厅大亨分红）
-    var clearBonusCoins = 25 + getFacilityLevel('neon_goose_sign') * 35 + getFacilityLevel('video_parlor') * 50;
+    var starBonus = stars * 15;
+    var clearBonusCoins = 25 + starBonus + getFacilityLevel('neon_goose_sign') * 35 + getFacilityLevel('video_parlor') * 50;
     state.runCoinsEarned += clearBonusCoins;
     addCoins(clearBonusCoins);
 
     if (els.winShopLootBox) {
-      var parlorTitle = getFacilityLevel('video_parlor') > 0 ? ' · 📼大亨分红' : '';
+      var orderTag = state.runOrdersDone > 0 ? (' · 🧾完单' + state.runOrdersDone + '笔') : '';
       els.winShopLootBox.innerHTML =
-        '<span>🏪 本局进货 +' + state.runTriplets + ' 组' + parlorTitle + '</span>' +
+        '<span>🏪 进货+' + state.runTriplets + '组' + orderTag + ' · ★' + stars + '星奖+' + starBonus + '🪙</span>' +
         '<strong>🪙 +' + state.runCoinsEarned + ' 怀旧币</strong>';
     }
 
-    // 3. 解锁新大鹅装扮 & 怀旧图鉴展示
     var newlyUnlockedSkin = null;
     for (var s = 0; s < Items.GOOSE_SKINS.length; s++) {
       var sk = Items.GOOSE_SKINS[s];
@@ -1774,7 +1771,6 @@
       }
     }
 
-    // 挑选本局代表怀旧图鉴展示文案
     var featuredItemId = state.newUnlockedThisRun.length > 0
       ? state.newUnlockedThisRun[state.newUnlockedThisRun.length - 1]
       : Items.ITEMS_DB[state.totalClears % Items.ITEMS_DB.length].id;
@@ -1783,16 +1779,15 @@
 
     if (newlyUnlockedSkin) {
       els.winUnlockBox.innerHTML =
-        '<div>🎀 <strong>解锁新大鹅装扮：【' + newlyUnlockedSkin.name + '】</strong>（已自动穿戴）</div>' +
+        '<div>🎀 <strong>解锁新招财鹅装扮：【' + newlyUnlockedSkin.name + '】</strong>（已自动穿戴）</div>' +
         '<div style="margin-top:3px;">📖 怀旧图鉴【' + featuredMeta.name + '】：' + featuredMeta.desc + '</div>';
     } else {
       els.winUnlockBox.innerHTML =
         '<div>📖 <strong>收集图鉴【' + featuredMeta.name + '】</strong>（已收集 ' +
-        state.unlockedDex.length + '/30）</div>' +
+        state.unlockedDex.length + '/' + Items.ITEMS_DB.length + '）</div>' +
         '<div style="margin-top:3px;">“' + featuredMeta.desc + '”</div>';
     }
 
-    // 4. 渲染结算页排名与超车播报（并异步提交云端 SQLite 刷新权威排名）
     function renderWinRankingsPanel() {
       var afterList = computeProvinceRankings();
       var afterRow = afterList[0];
@@ -1805,7 +1800,7 @@
         }
       }
 
-      els.winProvinceLabel.textContent = '🚩 ' + afterRow.name + ' 总战力 (' + afterRow.score.toLocaleString() + ')';
+      els.winProvinceLabel.textContent = '🚩 ' + afterRow.name + ' 人气 (' + afterRow.score.toLocaleString() + ')';
       if (afterRow.rank < beforeRank && rivalBefore) {
         els.winOvertakeBanner.textContent =
           '🚀 超车捷报！成功超越【' + rivalBefore.name + '】，升至全国第 #' + afterRow.rank + ' 名！';
@@ -1816,24 +1811,20 @@
         var nextRival = afterList[afterIdx - 1];
         var gap = Math.max(1, nextRival.score - afterRow.score);
         els.winOvertakeBanner.textContent =
-          '🔥 排名冲刺！距反超 #' + nextRival.rank + '【' + nextRival.name + '】仅差 ' + gap + ' 只大鹅！';
+          '🔥 排名冲刺！距反超 #' + nextRival.rank + '【' + nextRival.name + '】仅差 ' + gap + ' 分！';
       }
 
       renderRankRows(els.winMiniRankList, afterList, true);
 
       var nextPlan = getLevelPlan(state.level);
-      els.nextLevelMainText.textContent =
-        state.level === 2 ? '🔥 挑战第 2 关（上头大筐！）' : '🪿 继续挑战第 ' + state.level + ' 关';
+      els.nextLevelMainText.textContent = '🧺 继续挑战第 ' + state.level + ' 关';
       els.nextLevelSubText.textContent =
-        nextPlan.totalItems + ' 件多层怀旧杂物 · 再为' + afterRow.name + '添战力';
+        nextPlan.totalItems + ' 件(' + nextPlan.uniqueKinds + '类) · ' + nextPlan.distractorPairs + '对干扰物 · 限时' + (nextPlan.timeLimitSec + getFreezerTimeBonusSec()) + 's';
     }
 
     renderWinRankingsPanel();
 
-    // 真实提交云端 SQLite 排行榜：MatrixSDK.submitScore('05-goose-market', provinceName, provinceName, 1, null, { theme })
-    if (els.winCloudSyncTag) {
-      els.winCloudSyncTag.textContent = '☁️ 正在同步云榜...';
-    }
+    if (els.winCloudSyncTag) els.winCloudSyncTag.textContent = '☁️ 正在同步云榜...';
     if (window.MatrixSDK && typeof window.MatrixSDK.submitScore === 'function') {
       var deltaToSend = state.pendingCloudDeltas[provCloudKey] || 1;
       window.MatrixSDK.submitScore(
@@ -1849,12 +1840,8 @@
             state.cloudOnline = true;
             delete state.pendingCloudDeltas[provCloudKey];
             lsSetJSON(LS_KEYS.CLOUD_PENDING, state.pendingCloudDeltas);
-            if (Array.isArray(res.entries)) {
-              applyCloudEntriesToCache(res.entries);
-            }
-            if (els.winCloudSyncTag) {
-              els.winCloudSyncTag.textContent = '☁️ 云端已实时+1';
-            }
+            if (Array.isArray(res.entries)) applyCloudEntriesToCache(res.entries);
+            if (els.winCloudSyncTag) els.winCloudSyncTag.textContent = '☁️ 云端已实时+1';
             updateCloudBadgesUI();
             renderWinRankingsPanel();
             refreshHomeUI();
@@ -1862,9 +1849,7 @@
         })
         .catch(function () {
           state.cloudOnline = false;
-          if (els.winCloudSyncTag) {
-            els.winCloudSyncTag.textContent = '📦 离线已缓存+1';
-          }
+          if (els.winCloudSyncTag) els.winCloudSyncTag.textContent = '📦 离线已缓存+1';
           updateCloudBadgesUI();
         });
     } else if (els.winCloudSyncTag) {
@@ -1901,9 +1886,22 @@
     }
   }
 
-  // ==================== 物理步进与多层竹筐渲染循环 ====================
+  // ==================== 物理步进、倒计时与多层竹筐渲染循环 ====================
   function updatePhysics(dt) {
-    // 1. 免费颠筐按钮冷却
+    // 0. 倒计时推进（开局有 1 秒入场缓冲）
+    if (state.playing && !state.pausedForModal) {
+      var prevCeil = Math.ceil(state.timeLeft);
+      state.timeLeft = Math.max(0, state.timeLeft - dt);
+      if (Math.ceil(state.timeLeft) !== prevCeil) {
+        updateHudInfo();
+      }
+      if (state.timeLeft <= 0) {
+        triggerFailModal('timeout');
+        return;
+      }
+    }
+
+    // 1. 限次颠筐按钮冷却
     if (state.quickShakeCooldown > 0) {
       state.quickShakeCooldown = Math.max(0, state.quickShakeCooldown - dt);
       if (state.quickShakeCooldown > 0) {
@@ -1911,7 +1909,7 @@
         els.shakeCdText.textContent = state.quickShakeCooldown.toFixed(1) + 's';
       } else {
         els.btnQuickShake.classList.remove('cooling');
-        els.shakeCdText.textContent = '摇一摇';
+        els.shakeCdText.textContent = state.freeShakesLeft > 0 ? '摇一摇' : '已用完';
       }
     }
 
@@ -1928,7 +1926,6 @@
     for (var i = 0; i < items.length; i++) {
       var a = items[i];
 
-      // 同邻近层间柔和防重叠排斥（保留上下多层叠压感，同时避免同层完全死贴同一点）
       for (var j = i + 1; j < Math.min(items.length, i + 6); j++) {
         var b = items[j];
         var dx = b.x - a.x;
@@ -1947,33 +1944,24 @@
         }
       }
 
-      // 空气与筐底摩擦阻尼
       var damp = Math.pow(0.045, dt);
       a.vx *= damp;
       a.vy *= damp;
       a.x += a.vx * dt;
       a.y += a.vy * dt;
 
-      if (Math.abs(a.vx) > 2 || Math.abs(a.vy) > 2) {
-        movedAny = true;
-      }
+      if (Math.abs(a.vx) > 2 || Math.abs(a.vy) > 2) movedAny = true;
 
-      // 抛起高度重力下落 (2.5D Z轴弹跳)
       if (a.hopZ > 0 || a.vz !== 0) {
         a.vz -= 1250 * dt;
         a.hopZ += a.vz * dt;
         if (a.hopZ <= 0) {
           a.hopZ = 0;
-          if (Math.abs(a.vz) > 120) {
-            a.vz = -a.vz * 0.28;
-          } else {
-            a.vz = 0;
-          }
+          a.vz = Math.abs(a.vz) > 120 ? -a.vz * 0.28 : 0;
         }
         movedAny = true;
       }
 
-      // 角度旋转与柔和正立回弹（保证图标与迷你标签易读不倒置）
       a.vAngle *= Math.pow(0.08, dt);
       a.angle += a.vAngle * dt;
       if (a.hopZ <= 1) {
@@ -1981,7 +1969,6 @@
         a.angle += (clampedAng - a.angle) * Math.min(1, dt * 8);
       }
 
-      // 圆形大竹筐内壁碰撞约束
       var cdx = a.x - state.basketCx;
       var cdy = a.y - state.basketCy;
       var maxR = state.basketR - a.r * 0.96;
@@ -1999,18 +1986,12 @@
         movedAny = true;
       }
 
-      // 点击缩放弹簧与受阻摇晃衰减
       a.pressScale += (1 - a.pressScale) * Math.min(1, dt * 14);
-      if (a.wiggleTimer > 0) {
-        a.wiggleTimer = Math.max(0, a.wiggleTimer - dt);
-      }
+      if (a.wiggleTimer > 0) a.wiggleTimer = Math.max(0, a.wiggleTimer - dt);
     }
 
-    if (movedAny) {
-      recomputeOcclusion();
-    }
+    if (movedAny) recomputeOcclusion();
 
-    // 3. 飞入收集槽抛物线更新
     for (var fi = state.flyingItems.length - 1; fi >= 0; fi--) {
       var fly = state.flyingItems[fi];
       fly.progress += dt / fly.duration;
@@ -2021,12 +2002,31 @@
       }
     }
 
-    // 4. 7槽位滑入归拢与三消缩放爆炸动画更新
+    // 二阶弹簧驱动槽位横移 + 体积守恒底边挤压回弹 (k=420, ζ=0.55)
     for (var si = 0; si < state.slotItems.length; si++) {
       var sl = state.slotItems[si];
       var targetX = getSlotCenter(si).x;
-      sl.displayX += (targetX - sl.displayX) * Math.min(1, dt * 18);
-      sl.scale += (1 - sl.scale) * Math.min(1, dt * 14);
+      var kx = 420;
+      var cx = 2 * 0.65 * Math.sqrt(kx);
+      sl.vx = (sl.vx || 0) + (-kx * (sl.displayX - targetX) - cx * (sl.vx || 0)) * dt;
+      sl.displayX += sl.vx * dt;
+
+      var ky = 420;
+      var cy = 2 * 0.55 * Math.sqrt(ky);
+      sl.scaleVy = (sl.scaleVy || 0) + (-ky * ((sl.scaleY || 1) - 1) - cy * (sl.scaleVy || 0)) * dt;
+      sl.scaleY = Math.max(0.76, Math.min(1.18, (sl.scaleY || 1) + sl.scaleVy * dt));
+      sl.scale += (1 - sl.scale) * Math.min(1, dt * 16);
+    }
+
+    // 托盘整体下沉挤压弹簧
+    var kt = 380;
+    var ct = 2 * 0.58 * Math.sqrt(kt);
+    state.trayDipVy = (state.trayDipVy || 0) + (-kt * (state.trayDipY || 0) - ct * (state.trayDipVy || 0)) * dt;
+    state.trayDipY = Math.max(-2, Math.min(6, (state.trayDipY || 0) + state.trayDipVy * dt));
+    if (els.slotTrayWrap) {
+      els.slotTrayWrap.style.transform = Math.abs(state.trayDipY) > 0.08
+        ? 'translateY(' + state.trayDipY.toFixed(2) + 'px)'
+        : '';
     }
 
     var explosionFinished = false;
@@ -2044,15 +2044,11 @@
       checkVictoryCondition();
     }
 
-    // 5. 手指拨动光带轨迹衰减
     for (var ti = state.fingerTrail.length - 1; ti >= 0; ti--) {
       state.fingerTrail[ti].life += dt;
-      if (state.fingerTrail[ti].life > 0.22) {
-        state.fingerTrail.splice(ti, 1);
-      }
+      if (state.fingerTrail[ti].life > 0.22) state.fingerTrail.splice(ti, 1);
     }
 
-    // 6. 粒子与飘字更新
     for (var pi = state.particles.length - 1; pi >= 0; pi--) {
       var pt = state.particles[pi];
       pt.life += dt;
@@ -2070,13 +2066,11 @@
       var ft = state.floatTexts[fti];
       ft.life += dt;
       ft.y -= 32 * dt;
-      if (ft.life >= ft.maxLife) {
-        state.floatTexts.splice(fti, 1);
-      }
+      if (ft.life >= ft.maxLife) state.floatTexts.splice(fti, 1);
     }
   }
 
-  // 绘制立体大竹筐 / 牡丹搪瓷盆 / 夜市圆盆 / 猫窝筐底盘
+  // 绘制立体大竹筐 / 大红牡丹搪瓷盆 / 夜市圆盆 / 猫窝筐底盘
   function drawVesselContainer(ctx) {
     var theme = getThemeObj(state.themeId);
     var cx = state.basketCx + state.basketOffsetX;
@@ -2085,13 +2079,11 @@
 
     ctx.save();
 
-    // 桌面立体大投影
     ctx.fillStyle = 'rgba(72, 34, 8, 0.24)';
     ctx.beginPath();
     ctx.arc(cx + 3, cy + 12, r + 15, 0, Math.PI * 2);
     ctx.fill();
 
-    // 盛具外沿立体圈
     ctx.fillStyle = theme.rimOuter;
     ctx.beginPath();
     ctx.arc(cx, cy + 4, r + 15, 0, Math.PI * 2);
@@ -2105,7 +2097,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // 竹编纹理或霓虹灯珠装饰圈
     var segs = 28;
     for (var i = 0; i < segs; i++) {
       var a1 = (Math.PI * 2 * i) / segs;
@@ -2123,7 +2114,6 @@
         ctx.fillStyle = '#d63629';
         ctx.fillRect(-5, -2, 10, 4);
       } else {
-        // 经典竹篾斜编节纹
         ctx.fillStyle = i % 2 === 0 ? 'rgba(130, 72, 22, 0.35)' : 'rgba(255, 240, 200, 0.45)';
         Items.roundRectPath(ctx, -6, -3.5, 12, 7, 3);
         ctx.fill();
@@ -2131,7 +2121,6 @@
       ctx.restore();
     }
 
-    // 盆/筐内腔凹陷渐变底面
     var grad = ctx.createRadialGradient(cx, cy - r * 0.2, r * 0.1, cx, cy, r);
     grad.addColorStop(0, theme.basinFill[0]);
     grad.addColorStop(1, theme.basinFill[1]);
@@ -2140,13 +2129,11 @@
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fill();
 
-    // 盆底怀旧暗纹彩蛋（竹篾十字纹 / 搪瓷红双喜牡丹印 / 猫爪印）
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, r - 2, 0, Math.PI * 2);
     ctx.clip();
 
-    // 盆沿内侧立体暗影圈
     ctx.strokeStyle = 'rgba(65, 30, 6, 0.22)';
     ctx.lineWidth = 12;
     ctx.beginPath();
@@ -2154,16 +2141,16 @@
     ctx.stroke();
 
     if (theme.id === 'grandma_table') {
-      // 搪瓷盆底大红牡丹囍字印花
+      // 搪瓷盆底大红牡丹吉庆纹
       ctx.fillStyle = 'rgba(220, 52, 42, 0.14)';
       ctx.beginPath();
       ctx.arc(cx, cy, r * 0.36, 0, Math.PI * 2);
       ctx.fill();
-      ctx.font = '900 34px "PingFang SC", serif';
+      ctx.font = '900 32px "PingFang SC", serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = 'rgba(214, 45, 35, 0.22)';
-      ctx.fillText('囍', cx, cy);
+      ctx.fillText('福', cx, cy);
     } else if (theme.id === 'cat_underbed') {
       ctx.fillStyle = 'rgba(135, 80, 42, 0.15)';
       ctx.beginPath();
@@ -2173,25 +2160,42 @@
       ctx.arc(cx + 20, cy - 16, 10, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // 竹筐编织底纹
-      ctx.strokeStyle = 'rgba(138, 82, 28, 0.11)';
-      ctx.lineWidth = 6;
-      var step = 28;
-      for (var gx = cx - r; gx <= cx + r; gx += step) {
-        ctx.beginPath();
-        ctx.moveTo(gx, cy - r);
-        ctx.lineTo(gx, cy + r);
-        ctx.stroke();
-      }
-      for (var gy = cy - r; gy <= cy + r; gy += step) {
+      // 老式小卖部玻璃木柜台托盘底纹与黄铜包角
+      ctx.strokeStyle = 'rgba(72, 38, 16, 0.14)';
+      ctx.lineWidth = 1.2;
+      for (var gy = cy - r; gy <= cy + r; gy += 8) {
         ctx.beginPath();
         ctx.moveTo(cx - r, gy);
-        ctx.lineTo(cx + r, gy);
+        ctx.quadraticCurveTo(cx, gy + (Math.round(gy) % 16 === 0 ? 3 : -3), cx + r, gy);
         ctx.stroke();
       }
+      var glassY = cy + r * 0.42;
+      var glGrad = ctx.createLinearGradient(0, glassY, 0, cy + r);
+      glGrad.addColorStop(0, 'rgba(202, 232, 238, 0.24)');
+      glGrad.addColorStop(1, 'rgba(90, 122, 130, 0.14)');
+      ctx.fillStyle = glGrad;
+      ctx.fillRect(cx - r, glassY, r * 2, r);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.40)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx - r, glassY);
+      ctx.lineTo(cx + r, glassY);
+      ctx.stroke();
     }
 
     ctx.restore();
+    var brassPts = [
+      [-0.68, -0.68], [0.68, -0.68], [-0.68, 0.68], [0.68, 0.68]
+    ];
+    for (var bp = 0; bp < brassPts.length; bp++) {
+      ctx.fillStyle = '#C9A24D';
+      ctx.strokeStyle = '#6B491A';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(cx + brassPts[bp][0] * (r + 12), cy + brassPts[bp][1] * (r + 12), 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -2220,10 +2224,8 @@
     ctx.scale(state.dpr, state.dpr);
     ctx.clearRect(0, 0, state.canvasW, state.canvasH);
 
-    // 1. 绘制大竹筐/搪瓷盆底座
     drawVesselContainer(ctx);
 
-    // 2. 按层次由底向顶绘制立体物件（含高度投影、压住暗化与果冻弹动）
     var items = state.pileItems;
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
@@ -2236,16 +2238,17 @@
       var sprite = Items.getItemSprite(it.id, it.isBuried, state.equippedSkin);
       var drawDiameter = it.r * 2.75 * drawScale;
 
-      // 层间立体投影
+      var asp = (Items.ITEM_ASPECT && Items.ITEM_ASPECT[it.id]) || [1, 1];
       ctx.save();
       var shadowOff = 4 + it.hopZ * 0.22;
-      ctx.fillStyle = 'rgba(38, 18, 4, 0.24)';
+      ctx.translate(drawX + shadowOff * 0.4, drawY + shadowOff);
+      ctx.rotate(it.angle + wiggleAng);
+      ctx.fillStyle = 'rgba(38, 18, 4, 0.22)';
       ctx.beginPath();
-      ctx.arc(drawX + shadowOff * 0.45, drawY + shadowOff, it.r * 0.95 * drawScale, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, it.r * 0.88 * asp[0] * drawScale, it.r * 0.72 * asp[1] * drawScale, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
-      // 🏪 黄金镇店大鹅霓虹招牌特权：压箱底大白鹅泛起霓虹金圈高亮，找鹅更清晰！
       if (it.isBoss && getFacilityLevel('neon_goose_sign') > 0) {
         ctx.save();
         ctx.strokeStyle = 'rgba(255, 196, 36, 0.78)';
@@ -2256,7 +2259,6 @@
         ctx.restore();
       }
 
-      // 本体矢量纹理图块
       ctx.save();
       ctx.translate(drawX, drawY);
       ctx.rotate(it.angle + wiggleAng);
@@ -2264,7 +2266,6 @@
       ctx.restore();
     }
 
-    // 3. 绘制手指划拉翻找发光丝带轨迹
     if (state.fingerTrail.length > 1) {
       ctx.save();
       ctx.lineCap = 'round';
@@ -2283,7 +2284,6 @@
       ctx.restore();
     }
 
-    // 4. 绘制正在抛物线飞向收集槽的物件
     for (var fi = 0; fi < state.flyingItems.length; fi++) {
       var fly = state.flyingItems[fi];
       var u = Math.min(1, fly.progress);
@@ -2295,14 +2295,12 @@
       ctx.drawImage(fSp, fx - fr / 2, fy - fr / 2, fr, fr);
     }
 
-    // 5. 绘制星星粒子特效
     for (var pi = 0; pi < state.particles.length; pi++) {
       var pt = state.particles[pi];
       var pAlpha = Math.max(0, 1 - pt.life / pt.maxLife);
       renderStarShape(ctx, pt.x, pt.y, pt.size, pt.rot, pt.color, pAlpha);
     }
 
-    // 6. 绘制浮动奖励文字
     for (var fti = 0; fti < state.floatTexts.length; fti++) {
       var ft = state.floatTexts[fti];
       var fAlpha = Math.max(0, 1 - ft.life / ft.maxLife);
@@ -2318,6 +2316,27 @@
       ctx.restore();
     }
 
+    // 长按 380ms 复古小木牌名称兜底（默认筐内零汉字）
+    if (state.longPressLabel) {
+      var lp = state.longPressLabel;
+      ctx.save();
+      ctx.font = '800 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      var tw = Math.max(58, ctx.measureText(lp.name).width + 20);
+      var lx = Math.max(tw / 2 + 8, Math.min(state.canvasW - tw / 2 - 8, lp.x));
+      var ly = Math.max(26, lp.y - 34);
+      Items.roundRectPath(ctx, lx - tw / 2, ly - 13, tw, 26, 6);
+      ctx.fillStyle = '#5C3010';
+      ctx.fill();
+      ctx.strokeStyle = '#E8C587';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#FFF6E0';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lp.name, lx, ly + 0.5);
+      ctx.restore();
+    }
+
     ctx.restore();
   }
 
@@ -2327,7 +2346,6 @@
     ctx.scale(state.dpr, state.dpr);
     ctx.clearRect(0, 0, state.slotW, state.slotH);
 
-    // 绘制 7 个凹陷木槽底座
     for (var s = 0; s < 7; s++) {
       var c = getSlotCenter(s);
       var boxW = Math.min(44, c.cellW - 4);
@@ -2340,15 +2358,20 @@
       ctx.stroke();
     }
 
-    // 绘制槽位中的存活物件（自动归拢平移）
     for (var i = 0; i < state.slotItems.length; i++) {
       var sl = state.slotItems[i];
       var sp = Items.getItemSprite(sl.id, false, state.equippedSkin);
+      var sy = sl.scaleY || 1;
+      var sx = 1 / Math.max(0.75, sy);
       var size = Math.min(46, state.slotH - 4) * sl.scale * 1.15;
-      ctx.drawImage(sp, sl.displayX - size / 2, state.slotH / 2 - size / 2, size, size);
+      var bottomY = state.slotH - 4;
+      ctx.save();
+      ctx.translate(sl.displayX, bottomY);
+      ctx.scale(sx, sy);
+      ctx.drawImage(sp, -size / 2, -size + 2, size, size);
+      ctx.restore();
     }
 
-    // 绘制正在三消合并放大的特效物件
     for (var e = 0; e < state.slotExplosions.length; e++) {
       var ex = state.slotExplosions[e];
       var exSp = Items.getItemSprite(ex.id, false, state.equippedSkin);
@@ -2366,7 +2389,6 @@
       state.mascotHonkTimer = Math.max(0, state.mascotHonkTimer - dt * 2.2);
     }
 
-      // 首页镇店大白鹅动画
     if (state.screen === 'home' && els.mascotCanvas) {
       var mCtx = els.mascotCanvas.getContext('2d');
       Items.drawMascotGoose(
@@ -2379,7 +2401,6 @@
       );
     }
 
-    // 小卖部微缩全景店面动态渲染（摇摇车摆动、街机闪屏、霓虹招牌呼吸灯）
     if (els.shopModal && !els.shopModal.classList.contains('hidden') && state.shopActiveTab === 'shop' && els.shopSceneCanvas) {
       var sCtx = els.shopSceneCanvas.getContext('2d');
       Items.drawShopScene(
@@ -2391,7 +2412,6 @@
       );
     }
 
-    // 通关全屏庆典大白鹅与漫天彩带
     if (!els.winModal.classList.contains('hidden')) {
       if (els.winGooseCanvas) {
         var wCtx = els.winGooseCanvas.getContext('2d');
@@ -2444,22 +2464,24 @@
 
   function getCanvasLocalPoint(e) {
     var rect = els.gameCanvas.getBoundingClientRect();
-    return {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top
-    };
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   }
 
   function hitTestPile(px, py) {
     var topUncovered = null;
     var topBuried = null;
-    // 从最顶层往底层检索命中
     for (var i = state.pileItems.length - 1; i >= 0; i--) {
       var it = state.pileItems[i];
-      var dx = px - it.x;
-      var dy = py - (it.y - it.hopZ * 0.36);
-      var hitR = it.r * 1.06;
-      if (dx * dx + dy * dy <= hitR * hitR) {
+      var asp = (Items.ITEM_ASPECT && Items.ITEM_ASPECT[it.id]) || [1, 1];
+      var rawDx = px - it.x;
+      var rawDy = py - (it.y - it.hopZ * 0.36);
+      var cosA = Math.cos(-it.angle);
+      var sinA = Math.sin(-it.angle);
+      var ldx = rawDx * cosA - rawDy * sinA;
+      var ldy = rawDx * sinA + rawDy * cosA;
+      var rx = it.r * 1.08 * asp[0];
+      var ry = it.r * 1.08 * asp[1];
+      if ((ldx * ldx) / (rx * rx) + (ldy * ldy) / (ry * ry) <= 1) {
         if (!it.isBuried) {
           topUncovered = it;
           break;
@@ -2487,15 +2509,12 @@
       if (d2 < stirR2) {
         var d = Math.max(8, Math.sqrt(d2));
         var falloff = 1 - d / stirR;
-        // 核心手感：上层未被压住的物件受手指拨力大，轻松滑向两侧，从而把底下压着的稀有物件露出来！
         var layerFactor = it.isBuried ? 0.28 : 1.05;
         var radialPush = 145 * falloff * layerFactor;
 
         it.vx += (vx * 9.5 * layerFactor + (dx / d) * radialPush) * falloff;
         it.vy += (vy * 9.5 * layerFactor + (dy / d) * radialPush) * falloff;
-        if (!it.isBuried && it.hopZ < 10) {
-          it.vz = Math.max(it.vz, 75 * falloff);
-        }
+        if (!it.isBuried && it.hopZ < 10) it.vz = Math.max(it.vz, 75 * falloff);
         it.vAngle += ((Math.random() - 0.5) * 4.5) * falloff;
         touchedCount++;
       }
@@ -2528,14 +2547,23 @@
       var hit = hitTestPile(pt.x, pt.y);
       pointer.pressedItem = hit.uncovered;
       pointer.blockedCandidate = hit.buried;
-      if (pointer.pressedItem) {
-        pointer.pressedItem.pressScale = 0.88;
+      if (pointer.pressedItem) pointer.pressedItem.pressScale = 0.88;
+      var labelTarget = hit.uncovered || hit.buried;
+      if (pointer.longPressTimer) clearTimeout(pointer.longPressTimer);
+      state.longPressLabel = null;
+      if (labelTarget) {
+        pointer.longPressTimer = setTimeout(function () {
+          if (pointer.active && !pointer.dragging) {
+            var meta = Items.ITEM_MAP[labelTarget.id];
+            if (meta) {
+              state.longPressLabel = { name: meta.name, x: labelTarget.x, y: labelTarget.y };
+            }
+          }
+        }, 380);
       }
 
       if (cvs.setPointerCapture) {
-        try {
-          cvs.setPointerCapture(e.pointerId);
-        } catch (err) {}
+        try { cvs.setPointerCapture(e.pointerId); } catch (err) {}
       }
     });
 
@@ -2549,6 +2577,8 @@
 
       if (!pointer.dragging && (totalDx * totalDx + totalDy * totalDy) > 100) {
         pointer.dragging = true;
+        if (pointer.longPressTimer) { clearTimeout(pointer.longPressTimer); pointer.longPressTimer = null; }
+        state.longPressLabel = null;
         if (pointer.pressedItem) {
           pointer.pressedItem.pressScale = 1;
           pointer.pressedItem = null;
@@ -2559,9 +2589,7 @@
         var stepVx = pt.x - pointer.lastX;
         var stepVy = pt.y - pointer.lastY;
         state.fingerTrail.push({ x: pt.x, y: pt.y, life: 0 });
-        if (state.fingerTrail.length > 16) {
-          state.fingerTrail.shift();
-        }
+        if (state.fingerTrail.length > 16) state.fingerTrail.shift();
         applyFingerStirForce(pt.x, pt.y, stepVx, stepVy);
       }
 
@@ -2571,6 +2599,8 @@
 
     function finishPointer(e) {
       if (!pointer.active || (e && e.pointerId !== pointer.id)) return;
+      if (pointer.longPressTimer) { clearTimeout(pointer.longPressTimer); pointer.longPressTimer = null; }
+      state.longPressLabel = null;
       if (!pointer.dragging && state.playing && !state.pausedForModal) {
         if (pointer.pressedItem && state.pileItems.indexOf(pointer.pressedItem) !== -1 && !pointer.pressedItem.isBuried) {
           pointer.pressedItem.pressScale = 1;
@@ -2597,7 +2627,7 @@
     cvs.addEventListener('pointercancel', finishPointer);
   }
 
-  // ==================== 手机陀螺仪摇一摇颠筐支持 ====================
+  // ==================== 手机陀螺仪摇一摇颠筐支持（同步限次） ====================
   var motionPermRequested = false;
   var lastAccel = { x: 0, y: 0, z: 0, init: false };
   var lastMotionTriggerMs = 0;
@@ -2638,15 +2668,24 @@
 
       var now = Date.now();
       if (delta > 22 && now - lastMotionTriggerMs > 1600 && state.quickShakeCooldown <= 0) {
+        if (state.freeShakesLeft <= 0) {
+          showToast('本关免费颠筐次数已用完，用手拨开或用强力颠筐！', 1400);
+          return;
+        }
         lastMotionTriggerMs = now;
+        state.freeShakesLeft -= 1;
         state.quickShakeCooldown = getQuickShakeMaxCooldown();
         execBasketToss(false);
       }
     });
   }
 
-  // ==================== 弹窗面板渲染（省份选择 / 主题切换 / 30图鉴与装扮） ====================
+  // ==================== 弹窗面板渲染 ====================
   function closeAllModals() {
+    if (adTimerInterval) {
+      clearInterval(adTimerInterval);
+      adTimerInterval = null;
+    }
     var modals = ['provinceModal', 'themeModal', 'dexModal', 'shopModal', 'reviveModal', 'winModal', 'adModal'];
     for (var i = 0; i < modals.length; i++) {
       if (els[modals[i]]) els[modals[i]].classList.add('hidden');
@@ -2654,31 +2693,102 @@
     state.pausedForModal = false;
   }
 
-  // ==================== 🏪 经营我的小卖部 & 🎟️ 抓鹅赛季通行证弹窗交互 ====================
   function openShopModal(defaultTab) {
     AudioSys.playClick();
-    if (state.screen === 'game') {
-      state.pausedForModal = true;
-    }
+    if (state.screen === 'game') state.pausedForModal = true;
     switchShopTab(defaultTab || 'shop');
     els.shopModal.classList.remove('hidden');
     syncCurrencyUI();
   }
 
   function switchShopTab(tab) {
-    state.shopActiveTab = tab === 'pass' ? 'pass' : 'shop';
-    if (state.shopActiveTab === 'pass') {
-      els.tabBtnPass.classList.add('active');
-      els.tabBtnShop.classList.remove('active');
-      els.passTabPanel.classList.remove('hidden');
-      els.shopTabPanel.classList.add('hidden');
-      renderSeasonPassPanel();
-    } else {
-      els.tabBtnShop.classList.add('active');
-      els.tabBtnPass.classList.remove('active');
-      els.shopTabPanel.classList.remove('hidden');
-      els.passTabPanel.classList.add('hidden');
-      renderShopFacilitiesPanel();
+    state.shopActiveTab = tab === 'pass' ? 'pass' : (tab === 'orders' ? 'orders' : 'shop');
+    els.tabBtnShop.classList.toggle('active', state.shopActiveTab === 'shop');
+    if (els.tabBtnOrders) els.tabBtnOrders.classList.toggle('active', state.shopActiveTab === 'orders');
+    els.tabBtnPass.classList.toggle('active', state.shopActiveTab === 'pass');
+
+    els.shopTabPanel.classList.toggle('hidden', state.shopActiveTab !== 'shop');
+    if (els.ordersTabPanel) els.ordersTabPanel.classList.toggle('hidden', state.shopActiveTab !== 'orders');
+    els.passTabPanel.classList.toggle('hidden', state.shopActiveTab !== 'pass');
+
+    if (state.shopActiveTab === 'pass') renderSeasonPassPanel();
+    else if (state.shopActiveTab === 'orders') renderOrdersPanel();
+    else renderShopFacilitiesPanel();
+  }
+
+  function renderOrdersPanel() {
+    if (!els.ordersList) return;
+    if (els.ordersSummaryStrip) {
+      els.ordersSummaryStrip.textContent =
+        '🧾 已服务 ' + state.completedOrders.length + '/' + Core.CUSTOMER_ORDERS.length +
+        ' 位街坊顾客 · 局内三消对应好物自动交付！';
+    }
+
+    var activeList = Core.getActiveOrders(state.completedOrders);
+    var activeIds = {};
+    for (var a = 0; a < activeList.length; a++) activeIds[activeList[a].id] = true;
+    var tracked = getActiveTrackedOrder();
+
+    els.ordersList.innerHTML = '';
+    var doneSet = {};
+    for (var d = 0; d < state.completedOrders.length; d++) doneSet[state.completedOrders[d]] = true;
+
+    // 优先展示进行中的订单，再展示已完成订单
+    var sorted = Core.CUSTOMER_ORDERS.slice().sort(function (x, y) {
+      var xRank = x.id === tracked.id ? 0 : (activeIds[x.id] ? 1 : (doneSet[x.id] ? 3 : 2));
+      var yRank = y.id === tracked.id ? 0 : (activeIds[y.id] ? 1 : (doneSet[y.id] ? 3 : 2));
+      return xRank - yRank;
+    });
+
+    for (var i = 0; i < sorted.length; i++) {
+      (function (ord) {
+        var isDone = !!doneSet[ord.id];
+        var isTracked = ord.id === tracked.id;
+        var card = document.createElement('div');
+        card.className = 'order-card' + (isTracked ? ' tracked' : '') + (isDone ? ' completed' : '');
+
+        var reqChipsHtml = '';
+        for (var r = 0; r < ord.requests.length; r++) {
+          var rq = ord.requests[r];
+          var meta = Items.ITEM_MAP[rq.itemId];
+          var cur = isDone ? rq.triplets : Math.min(rq.triplets, getOrderItemProgress(ord.id, rq.itemId));
+          reqChipsHtml +=
+            '<span class="order-req-chip' + (cur >= rq.triplets ? ' done' : '') + '">' +
+            (meta ? meta.shortTag : rq.itemId) + ' ' + cur + '/' + rq.triplets + '</span>';
+        }
+
+        var parlorLv = getFacilityLevel('video_parlor');
+        var rewardC = Math.round(ord.rewardCoins * (1 + parlorLv * 0.15));
+        var btnCls = 'order-track-btn' + (isDone ? ' done' : (isTracked ? ' active' : ''));
+        var btnTxt = isDone ? '✓ 已交付' : (isTracked ? '★ 追踪中' : '优先追踪');
+
+        card.innerHTML =
+          '<div class="order-card-head">' +
+            '<div class="order-card-who">' +
+              '<span class="av">' + ord.avatar + '</span>' +
+              '<div><h4>' + ord.customerName + '</h4><small>' + ord.roleTag + '</small></div>' +
+            '</div>' +
+            '<span class="order-reward-tag">+' + rewardC + '🪙' + (ord.rewardVouchers ? ' +🎟️' : '') + '</span>' +
+          '</div>' +
+          '<div class="order-card-story">' + (isDone ? '💬 “' + ord.thankYou + '”' : '“' + ord.story + '”') + '</div>' +
+          '<div class="order-card-foot">' +
+            '<div class="order-reqs">' + reqChipsHtml + '</div>' +
+            '<button type="button" class="' + btnCls + '">' + btnTxt + '</button>' +
+          '</div>';
+
+        var btn = card.querySelector('button');
+        btn.addEventListener('click', function () {
+          if (isDone) return;
+          AudioSys.playClick();
+          state.trackedOrderId = ord.id;
+          lsSet(LS_KEYS.TRACKED_ORDER, ord.id);
+          renderOrderBanner();
+          renderOrdersPanel();
+          showToast('已优先追踪【' + ord.customerName + '】的订单！');
+        });
+
+        els.ordersList.appendChild(card);
+      })(sorted[i]);
     }
   }
 
@@ -2687,7 +2797,7 @@
     syncCurrencyUI();
     if (els.shopStockStrip) {
       els.shopStockStrip.textContent =
-        '📦 累计进货 ' + state.totalTriplets + ' 组（点亮 ' + state.unlockedDex.length + '/30 种童年货架）· 设施自动产币中';
+        '📦 累计进货 ' + state.totalTriplets + ' 组（点亮 ' + state.unlockedDex.length + '/' + Items.ITEMS_DB.length + ' 种童年货架）· 设施自动产币中';
     }
 
     els.shopFacilitiesList.innerHTML = '';
@@ -2735,7 +2845,7 @@
           }
           if (state.coins < cost) {
             AudioSys.playBlocked();
-            showToast('怀旧币不足（还差 ' + (cost - state.coins) + ' 🪙），去抓鹅三消进货或领通行证吧！');
+            showToast('怀旧币不足（还差 ' + (cost - state.coins) + ' 🪙），去翻找三消进货或完成订单吧！');
             return;
           }
           addCoins(-cost);
@@ -2769,7 +2879,7 @@
       Items.clearGooseSpriteCache();
       lsSetJSON(LS_KEYS.SKINS, state.unlockedSkins);
       lsSet(LS_KEYS.EQUIPPED_SKIN, state.equippedSkin);
-      parts.push('解锁限定大鹅新装扮');
+      parts.push('解锁限定招财鹅新装扮');
     }
     return parts.join('、');
   }
@@ -2889,7 +2999,7 @@
       showToast('👑 黄金通行证已激活，达标等级可直接领取！');
       return;
     }
-    openSimulatedRewardedAd('👑 激活童年抓鹅黄金通行证', 'seasonPassGold', function () {
+    openSimulatedRewardedAd('👑 激活小卖部黄金通行证', 'seasonPassGold', function () {
       state.passGoldUnlocked = true;
       lsSet(LS_KEYS.PASS_GOLD, '1');
       if (state.screen === 'game') state.pausedForModal = true;
@@ -2930,7 +3040,7 @@
     }
 
     if (count === 0) {
-      showToast('暂无可领取的通行证奖励，去抓大鹅消除几组吧~');
+      showToast('暂无可领取的通行证奖励，先去小卖部理货消除几组吧~');
       return;
     }
 
@@ -2952,9 +3062,7 @@
     AudioSys.playClick();
     var rankings = computeProvinceRankings();
     var rankById = {};
-    for (var r = 0; r < rankings.length; r++) {
-      rankById[rankings[r].id] = rankings[r];
-    }
+    for (var r = 0; r < rankings.length; r++) rankById[rankings[r].id] = rankings[r];
 
     els.provinceGrid.innerHTML = '';
     for (var i = 0; i < Items.PROVINCES_DB.length; i++) {
@@ -2973,7 +3081,7 @@
           els.provinceModal.classList.add('hidden');
           refreshHomeUI();
           updateHudInfo();
-          showToast('🚩 已加入【' + prov.name + '】，通关即为家乡 +1 战力！');
+          showToast('🚩 已加入【' + prov.name + '】，通关即为家乡 +1 人气！');
         });
         els.provinceGrid.appendChild(btn);
       })(Items.PROVINCES_DB[i]);
@@ -3004,9 +3112,7 @@
           els.themeModal.classList.add('hidden');
           state.pausedForModal = false;
           refreshHomeUI();
-          if (state.screen === 'game') {
-            startLevel(state.activeLevelPlaying || state.level);
-          }
+          if (state.screen === 'game') startLevel(state.activeLevelPlaying || state.level, true);
         });
         els.modalThemeList.appendChild(btn);
       })(Items.THEMES_DB[i]);
@@ -3136,7 +3242,7 @@
         card.addEventListener('click', function () {
           if (!unlocked) {
             AudioSys.playBlocked();
-            showToast('再通关抓几次大白鹅就能解锁这套新衣服啦！');
+            showToast('多理清几筐好货就能解锁这套新装扮啦！');
             return;
           }
           AudioSys.playGooseHonk(false);
@@ -3144,7 +3250,7 @@
           Items.clearGooseSpriteCache();
           lsSet(LS_KEYS.EQUIPPED_SKIN, sk.id);
           renderSkinsGrid();
-          showToast('🎀 大白鹅已换上【' + sk.name + '】！');
+          showToast('🎀 招财鹅已换上【' + sk.name + '】！');
         });
 
         els.skinsGrid.appendChild(card);
@@ -3154,7 +3260,6 @@
 
   // ==================== 事件绑定与主循环启动 ====================
   function bindEvents() {
-    // 音效开关
     function toggleSound() {
       AudioSys.setEnabled(!AudioSys.isEnabled());
       syncSoundButtons();
@@ -3163,12 +3268,11 @@
     els.btnHomeSound.addEventListener('click', toggleSound);
     els.btnGameSound.addEventListener('click', toggleSound);
 
-    // 吉祥物大白鹅点击嘎嘎叫互动
     var gooseLines = [
-      '嘎嘎！谁敢动小卖部镇店之鹅！',
-      '嘎—！底下压着小浣熊水浒闪卡哦~',
-      '快帮咱们省冲上全国抓鹅榜第一名！',
-      '手指在竹筐里划拉一下就能找到我啦！'
+      '嘎嘎！谁敢动小卖部镇店招财鹅！',
+      '嘎—！底下压着闪卡和老磁带哦~',
+      '快帮咱们省冲上全国小卖部人气第一！',
+      '手指在竹筐里划拉拨开就能找到啦！'
     ];
     var lineIdx = 0;
     els.mascotCanvas.addEventListener('click', function () {
@@ -3179,33 +3283,17 @@
       els.mascotSpeech.textContent = gooseLines[lineIdx];
     });
 
-    // 省份弹窗
     els.btnProvincePick.addEventListener('click', openProvinceModal);
     els.btnChangeProvince2.addEventListener('click', openProvinceModal);
 
-    // 图鉴与大鹅装扮弹窗
-    els.btnOpenDex.addEventListener('click', function () {
-      openDexAndSkinsModal('dex');
-    });
-    els.btnOpenSkins.addEventListener('click', function () {
-      openDexAndSkinsModal('skins');
-    });
-    els.btnGameDex.addEventListener('click', function () {
-      openDexAndSkinsModal('dex');
-    });
-    els.tabBtnDex.addEventListener('click', function () {
-      AudioSys.playClick();
-      switchDexTab('dex');
-    });
-    els.tabBtnSkins.addEventListener('click', function () {
-      AudioSys.playClick();
-      switchDexTab('skins');
-    });
+    els.btnOpenDex.addEventListener('click', function () { openDexAndSkinsModal('dex'); });
+    els.btnOpenSkins.addEventListener('click', function () { openDexAndSkinsModal('skins'); });
+    els.btnGameDex.addEventListener('click', function () { openDexAndSkinsModal('dex'); });
+    els.tabBtnDex.addEventListener('click', function () { AudioSys.playClick(); switchDexTab('dex'); });
+    els.tabBtnSkins.addEventListener('click', function () { AudioSys.playClick(); switchDexTab('skins'); });
 
-    // 主题切换弹窗
     els.btnGameTheme.addEventListener('click', openThemeModal);
 
-    // 通用关闭弹窗按钮
     var closeBtns = document.querySelectorAll('[data-close]');
     for (var i = 0; i < closeBtns.length; i++) {
       closeBtns[i].addEventListener('click', function (ev) {
@@ -3216,21 +3304,24 @@
       });
     }
 
-    // 开始抓大鹅 & 热身关重玩
     els.btnStartGame.addEventListener('click', function () {
       AudioSys.ensureCtx();
       tryRequestMotionPermission();
-      startLevel(state.level);
+      startLevel(state.level, false);
     });
     els.btnReplayLv1.addEventListener('click', function () {
       AudioSys.ensureCtx();
       tryRequestMotionPermission();
-      startLevel(1);
+      startLevel(1, false);
     });
 
-    // 返回首页
     function backToHome() {
       AudioSys.playClick();
+      if (state.winTimerId) {
+        clearTimeout(state.winTimerId);
+        state.winTimerId = null;
+      }
+      state.levelRunToken = (state.levelRunToken || 0) + 1;
       closeAllModals();
       state.playing = false;
       state.screen = 'home';
@@ -3243,40 +3334,29 @@
     els.btnGiveUpHome.addEventListener('click', backToHome);
     els.btnWinHome.addEventListener('click', backToHome);
 
-    // 小卖部经营与抓鹅赛季通行证入口与交互
+    if (els.orderBanner) {
+      els.orderBanner.addEventListener('click', function () {
+        openShopModal('orders');
+      });
+    }
+
     if (els.btnOpenShopHome) {
       els.btnOpenShopHome.addEventListener('click', function () {
         openShopModal(countClaimablePassRewards() > 0 && !hasAffordableFacility() ? 'pass' : 'shop');
       });
     }
-    if (els.btnHomeCoinPill) {
-      els.btnHomeCoinPill.addEventListener('click', function () {
-        openShopModal('shop');
-      });
-    }
-    if (els.btnHudShop) {
-      els.btnHudShop.addEventListener('click', function () {
-        openShopModal('shop');
-      });
-    }
+    if (els.btnHomeCoinPill) els.btnHomeCoinPill.addEventListener('click', function () { openShopModal('shop'); });
+    if (els.btnHudShop) els.btnHudShop.addEventListener('click', function () { openShopModal('orders'); });
     if (els.btnWinOpenShop) {
       els.btnWinOpenShop.addEventListener('click', function () {
         els.winModal.classList.add('hidden');
         openShopModal('shop');
       });
     }
-    if (els.tabBtnShop) {
-      els.tabBtnShop.addEventListener('click', function () {
-        AudioSys.playClick();
-        switchShopTab('shop');
-      });
-    }
-    if (els.tabBtnPass) {
-      els.tabBtnPass.addEventListener('click', function () {
-        AudioSys.playClick();
-        switchShopTab('pass');
-      });
-    }
+    if (els.tabBtnShop) els.tabBtnShop.addEventListener('click', function () { AudioSys.playClick(); switchShopTab('shop'); });
+    if (els.tabBtnOrders) els.tabBtnOrders.addEventListener('click', function () { AudioSys.playClick(); switchShopTab('orders'); });
+    if (els.tabBtnPass) els.tabBtnPass.addEventListener('click', function () { AudioSys.playClick(); switchShopTab('pass'); });
+
     if (els.btnClaimOffline) {
       els.btnClaimOffline.addEventListener('click', function () {
         var amt = Math.floor(state.offlineBank);
@@ -3311,55 +3391,84 @@
         }, false);
       });
     }
-    if (els.btnUnlockGoldPass) {
-      els.btnUnlockGoldPass.addEventListener('click', triggerUnlockGoldPass);
-    }
-    if (els.btnClaimAllPass) {
-      els.btnClaimAllPass.addEventListener('click', claimAllPassRewards);
-    }
+    if (els.btnUnlockGoldPass) els.btnUnlockGoldPass.addEventListener('click', triggerUnlockGoldPass);
+    if (els.btnClaimAllPass) els.btnClaimAllPass.addEventListener('click', claimAllPassRewards);
 
-    // 免费轻颠筐按钮
+    // 限次轻颠筐按钮
     els.btnQuickShake.addEventListener('click', function () {
       AudioSys.ensureCtx();
+      if (state.freeShakesLeft <= 0) {
+        AudioSys.playBlocked();
+        showToast('本关免费颠筐次数已用完（限 ' + state.maxFreeShakes + ' 次），请用手拨开或用强力颠筐！', 1600);
+        return;
+      }
       if (state.quickShakeCooldown > 0) {
         showToast('手腕休息一下，' + state.quickShakeCooldown.toFixed(1) + '秒后可再颠~', 1100);
         return;
       }
+      state.freeShakesLeft -= 1;
       state.quickShakeCooldown = getQuickShakeMaxCooldown();
       execBasketToss(false);
     });
 
-    // 四大 IAA 道具栏点击
     els.boosterMoveOut.addEventListener('click', useBoosterMoveOut);
     els.boosterAutoMatch.addEventListener('click', useBoosterAutoMatch);
     els.boosterSuperToss.addEventListener('click', useBoosterSuperToss);
     els.boosterRevive.addEventListener('click', useBoosterReviveToolbar);
 
-    // 复活弹窗操作
     els.btnWatchReviveAd.addEventListener('click', function () {
-      openSimulatedRewardedAd('💖 满槽复活（退回 3 格）', 'reviveModal', function () {
-        executeReviveMoveBack();
+      if (state.boosterUses.revive <= 0) {
+        showToast('本关唯一 1 次复活已使用，请重新开始本关~');
+        return;
+      }
+      var title = state.reviveReason === 'timeout' ? '⏱️ 超时急救（+35秒）' : '💖 满槽复活（退回 3 格）';
+      openSimulatedRewardedAd(title, 'reviveModal', function () {
+        executeReviveMoveBack(state.reviveReason);
       }, true);
     });
     els.btnGiveUpRetry.addEventListener('click', function () {
       AudioSys.playClick();
-      startLevel(state.activeLevelPlaying || state.level);
+      startLevel(state.activeLevelPlaying || state.level, true);
     });
 
-    // 通关下一关按钮
     els.btnNextLevel.addEventListener('click', function () {
       AudioSys.playClick();
-      startLevel(state.level);
+      startLevel(state.level, false);
     });
 
     window.addEventListener('resize', function () {
-      if (state.screen === 'game') {
-        resizeGameCanvases();
-      }
+      if (state.screen === 'game') resizeGameCanvases();
     });
 
     bindCanvasInput();
     bindDeviceMotion();
+
+    window.__marketHandleBack = function () {
+      var modalIds = ['adModal', 'provinceModal', 'themeModal', 'dexModal', 'shopModal', 'reviveModal', 'winModal'];
+      for (var i = 0; i < modalIds.length; i++) {
+        var el = els[modalIds[i]];
+        if (el && !el.classList.contains('hidden')) {
+          closeAllModals();
+          return true;
+        }
+      }
+      if (state.screen === 'game') {
+        if (state.winTimerId) {
+          clearTimeout(state.winTimerId);
+          state.winTimerId = null;
+        }
+        state.levelRunToken = (state.levelRunToken || 0) + 1;
+        closeAllModals();
+        state.playing = false;
+        state.screen = 'home';
+        els.gameScreen.classList.remove('active');
+        els.homeScreen.classList.add('active');
+        refreshHomeUI();
+        syncCloudLeaderboard();
+        return true;
+      }
+      return false;
+    };
   }
 
   var lastFrameMs = 0;
@@ -3370,21 +3479,16 @@
     var timeSec = ts / 1000;
 
     if (state.screen === 'game') {
-      if (!state.pausedForModal) {
-        updatePhysics(dt);
-      }
+      if (!state.pausedForModal) updatePhysics(dt);
       renderGameCanvas();
       renderSlotCanvas();
     }
 
-    // 小卖部设施每秒实时累积自动营业收益
     var ratePerMin = getTotalPassiveRatePerMin();
     if (ratePerMin > 0) {
       var prevFloor = Math.floor(state.offlineBank);
       state.offlineBank = Math.min(9999, state.offlineBank + (ratePerMin / 60) * dt);
-      if (Math.floor(state.offlineBank) !== prevFloor) {
-        syncCurrencyUI();
-      }
+      if (Math.floor(state.offlineBank) !== prevFloor) syncCurrencyUI();
       var nowMs = Date.now();
       if (nowMs - state.lastBankSaveAt > 3500) {
         state.lastBankSaveAt = nowMs;
@@ -3398,11 +3502,10 @@
   }
 
   function bootstrap() {
-    // 1. 初始化统一增长与云排行 SDK
     if (window.MatrixSDK && typeof window.MatrixSDK.init === 'function') {
       window.MatrixSDK.init({
         appId: '05-goose-market',
-        appName: '抓大鹅·童年小卖部',
+        appName: '翻翻小卖部 · 童年杂货铺',
         accent: '#e84838',
         showFloatingPill: false
       });

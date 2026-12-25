@@ -7,6 +7,13 @@
 
   const WEAPONS_DB = window.WEAPONS_DB;
   const WEAPONS_ORDER = window.WEAPONS_ORDER;
+  const SHOP_POOL_ORDER = window.SHOP_POOL_ORDER;
+  const TAGS_DB = window.TAGS_DB;
+  const RARITIES_DB = window.RARITIES_DB;
+  const EVOLUTION_RECIPES = window.EVOLUTION_RECIPES;
+  const ROLES_DB = window.ROLES_DB;
+  const ROLES_ORDER = window.ROLES_ORDER;
+  const GACHA_RATES = window.GACHA_RATES;
   const TIER_INFO = window.TIER_INFO;
   const ENEMIES_DB = window.ENEMIES_DB;
   const PERKS_DB = window.PERKS_DB;
@@ -15,6 +22,8 @@
   const TALENTS_DB = window.TALENTS_DB;
   const MetaHelper = window.MetaHelper;
   const GridMath = window.GridMath;
+  const DeskSim = window.DeskSim;
+  const DeskDiagnostics = window.DeskDiagnostics;
   const DeskAudio = window.DeskAudio;
 
   /* ==================== MatrixSDK 增长埋点与云端排行榜初始化 ==================== */
@@ -52,11 +61,13 @@
   const ctx = canvas.getContext("2d");
 
   const elWaveBadge = document.getElementById("wave-badge");
+  const elRoleHudBtn = document.getElementById("role-hud-btn");
   const elRankHudBtn = document.getElementById("rank-hud-btn");
   const elEnemyCounter = document.getElementById("enemy-counter");
   const elGoldPill = document.getElementById("gold-pill");
   const elGoldVal = document.getElementById("gold-val");
   const elSpeedBtn = document.getElementById("speed-btn");
+  const elReportHudBtn = document.getElementById("report-hud-btn");
   const elLeaderboardHudBtn = document.getElementById("leaderboard-hud-btn");
   const elCodexBtn = document.getElementById("codex-btn");
   const elSoundBtn = document.getElementById("sound-btn");
@@ -123,6 +134,8 @@
   const elGameoverModal = document.getElementById("gameover-modal");
   const elGameoverDesc = document.getElementById("gameover-desc");
   const elGameoverMetaBox = document.getElementById("gameover-meta-box");
+  const elGameoverDiagBox = document.getElementById("gameover-diag-box");
+  const elGameoverReportBtn = document.getElementById("gameover-report-btn");
   const elAdReviveBtn = document.getElementById("ad-revive-btn");
   const elGameoverMetaBtn = document.getElementById("gameover-meta-btn");
   const elRestartBtn = document.getElementById("restart-btn");
@@ -130,15 +143,32 @@
   const elVictoryModal = document.getElementById("victory-modal");
   const elVictoryDesc = document.getElementById("victory-desc");
   const elVictoryMetaBox = document.getElementById("victory-meta-box");
+  const elVictoryDiagBox = document.getElementById("victory-diag-box");
+  const elVictoryReportBtn = document.getElementById("victory-report-btn");
   const elEndlessBtn = document.getElementById("endless-btn");
   const elVictoryMetaBtn = document.getElementById("victory-meta-btn");
   const elVictoryRestartBtn = document.getElementById("victory-restart-btn");
 
   const elCodexModal = document.getElementById("codex-modal");
   const elCodexCloseBtn = document.getElementById("codex-close-btn");
+  const elCodexTagFilters = document.getElementById("codex-tag-filters");
+  const elCodexEvoStrip = document.getElementById("codex-evo-strip");
   const elCodexGrid = document.getElementById("codex-grid");
   const elBestRecordText = document.getElementById("best-record-text");
   const elHardResetBtn = document.getElementById("hard-reset-btn");
+
+  const elReportModal = document.getElementById("report-modal");
+  const elReportCloseBtn = document.getElementById("report-close-btn");
+  const elReportDiagBox = document.getElementById("report-diag-box");
+  const elReportHashRow = document.getElementById("report-hash-row");
+  const elReportCategoryBars = document.getElementById("report-category-bars");
+  const elReportItemList = document.getElementById("report-item-list");
+  const elReplayWaveBtn = document.getElementById("replay-wave-btn");
+
+  const elRoleModal = document.getElementById("role-modal");
+  const elRoleCloseBtn = document.getElementById("role-close-btn");
+  const elRoleGrid = document.getElementById("role-grid");
+  const elGachaRatesBox = document.getElementById("gacha-rates-box");
 
   const elMetaModal = document.getElementById("meta-modal");
   const elMetaCloseBtn = document.getElementById("meta-close-btn");
@@ -235,72 +265,116 @@
         meta.talents = Object.assign(meta.talents, d.talents);
       }
       if (d.weaponStars && typeof d.weaponStars === "object") {
-        meta.weaponStars = Object.assign(meta.weaponStars, d.weaponStars);
+        const ks = Object.keys(d.weaponStars);
+        for (let i = 0; i < ks.length; i++) {
+          const wId = ks[i];
+          if (meta.weaponStars[wId] !== undefined) {
+            meta.weaponStars[wId] = Math.min(MetaHelper.MAX_WEAPON_STAR, Math.max(1, d.weaponStars[wId] || 1));
+          }
+        }
       }
       if (d.weaponShards && typeof d.weaponShards === "object") {
         meta.weaponShards = Object.assign(meta.weaponShards, d.weaponShards);
       }
+      if (d.talents && typeof d.talents === "object") {
+        const tk = Object.keys(meta.talents);
+        for (let i = 0; i < tk.length; i++) {
+          meta.talents[tk[i]] = Math.min(5, Math.max(0, meta.talents[tk[i]] || 0));
+        }
+      }
     } catch (e) {}
   }
 
-  function createDefaultState() {
-    const initGoldBonus = ((meta && meta.talents && meta.talents.init_gold) || 0) * 30;
-    const bonusHp = ((meta && meta.talents && meta.talents.max_shield) || 0) * 15;
-    const freeRef = (meta && meta.talents && meta.talents.free_refresh) || 0;
-    const starterItems = [
-      {
+  function createDefaultState(roleIdArg) {
+    const roleId = ROLES_DB[roleIdArg] ? roleIdArg : "coder";
+    const roleDef = ROLES_DB[roleId];
+    const initGoldBonus = Math.min(5, (meta && meta.talents && meta.talents.init_gold) || 0) * 6;
+    const bonusHp =
+      Math.min(5, (meta && meta.talents && meta.talents.max_shield) || 0) * 6 +
+      (roleId === "qa" ? 20 : 0);
+    const freeRef = Math.min(3, Math.ceil((((meta && meta.talents && meta.talents.free_refresh) || 0) * 0.6)));
+    const starterItems = roleDef.starterItems.map(function (st) {
+      return {
         id: genId(),
-        type: "americano",
-        level: 1,
-        r: 2,
-        c: 1,
-        rotation: 0,
-        investedGold: 10
-      },
-      {
-        id: genId(),
-        type: "keyboard",
-        level: 1,
-        r: 2,
-        c: 2,
-        rotation: 0,
-        investedGold: 16
-      }
-    ];
+        type: st.type,
+        level: st.level,
+        r: st.r,
+        c: st.c,
+        rotation: st.rotation || 0,
+        investedGold: WEAPONS_DB[st.type] ? WEAPONS_DB[st.type].price : 12
+      };
+    });
     return {
       wave: 1,
+      roleId: roleId,
       endlessMode: false,
-      gold: 42 + initGoldBonus,
+      gold: roleDef.startGold + initGoldBonus,
       hp: 100 + bonusHp,
       maxHp: 100 + bonusHp,
       shield: 0,
       speedMul: 1,
-      expandTokens: 0,
+      expandTokens: roleDef.extraExpandTokens || 0,
       refreshCount: 0,
       freeRefreshesLeft: freeRef,
       firstMergeInRun: false,
+      revivesUsed: 0,
+      defeated: false,
+      inBattle: false,
+      activeBattleSeed: null,
+      defeatSubsidyClaimedWave: 0,
       unlocked: createInitialUnlocked(),
       items: starterItems,
       shop: [
-        { type: "americano", level: 1, price: 10, rotation: 0, sold: false },
-        { type: "cactus", level: 1, price: 11, rotation: 0, sold: false },
-        { type: "charger", level: 1, price: 15, rotation: 0, sold: false }
+        {
+          type: roleDef.starterItems[0].type,
+          level: roleDef.starterItems[0].level || 1,
+          price: WEAPONS_DB[roleDef.starterItems[0].type].price,
+          rotation: 0,
+          sold: false
+        },
+        { type: "cactus", level: 1, price: WEAPONS_DB.cactus.price, rotation: 0, sold: false },
+        { type: "charger", level: 1, price: WEAPONS_DB.charger.price, rotation: 0, sold: false }
       ],
       perks: {}
     };
   }
 
-  let state = createDefaultState();
-  let bestWave = parseInt(localStorage.getItem(BEST_WAVE_KEY) || "1", 10) || 1;
+  function safeReadBestWave() {
+    try {
+      return parseInt(localStorage.getItem(BEST_WAVE_KEY) || "1", 10) || 1;
+    } catch (_) {
+      return 1;
+    }
+  }
+
+  function nativeVibrate(ms) {
+    try {
+      if (window.DeskAndroidBridge && typeof window.DeskAndroidBridge.vibrate === "function") {
+        window.DeskAndroidBridge.vibrate(ms || 14);
+        return;
+      }
+      if (navigator.vibrate) navigator.vibrate(ms || 14);
+    } catch (_) {}
+  }
+
+  let state = createDefaultState("coder");
+  let bestWave = safeReadBestWave();
   let selectedItemId = null;
   let hintState = { ids: [], layout: null, expiresAt: 0 };
   let synergyMap = {};
+  let synergyBundle = { byItemId: {}, tagCounts: {}, activeSets: [] };
   let gridGeom = { innerSize: 202, gap: 3, cell: 38, step: 41 };
+  let lastBattleReport = null;
+  let lastBattleSnapshot = null;
+  let activeCodexTag = "all";
 
-  // 战斗运行时状态
+  // 战斗运行时状态（由 DeskSim 确定性 30Hz 内核驱动）
   const battle = {
     active: false,
+    replayMode: false,
     paused: false,
+    sim: null,
+    simAcc: 0,
     elapsed: 0,
     plan: null,
     spawnIdx: 0,
@@ -315,11 +389,12 @@
     shakeMag: 0
   };
 
-  /* ==================== 本地存档 ==================== */
+  /* ==================== 本地存档（含防刷新 SL / 防刷补贴保护） ==================== */
   function saveGame() {
     try {
       const payload = {
         wave: state.wave,
+        roleId: state.roleId || "coder",
         endlessMode: state.endlessMode,
         gold: state.gold,
         hp: state.hp,
@@ -328,6 +403,11 @@
         refreshCount: state.refreshCount,
         freeRefreshesLeft: state.freeRefreshesLeft || 0,
         firstMergeInRun: !!state.firstMergeInRun,
+        revivesUsed: state.revivesUsed || 0,
+        defeated: !!state.defeated,
+        inBattle: !!state.inBattle,
+        activeBattleSeed: state.activeBattleSeed || null,
+        defeatSubsidyClaimedWave: state.defeatSubsidyClaimedWave || 0,
         unlocked: state.unlocked,
         items: state.items,
         shop: state.shop,
@@ -348,22 +428,53 @@
       const data = JSON.parse(raw);
       if (!data || !Array.isArray(data.unlocked) || !Array.isArray(data.items)) return;
       state.wave = Math.max(1, data.wave || 1);
+      state.roleId = ROLES_DB[data.roleId] ? data.roleId : "coder";
       state.endlessMode = !!data.endlessMode;
       state.gold = typeof data.gold === "number" ? data.gold : 42;
-      const minMaxHp = 100 + ((meta && meta.talents && meta.talents.max_shield) || 0) * 15;
+      const minMaxHp =
+        100 +
+        Math.min(5, (meta && meta.talents && meta.talents.max_shield) || 0) * 6 +
+        (state.roleId === "qa" ? 20 : 0);
       state.maxHp = Math.max(minMaxHp, data.maxHp || 100);
-      state.hp = Math.max(1, Math.min(state.maxHp, data.hp || state.maxHp));
+      state.defeated = !!data.defeated;
+      state.inBattle = !!data.inBattle;
+      state.activeBattleSeed = data.activeBattleSeed || null;
+      state.revivesUsed = Math.max(0, data.revivesUsed || 0);
+      state.defeatSubsidyClaimedWave = data.defeatSubsidyClaimedWave || 0;
+
+      if (state.defeated) {
+        state.hp = 0;
+      } else {
+        state.hp = Math.max(1, Math.min(state.maxHp, data.hp || state.maxHp));
+        if (state.inBattle) {
+          // 防中途刷新 SL 逃避战败：扣除 25% 最大 SAN，归零直接判负
+          const penalty = Math.max(15, Math.round(state.maxHp * 0.25));
+          state.hp = Math.max(0, state.hp - penalty);
+          state.inBattle = false;
+          if (state.hp <= 0) {
+            state.defeated = true;
+          }
+        }
+      }
+
       state.shield = 0;
       state.expandTokens = data.expandTokens || 0;
       state.refreshCount = data.refreshCount || 0;
       state.freeRefreshesLeft =
         typeof data.freeRefreshesLeft === "number"
           ? data.freeRefreshesLeft
-          : (meta.talents && meta.talents.free_refresh) || 0;
+          : Math.min(3, Math.ceil((((meta.talents && meta.talents.free_refresh) || 0) * 0.6)));
       state.firstMergeInRun = !!data.firstMergeInRun;
       state.unlocked = data.unlocked;
-      state.items = data.items;
-      state.shop = Array.isArray(data.shop) && data.shop.length === 3 ? data.shop : state.shop;
+      state.items = data.items.filter(function (it) {
+        return it && WEAPONS_DB[it.type];
+      });
+      state.shop =
+        Array.isArray(data.shop) && data.shop.length === 3
+          ? data.shop.map(function (s) {
+              return WEAPONS_DB[s.type] ? s : { type: "stapler", level: 1, price: 10, rotation: 0, sold: false };
+            })
+          : state.shop;
       state.perks = data.perks || {};
     } catch (e) {}
   }
@@ -400,15 +511,40 @@
   let canvasH = 260;
 
   function resizeAll() {
-    // 计算下半屏可分配给 5x5 背包矩阵的最佳正方形边长
+    // 动态实测非网格子栏高度，确保网格在任何屏高下均与顶栏/回收条/商店零重叠
     const bpRect = elBackpackSection.getBoundingClientRect();
-    const toolbarH = 28;
-    const shopH = elShopSlots.offsetHeight || 76;
-    const ctrlH = 44;
-    const paddingsAndGaps = 30;
-    const availH = Math.max(152, bpRect.height - toolbarH - shopH - ctrlH - paddingsAndGaps);
-    const availW = Math.max(152, bpRect.width - 122);
-    const gridPx = Math.floor(Math.min(availH, availW, 248));
+    const bpStyle = window.getComputedStyle(elBackpackSection);
+    const bpPadV = (parseFloat(bpStyle.paddingTop) || 0) + (parseFloat(bpStyle.paddingBottom) || 0);
+    const bpGap = parseFloat(bpStyle.rowGap || bpStyle.gap) || 4;
+    const workspaceRow = elGridStage ? elGridStage.parentElement : null;
+    let siblingsH = 0;
+    let visibleCount = 0;
+    Array.from(elBackpackSection.children).forEach(function (ch) {
+      if (ch === workspaceRow) return;
+      const cs = window.getComputedStyle(ch);
+      if (cs.display === "none") return;
+      visibleCount += 1;
+      let chH = ch.getBoundingClientRect().height || ch.offsetHeight || 0;
+      if (ch.id === "shop-container" && chH < 70) chH = 70;
+      if (ch.classList.contains("grid-toolbar") && chH < 24) chH = 24;
+      if (ch.classList.contains("bottom-controls") && chH < 42) chH = 42;
+      if (ch.classList.contains("desk-compliance-bar") && chH < 32) chH = 32;
+      siblingsH += chH;
+    });
+    const bpGapsTotal = bpGap * visibleCount; // visibleCount siblings + 1 workspaceRow
+    let wsExtraH = 52;
+    if (workspaceRow) {
+      const wsStyle = window.getComputedStyle(workspaceRow);
+      const wsPadV = (parseFloat(wsStyle.paddingTop) || 0) + (parseFloat(wsStyle.paddingBottom) || 0);
+      const wsGap = parseFloat(wsStyle.rowGap || wsStyle.gap) || 6;
+      const spEl = workspaceRow.querySelector(".side-panel");
+      const spH = spEl ? Math.max(spEl.getBoundingClientRect().height || 0, 32) : 32;
+      const spMarginTop = spEl ? (parseFloat(window.getComputedStyle(spEl).marginTop) || 0) : 2;
+      wsExtraH = wsPadV + wsGap + spH + spMarginTop + 10;
+    }
+    const availH = Math.max(180, bpRect.height - bpPadV - siblingsH - bpGapsTotal - wsExtraH);
+    const availW = Math.floor(bpRect.width * 0.90);
+    const gridPx = Math.floor(Math.min(availH, availW, 344));
     document.documentElement.style.setProperty("--grid-size", gridPx + "px");
 
     const innerSize = gridPx - 12; // 2px border*2 + 4px padding*2
@@ -524,20 +660,30 @@
     const relCells = GridMath.getRotatedCells(typeId, rotation);
     const map = buildGridItemMap(ignoreItemId);
 
-    // 1) 优先检测手指直接悬停处是否触发同种同等级二合一！
+    // 1) 优先检测手指直接悬停处是否触发「进阶合成」或「二合一」！
     if (hoverR >= 0 && hoverR < 5 && hoverC >= 0 && hoverC < 5) {
       const hoveredItem = map[hoverR][hoverC];
-      if (
-        hoveredItem &&
-        hoveredItem.type === typeId &&
-        hoveredItem.level === level &&
-        hoveredItem.level < 5
-      ) {
-        return {
-          mode: "merge",
-          targetItem: hoveredItem,
-          cells: GridMath.getItemOccupiedCoords(hoveredItem)
-        };
+      if (hoveredItem) {
+        const evoRec = GridMath.findEvolutionRecipe(typeId, hoveredItem.type);
+        if (evoRec) {
+          return {
+            mode: "evolve",
+            recipe: evoRec,
+            targetItem: hoveredItem,
+            cells: GridMath.getItemOccupiedCoords(hoveredItem)
+          };
+        }
+        if (
+          hoveredItem.type === typeId &&
+          hoveredItem.level === level &&
+          hoveredItem.level < 5
+        ) {
+          return {
+            mode: "merge",
+            targetItem: hoveredItem,
+            cells: GridMath.getItemOccupiedCoords(hoveredItem)
+          };
+        }
       }
     }
 
@@ -560,6 +706,19 @@
     const overlappedList = Object.keys(overlappedItemsMap).map(function (k) {
       return overlappedItemsMap[k];
     });
+
+    // 若唯一重叠一件可进阶合成组合，判定为进阶！
+    if (overlappedList.length === 1) {
+      const evoRec = GridMath.findEvolutionRecipe(typeId, overlappedList[0].type);
+      if (evoRec) {
+        return {
+          mode: "evolve",
+          recipe: evoRec,
+          targetItem: overlappedList[0],
+          cells: GridMath.getItemOccupiedCoords(overlappedList[0])
+        };
+      }
+    }
 
     // 若唯一重叠一件同种同等级装备，同样判定为丝滑二合一！
     if (
@@ -733,13 +892,13 @@
   }
 
   function getMaxShieldCap() {
-    const shLv = (meta && meta.talents && meta.talents.max_shield) || 0;
-    return Math.round(state.maxHp * (1.25 + shLv * 0.35));
+    const shLv = Math.min(5, (meta && meta.talents && meta.talents.max_shield) || 0);
+    return Math.round(state.maxHp * (1.25 + shLv * 0.1));
   }
 
   function applyMergeUpgradeToTarget(target) {
-    const luckyLv = (meta && meta.talents && meta.talents.lucky_merge) || 0;
-    const jumpChance = luckyLv * 0.1;
+    const luckyLv = Math.min(5, (meta && meta.talents && meta.talents.lucky_merge) || 0);
+    const jumpChance = luckyLv * 0.03;
     let jumped = false;
     if (target.level <= 3 && jumpChance > 0 && Math.random() < jumpChance) {
       target.level = Math.min(5, target.level + 2);
@@ -758,13 +917,30 @@
     return jumped;
   }
 
+  function pickWeightedShopType() {
+    const rarities = RARITIES_DB || {};
+    let totalW = 0;
+    const weights = [];
+    for (let i = 0; i < SHOP_POOL_ORDER.length; i++) {
+      const tId = SHOP_POOL_ORDER[i];
+      const def = WEAPONS_DB[tId];
+      const rw = (rarities[def.rarity] && rarities[def.rarity].shopWeight) || 20;
+      totalW += rw;
+      weights.push(totalW);
+    }
+    const r = Math.random() * totalW;
+    for (let i = 0; i < SHOP_POOL_ORDER.length; i++) {
+      if (r <= weights[i]) return SHOP_POOL_ORDER[i];
+    }
+    return SHOP_POOL_ORDER[0];
+  }
+
   function rollShopSlots(forceEpicFree) {
     const slots = [];
     for (let i = 0; i < 3; i++) {
-      let type = WEAPONS_ORDER[Math.floor(Math.random() * WEAPONS_ORDER.length)];
+      let type = pickWeightedShopType();
       if (forceEpicFree && i === 0) {
-        // 必出史诗优先挑选主力输出或控制神装
-        const epicPool = ["keyboard", "pan", "headphones", "printer", "americano", "cactus"];
+        const epicPool = ["keyboard", "pan", "headphones", "printer", "shredder", "bluetooth_spk", "expense_form"];
         type = epicPool[Math.floor(Math.random() * epicPool.length)];
         slots.push({
           type: type,
@@ -821,11 +997,15 @@
     elGoldVal.textContent = String(state.gold);
     elSpeedBtn.textContent = state.speedMul + "x";
     elSpeedBtn.classList.toggle("fast", state.speedMul === 2);
-    elSoundBtn.textContent = DeskAudio.enabled ? "🔊" : "🔇";
+    elSoundBtn.textContent = DeskAudio.enabled ? "音" : "静";
 
     const rankInfo = MetaHelper.getCorpRankInfo(meta);
     if (elRankHudBtn) {
-      elRankHudBtn.textContent = rankInfo.current.icon + " " + rankInfo.current.name;
+      elRankHudBtn.textContent = rankInfo.current.name;
+    }
+    if (elRoleHudBtn && ROLES_DB[state.roleId]) {
+      const rDef = ROLES_DB[state.roleId];
+      elRoleHudBtn.textContent = rDef.name;
     }
     if (elHudVoucherVal) elHudVoucherVal.textContent = String(meta.vouchers);
     if (elHudDiamondVal) elHudDiamondVal.textContent = String(meta.diamonds);
@@ -839,7 +1019,7 @@
     elHpText.textContent = Math.ceil(state.hp) + " / " + state.maxHp;
     elHpFill.style.width = hpPct + "%";
     elShieldFill.style.width = shPct + "%";
-    elShieldPill.textContent = "🛡️ " + Math.round(state.shield);
+    elShieldPill.textContent = "盾 " + Math.round(state.shield);
 
     const unlockedNum = countUnlockedSlots();
     elSlotCount.textContent = unlockedNum + "/25";
@@ -852,30 +1032,30 @@
     }
 
     if (unlockedNum >= 25) {
-      elAdExpandBtn.textContent = "🎁 领60金币";
+      elAdExpandBtn.textContent = "领60经费";
     } else {
-      elAdExpandBtn.textContent = "🎁 扩容2格";
+      elAdExpandBtn.textContent = "扩容2格";
     }
 
     const refCost = getRefreshCost();
     if ((state.freeRefreshesLeft || 0) > 0) {
       elRefreshCostText.textContent = "免费(" + state.freeRefreshesLeft + ")";
     } else {
-      elRefreshCostText.textContent = "💰" + refCost;
+      elRefreshCostText.textContent = "经费 " + refCost;
     }
     elRefreshShopBtn.disabled = battle.active;
     elAdEpicShopBtn.disabled = battle.active;
 
     if (battle.active) {
       elStartWaveBtn.classList.add("in-battle");
-      elStartWaveLabel.textContent = "⚔️ 迎战中 · 点击切倍速";
-      elStartWaveSub.textContent = "当前 " + state.speedMul + "x 倍速自动倾泻弹幕";
+      elStartWaveLabel.textContent = "迎战中 · 点切倍速";
+      elStartWaveSub.textContent = "当前 " + state.speedMul + "x 倍速";
     } else {
       elStartWaveBtn.classList.remove("in-battle");
       elStartWaveLabel.textContent =
-        state.wave % 5 === 0 ? "👹 迎战本波 BOSS！" : "⚔️ 开始本波迎战";
+        state.wave % 5 === 0 ? "迎战本波 BOSS" : "开始本波迎战";
       elStartWaveSub.textContent =
-        "第 " + state.wave + " 波 · 支持 " + state.speedMul + "x 倍速";
+        "第 " + state.wave + " 波 · " + state.speedMul + "x 倍速";
     }
   }
 
@@ -906,7 +1086,8 @@
   }
 
   function renderGridCells() {
-    synergyMap = GridMath.computeSynergies(state.items, state.perks, meta);
+    synergyBundle = GridMath.computeSynergyBundle(state.items, state.perks, meta, state.roleId);
+    synergyMap = synergyBundle.byItemId;
     const unlockedNum = countUnlockedSlots();
     const selItem = state.items.find(function (x) {
       return x.id === selectedItemId;
@@ -928,7 +1109,7 @@
           div.classList.add("unlockable");
           div.textContent = "+🧩";
         } else if (!isUnl) {
-          div.textContent = "🔒";
+          div.textContent = "";
         } else {
           if (hl.speedSet[r + "," + c]) div.classList.add("synergy-speed");
           if (hl.dmgSet[r + "," + c]) div.classList.add("synergy-dmg");
@@ -958,11 +1139,27 @@
       if (item._justMerged) {
         wrap.classList.add("merge-pop");
         delete item._justMerged;
+      } else if (item._justLanded) {
+        wrap.classList.add("just-landed");
+        delete item._justLanded;
       }
     }
 
     const baseR = isGhost ? 0 : item.r;
     const baseC = isGhost ? 0 : item.c;
+
+    // Anchor squash/stretch to this item's own bottom-center rather than the whole 5x5 grid
+    if (!isGhost && relCells.length > 0) {
+      let minX = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (let i = 0; i < relCells.length; i++) {
+        const lx = (baseC + relCells[i][1]) * step;
+        const ly = (baseR + relCells[i][0]) * step;
+        if (lx < minX) minX = lx;
+        if (lx + cellSize > maxX) maxX = lx + cellSize;
+        if (ly + cellSize > maxY) maxY = ly + cellSize;
+      }
+      wrap.style.transformOrigin = ((minX + maxX) * 0.5).toFixed(1) + "px " + maxY.toFixed(1) + "px";
+    }
 
     for (let i = 0; i < relCells.length; i++) {
       const dr = relCells[i][0];
@@ -1004,18 +1201,29 @@
       wrap.appendChild(cellDiv);
     }
 
-    const hub = GridMath.getHubCell(relCells);
+    const bounds = GridMath.getShapeBounds(relCells);
     const hubDiv = document.createElement("div");
     hubDiv.className = "poly-hub";
-    hubDiv.style.left = (baseC + hub[1]) * step + "px";
-    hubDiv.style.top = (baseR + hub[0]) * step + "px";
-    hubDiv.style.width = cellSize + "px";
-    hubDiv.style.height = cellSize + "px";
+    hubDiv.style.left = baseC * step + "px";
+    hubDiv.style.top = baseR * step + "px";
+    hubDiv.style.width = (bounds.cols * cellSize + (bounds.cols - 1) * gap) + "px";
+    hubDiv.style.height = (bounds.rows * cellSize + (bounds.rows - 1) * gap) + "px";
 
-    const emo = document.createElement("span");
-    emo.className = "poly-emoji";
-    emo.textContent = def.emoji;
-    hubDiv.appendChild(emo);
+    const thumbUrl = window.DeskArt && window.DeskArt.getThumbDataUrl
+      ? window.DeskArt.getThumbDataUrl(item.type, 76, item.level)
+      : "";
+    if (thumbUrl) {
+      const img = document.createElement("img");
+      img.className = "poly-art-img";
+      img.src = thumbUrl;
+      img.alt = def.shortName;
+      hubDiv.appendChild(img);
+    } else {
+      const emo = document.createElement("span");
+      emo.className = "poly-emoji";
+      emo.textContent = def.emoji;
+      hubDiv.appendChild(emo);
+    }
 
     const lvl = document.createElement("span");
     lvl.className = "poly-lvl lvl-" + item.level;
@@ -1051,8 +1259,8 @@
       return x.id === selectedItemId;
     });
     if (!sel) {
-      elInspName.textContent = "👆 点击/拖拽神装";
-      elInspDesc.textContent = "同种同阶拖一起二合一升阶；点击背包或商店内异形神装可 90° 旋转！";
+      elInspName.textContent = "拖上桌摆好";
+      elInspDesc.textContent = "两件同款叠一起升级 · 轻点旋转";
       elInspBuffs.innerHTML = "";
       elRotateSelectedBtn.classList.add("hidden");
       return;
@@ -1061,11 +1269,23 @@
     const def = WEAPONS_DB[sel.type];
     const tier = TIER_INFO[sel.level];
     const metaStar = MetaHelper.getWeaponMetaStar(sel.type, meta);
-    const metaMul = MetaHelper.getWeaponMetaMul(sel.type, meta);
+    const metaMul = MetaHelper.getEffectiveMetaDamageMul(sel.type, meta);
     const syn = synergyMap[sel.id] || { speedBonus: 0, dmgBonus: 0 };
+    const rDef = RARITIES_DB && RARITIES_DB[def.rarity];
+    const tagStr = (def.tags || [])
+      .map(function (tId) {
+        return TAGS_DB[tId] ? TAGS_DB[tId].icon + TAGS_DB[tId].name : tId;
+      })
+      .join(" ");
     elInspName.textContent =
-      def.emoji + " " + def.shortName + " · Lv." + sel.level + (metaStar > 1 ? " ★" + metaStar : "");
-    elInspDesc.textContent = def.desc;
+      def.emoji +
+      " " +
+      def.shortName +
+      " · Lv." +
+      sel.level +
+      (rDef ? " [" + rDef.name + "]" : "") +
+      (metaStar > 1 ? " ★" + metaStar : "");
+    elInspDesc.textContent = (tagStr ? "[" + tagStr + "] " : "") + def.desc;
 
     elInspBuffs.innerHTML = "";
     if (def.baseDamage > 0) {
@@ -1074,23 +1294,25 @@
       dmgChip.className = "buff-chip dmg";
       dmgChip.textContent = "⚔️伤害 " + finalDmg;
       elInspBuffs.appendChild(dmgChip);
-    } else if (sel.type === "luckycat") {
+    }
+    if (def.goldPerWave) {
       const goldChip = document.createElement("span");
       goldChip.className = "buff-chip dmg";
-      goldChip.textContent = "🧧每波+" + GridMath.getLuckyCatPayout(sel.level, state.perks, meta) + "💰";
+      goldChip.textContent =
+        "每波 +" + GridMath.getEconomyWavePayout(sel, state.perks, meta, state.roleId);
       elInspBuffs.appendChild(goldChip);
     }
-    if (metaStar > 1) {
+    if (metaMul > 1) {
       const starChip = document.createElement("span");
       starChip.className = "buff-chip";
-      starChip.textContent = "★专精+" + Math.round((metaMul - 1) * 100) + "%";
+      starChip.textContent = "★局外+" + Math.round((metaMul - 1) * 100) + "%";
       elInspBuffs.appendChild(starChip);
     }
 
     if (syn.speedBonus > 0) {
       const spChip = document.createElement("span");
       spChip.className = "buff-chip";
-      spChip.textContent = "☕攻速+" + Math.round(syn.speedBonus * 100) + "%";
+      spChip.textContent = "攻速 +" + Math.round(syn.speedBonus * 100) + "%";
       elInspBuffs.appendChild(spChip);
     }
     if (syn.dmgBonus > 0 && def.baseDamage > 0) {
@@ -1098,6 +1320,12 @@
       bChip.className = "buff-chip dmg";
       bChip.textContent = "🔋增伤+" + Math.round(syn.dmgBonus * 100) + "%";
       elInspBuffs.appendChild(bChip);
+    }
+    if (syn.critBonus > 0) {
+      const cChip = document.createElement("span");
+      cChip.className = "buff-chip";
+      cChip.textContent = "💥暴击+" + Math.round(syn.critBonus * 100) + "%";
+      elInspBuffs.appendChild(cChip);
     }
 
     if (GridMath.isRotatable(sel.type) && !battle.active) {
@@ -1116,6 +1344,9 @@
       card.className = "shop-card tier-" + slot.level;
       if (slot.sold) card.classList.add("sold");
       if (!slot.sold && state.gold < slot.price) card.classList.add("cant-afford");
+      if (!slot.sold && idx === 0 && state.wave === 1 && !state.firstMergeInRun) {
+        card.classList.add("first-merge-pulse");
+      }
       card.dataset.shopIdx = String(idx);
 
       // 顶部：等级与可旋转角标
@@ -1138,10 +1369,21 @@
       // 中部：图标 + 迷你格子形状预览
       const mid = document.createElement("div");
       mid.className = "shop-card-mid";
-      const emo = document.createElement("span");
-      emo.className = "shop-emoji";
-      emo.textContent = def.emoji;
-      mid.appendChild(emo);
+      const shopThumb = window.DeskArt && window.DeskArt.getThumbDataUrl
+        ? window.DeskArt.getThumbDataUrl(slot.type, 64, slot.level)
+        : "";
+      if (shopThumb) {
+        const simg = document.createElement("img");
+        simg.className = "shop-art-img";
+        simg.src = shopThumb;
+        simg.alt = def.shortName;
+        mid.appendChild(simg);
+      } else {
+        const emo = document.createElement("span");
+        emo.className = "shop-emoji";
+        emo.textContent = def.emoji;
+        mid.appendChild(emo);
+      }
 
       const relCells = GridMath.getRotatedCells(slot.type, slot.rotation || 0);
       const bounds = GridMath.getShapeBounds(relCells);
@@ -1173,7 +1415,7 @@
 
       const pr = document.createElement("span");
       pr.className = "shop-price" + (slot.price === 0 ? " free" : "");
-      pr.textContent = slot.sold ? "已上阵" : slot.price === 0 ? "免费0💰" : "💰" + slot.price;
+      pr.textContent = slot.sold ? "已上阵" : slot.price === 0 ? "免费" : "费 " + slot.price;
       bot.appendChild(pr);
       card.appendChild(bot);
 
@@ -1315,7 +1557,9 @@
     }
 
     const cls =
-      outcome.mode === "merge"
+      outcome.mode === "evolve"
+        ? "evolve-ok"
+        : outcome.mode === "merge"
         ? "merge"
         : outcome.mode === "place" || outcome.mode === "swap"
         ? "valid"
@@ -1392,7 +1636,7 @@
           showToast("🧩 请优先点亮与现有工位相邻的发光灰格！");
         }
       } else {
-        showToast("🔒 通关波次获取扩容拼图块，或点「🎁免费扩容2格」！");
+        showToast("通关波次可扩容，或点「扩容2格」");
       }
       return;
     }
@@ -1542,6 +1786,35 @@
       return;
     }
 
+    if (out.mode === "evolve") {
+      const target = out.targetItem;
+      const rec = out.recipe;
+      if (d.source === "shop") {
+        if (state.gold < d.shopSlot.price) {
+          DeskAudio.playError();
+          return;
+        }
+        state.gold -= d.shopSlot.price;
+        d.shopSlot.sold = true;
+        target.investedGold = (target.investedGold || 0) + d.shopSlot.price;
+      } else if (d.source === "grid") {
+        state.items = state.items.filter(function (x) {
+          return x.id !== d.item.id;
+        });
+        target.investedGold = (target.investedGold || 0) + (d.item.investedGold || 0);
+      }
+      target.type = rec.result;
+      target.level = Math.max(target.level, d.level);
+      target._justMerged = true;
+      selectedItemId = target.id;
+      DeskAudio.playEvolve();
+      spawnCanvasCelebration("#B8862D");
+      showToast("合成好了：" + WEAPONS_DB[rec.result].name, 2600);
+      saveGame();
+      renderAll();
+      return;
+    }
+
     if (out.mode === "merge") {
       const target = out.targetItem;
       if (d.source === "shop") {
@@ -1561,6 +1834,7 @@
       const jumped = applyMergeUpgradeToTarget(target);
       selectedItemId = target.id;
       DeskAudio.playMerge(target.level);
+      nativeVibrate(target.level >= 4 ? 24 : 14);
       spawnCanvasCelebration(TIER_INFO[target.level].color);
       showToast(
         (jumped ? "⚡ 越级跳阶连升2级！【" : "✨ 二合一升阶！【") +
@@ -1591,7 +1865,8 @@
           r: out.anchorR,
           c: out.anchorC,
           rotation: d.rotation,
-          investedGold: d.shopSlot.price || WEAPONS_DB[d.type].price
+          investedGold: d.shopSlot.price || WEAPONS_DB[d.type].price,
+          _justLanded: true
         };
         state.items.push(newItem);
         selectedItemId = newItem.id;
@@ -1600,6 +1875,7 @@
         d.item.r = out.anchorR;
         d.item.c = out.anchorC;
         d.item.rotation = d.rotation;
+        d.item._justLanded = true;
         selectedItemId = d.item.id;
         DeskAudio.playSnap();
       }
@@ -1611,9 +1887,11 @@
     if (out.mode === "swap" && d.source === "grid") {
       out.otherItem.r = out.otherNewR;
       out.otherItem.c = out.otherNewC;
+      out.otherItem._justLanded = true;
       d.item.r = out.anchorR;
       d.item.c = out.anchorC;
       d.item.rotation = d.rotation;
+      d.item._justLanded = true;
       selectedItemId = d.item.id;
       DeskAudio.playSnap();
       saveGame();
@@ -1675,7 +1953,56 @@
       return;
     }
 
-    // 1) 检查背包内是否有可直接二合一的同种同等级神装
+    // 1) 优先检查背包内是否有可直接进阶合成的组合
+    const evoPair = GridMath.findEvolutionPair(state.items);
+    if (evoPair) {
+      const now = Date.now();
+      const sameEvoActive =
+        now < hintState.expiresAt &&
+        hintState.ids.indexOf(evoPair.baseItem.id) !== -1 &&
+        hintState.ids.indexOf(evoPair.catalystItem.id) !== -1;
+
+      if (sameEvoActive) {
+        const keep = evoPair.baseItem;
+        const remove = evoPair.catalystItem;
+        state.items = state.items.filter(function (x) {
+          return x.id !== remove.id;
+        });
+        keep.type = evoPair.recipe.result;
+        keep.level = Math.max(keep.level, remove.level);
+        keep.investedGold = (keep.investedGold || 0) + (remove.investedGold || 0);
+        keep._justMerged = true;
+        selectedItemId = keep.id;
+        hintState = { ids: [], layout: null, expiresAt: 0 };
+        DeskAudio.playEvolve();
+        spawnCanvasCelebration("#C4782A");
+        showToast("自动进阶合成：" + WEAPONS_DB[keep.type].name, 2600);
+        saveGame();
+        renderAll();
+        return;
+      }
+
+      hintState = {
+        ids: [evoPair.baseItem.id, evoPair.catalystItem.id],
+        layout: null,
+        expiresAt: now + 4500
+      };
+      DeskAudio.playSnap();
+      renderPlacedItems();
+      showToast(
+        "🧬 发现可进化组合！【" +
+          WEAPONS_DB[evoPair.catalystItem.type].shortName +
+          "】+【" +
+          WEAPONS_DB[evoPair.baseItem.type].shortName +
+          "】→【" +
+          evoPair.recipe.name +
+          "】（再点一次自动进化）",
+        3400
+      );
+      return;
+    }
+
+    // 2) 检查背包内是否有可直接二合一的同种同等级神装
     const pair = GridMath.findMergePair(state.items);
     if (pair) {
       const now = Date.now();
@@ -1696,6 +2023,7 @@
         selectedItemId = keep.id;
         hintState = { ids: [], layout: null, expiresAt: 0 };
         DeskAudio.playMerge(keep.level);
+        nativeVibrate(keep.level >= 4 ? 24 : 14);
         spawnCanvasCelebration(TIER_INFO[keep.level].color);
         showToast(
           (jumped ? "⚡ 越级跳阶合成【" : "✨ 已自动二合一升阶【") +
@@ -1737,7 +2065,7 @@
       return;
     }
 
-    const solved = GridMath.solveSmartLayout(state.unlocked, state.items, state.perks, meta);
+    const solved = GridMath.solveSmartLayout(state.unlocked, state.items, state.perks, meta, state.roleId);
     if (solved) {
       hintState = {
         ids: state.items.map(function (x) {
@@ -1748,7 +2076,7 @@
       };
       DeskAudio.playSnap();
       renderPlacedItems();
-      showToast("💡 检测到更优羁绊收纳阵型！再点一次【一键自动排布】", 3000);
+      showToast("可优化摆法 · 再点「理包」自动排好", 2800);
     } else {
       DeskAudio.playSnap();
       showToast("✨ 当前工位收纳已是强迫症满分最优解！");
@@ -1791,32 +2119,226 @@
 
   elSoundBtn.addEventListener("click", function () {
     const on = DeskAudio.toggle();
-    elSoundBtn.textContent = on ? "🔊" : "🔇";
+    elSoundBtn.textContent = on ? "音" : "静";
     showToast(on ? "🔊 职场音效已开启" : "🔇 静音摸鱼模式已开启");
   });
 
-  /* ==================== 图鉴与重置 ==================== */
+  /* ==================== 图鉴（标签筛选+进化配方）、战报诊断、职位选择 ==================== */
   function populateCodex() {
+    if (elCodexTagFilters) {
+      elCodexTagFilters.innerHTML = "";
+      const filterIds = ["all"].concat(Object.keys(TAGS_DB || {}));
+      for (let i = 0; i < filterIds.length; i++) {
+        (function (tagId) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "tag-filter-btn" + (activeCodexTag === tagId ? " active" : "");
+          btn.textContent =
+            tagId === "all"
+              ? "全部(" + WEAPONS_ORDER.length + ")"
+              : TAGS_DB[tagId].icon + " " + TAGS_DB[tagId].name;
+          btn.addEventListener("click", function () {
+            activeCodexTag = tagId;
+            populateCodex();
+          });
+          elCodexTagFilters.appendChild(btn);
+        })(filterIds[i]);
+      }
+    }
+
+    if (elCodexEvoStrip) {
+      elCodexEvoStrip.innerHTML = "";
+      const titleSpan = document.createElement("span");
+      titleSpan.textContent = "🧬 进化配方：";
+      titleSpan.style.fontWeight = "800";
+      elCodexEvoStrip.appendChild(titleSpan);
+      for (let i = 0; i < EVOLUTION_RECIPES.length; i++) {
+        const rec = EVOLUTION_RECIPES[i];
+        const chip = document.createElement("span");
+        chip.textContent =
+          WEAPONS_DB[rec.base].emoji +
+          "+" +
+          WEAPONS_DB[rec.catalyst].emoji +
+          "→" +
+          WEAPONS_DB[rec.result].emoji +
+          rec.name;
+        elCodexEvoStrip.appendChild(chip);
+      }
+    }
+
     elCodexGrid.innerHTML = "";
     for (let i = 0; i < WEAPONS_ORDER.length; i++) {
       const def = WEAPONS_DB[WEAPONS_ORDER[i]];
+      if (activeCodexTag !== "all" && (!def.tags || def.tags.indexOf(activeCodexTag) === -1)) {
+        continue;
+      }
+      const rDef = RARITIES_DB && RARITIES_DB[def.rarity];
+      const tagText = (def.tags || [])
+        .map(function (tId) {
+          return TAGS_DB[tId] ? TAGS_DB[tId].icon + TAGS_DB[tId].name : tId;
+        })
+        .join(" ");
       const row = document.createElement("div");
       row.className = "codex-item";
-      row.innerHTML =
-        '<div class="codex-ico">' +
-        def.emoji +
-        "</div>" +
-        '<div><div class="codex-item-title">' +
-        def.name +
-        '<span class="codex-item-shape">[' +
-        def.shapeLabel +
-        "]</span></div>" +
-        '<div class="codex-item-desc">' +
-        def.desc +
-        "</div></div>";
+
+      const ico = document.createElement("div");
+      ico.className = "codex-ico";
+      ico.textContent = def.emoji;
+      row.appendChild(ico);
+
+      const info = document.createElement("div");
+      const titleDiv = document.createElement("div");
+      titleDiv.className = "codex-item-title";
+      titleDiv.textContent = def.name + " ";
+      const shapeSpan = document.createElement("span");
+      shapeSpan.className = "codex-item-shape";
+      shapeSpan.textContent = "[" + def.shapeLabel + (rDef ? " · " + rDef.name : "") + "]";
+      titleDiv.appendChild(shapeSpan);
+      info.appendChild(titleDiv);
+
+      const descDiv = document.createElement("div");
+      descDiv.className = "codex-item-desc";
+      descDiv.textContent = (tagText ? "[" + tagText + "] " : "") + def.desc;
+      info.appendChild(descDiv);
+
+      row.appendChild(info);
       elCodexGrid.appendChild(row);
     }
     elBestRecordText.textContent = "🏆 历史最高防线纪录：第 " + bestWave + " 波";
+  }
+
+  function renderReportModal() {
+    if (!elReportModal) return;
+    if (!lastBattleReport) {
+      elReportDiagBox.textContent = "暂无本局战斗记录，先点击「开始迎战」打一场吧！";
+      elReportHashRow.textContent = "记录号：--";
+      elReportCategoryBars.innerHTML = "";
+      elReportItemList.innerHTML = "";
+      if (elReplayWaveBtn) elReplayWaveBtn.disabled = true;
+      return;
+    }
+
+    const r = lastBattleReport;
+    elReportDiagBox.textContent =
+      (r.outcome === "victory" ? "✅ 第 " + r.wave + " 波胜利 · " : "🚨 第 " + r.wave + " 波失守 · ") +
+      r.diagnosis.summaryText;
+    elReportHashRow.textContent =
+      "第 " + r.wave + " 波 · 记录号 " + r.eventHash;
+
+    elReportCategoryBars.innerHTML = "";
+    const cats = [
+      { label: "单体输出", pct: r.diagnosis.breakdownPct.single },
+      { label: "范围爆破", pct: r.diagnosis.breakdownPct.aoe },
+      { label: "持续毒伤", pct: r.diagnosis.breakdownPct.dot },
+      { label: "控制震退", pct: r.diagnosis.breakdownPct.control }
+    ];
+    for (let i = 0; i < cats.length; i++) {
+      const row = document.createElement("div");
+      row.className = "report-bar-row";
+      const lbl = document.createElement("span");
+      lbl.textContent = cats[i].label;
+      const track = document.createElement("div");
+      track.className = "report-bar-track";
+      const fill = document.createElement("div");
+      fill.className = "report-bar-fill";
+      fill.style.width = Math.min(100, Math.max(0, cats[i].pct)) + "%";
+      track.appendChild(fill);
+      const val = document.createElement("span");
+      val.textContent = cats[i].pct + "%";
+      row.appendChild(lbl);
+      row.appendChild(track);
+      row.appendChild(val);
+      elReportCategoryBars.appendChild(row);
+    }
+
+    elReportItemList.innerHTML = "";
+    const list = r.diagnosis.itemStatsList || [];
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      const row = document.createElement("div");
+      row.className = "report-item-row";
+      const left = document.createElement("span");
+      left.textContent =
+        it.emoji +
+        " " +
+        it.name +
+        " Lv." +
+        it.level +
+        (it.kills > 0 ? " (击杀" + it.kills + ")" : "") +
+        (it.shield > 0 ? " (盾+" + it.shield + ")" : "");
+      const right = document.createElement("strong");
+      right.textContent = it.total + " 伤 (" + it.pct + "%)";
+      row.appendChild(left);
+      row.appendChild(right);
+      elReportItemList.appendChild(row);
+    }
+    if (elReplayWaveBtn) elReplayWaveBtn.disabled = !lastBattleSnapshot || battle.active;
+  }
+
+  function openReportModal() {
+    DeskAudio.playReport();
+    renderReportModal();
+    elReportModal.classList.remove("hidden");
+  }
+
+  function renderRoleModal() {
+    if (!elRoleGrid) return;
+    elRoleGrid.innerHTML = "";
+    const locked = battle.active || state.wave > 1;
+    for (let i = 0; i < ROLES_ORDER.length; i++) {
+      (function (roleId) {
+        const rDef = ROLES_DB[roleId];
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "role-card" + (state.roleId === roleId ? " active" : "");
+
+        const head = document.createElement("div");
+        head.className = "role-card-head";
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = rDef.icon + " " + rDef.name + " · " + rDef.passiveName;
+        const badgeSpan = document.createElement("span");
+        badgeSpan.textContent =
+          state.roleId === roleId ? "当前使用" : locked ? "重开生效" : "点击切换";
+        head.appendChild(nameSpan);
+        head.appendChild(badgeSpan);
+
+        const desc = document.createElement("div");
+        desc.className = "role-card-desc";
+        const starterNames = rDef.starterItems
+          .map(function (st) {
+            return WEAPONS_DB[st.type].emoji + WEAPONS_DB[st.type].shortName;
+          })
+          .join(" + ");
+        desc.textContent =
+          "初始：" + starterNames + " · 💰" + rDef.startGold + " | 被动：" + rDef.passiveDesc;
+
+        card.appendChild(head);
+        card.appendChild(desc);
+        card.addEventListener("click", function () {
+          if (battle.active) {
+            showToast("⚔️ 战斗中无法切换职位");
+            return;
+          }
+          if (state.wave > 1) {
+            state = createDefaultState(roleId);
+            selectedItemId = null;
+            saveGame();
+            renderAll();
+            elRoleModal.classList.add("hidden");
+            showToast("💼 已以【" + rDef.name + "】职位重新开局！");
+            return;
+          }
+          state = createDefaultState(roleId);
+          selectedItemId = null;
+          saveGame();
+          renderAll();
+          elRoleModal.classList.add("hidden");
+          DeskAudio.playSnap();
+          showToast("💼 已切换为【" + rDef.name + "】初始套装！");
+        });
+        elRoleGrid.appendChild(card);
+      })(ROLES_ORDER[i]);
+    }
   }
 
   elCodexBtn.addEventListener("click", function () {
@@ -1833,16 +2355,21 @@
 
   function resetWholeRun() {
     battle.active = false;
+    battle.replayMode = false;
     battle.paused = false;
+    battle.sim = null;
     battle.enemies = [];
     battle.bullets = [];
     battle.shockwaves = [];
     battle.bombs = [];
+    lastBattleReport = null;
+    lastBattleSnapshot = null;
     elBossBarWrap.classList.add("hidden");
     elGameoverModal.classList.add("hidden");
     elVictoryModal.classList.add("hidden");
     elCodexModal.classList.add("hidden");
-    state = createDefaultState();
+    if (elReportModal) elReportModal.classList.add("hidden");
+    state = createDefaultState(state.roleId || "coder");
     selectedItemId = null;
     saveGame();
     renderAll();
@@ -1984,49 +2511,84 @@
     );
   });
 
-  // IAA 3：战败满血复活并全屏清怪一次
+  // IAA 3：战败满血复活并全屏清怪（每局限 1 次）
+  function updateReviveButtonUi() {
+    if (!elAdReviveBtn) return;
+    const remain = Math.max(0, MetaHelper.MAX_REVIVES_PER_RUN - (state.revivesUsed || 0));
+    elAdReviveBtn.disabled = remain <= 0;
+    elAdReviveBtn.textContent =
+      remain > 0
+        ? "⚡ 满血复活并全屏清怪 (本局剩余 " + remain + "/" + MetaHelper.MAX_REVIVES_PER_RUN + " 次)"
+        : "🚫 本局复活次数已用尽 (上限 " + MetaHelper.MAX_REVIVES_PER_RUN + " 次)";
+  }
+
   elAdReviveBtn.addEventListener("click", function () {
+    if ((state.revivesUsed || 0) >= MetaHelper.MAX_REVIVES_PER_RUN) {
+      DeskAudio.playError();
+      showToast("🚫 本局复活次数已用尽，请重新开局挑战！");
+      updateReviveButtonUi();
+      return;
+    }
     openRewardedAd(
       "⚡ 满血复活 + 60%护盾 + 全屏清怪冲击波",
       function () {
+        if ((state.revivesUsed || 0) >= MetaHelper.MAX_REVIVES_PER_RUN) return;
+        state.revivesUsed = (state.revivesUsed || 0) + 1;
+        state.defeated = false;
+        state.inBattle = true;
         elGameoverModal.classList.add("hidden");
         state.hp = state.maxHp;
         state.shield = Math.round(state.maxHp * 0.6);
+
+        if (!battle.sim) {
+          const snap = buildBattleSnapshot(state.activeBattleSeed || Date.now());
+          battle.sim = DeskSim.createBattleSim(snap, { recordEvents: true });
+          battle.processedEventCount = 0;
+        }
+        const simSt = battle.sim.state;
+        simSt.finished = false;
+        simSt.outcome = "running";
+        simSt.hp = state.maxHp;
+        simSt.shield = state.shield;
+
+        const survivors = [];
+        for (let i = 0; i < simSt.enemies.length; i++) {
+          const en = simSt.enemies[i];
+          const p = worldToCanvas(en.x, en.y);
+          if (en.isBoss) {
+            const bossDmg = Math.round(en.maxHp * 0.35);
+            en.hp = Math.max(1, en.hp - bossDmg);
+            en.y = Math.max(54, en.y - 95);
+            addFloatText(p.x, p.y, "⚡神威 -" + bossDmg, "#fde047", true);
+            survivors.push(en);
+          } else {
+            state.gold += en.gold;
+            spawnExplosionParticles(p.x, p.y, "#fde047", 7);
+          }
+        }
+        simSt.enemies = survivors;
+
+        battle.shockwaves.push({
+          x: canvasW * 0.5,
+          y: canvasH - 36,
+          r: 12,
+          maxR: Math.hypot(canvasW, canvasH),
+          color: "#fde047",
+          alpha: 1
+        });
+        battle.shakeTime = 0.35;
+        battle.shakeMag = 7;
+        DeskAudio.playExplosion();
+        DeskAudio.playVictory();
         battle.active = true;
         battle.paused = false;
-
-      // 全屏金色冲击波清场（小怪直接蒸发爆金币，Boss受重创并大幅震退）
-      battle.shockwaves.push({
-        x: canvasW * 0.5,
-        y: canvasH - 36,
-        r: 12,
-        maxR: Math.hypot(canvasW, canvasH),
-        color: "#fde047",
-        alpha: 1
-      });
-      battle.shakeTime = 0.35;
-      battle.shakeMag = 7;
-      DeskAudio.playExplosion();
-      DeskAudio.playVictory();
-
-      const survivors = [];
-      for (let i = 0; i < battle.enemies.length; i++) {
-        const en = battle.enemies[i];
-        if (en.isBoss) {
-          const bossDmg = Math.round(en.maxHp * 0.35);
-          en.hp = Math.max(1, en.hp - bossDmg);
-          en.y = Math.max(54, en.y - 95);
-          addFloatText(en.x, en.y, "⚡神威 -" + bossDmg, "#fde047", true);
-          survivors.push(en);
-        } else {
-          state.gold += en.gold;
-          spawnExplosionParticles(en.x, en.y, "#fde047", 7);
-        }
-      }
-      battle.enemies = survivors;
-      renderTopHud();
-      showBattleBanner("⚡ 满血复活！全屏需求已清空！", 2200);
-    }, "revive_full_clear");
+        saveGame();
+        renderTopHud();
+        updateReviveButtonUi();
+        showBattleBanner("⚡ 满血复活！全屏需求已清空！", 2200);
+      },
+      "revive_full_clear"
+    );
   });
 
   /* ==================== 肉鸽词条三选一系统 ==================== */
@@ -2084,22 +2646,32 @@
     elPerkModal.classList.remove("hidden");
   }
 
-  /* ==================== 上半屏 Canvas 职场弹幕割草战斗引擎 ==================== */
+  /* ==================== 上半屏 Canvas 职场弹幕割草战斗引擎（DeskSim 30Hz 确定性内核） ==================== */
+  function worldToCanvas(wx, wy) {
+    return {
+      x: (wx / DeskSim.WORLD_W) * canvasW,
+      y: (wy / DeskSim.WORLD_H) * canvasH
+    };
+  }
+
+  function worldScale(r) {
+    return r * Math.min(canvasW / DeskSim.WORLD_W, canvasH / DeskSim.WORLD_H);
+  }
+
   function getDeskLineY() {
-    return canvasH - 36;
+    return Math.min((DeskSim.DESK_LINE_Y / DeskSim.WORLD_H) * canvasH, canvasH - 44);
   }
 
   function getWeaponTurretPosition(idx, total) {
-    const margin = 34;
-    const usableW = Math.max(80, canvasW - margin * 2);
-    const x = total <= 1 ? canvasW * 0.5 : margin + (usableW * idx) / (total - 1);
-    return { x: x, y: getDeskLineY() - 6 };
+    const p = DeskSim.getTurretPosition(idx, total);
+    const pt = worldToCanvas(p.x, p.y);
+    return { x: pt.x, y: Math.min(pt.y, canvasH - 38) };
   }
 
   function addFloatText(x, y, text, color, isBig) {
     if (battle.floatTexts.length > 42) battle.floatTexts.shift();
     battle.floatTexts.push({
-      x: x + (Math.random() - 0.5) * 12,
+      x: x + (Math.random() - 0.5) * 10,
       y: y,
       vy: isBig ? -44 : -30,
       text: text,
@@ -2135,227 +2707,31 @@
     spawnExplosionParticles(canvasW * 0.5, canvasH * 0.55, color || "#fde047", 22, false);
   }
 
-  function startWaveBattle() {
-    DeskAudio.unlock();
-    if (battle.active) {
-      // 迎战中点击主按钮快速切换 1x / 2x 倍速！
-      state.speedMul = state.speedMul === 1 ? 2 : 1;
-      DeskAudio.playSnap();
-      renderTopHud();
-      showToast("⏩ 战斗倍速已切换至 " + state.speedMul + "x");
-      return;
-    }
-
-    const attackCapable = state.items.some(function (it) {
-      return WEAPONS_DB[it.type].baseDamage > 0 || it.type === "charger";
-    });
-    if (!attackCapable) {
-      DeskAudio.playError();
-      showToast("⚠️ 背包里还没有攻击武器！请先从商店拖入至少1件神装！");
-      return;
-    }
-
-    synergyMap = GridMath.computeSynergies(state.items, state.perks, meta);
-    battle.active = true;
-    battle.paused = false;
-    battle._defeatSubsidyGiven = false;
-    battle.elapsed = 0;
-    battle.plan = GridMath.buildWavePlan(state.wave);
-    battle.spawnIdx = 0;
-    battle.enemies = [];
-    battle.bullets = [];
-    battle.shockwaves = [];
-    battle.bombs = [];
-    battle.weaponTimers = {};
-
-    const metaStartShield = ((meta && meta.talents && meta.talents.max_shield) || 0) * 15;
-    state.shield = Math.min(getMaxShieldCap(), (state.perks.startShield || 0) + metaStartShield);
-
-    for (let i = 0; i < state.items.length; i++) {
-      // 错开初始装填进度，让开战第一秒就火力全开！
-      const it = state.items[i];
-      battle.weaponTimers[it.id] = WEAPONS_DB[it.type].cooldown * (0.55 + (i % 3) * 0.14);
-    }
-
-    if (battle.plan.isBossWave) {
-      DeskAudio.playBossWarn();
-      showBattleBanner("⚠️ 第 " + state.wave + " 波：周五晚八点紧急需求王来袭！", 2500);
-    } else {
-      DeskAudio.playSnap();
-      showBattleBanner("⚔️ 第 " + state.wave + " 波需求涌入！工位火力全开！", 1600);
-    }
-
-    renderAll();
-  }
-
-  elStartWaveBtn.addEventListener("click", startWaveBattle);
-
-  function spawnEnemy(typeId, hpScale, customX, customY) {
-    const def = ENEMIES_DB[typeId];
-    const margin = def.radius + 14;
-    const x =
-      customX !== undefined
-        ? Math.max(margin, Math.min(canvasW - margin, customX))
-        : margin + Math.random() * Math.max(40, canvasW - margin * 2);
-    const y = customY !== undefined ? customY : 26;
-    const maxHp = Math.round(def.hp * hpScale);
-
-    const enemy = {
-      uid: genId(),
-      type: typeId,
-      name: def.name,
-      emoji: def.emoji,
-      x: x,
-      y: y,
-      hp: maxHp,
-      maxHp: maxHp,
-      speed: def.speed,
-      radius: def.radius,
-      damage: def.damage,
-      gold: def.gold,
-      color: def.color,
-      dasher: !!def.dasher,
-      splitter: !!def.splitter,
-      isBoss: !!def.isBoss,
-      phase: Math.random() * 6.28,
-      poisonTimer: 0,
-      poisonDps: 0,
-      poisonTickAcc: 0,
-      slowTimer: 0,
-      slowFactor: 0,
-      deskHitCd: 0,
-      summonTimer: 3.6
-    };
-    battle.enemies.push(enemy);
-
-    if (enemy.isBoss) {
-      elBossTitle.textContent = "👹 " + enemy.name + " (Lv." + state.wave + ")";
-      elBossHpFill.style.width = "100%";
-      elBossBarWrap.classList.remove("hidden");
-    }
-  }
-
-  function findNearestEnemy(fromX, fromY) {
-    let best = null;
-    let bestDist = Infinity;
-    for (let i = 0; i < battle.enemies.length; i++) {
-      const en = battle.enemies[i];
-      const d = Math.hypot(en.x - fromX, en.y - fromY);
-      if (d < bestDist) {
-        bestDist = d;
-        best = en;
-      }
-    }
-    return best;
-  }
-
-  function findFrontmostEnemy() {
-    let best = null;
-    let maxY = -Infinity;
-    for (let i = 0; i < battle.enemies.length; i++) {
-      if (battle.enemies[i].y > maxY) {
-        maxY = battle.enemies[i].y;
-        best = battle.enemies[i];
-      }
-    }
-    return best;
-  }
-
-  function findDenseClusterTarget() {
-    if (battle.enemies.length === 0) return null;
-    let best = battle.enemies[0];
-    let bestScore = -1;
-    for (let i = 0; i < battle.enemies.length; i++) {
-      const a = battle.enemies[i];
-      let neighbors = 0;
-      for (let j = 0; j < battle.enemies.length; j++) {
-        if (Math.hypot(battle.enemies[j].x - a.x, battle.enemies[j].y - a.y) < 68) {
-          neighbors += battle.enemies[j].isBoss ? 3 : 1;
-        }
-      }
-      if (neighbors > bestScore) {
-        bestScore = neighbors;
-        best = a;
-      }
-    }
-    return best;
-  }
-
-  function rollDamageAndCrit(item, def) {
-    const tierMul = TIER_INFO[item.level].dmgMul;
-    const metaMul = MetaHelper.getWeaponMetaMul(item.type, meta);
-    const syn = synergyMap[item.id] || { dmgBonus: 0 };
-    const rawDmg = def.baseDamage * tierMul * metaMul * (1 + syn.dmgBonus);
-    const metaCritRate = ((meta && meta.talents && meta.talents.crit_dmg) || 0) * 0.03;
-    const metaCritDmg = ((meta && meta.talents && meta.talents.crit_dmg) || 0) * 0.25;
-    const critChance = Math.min(
-      0.95,
-      (def.critRate || 0.08) + (state.perks.bonusCrit || 0) + metaCritRate
-    );
-    const isCrit = Math.random() < critChance;
-    const critMul = 2.0 + (state.perks.bonusCritDmg || 0) + metaCritDmg;
+  function buildBattleSnapshot(seedOverride) {
     return {
-      dmg: Math.max(1, Math.round(isCrit ? rawDmg * critMul : rawDmg)),
-      isCrit: isCrit
-    };
-  }
-
-  function applyDamageToEnemy(en, dmg, isCrit, colorOverride) {
-    if (en.hp <= 0) return;
-    en.hp -= dmg;
-    if (isCrit) {
-      addFloatText(en.x, en.y - en.radius, "暴击! " + dmg, "#fde047", true);
-    } else {
-      addFloatText(en.x, en.y - en.radius * 0.8, "-" + dmg, colorOverride || "#f8fafc", false);
-    }
-
-    if (en.isBoss) {
-      const pct = Math.max(0, (en.hp / en.maxHp) * 100);
-      elBossHpFill.style.width = pct + "%";
-    }
-
-    if (en.hp <= 0) {
-      handleEnemyDeath(en);
-    }
-  }
-
-  function handleEnemyDeath(en) {
-    state.gold += en.gold;
-    spawnExplosionParticles(en.x, en.y, en.color, en.isBoss ? 26 : 8, false);
-
-    // 连环夺命语音：死亡分裂出 2 只高速未读语音小怪！
-    if (en.splitter) {
-      const miniScale = Math.max(1, en.maxHp / ENEMIES_DB.voice.hp);
-      spawnEnemy("voice_mini", miniScale, en.x - 14, en.y);
-      spawnEnemy("voice_mini", miniScale, en.x + 14, en.y);
-    }
-
-    // 绿植生态圈词条：中毒怪死亡向周围传染毒爆！
-    if (en.poisonTimer > 0 && state.perks.poisonExplode) {
-      const splashDmg = Math.max(8, Math.round(en.poisonDps * 1.4));
-      battle.shockwaves.push({
-        x: en.x,
-        y: en.y,
-        r: 6,
-        maxR: 48,
-        color: "#4ade80",
-        alpha: 0.85
-      });
-      for (let i = 0; i < battle.enemies.length; i++) {
-        const other = battle.enemies[i];
-        if (other.uid !== en.uid && other.hp > 0 && Math.hypot(other.x - en.x, other.y - en.y) < 48) {
-          other.poisonTimer = Math.max(other.poisonTimer, 3.2);
-          other.poisonDps = Math.max(other.poisonDps, en.poisonDps);
-          applyDamageToEnemy(other, splashDmg, false, "#86efac");
-        }
+      version: 1,
+      wave: state.wave,
+      seed: seedOverride || state.activeBattleSeed || ((Date.now() ^ (state.wave * 9973)) >>> 0) || 1,
+      roleId: state.roleId || "coder",
+      hp: state.hp,
+      maxHp: state.maxHp,
+      shield: 0,
+      items: state.items.map(function (it) {
+        return {
+          id: it.id,
+          type: it.type,
+          level: it.level,
+          r: it.r,
+          c: it.c,
+          rotation: it.rotation || 0
+        };
+      }),
+      perks: JSON.parse(JSON.stringify(state.perks || {})),
+      meta: {
+        talents: Object.assign({}, meta.talents || {}),
+        weaponStars: Object.assign({}, meta.weaponStars || {})
       }
-    }
-
-    if (en.isBoss) {
-      DeskAudio.playCoin();
-      elBossBarWrap.classList.add("hidden");
-      addFloatText(en.x, en.y, "💰BOSS赏金 +" + en.gold, "#fbbf24", true);
-    }
+    };
   }
 
   function flashBackpackWeaponDom(itemId) {
@@ -2367,265 +2743,192 @@
     }, 105);
   }
 
-  function fireWeapon(item, idx, totalItems) {
-    const def = WEAPONS_DB[item.type];
-    const origin = getWeaponTurretPosition(idx, totalItems);
-    item._recoil = 1.0;
-    flashBackpackWeaponDom(item.id);
-
-    // 招财猫：摇爪撒吉祥金星
-    if (item.type === "luckycat") {
-      spawnExplosionParticles(origin.x, origin.y - 6, "#fbbf24", 4, false);
-      addFloatText(origin.x, origin.y - 12, "🧧招财~", "#fde68a", false);
+  function startWaveBattle(replaySnapshot) {
+    DeskAudio.unlock();
+    const isReplay = !!(replaySnapshot && replaySnapshot.items);
+    if (!isReplay && battle.active) {
+      state.speedMul = state.speedMul === 1 ? 2 : 1;
+      DeskAudio.playSnap();
+      renderTopHud();
+      showToast("⏩ 战斗倍速已切换至 " + state.speedMul + "x");
       return;
     }
 
-    // 快充头：释放一道轻快超频电弧电击最近怪
-    if (item.type === "charger") {
-      const target = findNearestEnemy(origin.x, origin.y);
-      if (target) {
-        const zapDmg = Math.round(
-          9 * TIER_INFO[item.level].dmgMul * MetaHelper.getWeaponMetaMul("charger", meta)
-        );
-        battle.shockwaves.push({
-          x: target.x,
-          y: target.y,
-          r: 4,
-          maxR: 22,
-          color: "#facc15",
-          alpha: 0.9
-        });
-        applyDamageToEnemy(target, zapDmg, false, "#fef08a");
-      }
+    if (!isReplay && (state.defeated || state.hp <= 0)) {
+      DeskAudio.playError();
+      updateReviveButtonUi();
+      elGameoverModal.classList.remove("hidden");
+      showToast("🚨 当前工位已失守，请先复活或重新开局！");
       return;
     }
 
-    if (battle.enemies.length === 0) return;
-
-    const extraPierce = state.perks.bonusPierce || 0;
-
-    if (item.type === "americano") {
-      // 冰美式：3 颗（双倍词条 5 颗）高频散射水弹
-      const target = findNearestEnemy(origin.x, origin.y) || { x: origin.x, y: 40 };
-      const baseAng = Math.atan2(target.y - origin.y, target.x - origin.x);
-      const count = state.perks.doubleAmericano ? 5 : 3;
-      const spread = 0.16;
-      for (let k = 0; k < count; k++) {
-        const ang = baseAng + (k - (count - 1) / 2) * spread;
-        const roll = rollDamageAndCrit(item, def);
-        battle.bullets.push({
-          kind: "ice",
-          x: origin.x,
-          y: origin.y,
-          vx: Math.cos(ang) * 285,
-          vy: Math.sin(ang) * 285,
-          r: 4.5,
-          dmg: roll.dmg,
-          isCrit: roll.isCrit,
-          pierce: 1 + extraPierce,
-          hitIds: {},
-          color: "#38bdf8"
-        });
-      }
-      DeskAudio.playAmericano();
-      return;
-    }
-
-    if (item.type === "keyboard") {
-      // 青轴键盘：高速键帽穿透弹 + 高暴击敲击声！
-      const target = findNearestEnemy(origin.x, origin.y);
-      if (!target) return;
-      const ang = Math.atan2(target.y - origin.y, target.x - origin.x);
-      const roll = rollDamageAndCrit(item, def);
-      const keys = ["ESC", "CTRL", "Z", "DEL", "F5", "TAB"];
-      battle.bullets.push({
-        kind: "keycap",
-        label: keys[Math.floor(Math.random() * keys.length)],
-        x: origin.x,
-        y: origin.y,
-        vx: Math.cos(ang) * 370,
-        vy: Math.sin(ang) * 370,
-        r: 7,
-        dmg: roll.dmg,
-        isCrit: roll.isCrit,
-        pierce: (def.pierce || 2) + extraPierce,
-        hitIds: {},
-        color: roll.isCrit ? "#fde047" : "#93c5fd"
+    if (!isReplay) {
+      const attackCapable = state.items.some(function (it) {
+        return WEAPONS_DB[it.type] && WEAPONS_DB[it.type].baseDamage > 0;
       });
-      if (roll.isCrit) {
-        DeskAudio.playKeyCrit();
+      if (!attackCapable) {
+        DeskAudio.playError();
+        showToast("⚠️ 背包里还没有攻击武器！请先从商店拖入至少1件神装！");
+        return;
+      }
+    }
+
+    const snap = isReplay
+      ? JSON.parse(JSON.stringify(replaySnapshot))
+      : buildBattleSnapshot(state.activeBattleSeed);
+    if (!isReplay) {
+      state.activeBattleSeed = snap.seed;
+      state.inBattle = true;
+      lastBattleSnapshot = snap;
+      saveGame();
+    }
+
+    synergyBundle = GridMath.computeSynergyBundle(snap.items, snap.perks, snap.meta, snap.roleId);
+    synergyMap = synergyBundle.byItemId;
+
+    battle.active = true;
+    battle.replayMode = isReplay;
+    battle.paused = false;
+    battle.sim = DeskSim.createBattleSim(snap, { recordEvents: true });
+    battle.simAcc = 0;
+    battle.processedEventCount = 0;
+    battle.plan = battle.sim.plan;
+    battle.shockwaves = [];
+    battle.floatTexts = [];
+    battle.particles = [];
+    battle.shakeTime = 0;
+    battle.shakeMag = 0;
+
+    if (!isReplay) {
+      state.shield = battle.sim.state.shield;
+    }
+
+    if (isReplay) {
+      DeskAudio.playSnap();
+      showBattleBanner("▶️ 回放模式：第 " + snap.wave + " 波 (Seed: " + snap.seed + ")", 2200);
+    } else if (battle.plan.isBossWave) {
+      DeskAudio.playBossWarn();
+      showBattleBanner("⚠️ 第 " + state.wave + " 波：周五晚八点紧急需求王来袭！", 2500);
+    } else {
+      DeskAudio.playSnap();
+      showBattleBanner("⚔️ 第 " + state.wave + " 波需求涌入！工位火力全开！", 1600);
+    }
+
+    renderAll();
+  }
+
+  elStartWaveBtn.addEventListener("click", function () {
+    startWaveBattle(null);
+  });
+
+  function consumeSimEvent(ev) {
+    const pos = ev.x !== undefined && ev.y !== undefined ? worldToCanvas(ev.x, ev.y) : null;
+    if (ev.type === "spawn" && ev.kind === "boss") {
+      elBossTitle.textContent = "👹 " + ENEMIES_DB.boss.name + " (Lv." + (battle.sim ? battle.sim.plan.wave : state.wave) + ")";
+      elBossHpFill.style.width = "100%";
+      elBossBarWrap.classList.remove("hidden");
+    } else if (ev.type === "fire") {
+      flashBackpackWeaponDom(ev.itemId);
+      if (ev.kind === "americano" || ev.kind === "cold_brew_cannon") DeskAudio.playAmericano();
+      else if (ev.kind === "keyboard" || ev.kind === "quantum_keyboard") DeskAudio.playKeyShot();
+      else if (ev.kind === "pan" || ev.kind === "titanium_wok") DeskAudio.playPan();
+      else if (ev.kind === "cactus" || ev.kind === "venus_desk_trap" || ev.kind === "pothos") DeskAudio.playCactus();
+      else if (ev.kind === "headphones" || ev.kind === "subwoofer_array" || ev.kind === "bluetooth_spk") DeskAudio.playHeadphones();
+    } else if ((ev.type === "hit" || ev.type === "dot") && pos) {
+      if (ev.kind === "crit") {
+        addFloatText(pos.x, pos.y - 10, "暴击! " + ev.dmg, "#fde047", true);
+        if (ev.itemId) DeskAudio.playKeyCrit();
       } else {
-        DeskAudio.playKeyShot();
+        addFloatText(pos.x, pos.y - 8, "-" + ev.dmg, ev.type === "dot" ? "#4ade80" : "#f8fafc", false);
       }
-      return;
-    }
-
-    if (item.type === "pan") {
-      // 不粘甩锅盾：发射大型回旋平底锅 + 恢复工位护盾！
-      const shieldAdd = Math.round(
-        def.shieldGain *
-          TIER_INFO[item.level].dmgMul *
-          MetaHelper.getWeaponMetaMul("pan", meta) *
-          (1 + (state.perks.shieldBoost || 0))
-      );
-      state.shield = Math.min(getMaxShieldCap(), state.shield + shieldAdd);
-      addFloatText(origin.x, origin.y - 10, "+🛡️" + shieldAdd, "#38bdf8", false);
-
-      const target = findDenseClusterTarget() || { x: origin.x, y: 55 };
-      const ang = Math.atan2(42 - origin.y, target.x - origin.x);
-      const roll = rollDamageAndCrit(item, def);
-      battle.bullets.push({
-        kind: "pan",
-        x: origin.x,
-        y: origin.y,
-        originX: origin.x,
-        originY: origin.y,
-        vx: Math.cos(ang) * 215,
-        vy: Math.sin(ang) * 215,
-        returning: false,
-        spin: 0,
-        r: 17,
-        dmg: roll.dmg,
-        isCrit: roll.isCrit,
-        pierce: 999,
-        hitIds: {},
-        color: "#34d399"
-      });
-      DeskAudio.playPan();
-      return;
-    }
-
-    if (item.type === "cactus") {
-      // 仙人掌：追踪毒刺 + 持续掉血 DoT
-      const target = findNearestEnemy(origin.x, origin.y);
-      if (!target) return;
-      const ang = Math.atan2(target.y - origin.y, target.x - origin.x);
-      const roll = rollDamageAndCrit(item, def);
-      const poisonDps = Math.round(
-        def.poisonDps *
-          TIER_INFO[item.level].dmgMul *
-          MetaHelper.getWeaponMetaMul("cactus", meta) *
-          (1 + (synergyMap[item.id] ? synergyMap[item.id].dmgBonus : 0)) *
-          (1 + (state.perks.poisonBoost || 0))
-      );
-      battle.bullets.push({
-        kind: "cactus",
-        targetUid: target.uid,
-        x: origin.x,
-        y: origin.y,
-        vx: Math.cos(ang) * 245,
-        vy: Math.sin(ang) * 245,
-        r: 5,
-        dmg: roll.dmg,
-        isCrit: roll.isCrit,
-        poisonDps: poisonDps,
-        pierce: 1 + extraPierce,
-        hitIds: {},
-        color: "#4ade80"
-      });
-      DeskAudio.playCactus();
-      return;
-    }
-
-    if (item.type === "headphones") {
-      // 降噪耳机力场：前排声波震退减速圈！
-      const front = findFrontmostEnemy();
-      if (!front) return;
-      const radius = Math.round(86 * (1 + (state.perks.bassBoost || 0)));
-      const kb = def.knockback * (1 + (state.perks.bassBoost || 0));
-      const roll = rollDamageAndCrit(item, def);
-
-      battle.shockwaves.push({
-        x: front.x,
-        y: front.y,
-        r: 8,
-        maxR: radius,
-        color: "#c084fc",
-        alpha: 0.95
-      });
-
-      for (let i = battle.enemies.length - 1; i >= 0; i--) {
-        const en = battle.enemies[i];
-        if (Math.hypot(en.x - front.x, en.y - front.y) <= radius + en.radius) {
-          en.slowTimer = 2.5;
-          en.slowFactor = state.perks.bassBoost ? 0.6 : def.slowFactor;
-          const pushMul = en.isBoss ? 0.25 : 1;
-          en.y = Math.max(28, en.y - kb * pushMul);
-          applyDamageToEnemy(en, roll.dmg, roll.isCrit, "#e9d5ff");
+      if (battle.sim) {
+        const boss = battle.sim.state.enemies.find(function (e) { return e.isBoss; });
+        if (boss) {
+          elBossHpFill.style.width = Math.max(0, (boss.hp / boss.maxHp) * 100) + "%";
         }
       }
-      DeskAudio.playHeadphones();
-      return;
-    }
-
-    if (item.type === "printer") {
-      // 暴走打印机：抛投巨型 A4 纸炸弹！
-      const cluster = findDenseClusterTarget();
-      if (!cluster) return;
-      const roll = rollDamageAndCrit(item, def);
-      battle.bombs.push({
-        startX: origin.x,
-        startY: origin.y,
-        targetX: cluster.x,
-        targetY: cluster.y,
-        t: 0,
-        duration: 0.48,
-        dmg: roll.dmg,
-        isCrit: roll.isCrit,
-        blastR: Math.round(def.blastRadius * (1 + (state.perks.blastBoost || 0)))
+    } else if (ev.type === "kill" && pos) {
+      if (!battle.replayMode) {
+        state.gold += ev.dmg || 0;
+      }
+      spawnExplosionParticles(pos.x, pos.y, ev.kind === "boss" ? "#ef4444" : "#cbd5e1", ev.kind === "boss" ? 24 : 8, false);
+      if (ev.kind === "boss") {
+        DeskAudio.playCoin();
+        elBossBarWrap.classList.add("hidden");
+        addFloatText(pos.x, pos.y, "💰BOSS赏金 +" + ev.dmg, "#fbbf24", true);
+      }
+    } else if (ev.type === "shockwave" && pos) {
+      battle.shockwaves.push({
+        x: pos.x,
+        y: pos.y,
+        r: 6,
+        maxR: worldScale(ev.dmg || 60),
+        color: ev.kind === "arc" ? "#facc15" : ev.kind === "poison_splash" ? "#4ade80" : "#c084fc",
+        alpha: 0.92
       });
-      return;
+    } else if (ev.type === "explosion" && pos) {
+      DeskAudio.playExplosion();
+      battle.shakeTime = 0.16;
+      battle.shakeMag = 4;
+      battle.shockwaves.push({
+        x: pos.x,
+        y: pos.y,
+        r: 8,
+        maxR: worldScale(ev.dmg || 62),
+        color: "#fb923c",
+        alpha: 1
+      });
+      spawnExplosionParticles(pos.x, pos.y, "#f8fafc", 12, true);
+    } else if (ev.type === "shield" && pos) {
+      addFloatText(pos.x, pos.y - 10, "护盾+" + ev.dmg, "#3E6396", false);
+    } else if (ev.type === "desk_shield" && pos) {
+      addFloatText(pos.x, pos.y - 12, "挡下-" + ev.dmg, "#3E6396", false);
+    } else if (ev.type === "desk_hit" && pos) {
+      battle.shakeTime = 0.18;
+      battle.shakeMag = 5;
+      DeskAudio.playError();
+      addFloatText(pos.x, pos.y - 14, "💔-" + ev.dmg, "#f87171", true);
     }
   }
 
   let cdDomSyncAcc = 0;
 
   function updateBattle(rawDt) {
-    if (!battle.active || battle.paused) return;
-    const dt = Math.min(0.05, rawDt) * state.speedMul;
-    battle.elapsed += dt;
+    if (!battle.active || battle.paused || !battle.sim) return;
 
     if (battle.shakeTime > 0) {
       battle.shakeTime = Math.max(0, battle.shakeTime - rawDt);
     }
 
-    // 1. 按波次时间表刷怪
-    while (
-      battle.plan &&
-      battle.spawnIdx < battle.plan.spawns.length &&
-      battle.elapsed >= battle.plan.spawns[battle.spawnIdx].delay
-    ) {
-      const sp = battle.plan.spawns[battle.spawnIdx];
-      spawnEnemy(sp.type, sp.hpScale);
-      battle.spawnIdx += 1;
+    const simStepLimit = 10;
+    battle.simAcc += Math.min(0.08, rawDt) * state.speedMul;
+    let steps = 0;
+    while (battle.simAcc >= DeskSim.FIXED_DT && !battle.sim.state.finished && steps < simStepLimit) {
+      battle.simAcc -= DeskSim.FIXED_DT;
+      battle.sim.step();
+      steps += 1;
     }
 
-    // 2. 背包武器冷却推进与自动开火
-    const globalSpd = state.perks.globalSpeed || 0;
-    for (let i = 0; i < state.items.length; i++) {
-      const it = state.items[i];
-      const def = WEAPONS_DB[it.type];
-      const syn = synergyMap[it.id] || { speedBonus: 0 };
-      const rate = 1 + syn.speedBonus + globalSpd;
-      battle.weaponTimers[it.id] = (battle.weaponTimers[it.id] || 0) + dt * rate;
-      if (it._recoil > 0) {
-        it._recoil = Math.max(0, it._recoil - rawDt * 6);
-      }
-
-      if (battle.weaponTimers[it.id] >= def.cooldown) {
-        battle.weaponTimers[it.id] -= def.cooldown;
-        fireWeapon(it, i, state.items.length);
-      }
+    const evs = battle.sim.events || [];
+    while (battle.processedEventCount < evs.length) {
+      consumeSimEvent(evs[battle.processedEventCount]);
+      battle.processedEventCount += 1;
     }
 
-    // 同步下屏背包格子里的冷却遮罩高度
+    if (!battle.replayMode) {
+      state.hp = Math.max(0, battle.sim.state.hp);
+      state.shield = Math.max(0, battle.sim.state.shield);
+    }
+
+    // 同步背包冷却遮罩高度
     cdDomSyncAcc += rawDt;
     if (cdDomSyncAcc >= 0.045) {
       cdDomSyncAcc = 0;
+      const timers = battle.sim.state.weaponTimers;
       for (let i = 0; i < state.items.length; i++) {
         const it = state.items[i];
         const def = WEAPONS_DB[it.type];
-        const pct = Math.min(100, Math.max(0, ((battle.weaponTimers[it.id] || 0) / def.cooldown) * 100));
+        const pct = Math.min(100, Math.max(0, ((timers[it.id] || 0) / def.cooldown) * 100));
         const node = elItemsLayer.querySelector('[data-id="' + it.id + '"]');
         if (node) {
           const sweeps = node.querySelectorAll(".cd-sweep");
@@ -2636,192 +2939,32 @@
       }
     }
 
-    // 3. 更新抛投 A4 炸弹
-    for (let i = battle.bombs.length - 1; i >= 0; i--) {
-      const b = battle.bombs[i];
-      b.t += dt / b.duration;
-      if (b.t >= 1) {
-        battle.bombs.splice(i, 1);
-        DeskAudio.playExplosion();
-        battle.shakeTime = 0.16;
-        battle.shakeMag = 4;
-        battle.shockwaves.push({
-          x: b.targetX,
-          y: b.targetY,
-          r: 8,
-          maxR: b.blastR,
-          color: "#fb923c",
-          alpha: 1
-        });
-        spawnExplosionParticles(b.targetX, b.targetY, "#f8fafc", 12, true);
-        for (let k = battle.enemies.length - 1; k >= 0; k--) {
-          const en = battle.enemies[k];
-          if (Math.hypot(en.x - b.targetX, en.y - b.targetY) <= b.blastR + en.radius) {
-            applyDamageToEnemy(en, b.dmg, b.isCrit, "#fdba74");
-          }
-        }
-      }
-    }
+    if (battle.sim.state.finished) {
+      const result = battle.sim.getResult();
+      const diagnosis = DeskDiagnostics.analyzeBattle(result, lastBattleSnapshot);
+      lastBattleReport = {
+        outcome: result.outcome,
+        wave: result.wave,
+        seed: result.seed,
+        eventHash: result.eventHash,
+        stats: result.stats,
+        diagnosis: diagnosis
+      };
 
-    // 4. 更新直射/追踪/回旋弹幕
-    for (let i = battle.bullets.length - 1; i >= 0; i--) {
-      const bl = battle.bullets[i];
-
-      if (bl.kind === "cactus") {
-        // 追踪毒刺自动微调朝向目标怪
-        let target = null;
-        for (let m = 0; m < battle.enemies.length; m++) {
-          if (battle.enemies[m].uid === bl.targetUid) {
-            target = battle.enemies[m];
-            break;
-          }
-        }
-        if (!target) target = findNearestEnemy(bl.x, bl.y);
-        if (target) {
-          const desired = Math.atan2(target.y - bl.y, target.x - bl.x);
-          const cur = Math.atan2(bl.vy, bl.vx);
-          let diff = desired - cur;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
-          const nextAng = cur + diff * Math.min(1, dt * 8.5);
-          const spd = Math.hypot(bl.vx, bl.vy);
-          bl.vx = Math.cos(nextAng) * spd;
-          bl.vy = Math.sin(nextAng) * spd;
-        }
-      } else if (bl.kind === "pan") {
-        bl.spin += dt * 15;
-        if (!bl.returning && (bl.y <= 38 || bl.x <= 18 || bl.x >= canvasW - 18)) {
-          bl.returning = true;
-          bl.hitIds = {}; // 回程可再次横扫一轮伤害！
-        }
-        if (bl.returning) {
-          const ang = Math.atan2(bl.originY - bl.y, bl.originX - bl.x);
-          bl.vx = Math.cos(ang) * 245;
-          bl.vy = Math.sin(ang) * 245;
-          if (Math.hypot(bl.originX - bl.x, bl.originY - bl.y) < 18) {
-            battle.bullets.splice(i, 1);
-            continue;
-          }
-        }
+      if (battle.replayMode) {
+        battle.active = false;
+        battle.replayMode = false;
+        elBossBarWrap.classList.add("hidden");
+        renderTopHud();
+        showBattleBanner("✅ 回放完毕 · 记录号一致: " + result.eventHash, 3000);
+        return;
       }
 
-      bl.x += bl.vx * dt;
-      bl.y += bl.vy * dt;
-
-      if (bl.x < -30 || bl.x > canvasW + 30 || bl.y < -35 || bl.y > canvasH + 35) {
-        battle.bullets.splice(i, 1);
-        continue;
+      if (result.outcome === "defeat") {
+        triggerDefeat();
+      } else {
+        completeCurrentWave(result);
       }
-
-      // 碰撞检测
-      let removed = false;
-      for (let k = battle.enemies.length - 1; k >= 0; k--) {
-        const en = battle.enemies[k];
-        if (en.hp <= 0 || bl.hitIds[en.uid]) continue;
-        if (Math.hypot(en.x - bl.x, en.y - bl.y) <= en.radius + bl.r) {
-          bl.hitIds[en.uid] = true;
-          if (bl.kind === "cactus") {
-            en.poisonTimer = 4.0;
-            en.poisonDps = Math.max(en.poisonDps, bl.poisonDps);
-          }
-          applyDamageToEnemy(en, bl.dmg, bl.isCrit, bl.color);
-          bl.pierce -= 1;
-          if (bl.pierce <= 0) {
-            battle.bullets.splice(i, 1);
-            removed = true;
-            break;
-          }
-        }
-      }
-      if (removed) continue;
-    }
-
-    // 5. 更新怪物推进、中毒结算、Boss召唤与撞击工位防线
-    const deskY = getDeskLineY();
-    for (let i = battle.enemies.length - 1; i >= 0; i--) {
-      const en = battle.enemies[i];
-      if (en.hp <= 0) {
-        battle.enemies.splice(i, 1);
-        continue;
-      }
-
-      // 持续中毒掉血
-      if (en.poisonTimer > 0) {
-        en.poisonTimer -= dt;
-        en.poisonTickAcc += dt;
-        if (en.poisonTickAcc >= 0.5) {
-          en.poisonTickAcc -= 0.5;
-          const tickDmg = Math.max(1, Math.round(en.poisonDps * 0.5));
-          applyDamageToEnemy(en, tickDmg, false, "#4ade80");
-          if (en.hp <= 0) {
-            battle.enemies.splice(i, 1);
-            continue;
-          }
-        }
-      }
-
-      if (en.slowTimer > 0) {
-        en.slowTimer = Math.max(0, en.slowTimer - dt);
-      }
-      if (en.deskHitCd > 0) {
-        en.deskHitCd = Math.max(0, en.deskHitCd - dt);
-      }
-
-      // Boss 定期召唤临时改稿小怪与乱码 Bug
-      if (en.isBoss) {
-        en.summonTimer -= dt;
-        if (en.summonTimer <= 0) {
-          en.summonTimer = 4.6;
-          const minionScale = Math.pow(1.2, state.wave - 1);
-          spawnEnemy("bug", minionScale, en.x - 28, en.y + 14);
-          spawnEnemy("doc", minionScale, en.x + 28, en.y + 14);
-          addFloatText(en.x, en.y - 30, "📢今晚必须上线!", "#fda4af", true);
-        }
-      }
-
-      const spdMul = en.slowTimer > 0 ? 1 - en.slowFactor : 1;
-      en.phase += dt * 5;
-      if (en.dasher) {
-        en.x += Math.sin(en.phase * 1.4) * 42 * dt * spdMul;
-        en.x = Math.max(en.radius + 6, Math.min(canvasW - en.radius - 6, en.x));
-      }
-      en.y += en.speed * spdMul * dt;
-
-      // 抵达工位防线造成伤害并被防线弹开
-      if (en.y + en.radius >= deskY) {
-        en.y = deskY - en.radius - (en.isBoss ? 12 : 28);
-        if (en.deskHitCd <= 0) {
-          en.deskHitCd = 1.05;
-          let dmgLeft = en.damage;
-          if (state.shield > 0) {
-            const absorbed = Math.min(state.shield, dmgLeft);
-            state.shield -= absorbed;
-            dmgLeft -= absorbed;
-            addFloatText(en.x, deskY - 12, "🛡️抵挡-" + absorbed, "#38bdf8", false);
-          }
-          if (dmgLeft > 0) {
-            state.hp = Math.max(0, state.hp - dmgLeft);
-            battle.shakeTime = 0.18;
-            battle.shakeMag = 5;
-            DeskAudio.playError();
-            addFloatText(en.x, deskY - 14, "💔-" + dmgLeft, "#f87171", true);
-          }
-
-          if (state.hp <= 0) {
-            triggerDefeat();
-            return;
-          }
-        }
-      }
-    }
-
-    // 6. 检查本波是否全部歼灭！
-    if (
-      battle.plan &&
-      battle.spawnIdx >= battle.plan.spawns.length &&
-      battle.enemies.length === 0
-    ) {
-      completeCurrentWave();
       return;
     }
 
@@ -2857,29 +3000,38 @@
   function triggerDefeat() {
     battle.active = false;
     battle.paused = true;
-    if (!battle._defeatSubsidyGiven) {
-      battle._defeatSubsidyGiven = true;
+    state.hp = 0;
+    state.defeated = true;
+    state.inBattle = false;
+
+    if (state.defeatSubsidyClaimedWave !== state.wave) {
+      state.defeatSubsidyClaimedWave = state.wave;
       meta.vouchers += 8;
       meta.diamonds += 15;
       saveMeta();
     }
+    saveGame();
+
     if (elGameoverMetaBox) {
       elGameoverMetaBox.innerHTML =
         "🎁 本局打卡补贴已入账：<strong>📄 绩效期权券 +8 · 💎 摸鱼钻石 +15</strong>";
     }
+    if (elGameoverDiagBox && lastBattleReport) {
+      elGameoverDiagBox.textContent = "🩺 战后诊断：" + lastBattleReport.diagnosis.summaryText;
+    }
+    updateReviveButtonUi();
     renderTopHud();
     elGameoverDesc.textContent =
-      "你在第 " + state.wave + " 波被汹涌的临时需求攻破了工位防线！可看3秒广告满血清屏复活，或先去职级晋升变强！";
+      "你在第 " + state.wave + " 波被汹涌的临时需求攻破了工位防线！可查看战报诊断或使用本局限定复活！";
     elGameoverModal.classList.remove("hidden");
   }
 
-  function completeCurrentWave() {
+  function completeCurrentWave(simResult) {
     battle.active = false;
-    battle.bullets = [];
-    battle.bombs = [];
+    state.inBattle = false;
+    state.activeBattleSeed = null;
     elBossBarWrap.classList.add("hidden");
 
-    // 重置武器冷却遮罩高度为 0%
     const sweeps = elItemsLayer.querySelectorAll(".cd-sweep");
     for (let i = 0; i < sweeps.length; i++) {
       sweeps[i].style.height = "0%";
@@ -2887,32 +3039,22 @@
 
     const clearedWave = state.wave;
     const isBoss = clearedWave % 5 === 0;
-    const goldMul = 1 + (state.perks.goldBoost ? state.perks.goldBoost * 0.35 : 0);
-    const waveGold = Math.round((battle.plan ? battle.plan.clearGold : 20) * goldMul);
+    const stStats = simResult.stats;
+    const waveGold = stStats.waveClearGold || 20;
+    const catGold = stStats.economyGold || 0;
 
-    // 结算背包内所有「🧧 摸鱼招财猫」加班补贴！
-    let catGold = 0;
-    for (let i = 0; i < state.items.length; i++) {
-      if (state.items[i].type === "luckycat") {
-        catGold += GridMath.getLuckyCatPayout(state.items[i].level, state.perks, meta);
-      }
-    }
     state.gold += waveGold + catGold;
-    state.hp = Math.min(state.maxHp, state.hp + 15);
+    state.hp = Math.min(state.maxHp, state.hp + (stStats.waveHeal || 15));
     state.shield = 0;
 
-    // Boss 波恢复 1 次免费刷新特权
     if (isBoss && (meta.talents.free_refresh || 0) > 0) {
-      state.freeRefreshesLeft = Math.min(
-        meta.talents.free_refresh,
-        (state.freeRefreshesLeft || 0) + 1
-      );
+      state.freeRefreshesLeft = Math.min(3, (state.freeRefreshesLeft || 0) + 1);
     }
 
-    // 掉落局外「📄 绩效期权券」与「💎 摸鱼钻石」！
     let dropVouchers = 12 + clearedWave * 3 + (isBoss ? 18 : 0);
     let dropDiamonds = 25 + clearedWave * 5 + (isBoss ? 45 : 0);
-    if (clearedWave === 10 && !state.endlessMode) {
+      if (clearedWave === 10 && !state.endlessMode) {
+        nativeVibrate(30);
       dropVouchers += 80;
       dropDiamonds += 180;
     }
@@ -2920,7 +3062,6 @@
     meta.diamonds += dropDiamonds;
     saveMeta();
 
-    // 记录并上报 Aha Moment 与全服云端最高波次排行
     if (clearedWave > bestWave) {
       bestWave = clearedWave;
       try {
@@ -2930,7 +3071,6 @@
     trackAhaMoment("wave_clear", { wave: clearedWave, bestWave: bestWave });
     submitScoreToCloud(bestWave);
 
-    // 奖励扩容拼图块（每波送 2 格待点亮拼图块；若已满 25 格则折算额外金币！）
     let bonusExpandMsg = "";
     if (countUnlockedSlots() < 25) {
       state.expandTokens += 2;
@@ -2951,11 +3091,11 @@
       true
     );
     if (catGold > 0) {
-      addFloatText(canvasW * 0.5, canvasH * 0.58, "🧧招财猫补贴 +" + catGold + "💰", "#fbbf24", true);
+      addFloatText(canvasW * 0.5, canvasH * 0.58, "🧧摸鱼财补贴 +" + catGold + "💰", "#fbbf24", true);
     }
 
-    // 第 10 波完整章节通关弹窗！
-    if (clearedWave === 10 && !state.endlessMode) {
+      if (clearedWave === 10 && !state.endlessMode) {
+        nativeVibrate(30);
       state.wave = 10;
       saveGame();
       renderAll();
@@ -2967,10 +3107,13 @@
           dropDiamonds +
           "</strong>";
       }
+      if (elVictoryDiagBox && lastBattleReport) {
+        elVictoryDiagBox.textContent = "🩺 第10波战报诊断：" + lastBattleReport.diagnosis.summaryText;
+      }
       elVictoryDesc.textContent =
         "成功击溃第 10 波周五晚八点紧急需求王！获得 +" +
         (waveGold + catGold) +
-        "💰！快去茶水间盲盒十连抽或挑战无尽模式！";
+        "💰！快去茶水间批量领补给或挑战无尽模式！";
       elVictoryModal.classList.remove("hidden");
       return;
     }
@@ -3000,7 +3143,7 @@
     }
   }
 
-  /* ==================== Canvas 战场绘制 ==================== */
+  /* ==================== Canvas 战场绘制（逻辑坐标 → 设备屏幕映射） ==================== */
   function drawBattlefield() {
     ctx.save();
     if (battle.shakeTime > 0) {
@@ -3011,54 +3154,71 @@
 
     ctx.clearRect(-10, -10, canvasW + 20, canvasH + 20);
 
-    // 1. 职场工位地板透视网格线
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.08)";
+    // 1. 21:9 带鱼屏炭黑窄边外框 + 护眼暖米白办公桌面屏内网格
+    ctx.fillStyle = "#C8B79E";
+    ctx.fillRect(-10, -10, canvasW + 20, canvasH + 20);
+    // 显示器金属支架底座
+    ctx.fillStyle = "#8C8478";
+    ctx.fillRect(canvasW * 0.5 - 38, canvasH - 8, 76, 10);
+    // 带鱼屏窄边
+    ctx.fillStyle = "#2A2724";
+    ctx.fillRect(4, 24, canvasW - 8, canvasH - 34);
+    ctx.fillStyle = "#F4EFE6";
+    ctx.fillRect(9, 29, canvasW - 18, canvasH - 44);
+    ctx.strokeStyle = "rgba(92, 70, 50, 0.10)";
     ctx.lineWidth = 1;
-    const stepX = 38;
-    for (let x = 0; x <= canvasW; x += stepX) {
+    for (let x = 9; x <= canvasW - 9; x += 34) {
       ctx.beginPath();
-      ctx.moveTo(x, 30);
-      ctx.lineTo(x, canvasH);
+      ctx.moveTo(x, 29);
+      ctx.lineTo(x, canvasH - 15);
       ctx.stroke();
     }
-    for (let y = 40; y < canvasH; y += 34) {
+    for (let y = 34; y < canvasH - 15; y += 28) {
       ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(canvasW, y);
+      ctx.moveTo(9, y);
+      ctx.lineTo(canvasW - 9, y);
       ctx.stroke();
     }
 
-    // 2. 工位桌面防线与护盾能量障壁
+    // 2. 工位防线（牛皮纸桌边）
     const deskY = getDeskLineY();
-    ctx.fillStyle = "rgba(30, 41, 59, 0.92)";
-    ctx.fillRect(0, deskY, canvasW, canvasH - deskY);
+    ctx.fillStyle = "rgba(196, 165, 116, 0.42)";
+    ctx.fillRect(9, deskY, canvasW - 18, canvasH - 15 - deskY);
 
+    const activeShield = battle.active && battle.sim ? battle.sim.state.shield : state.shield;
     ctx.beginPath();
-    ctx.moveTo(0, deskY);
-    ctx.lineTo(canvasW, deskY);
-    ctx.lineWidth = state.shield > 0 ? 3.5 : 2;
-    ctx.strokeStyle = state.shield > 0 ? "#38bdf8" : "rgba(74, 222, 128, 0.72)";
+    ctx.moveTo(9, deskY);
+    ctx.lineTo(canvasW - 9, deskY);
+    ctx.lineWidth = activeShield > 0 ? 3.2 : 2;
+    ctx.strokeStyle = activeShield > 0 ? "#6C7A86" : "#457D5B";
     ctx.stroke();
 
-    // 绘制工位上已装备神装的迷你炮台阵列
+    // 绘制工位上已装备器物的矢量缩略炮台阵列
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    for (let i = 0; i < state.items.length; i++) {
-      const it = state.items[i];
+    const turretItems = state.items;
+    const recoils = battle.sim ? battle.sim.state.weaponRecoils : {};
+    for (let i = 0; i < turretItems.length; i++) {
+      const it = turretItems[i];
       const def = WEAPONS_DB[it.type];
-      const pos = getWeaponTurretPosition(i, state.items.length);
-      const kickY = (it._recoil || 0) * 5;
+      if (!def) continue;
+      const pos = getWeaponTurretPosition(i, turretItems.length);
+      const kickY = (recoils[it.id] || 0) * 5;
 
       ctx.beginPath();
-      ctx.arc(pos.x, pos.y + kickY, 10, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+      ctx.arc(pos.x, pos.y + kickY, 10.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#FAF4EA";
       ctx.fill();
       ctx.lineWidth = 1.6;
-      ctx.strokeStyle = TIER_INFO[it.level].color;
+      ctx.strokeStyle = "#8C7456";
       ctx.stroke();
 
-      ctx.font = "13px sans-serif";
-      ctx.fillText(def.emoji, pos.x, pos.y + kickY + 0.5);
+      if (window.DeskArt && window.DeskArt.drawWeaponIcon) {
+        window.DeskArt.drawWeaponIcon(ctx, it.type, pos.x, pos.y + kickY, 17, it.level);
+      } else {
+        ctx.font = "12px sans-serif";
+        ctx.fillText(def.emoji, pos.x, pos.y + kickY + 0.5);
+      }
     }
 
     // 3. 声波/爆炸冲击波圆环
@@ -3077,120 +3237,133 @@
       ctx.restore();
     }
 
+    const simEnemies = battle.sim ? battle.sim.state.enemies : [];
+    const simBullets = battle.sim ? battle.sim.state.bullets : [];
+    const simBombs = battle.sim ? battle.sim.state.bombs : [];
+
     // 4. 绘制职场怪群与 Boss
-    for (let i = 0; i < battle.enemies.length; i++) {
-      const en = battle.enemies[i];
-      ctx.save();
-
-      // 怪物底座光环（中毒显绿光，减速显紫冰光，Boss显红警光）
-      ctx.beginPath();
-      ctx.arc(en.x, en.y, en.radius + 2, 0, Math.PI * 2);
-      if (en.isBoss) {
-        ctx.fillStyle = "rgba(239, 68, 68, 0.28)";
-        ctx.strokeStyle = "#ef4444";
-      } else if (en.poisonTimer > 0) {
-        ctx.fillStyle = "rgba(74, 222, 128, 0.26)";
-        ctx.strokeStyle = "#4ade80";
-      } else if (en.slowTimer > 0) {
-        ctx.fillStyle = "rgba(192, 132, 252, 0.26)";
-        ctx.strokeStyle = "#c084fc";
-      } else {
-        ctx.fillStyle = "rgba(15, 23, 42, 0.62)";
-        ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
-      }
-      ctx.lineWidth = en.isBoss ? 2.4 : 1.3;
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.font = Math.round(en.radius * 1.45) + "px sans-serif";
-      ctx.fillText(en.emoji, en.x, en.y + 1);
-
-      // 小怪头顶迷你血条
-      if (!en.isBoss && en.hp < en.maxHp) {
-        const bw = en.radius * 1.9;
-        const bh = 3.5;
-        const bx = en.x - bw * 0.5;
-        const by = en.y - en.radius - 7;
-        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-        ctx.fillRect(bx, by, bw, bh);
-        ctx.fillStyle = en.poisonTimer > 0 ? "#4ade80" : "#f43f5e";
-        ctx.fillRect(bx, by, bw * Math.max(0, en.hp / en.maxHp), bh);
-      }
-      ctx.restore();
-    }
-
-    // 5. 绘制弹幕（冰美式水滴、键帽穿透弹、回旋平底锅、仙人掌毒刺）
-    for (let i = 0; i < battle.bullets.length; i++) {
-      const bl = battle.bullets[i];
-      ctx.save();
-      if (bl.kind === "pan") {
-        ctx.translate(bl.x, bl.y);
-        ctx.rotate(bl.spin);
+    if (battle.active) {
+      for (let i = 0; i < simEnemies.length; i++) {
+        const en = simEnemies[i];
+        const p = worldToCanvas(en.x, en.y);
+        const er = worldScale(en.radius);
+        ctx.save();
         ctx.beginPath();
-        ctx.arc(0, 0, bl.r, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(52, 211, 153, 0.65)";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.font = "21px sans-serif";
-        ctx.fillText("🍳", 0, 0);
-      } else if (bl.kind === "keycap") {
-        ctx.translate(bl.x, bl.y);
-        ctx.fillStyle = bl.isCrit ? "#f59e0b" : "#1e3a8a";
-        ctx.strokeStyle = bl.color;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect ? ctx.roundRect(-10, -6.5, 20, 13, 3) : ctx.rect(-10, -6.5, 20, 13);
+        ctx.arc(p.x, p.y, er + 2, 0, Math.PI * 2);
+        if (en.isBoss) {
+          ctx.fillStyle = "rgba(239, 68, 68, 0.28)";
+          ctx.strokeStyle = "#ef4444";
+        } else if (en.poisonTimer > 0) {
+          ctx.fillStyle = "rgba(74, 222, 128, 0.26)";
+          ctx.strokeStyle = "#4ade80";
+        } else if (en.slowTimer > 0) {
+          ctx.fillStyle = "rgba(192, 132, 252, 0.26)";
+          ctx.strokeStyle = "#c084fc";
+        } else {
+          ctx.fillStyle = "rgba(47, 38, 30, 0.72)";
+          ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+        }
+        ctx.lineWidth = en.isBoss ? 2.4 : 1.3;
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 7.5px monospace";
-        ctx.fillText(bl.label || "KEY", 0, 0.5);
-      } else if (bl.kind === "cactus") {
-        const ang = Math.atan2(bl.vy, bl.vx);
-        ctx.translate(bl.x, bl.y);
-        ctx.rotate(ang);
-        ctx.fillStyle = "#4ade80";
-        ctx.beginPath();
-        ctx.moveTo(8, 0);
-        ctx.lineTo(-5, -3.5);
-        ctx.lineTo(-5, 3.5);
-        ctx.closePath();
-        ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.arc(bl.x, bl.y, bl.r, 0, Math.PI * 2);
-        ctx.fillStyle = bl.color;
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(bl.x - 1, bl.y - 1, bl.r * 0.45, 0, Math.PI * 2);
-        ctx.fillStyle = "#ffffff";
-        ctx.fill();
+
+        if (window.DeskArt && window.DeskArt.drawEnemyIcon) {
+          window.DeskArt.drawEnemyIcon(ctx, en.type, p.x, p.y, er * 0.95);
+        } else {
+          ctx.font = Math.round(er * 1.45) + "px sans-serif";
+          ctx.fillText(en.emoji, p.x, p.y + 1);
+        }
+
+        if (!en.isBoss && en.hp < en.maxHp) {
+          const bw = er * 1.9;
+          const bh = 3.5;
+          const bx = p.x - bw * 0.5;
+          const by = p.y - er - 7;
+          ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+          ctx.fillRect(bx, by, bw, bh);
+          ctx.fillStyle = en.poisonTimer > 0 ? "#4ade80" : "#f43f5e";
+          ctx.fillRect(bx, by, bw * Math.max(0, en.hp / en.maxHp), bh);
+        }
+        ctx.restore();
       }
-      ctx.restore();
+
+      // 5. 绘制弹幕
+      for (let i = 0; i < simBullets.length; i++) {
+        const bl = simBullets[i];
+        const p = worldToCanvas(bl.x, bl.y);
+        const br = worldScale(bl.r);
+        ctx.save();
+        if (bl.kind === "pan") {
+          ctx.translate(p.x, p.y);
+          ctx.rotate(bl.spin);
+          ctx.beginPath();
+          ctx.arc(0, 0, br, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(52, 211, 153, 0.65)";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.font = "21px sans-serif";
+          ctx.fillText("🍳", 0, 0);
+        } else if (bl.kind === "keycap") {
+          ctx.translate(p.x, p.y);
+          ctx.fillStyle = bl.isCrit ? "#f59e0b" : "#1e3a8a";
+          ctx.strokeStyle = bl.color;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.roundRect ? ctx.roundRect(-10, -6.5, 20, 13, 3) : ctx.rect(-10, -6.5, 20, 13);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 7.5px monospace";
+          ctx.fillText(bl.label || "KEY", 0, 0.5);
+        } else if (bl.kind === "cactus") {
+          const ang = Math.atan2(bl.vy, bl.vx);
+          ctx.translate(p.x, p.y);
+          ctx.rotate(ang);
+          ctx.fillStyle = "#4ade80";
+          ctx.beginPath();
+          ctx.moveTo(8, 0);
+          ctx.lineTo(-5, -3.5);
+          ctx.lineTo(-5, 3.5);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, br, 0, Math.PI * 2);
+          ctx.fillStyle = bl.color;
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(p.x - 1, p.y - 1, br * 0.45, 0, Math.PI * 2);
+          ctx.fillStyle = "#ffffff";
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 6. 绘制抛投炸弹
+      for (let i = 0; i < simBombs.length; i++) {
+        const b = simBombs[i];
+        const tp = worldToCanvas(b.targetX, b.targetY);
+        const sp = worldToCanvas(b.startX, b.startY);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(tp.x, tp.y, worldScale(b.blastR) * 0.45, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(251, 146, 60, 0.5)";
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const curX = sp.x + (tp.x - sp.x) * b.t;
+        const arcLift = Math.sin(b.t * Math.PI) * 46;
+        const curY = sp.y + (tp.y - sp.y) * b.t - arcLift;
+        ctx.translate(curX, curY);
+        ctx.rotate(b.t * 9);
+        ctx.font = "20px sans-serif";
+        ctx.fillText("📄", 0, 0);
+        ctx.restore();
+      }
     }
 
-    // 6. 绘制抛投飞行中的 A4 纸炸弹与落点预警圈
-    for (let i = 0; i < battle.bombs.length; i++) {
-      const b = battle.bombs[i];
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(b.targetX, b.targetY, b.blastR * 0.45, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(251, 146, 60, 0.5)";
-      ctx.setLineDash([4, 4]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      const curX = b.startX + (b.targetX - b.startX) * b.t;
-      const arcLift = Math.sin(b.t * Math.PI) * 46;
-      const curY = b.startY + (b.targetY - b.startY) * b.t - arcLift;
-      ctx.translate(curX, curY);
-      ctx.rotate(b.t * 9);
-      ctx.font = "20px sans-serif";
-      ctx.fillText("📄", 0, 0);
-      ctx.restore();
-    }
-
-    // 7. 爆炸粒子与飞舞 A4 纸屑
+    // 7. 爆炸粒子
     for (let i = 0; i < battle.particles.length; i++) {
       const p = battle.particles[i];
       ctx.save();
@@ -3208,18 +3381,7 @@
       ctx.restore();
     }
 
-    // 8. 整备阶段空场引导文案
-    if (!battle.active) {
-      ctx.save();
-      ctx.fillStyle = "rgba(226, 232, 240, 0.72)";
-      ctx.font = "bold 12.5px -apple-system, PingFang SC, sans-serif";
-      ctx.fillText(
-        "🛠️ 整备阶段：拖拽整理下方工位神装，点击「开始迎战」倾泻弹幕！",
-        canvasW * 0.5,
-        canvasH * 0.48
-      );
-      ctx.restore();
-    }
+    // 8. 首帧零说明书（待机时保持干净带鱼屏桌面）
 
     // 9. 飘字伤害与暴击大字
     for (let i = 0; i < battle.floatTexts.length; i++) {
@@ -3240,7 +3402,7 @@
     ctx.restore();
   }
 
-  /* ==================== 海彼式「💼 职级晋升 & 🎁 茶水间盲盒 & 🏆 全服排行」系统 ==================== */
+  /* ==================== 局外养成系统（💼 职级晋升 & 📦 茶水间补给 & 🏆 全服排行） ==================== */
   let currentMetaTab = "talent";
 
   const BASELINE_RIVALS = [
@@ -3392,14 +3554,14 @@
     meta.vouchers -= cost;
     meta.talents[talentId] = lv + 1;
 
-    // 即时将养成增益回馈到当前局内！
+    // 即时将养成增益回馈到当前局内（严格对齐 catalog.js 限幅参数）
     if (talentId === "init_gold") {
-      state.gold += 30;
+      state.gold += 6;
     } else if (talentId === "max_shield") {
-      state.maxHp += 15;
-      state.hp += 15;
+      state.maxHp += 6;
+      state.hp += 6;
     } else if (talentId === "free_refresh") {
-      state.freeRefreshesLeft = (state.freeRefreshesLeft || 0) + 1;
+      state.freeRefreshesLeft = Math.min(3, (state.freeRefreshesLeft || 0) + 1);
     }
 
     saveMeta();
@@ -3427,10 +3589,28 @@
     renderAll();
   }
 
+  function pickGachaWeaponId() {
+    const rarities = RARITIES_DB || {};
+    let totalW = 0;
+    const weights = [];
+    for (let i = 0; i < SHOP_POOL_ORDER.length; i++) {
+      const tId = SHOP_POOL_ORDER[i];
+      const def = WEAPONS_DB[tId];
+      const rw = (rarities[def.rarity] && rarities[def.rarity].gachaWeight) || 20;
+      totalW += rw;
+      weights.push(totalW);
+    }
+    const r = Math.random() * totalW;
+    for (let i = 0; i < SHOP_POOL_ORDER.length; i++) {
+      if (r <= weights[i]) return SHOP_POOL_ORDER[i];
+    }
+    return SHOP_POOL_ORDER[0];
+  }
+
   function rollBlindboxes(boxCount, guaranteedJackpots) {
     const drops = [];
     for (let i = 0; i < boxCount; i++) {
-      const wId = WEAPONS_ORDER[Math.floor(Math.random() * WEAPONS_ORDER.length)];
+      const wId = pickGachaWeaponId();
       const isJackpot = i < (guaranteedJackpots || 0) || Math.random() < 0.22;
       const count = isJackpot
         ? 6 + Math.floor(Math.random() * 3)
@@ -3449,16 +3629,18 @@
       const def = WEAPONS_DB[d.wId];
       const chip = document.createElement("div");
       chip.className = "gacha-drop-chip" + (d.jackpot ? " jackpot" : "");
-      chip.innerHTML =
-        '<span style="font-size:17px">' +
-        def.emoji +
-        "</span>" +
-        "<span>" +
-        def.shortName +
-        "</span>" +
-        "<span>🧩×" +
-        d.count +
-        "</span>";
+
+      const ico = document.createElement("span");
+      ico.style.fontSize = "17px";
+      ico.textContent = def.emoji;
+      const nm = document.createElement("span");
+      nm.textContent = def.shortName;
+      const cnt = document.createElement("span");
+      cnt.textContent = "🧩×" + d.count;
+
+      chip.appendChild(ico);
+      chip.appendChild(nm);
+      chip.appendChild(cnt);
       elGachaResultTray.appendChild(chip);
     }
     renderMetaModal();
@@ -3467,7 +3649,7 @@
 
   function upgradeSingleWeaponMastery(wId) {
     const curStar = MetaHelper.getWeaponMetaStar(wId, meta);
-    if (curStar >= 10) return false;
+    if (curStar >= MetaHelper.MAX_WEAPON_STAR) return false;
     const cost = MetaHelper.getShardCostForNextStar(curStar);
     if ((meta.weaponShards[wId] || 0) < cost) return false;
     meta.weaponShards[wId] -= cost;
@@ -3475,14 +3657,46 @@
     return true;
   }
 
+  function renderGachaRatesBox() {
+    if (!elGachaRatesBox || !GACHA_RATES) return;
+    elGachaRatesBox.innerHTML = "";
+    const titleDiv = document.createElement("div");
+    titleDiv.style.fontWeight = "800";
+    titleDiv.style.color = "#e9d5ff";
+    titleDiv.textContent = "📊 " + GACHA_RATES.title;
+    elGachaRatesBox.appendChild(titleDiv);
+
+    const chipsRow = document.createElement("div");
+    chipsRow.className = "gacha-rate-chips";
+    for (let i = 0; i < GACHA_RATES.tiers.length; i++) {
+      const t = GACHA_RATES.tiers[i];
+      const chip = document.createElement("span");
+      chip.className = "gacha-rate-chip";
+      chip.textContent = t.label + " " + t.probability;
+      chipsRow.appendChild(chip);
+    }
+    elGachaRatesBox.appendChild(chipsRow);
+
+    const ruleDiv = document.createElement("div");
+    ruleDiv.textContent = GACHA_RATES.jackpotRule + " " + GACHA_RATES.metaCapNotice;
+    const minorDiv = document.createElement("div");
+    minorDiv.style.marginTop = "3px";
+    minorDiv.style.color = "#94a3b8";
+    minorDiv.textContent = GACHA_RATES.minorNotice;
+    elGachaRatesBox.appendChild(ruleDiv);
+    elGachaRatesBox.appendChild(minorDiv);
+  }
+
   function renderGachaPane() {
+    renderGachaRatesBox();
     elWeaponMasteryGrid.innerHTML = "";
     let anyCanUp = false;
-    for (let i = 0; i < WEAPONS_ORDER.length; i++) {
+    const pool = SHOP_POOL_ORDER || WEAPONS_ORDER;
+    for (let i = 0; i < pool.length; i++) {
       (function (wId) {
         const def = WEAPONS_DB[wId];
         const star = MetaHelper.getWeaponMetaStar(wId, meta);
-        const isMax = star >= 10;
+        const isMax = star >= MetaHelper.MAX_WEAPON_STAR;
         const shards = meta.weaponShards[wId] || 0;
         const cost = MetaHelper.getShardCostForNextStar(star);
         const canUp = !isMax && shards >= cost;
@@ -3506,9 +3720,9 @@
           "</div>" +
           '<div class="mc-bonus">' +
           (wId === "luckycat"
-            ? "局外招财 +" + (star - 1) * 20 + "%"
+            ? "局外招财 +" + (star - 1) * 5 + "%"
             : wId === "charger"
-            ? "超频增伤 +" + (star - 1) * 6 + "%"
+            ? "超频增伤 +" + (star - 1) * 2 + "%"
             : "面板伤害 +" + bonusPct + "%") +
           "</div>" +
           '<div class="mc-bot">' +
@@ -3537,7 +3751,7 @@
                 def.shortName +
                 "】晋升至 ★" +
                 meta.weaponStars[wId] +
-                "阶！局内伤害永久暴涨！"
+                "阶（总增伤封顶+45%）！"
             );
             renderMetaModal();
             renderAll();
@@ -3545,25 +3759,54 @@
         });
         botRow.appendChild(upBtn);
         elWeaponMasteryGrid.appendChild(card);
-      })(WEAPONS_ORDER[i]);
+      })(pool[i]);
     }
     elUpgradeAllWeaponsBtn.disabled = !anyCanUp;
   }
 
   async function submitScoreToCloud(scoreWave) {
-    if (!window.MatrixSDK || typeof window.MatrixSDK.submitScore !== "function") return null;
     const rankInfo = MetaHelper.getCorpRankInfo(meta);
+    const waveToSubmit = Math.max(1, scoreWave || bestWave);
+    const extraObj = {
+      rank: rankInfo.current.icon + rankInfo.current.name,
+      power: MetaHelper.calcMetaPower(meta)
+    };
+
+    if (lastBattleSnapshot && lastBattleReport && lastBattleReport.outcome === "victory") {
+      let verifyServerResponded = false;
+      try {
+        const res = await fetch("/api/v1/leaderboard/06-desk-backpack/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            entry_key: meta.playerKey,
+            display_name: meta.nickname || "工位战神",
+            wave: lastBattleReport.wave,
+            snapshot: lastBattleSnapshot,
+            event_hash: lastBattleReport.eventHash,
+            extra: extraObj
+          })
+        });
+        verifyServerResponded = true;
+        const data = await res.json();
+        if (res.ok && data && data.ok) {
+          return data;
+        }
+        return null;
+      } catch (_) {
+        if (verifyServerResponded) return null;
+      }
+    }
+
+    if (!window.MatrixSDK || typeof window.MatrixSDK.submitScore !== "function") return null;
     try {
       return await window.MatrixSDK.submitScore(
         "06-desk-backpack",
         meta.playerKey,
         meta.nickname || "工位战神",
         0,
-        Math.max(1, scoreWave || bestWave),
-        {
-          rank: rankInfo.current.icon + rankInfo.current.name,
-          power: MetaHelper.calcMetaPower(meta)
-        }
+        waveToSubmit,
+        extraObj
       );
     } catch (_) {
       return null;
@@ -3642,22 +3885,32 @@
       const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : String(i + 1);
       const row = document.createElement("div");
       row.className = "lb-row" + (isMe ? " me" : "");
-      row.innerHTML =
-        '<span class="lb-rank-num">' +
-        medal +
-        "</span>" +
-        '<div class="lb-name-wrap">' +
-        '<span class="lb-name">' +
-        rowData.display_name +
-        (isMe ? " (我)" : "") +
-        "</span>" +
-        '<span class="lb-title-chip">' +
-        (rowData.rank || "💼专员") +
-        "</span>" +
-        "</div>" +
-        '<span class="lb-score">坚守第 ' +
-        rowData.score +
-        " 波</span>";
+
+      const rankNumSpan = document.createElement("span");
+      rankNumSpan.className = "lb-rank-num";
+      rankNumSpan.textContent = medal;
+
+      const nameWrap = document.createElement("div");
+      nameWrap.className = "lb-name-wrap";
+
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "lb-name";
+      nameSpan.textContent = String(rowData.display_name || "打工人") + (isMe ? " (我)" : "");
+
+      const titleChip = document.createElement("span");
+      titleChip.className = "lb-title-chip";
+      titleChip.textContent = String(rowData.rank || "💼专员");
+
+      nameWrap.appendChild(nameSpan);
+      nameWrap.appendChild(titleChip);
+
+      const scoreSpan = document.createElement("span");
+      scoreSpan.className = "lb-score";
+      scoreSpan.textContent = "坚守第 " + String(rowData.score) + " 波";
+
+      row.appendChild(rankNumSpan);
+      row.appendChild(nameWrap);
+      row.appendChild(scoreSpan);
       elLbList.appendChild(row);
     }
   }
@@ -3684,6 +3937,40 @@
   elLeaderboardHudBtn.addEventListener("click", function () {
     openMetaModal("leaderboard");
   });
+  if (elReportHudBtn) {
+    elReportHudBtn.addEventListener("click", openReportModal);
+  }
+  if (elGameoverReportBtn) {
+    elGameoverReportBtn.addEventListener("click", openReportModal);
+  }
+  if (elVictoryReportBtn) {
+    elVictoryReportBtn.addEventListener("click", openReportModal);
+  }
+  if (elReportCloseBtn) {
+    elReportCloseBtn.addEventListener("click", function () {
+      elReportModal.classList.add("hidden");
+    });
+  }
+  if (elReplayWaveBtn) {
+    elReplayWaveBtn.addEventListener("click", function () {
+      if (!lastBattleSnapshot || battle.active) return;
+      elReportModal.classList.add("hidden");
+      elGameoverModal.classList.add("hidden");
+      elVictoryModal.classList.add("hidden");
+      startWaveBattle(lastBattleSnapshot);
+    });
+  }
+  if (elRoleHudBtn) {
+    elRoleHudBtn.addEventListener("click", function () {
+      renderRoleModal();
+      elRoleModal.classList.remove("hidden");
+    });
+  }
+  if (elRoleCloseBtn) {
+    elRoleCloseBtn.addEventListener("click", function () {
+      elRoleModal.classList.add("hidden");
+    });
+  }
   elGameoverMetaBtn.addEventListener("click", function () {
     elGameoverModal.classList.add("hidden");
     openMetaModal("talent");
@@ -3702,11 +3989,11 @@
 
   elGachaAdBtn.addEventListener("click", function () {
     openRewardedAd(
-      "🎁 免费开启茶水间盲盒 ×1 + 额外 10 期权券",
+      "📦 免费开启茶水间补给箱 ×1 + 额外 10 期权券",
       function () {
         meta.vouchers += 10;
         rollBlindboxes(1, 0);
-        showToast("🎉 免费盲盒开启！额外获赠 📄期权券 +10！");
+        showToast("🎉 免费补给箱已开启！额外获赠 📄期权券 +10！");
       },
       "blindbox_free_draw"
     );
@@ -3715,12 +4002,12 @@
   elGachaOneBtn.addEventListener("click", function () {
     if (meta.diamonds < 60) {
       DeskAudio.playError();
-      showToast("💎 摸鱼钻石不足60！可点左侧「🎬免费单抽」或迎战掉落钻石");
+      showToast("💎 摸鱼钻石不足60！可点左侧「🎬免费领1份」或迎战掉落钻石");
       return;
     }
     meta.diamonds -= 60;
     rollBlindboxes(1, 0);
-    showToast("🎁 茶水间盲盒开启成功！");
+    showToast("📦 茶水间补给箱开启成功！");
   });
 
   elGachaTenBtn.addEventListener("click", function () {
@@ -3731,7 +4018,7 @@
     }
     meta.diamonds -= 540;
     rollBlindboxes(10, 2);
-    showToast("🎊 豪华十连大暴击！快点击下方「✨一键全部升阶」强化神装！", 3200);
+    showToast("📦 批量补给大丰收！快点击下方「✨一键全部升阶」强化装备！", 3200);
   });
 
   elUpgradeAllWeaponsBtn.addEventListener("click", function () {
@@ -3754,7 +4041,7 @@
       renderMetaModal();
       renderAll();
     } else {
-      showToast("💡 当前神装碎片暂未达到升阶门槛，快抽盲盒收集吧！");
+      showToast("💡 当前装备碎片暂未达到升阶门槛，快领补给收集吧！");
     }
   });
 
@@ -3785,11 +4072,36 @@
 
   window.addEventListener("resize", resizeAll);
 
+  window.__deskHandleBack = function () {
+    const modalIds = [
+      "ad-modal",
+      "perk-modal",
+      "codex-modal",
+      "meta-modal",
+      "report-modal",
+      "role-modal",
+      "gameover-modal",
+      "victory-modal"
+    ];
+    for (let i = 0; i < modalIds.length; i++) {
+      const m = document.getElementById(modalIds[i]);
+      if (m && !m.classList.contains("hidden")) {
+        m.classList.add("hidden");
+        return true;
+      }
+    }
+    return false;
+  };
+
   // 初始化加载局外养成与局内存档并启动
   loadMeta();
-  state = createDefaultState();
+  state = createDefaultState("coder");
   loadGame();
   resizeAll();
+  if (state.defeated) {
+    // 堵住战败后刷新页面复活漏洞：直接恢复战败结算与限次复活状态
+    triggerDefeat();
+  }
   submitScoreToCloud(bestWave);
   requestAnimationFrame(mainLoop);
 })();

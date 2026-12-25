@@ -1,25 +1,26 @@
 /* ==========================================================================
-   滑滑清相册 SwipePurge — 灵动紫蓝渐变移动端真机壳样式 (#6366f1 主色)
+   滑滑清相册 SwipePurge — 暗房灯箱无彩灰与暖白相纸样式 (#3E6A50 安全灯绿)
    零外部依赖 · GPU 硬件加速探探式滑屏物理卡片
    ========================================================================== */
 
 :root {
-  --primary: #6366f1;
-  --primary-dark: #4f46e5;
-  --primary-light: #818cf8;
-  --violet: #8b5cf6;
-  --blue-accent: #3b82f6;
-  --danger: #f43f5e;
-  --danger-soft: rgba(244, 63, 94, 0.16);
-  --success: #10b981;
-  --success-soft: rgba(16, 185, 129, 0.16);
-  --gold: #f59e0b;
-  --bg-deep: #0b0d1e;
-  --shell-bg: linear-gradient(168deg, #131633 0%, #191c42 42%, #10132b 100%);
-  --glass-bg: rgba(255, 255, 255, 0.075);
-  --glass-border: rgba(255, 255, 255, 0.13);
-  --text-main: #f8fafc;
-  --text-muted: #94a3b8;
+  /* Darkroom Lightbox Palette: neutral charcoal + warm paper + safelight sage + terracotta */
+  --primary: #3e6a50;
+  --primary-dark: #2f523e;
+  --primary-light: #5c9172;
+  --violet: #3e6a50;
+  --blue-accent: #d8cfc0;
+  --danger: #c84b31;
+  --danger-soft: rgba(200, 75, 49, 0.16);
+  --success: #457d5b;
+  --success-soft: rgba(69, 125, 91, 0.16);
+  --gold: #d9a441;
+  --bg-deep: #141414;
+  --shell-bg: linear-gradient(180deg, #1b1b1b 0%, #141414 50%, #121212 100%);
+  --glass-bg: rgba(243, 238, 230, 0.06);
+  --glass-border: rgba(243, 238, 230, 0.12);
+  --text-main: #f3eee6;
+  --text-muted: #9a9389;
   --radius-xl: 22px;
   --radius-lg: 16px;
   --radius-md: 12px;
@@ -37,7 +38,7 @@ body {
   width: 100%;
   min-height: 100vh;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  background: radial-gradient(circle at 50% 0%, #242863 0%, #0b0d1e 68%);
+  background: #101010;
   color: var(--text-main);
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
@@ -75,7 +76,7 @@ button {
   padding-right: 14px;
   padding-bottom: 14px;
   background: var(--shell-bg);
-  box-shadow: 0 0 60px rgba(99, 102, 241, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  box-shadow: 0 0 48px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(243, 238, 230, 0.08);
   display: flex;
   flex-direction: column;
   position: relative;
@@ -85,11 +86,11 @@ button {
 .app-shell::before {
   content: "";
   position: absolute;
-  top: -80px;
+  top: -90px;
   left: -50px;
-  width: 260px;
-  height: 260px;
-  background: radial-gradient(circle, rgba(99, 102, 241, 0.36) 0%, transparent 70%);
+  width: 240px;
+  height: 240px;
+  background: radial-gradient(circle, rgba(62, 106, 80, 0.12) 0%, transparent 72%);
   pointer-events: none;
   z-index: 0;
 }
@@ -99,9 +100,9 @@ button {
   position: absolute;
   top: 20px;
   right: -70px;
-  width: 230px;
-  height: 230px;
-  background: radial-gradient(circle, rgba(139, 92, 246, 0.28) 0%, transparent 70%);
+  width: 220px;
+  height: 220px;
+  background: radial-gradient(circle, rgba(216, 207, 192, 0.06) 0%, transparent 72%);
   pointer-events: none;
   z-index: 0;
 }
@@ -133,13 +134,13 @@ button {
   width: 36px;
   height: 36px;
   border-radius: 11px;
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.32), rgba(139, 92, 246, 0.24));
-  border: 1px solid rgba(129, 140, 248, 0.4);
+  background: linear-gradient(135deg, rgba(62, 106, 80, 0.28), rgba(243, 238, 230, 0.12));
+  border: 1px solid rgba(243, 238, 230, 0.22);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.3);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
 
 .brand-logo svg {
@@ -161,7 +162,7 @@ button {
   font-size: 17px;
   font-weight: 800;
   letter-spacing: -0.2px;
-  background: linear-gradient(90deg, #ffffff 0%, #c7d2fe 100%);
+  background: linear-gradient(90deg, #ffffff 0%, #F3EEE6 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   white-space: nowrap;
@@ -172,9 +173,9 @@ button {
   font-weight: 700;
   padding: 2px 6px;
   border-radius: 999px;
-  background: rgba(16, 185, 129, 0.16);
-  color: #6ee7b7;
-  border: 1px solid rgba(16, 185, 129, 0.32);
+  background: rgba(62, 106, 80, 0.22);
+  color: #9CC9AD;
+  border: 1px solid rgba(92, 145, 114, 0.38);
   white-space: nowrap;
 }
 
@@ -216,9 +217,9 @@ button {
   font-size: 11.5px;
   font-weight: 700;
   color: #fff;
-  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 60%, #ec4899 100%);
-  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.42);
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: #3e6a50;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(243, 238, 230, 0.22);
   white-space: nowrap;
   transition: transform 0.15s ease, filter 0.2s ease;
 }
@@ -232,6 +233,7 @@ button {
 }
 
 .pro-badge-btn.is-pro {
+  color: #1a1612;
   background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
   box-shadow: 0 4px 14px rgba(245, 158, 11, 0.35);
 }
@@ -243,13 +245,12 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 9px 10px;
   border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.22) 0%, rgba(59, 130, 246, 0.12) 100%);
-  border: 1px solid rgba(129, 140, 248, 0.32);
+  background: rgba(30, 30, 29, 0.94);
+  border: 1px solid rgba(243, 238, 230, 0.14);
   margin-bottom: 9px;
-  backdrop-filter: blur(12px);
 }
 
 .space-metric-box {
@@ -260,31 +261,33 @@ button {
 .space-label-row {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   margin-bottom: 2px;
+  flex-wrap: nowrap;
 }
 
 .space-label {
-  font-size: 11.5px;
-  color: #cbd5e1;
+  font-size: 11px;
+  color: #D8CFC0;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .quota-pill {
   font-size: 10px;
   font-weight: 700;
-  padding: 1.5px 7px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.11);
-  color: #e0e7ff;
+  padding: 1.5px 6px;
+  border-radius: 5px;
+  background: rgba(243, 238, 230, 0.1);
+  color: #d8cfc0;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .quota-pill.low-quota {
-  background: rgba(245, 158, 11, 0.24);
-  color: #fde68a;
-  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: rgba(200, 75, 49, 0.24);
+  color: #f3c4b7;
+  border: 1px solid rgba(200, 75, 49, 0.45);
 }
 
 .space-number-row {
@@ -297,7 +300,7 @@ button {
 .space-plus {
   font-size: 17px;
   font-weight: 800;
-  color: #34d399;
+  color: #6ea383;
 }
 
 .space-value {
@@ -305,9 +308,7 @@ button {
   font-weight: 900;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.6px;
-  background: linear-gradient(90deg, #6ee7b7 0%, #38bdf8 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: #f3eee6;
   transition: transform 0.18s ease;
 }
 
@@ -318,7 +319,7 @@ button {
 .space-unit {
   font-size: 12.5px;
   font-weight: 800;
-  color: #93c5fd;
+  color: #b5aa99;
   margin-left: 2px;
 }
 
@@ -362,21 +363,21 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 8px 11px;
-  border-radius: 12px;
-  font-size: 12px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
   font-weight: 700;
-  color: #ffffff;
-  background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
-  border: 1px solid rgba(165, 180, 252, 0.45);
-  box-shadow: 0 4px 12px rgba(99, 102, 241, 0.35);
+  color: #f3eee6;
+  background: #3e6a50;
+  border: 1px solid #59886c;
+  box-shadow: 0 4px 12px rgba(62, 106, 80, 0.35);
   cursor: pointer;
   white-space: nowrap;
   transition: transform 0.15s ease, box-shadow 0.2s ease;
 }
 
 .import-btn:hover {
-  box-shadow: 0 6px 16px rgba(99, 102, 241, 0.52);
+  box-shadow: 0 6px 16px rgba(62, 106, 80, 0.52);
 }
 
 .import-btn:active {
@@ -442,10 +443,10 @@ button {
 }
 
 .mode-tab.active {
-  background: linear-gradient(135deg, #6366f1 0%, #7c3aed 100%);
+  background: linear-gradient(135deg, #3E6A50 0%, #2E4B39 100%);
   border-color: rgba(199, 210, 254, 0.55);
   color: #ffffff;
-  box-shadow: 0 3px 12px rgba(99, 102, 241, 0.42);
+  box-shadow: 0 3px 12px rgba(62, 106, 80, 0.42);
 }
 
 .tab-count {
@@ -506,9 +507,9 @@ button {
 }
 
 .sub-pill.active {
-  background: rgba(99, 102, 241, 0.28);
-  border-color: #818cf8;
-  color: #e0e7ff;
+  background: rgba(62, 106, 80, 0.28);
+  border-color: #6ea383;
+  color: #f3eee6;
 }
 
 .smart-action-chip {
@@ -536,8 +537,8 @@ button {
   gap: 8px;
   padding: 4px 8px;
   border-radius: 11px;
-  background: rgba(99, 102, 241, 0.14);
-  border: 1px solid rgba(129, 140, 248, 0.28);
+  background: rgba(62, 106, 80, 0.14);
+  border: 1px solid rgba(243, 238, 230, 0.28);
 }
 
 .burst-thumbs {
@@ -559,9 +560,9 @@ button {
 }
 
 .burst-thumb-wrap.current {
-  border-color: #818cf8;
+  border-color: #6ea383;
   opacity: 1;
-  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.5);
+  box-shadow: 0 0 0 2px rgba(62, 106, 80, 0.45);
 }
 
 .burst-thumb-wrap img {
@@ -583,7 +584,7 @@ button {
 
 .burst-info-txt {
   font-size: 11px;
-  color: #c7d2fe;
+  color: #F3EEE6;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -607,7 +608,7 @@ button {
 .progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #6366f1 0%, #a855f7 55%, #38bdf8 100%);
+  background: linear-gradient(90deg, #3E6A50 0%, #5B8C6E 55%, #C84B31 100%);
   transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -620,7 +621,7 @@ button {
 }
 
 .source-tag {
-  color: #a5b4fc;
+  color: #D8CFC0;
   font-weight: 600;
   cursor: pointer;
 }
@@ -770,33 +771,33 @@ button {
 }
 
 .cv-badge-blur {
-  background: rgba(245, 158, 11, 0.9);
-  color: #1e1b4b;
-  border: 1px solid #fef08a;
+  background: rgba(18, 18, 18, 0.82);
+  color: #f2c97d;
+  border: 1px solid #d69e2e;
 }
 
 .cv-badge-screen {
-  background: rgba(59, 130, 246, 0.88);
-  color: #ffffff;
-  border: 1px solid rgba(191, 219, 254, 0.7);
+  background: rgba(18, 18, 18, 0.82);
+  color: #e6dfd2;
+  border: 1px solid rgba(243, 238, 230, 0.35);
 }
 
 .cv-badge-sim {
-  background: rgba(139, 92, 246, 0.9);
-  color: #ffffff;
-  border: 1px solid rgba(221, 214, 254, 0.75);
+  background: rgba(18, 18, 18, 0.82);
+  color: #f3eee6;
+  border: 1px solid rgba(243, 238, 230, 0.45);
 }
 
 .cv-badge-best {
-  background: linear-gradient(135deg, #10b981, #059669);
-  color: #ffffff;
-  border: 1px solid #a7f3d0;
+  background: rgba(45, 78, 59, 0.92);
+  color: #f3eee6;
+  border: 1px solid #6ea383;
 }
 
 .cv-badge-star {
-  background: linear-gradient(135deg, #f59e0b, #eab308);
-  color: #1e1b4b;
-  border: 1px solid #fef9c3;
+  background: rgba(18, 18, 18, 0.86);
+  color: #e5c376;
+  border: 1px solid #c9a24d;
 }
 
 .size-chip-group {
@@ -807,21 +808,20 @@ button {
 }
 
 .card-size-pill {
-  padding: 4.5px 9px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 800;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-  background: rgba(15, 23, 42, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  color: #f8fafc;
-  backdrop-filter: blur(10px);
+  background: rgba(18, 18, 18, 0.8);
+  border: 1px solid rgba(243, 238, 230, 0.25);
+  color: #f3eee6;
 }
 
 .card-size-pill.heavy-file {
-  background: rgba(244, 63, 94, 0.86);
-  border-color: rgba(254, 205, 211, 0.75);
-  color: #fff;
+  background: rgba(122, 42, 28, 0.88);
+  border-color: #c84b31;
+  color: #f9ebe7;
 }
 
 .card-inspect-btn {
@@ -932,7 +932,7 @@ button {
   padding: 2px 6px;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.09);
-  color: #c7d2fe;
+  color: #F3EEE6;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
@@ -945,7 +945,7 @@ button {
   padding: 26px 20px;
   border-radius: var(--radius-xl);
   background: linear-gradient(160deg, rgba(30, 34, 76, 0.9), rgba(18, 21, 48, 0.95));
-  border: 1px dashed rgba(129, 140, 248, 0.45);
+  border: 1px dashed rgba(243, 238, 230, 0.24);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -988,8 +988,8 @@ button {
   font-size: 13.5px;
   font-weight: 800;
   color: #fff;
-  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
-  box-shadow: 0 6px 18px rgba(99, 102, 241, 0.4);
+  background: #3e6a50;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
 
 .danger-pill-btn {
@@ -1035,8 +1035,8 @@ button {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  border: 3.5px solid rgba(99, 102, 241, 0.25);
-  border-top-color: #818cf8;
+  border: 3.5px solid rgba(62, 106, 80, 0.25);
+  border-top-color: #6ea383;
   animation: spin 0.8s linear infinite;
   margin-bottom: 14px;
 }
@@ -1068,7 +1068,7 @@ button {
 .cv-progress-inner {
   width: 0%;
   height: 100%;
-  background: linear-gradient(90deg, #6366f1, #38bdf8);
+  background: linear-gradient(90deg, #3E6A50, #68997B);
   transition: width 0.15s ease;
 }
 
@@ -1089,7 +1089,7 @@ button {
 }
 
 .kbd-hint {
-  color: #818cf8;
+  color: #b7ae9f;
   font-weight: 600;
 }
 
@@ -1155,7 +1155,7 @@ button {
 .dock-keep {
   background: linear-gradient(145deg, rgba(16, 185, 129, 0.24), rgba(5, 150, 105, 0.14));
   border-color: rgba(16, 185, 129, 0.45);
-  color: #6ee7b7;
+  color: #9CC9AD;
 }
 
 .dock-keep .dock-icon {
@@ -1205,11 +1205,11 @@ button {
 .mini-link-btn {
   font-size: 11px;
   font-weight: 700;
-  color: #a5b4fc;
+  color: #D8CFC0;
   padding: 4px 8px;
   border-radius: 8px;
-  background: rgba(99, 102, 241, 0.16);
-  border: 1px solid rgba(129, 140, 248, 0.3);
+  background: rgba(62, 106, 80, 0.16);
+  border: 1px solid rgba(243, 238, 230, 0.3);
 }
 
 .trash-grid {
@@ -1274,8 +1274,8 @@ button {
   border-radius: 6px;
   font-size: 10px;
   font-weight: 800;
-  background: rgba(16, 185, 129, 0.9);
-  color: #fff;
+  background: #2d6a4f;
+  color: #f3eee6;
 }
 
 .trash-item-foot {
@@ -1349,9 +1349,9 @@ button {
   border-radius: 14px;
   font-size: 13px;
   font-weight: 900;
-  color: #ffffff;
-  background: linear-gradient(135deg, #f43f5e 0%, #e11d48 50%, #f97316 100%);
-  box-shadow: 0 6px 20px rgba(244, 63, 94, 0.48);
+  color: #f3eee6;
+  background: #a63420;
+  box-shadow: 0 6px 20px rgba(166, 52, 32, 0.42);
   white-space: nowrap;
   transition: transform 0.15s ease, filter 0.2s ease;
 }
@@ -1426,8 +1426,8 @@ button {
 .report-poster {
   border-radius: 20px;
   padding: 20px 16px;
-  background: linear-gradient(145deg, #4f46e5 0%, #7c3aed 48%, #db2777 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 12px 30px rgba(99, 102, 241, 0.35);
+  background: linear-gradient(155deg, #222220 0%, #2b3830 55%, #191918 100%);
+  box-shadow: inset 0 1px 0 rgba(243, 238, 230, 0.16), 0 12px 26px rgba(0, 0, 0, 0.42);
   text-align: center;
   position: relative;
   overflow: hidden;
@@ -1551,7 +1551,7 @@ button {
   border-radius: 13px;
   font-size: 12.5px;
   font-weight: 800;
-  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  background: #3e6a50;
   color: #fff;
 }
 
@@ -1577,7 +1577,7 @@ button {
 
 .paywall-reason {
   font-size: 12px;
-  color: #a5b4fc;
+  color: #D8CFC0;
   margin-bottom: 12px;
   line-height: 1.45;
 }
@@ -1585,7 +1585,7 @@ button {
 .price-compare-card {
   border-radius: 16px;
   overflow: hidden;
-  border: 1.5px solid rgba(129, 140, 248, 0.45);
+  border: 1.5px solid rgba(243, 238, 230, 0.24);
   margin-bottom: 13px;
 }
 
@@ -1610,7 +1610,7 @@ button {
   align-items: center;
   justify-content: space-between;
   padding: 12px;
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.34), rgba(139, 92, 246, 0.28));
+  background: linear-gradient(135deg, rgba(62, 106, 80, 0.34), rgba(243, 238, 230, 0.14));
 }
 
 .cmp-best-tag {
@@ -1648,7 +1648,7 @@ button {
 .cmp-forever {
   font-size: 11px;
   font-weight: 700;
-  color: #c7d2fe;
+  color: #F3EEE6;
   margin-left: 2px;
 }
 
@@ -1691,8 +1691,8 @@ button {
   font-size: 14px;
   font-weight: 900;
   color: #ffffff;
-  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #ec4899 100%);
-  box-shadow: 0 8px 24px rgba(99, 102, 241, 0.5);
+  background: #3e6a50;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
   margin-bottom: 9px;
   transition: transform 0.15s ease;
 }
@@ -1711,7 +1711,7 @@ button {
 .paywall-gift-btn {
   font-size: 11.5px;
   font-weight: 700;
-  color: #a5b4fc;
+  color: #D8CFC0;
   padding: 5px 8px;
 }
 
@@ -1777,7 +1777,7 @@ button {
   padding: 9px 16px;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.92);
-  border: 1px solid rgba(129, 140, 248, 0.5);
+  border: 1px solid rgba(92, 145, 114, 0.55);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   color: #f8fafc;
   font-size: 12.5px;

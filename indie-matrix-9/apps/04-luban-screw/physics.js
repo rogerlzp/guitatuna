@@ -1,17 +1,33 @@
 /**
- * 榫卯打螺丝 Screw & Mortise Jam - 2D 悬挂单摆与坠落物理引擎 (physics.js)
- * 支持：
- * 1. 5种异形板材（长条板 bar、L型板 lshape、圆盘 disc、三角榫板 triangle、十字板 cross）
- *    质心严格对齐局部坐标原点 (0, 0)，确保单钉悬挂重力矩真实自然。
- * 2. 精确单闭合外轮廓绘制（配合 Canvas evenodd 规则镂空真实螺丝孔，无自交接缝）。
- * 3. 有向距离场 (SDF) 跨层级遮挡检测（高层级板材覆盖低层级螺丝圆心超过阈值则锁定）。
- * 4. 单钉阻尼摆动物理（仅剩 1 颗螺丝时围绕该钉铰链受重力摆动下垂）与无钉重力坠落模拟。
+ * 榫卯打螺丝 Screw & Mortise Jam - 玩法物理核心 (physics.js)
+ * 与关卡生成器、状态空间求解器、Web 与微信端完全共用同一份确定性代码：
+ * 1. 5 种异形板材（bar / lshape / disc / triangle / cross）质心严格对齐局部原点 (0,0)。
+ * 2. 固定时间步长 (FIXED_DT = 1/60s, SUB_STEPS = 2) 的单钉阻尼摆动 ODE。
+ * 3. 摆动过程按整个扫掠区域 (Swept-Area) 判定遮挡，确保玩家快点与验证器完全一致。
+ * 4. 掉落阶段纯视觉解耦，可注入 falling-physics.js (Planck.js 2D 刚体碰撞)。
  */
 (function (global) {
   'use strict';
 
+  var FIXED_DT = 1 / 60;
+  var SUB_STEPS = 2;
+  var FIXED_H = FIXED_DT / SUB_STEPS;
+  var MAX_SWING_TICKS = 120;
+  var GRAVITY_SCALE = 2150;
+  var SWING_DAMPING = 3.1;
+  var SETTLE_ANGLE_EPS = 0.025;
+  var SETTLE_OMEGA_EPS = 0.04;
+  var SWEEP_SAMPLE_STEP = 0.075;
+
   function clamp(v, min, max) {
     return v < min ? min : v > max ? max : v;
+  }
+
+  function normalizeAngle(a) {
+    var TWO_PI = Math.PI * 2;
+    var r = (a + Math.PI) % TWO_PI;
+    if (r < 0) r += TWO_PI;
+    return r - Math.PI;
   }
 
   function distToSegment(px, py, ax, ay, bx, by) {
@@ -26,7 +42,6 @@
     return Math.sqrt(dx * dx + dy * dy);
   }
 
-  // 2D 圆角轴对齐矩形有向距离 (中心 cx, cy，半宽高 hx, hy，圆角 cr)
   function sdRoundedBox(px, py, cx, cy, hx, hy, cr) {
     var r = Math.min(cr, hx, hy);
     var qx = Math.abs(px - cx) - (hx - r);
@@ -38,7 +53,6 @@
     return outside + inside - r;
   }
 
-  // 凸多边形有向距离（顺时针顶点：右手系屏幕坐标 +x右 +y下）
   function sdConvexPolygon(px, py, verts) {
     var n = verts.length;
     var minDist2 = Infinity;
@@ -56,7 +70,6 @@
       var dy = wy - ey * t;
       var d2 = dx * dx + dy * dy;
       if (d2 < minDist2) minDist2 = d2;
-      // 顺时针多边形（屏幕坐标 +x右 +y下）：内侧满足 ex * wy - ey * wx >= 0
       if (ex * wy - ey * wx < 0) {
         inside = false;
       }
@@ -65,10 +78,21 @@
     return inside ? -d : d;
   }
 
+  function traceRoundedPoly(ctx, pts, cr) {
+    var n = pts.length;
+    var pLast = pts[n - 1];
+    var p0 = pts[0];
+    ctx.moveTo((pLast.x + p0.x) * 0.5, (pLast.y + p0.y) * 0.5);
+    for (var i = 0; i < n; i++) {
+      var curr = pts[i];
+      var next = pts[(i + 1) % n];
+      ctx.arcTo(curr.x, curr.y, next.x, next.y, cr);
+    }
+    ctx.closePath();
+  }
+
   /**
    * 构造异形板材几何描述（质心固定在局部 (0, 0)）
-   * @param {string} shapeType 'bar' | 'lshape' | 'disc' | 'triangle' | 'cross'
-   * @param {object} params 尺寸参数
    */
   function buildShapeGeometry(shapeType, params) {
     params = params || {};
@@ -123,7 +147,6 @@
       var triR = params.radius || 66;
       var cr = params.cornerRadius || 13;
       var innerR = Math.max(18, triR - cr);
-      // 顺时针三顶点（质心严格在 (0,0)）：顶、右下、左下
       var verts = [
         { x: 0, y: -innerR },
         { x: innerR * 0.8660254, y: innerR * 0.5 },
@@ -140,13 +163,11 @@
           return sdConvexPolygon(px, py, verts) - cr;
         },
         traceContour: function (ctx) {
-          // Minkowski 和精确圆角三角形外轮廓（顺时针）
           var n = verts.length;
           for (var i = 0; i < n; i++) {
             var prev = verts[(i + n - 1) % n];
             var curr = verts[i];
             var next = verts[(i + 1) % n];
-            // 前一条边外法线（顺时针多边形外法线为 (ey, -ex) 归一化）
             var e1x = curr.x - prev.x;
             var e1y = curr.y - prev.y;
             var l1 = Math.sqrt(e1x * e1x + e1y * e1y);
@@ -179,13 +200,11 @@
       var thick = params.thickness || 42;
       var lCr = Math.min(12, thick * 0.36);
 
-      // 两个组成矩形：水平臂 [0, armA] x [0, thick]，竖直臂 [0, thick] x [thick, armB]
       var area1 = armA * thick;
       var area2 = thick * (armB - thick);
       var cmX = (area1 * (armA * 0.5) + area2 * (thick * 0.5)) / (area1 + area2);
       var cmY = (area1 * (thick * 0.5) + area2 * ((thick + armB) * 0.5)) / (area1 + area2);
 
-      // 顺时针 6 个正交顶点（平移至质心 (0,0)）
       var rawPts = [
         { x: 0 - cmX, y: 0 - cmY },
         { x: armA - cmX, y: 0 - cmY },
@@ -195,7 +214,6 @@
         { x: 0 - cmX, y: armB - cmY }
       ];
 
-      // 两个重叠圆角矩形用于精确有向距离判定
       var r1cx = armA * 0.5 - cmX;
       var r1cy = thick * 0.5 - cmY;
       var r1hx = armA * 0.5;
@@ -234,7 +252,6 @@
       };
     }
 
-    // 默认或 'cross'（十字鲁班板）
     var arm = params.arm || 64;
     var halfW = (params.thickness || 40) * 0.5;
     var cCr = Math.min(10, halfW * 0.42);
@@ -271,22 +288,6 @@
     };
   }
 
-  function traceRoundedPoly(ctx, pts, cr) {
-    var n = pts.length;
-    var pLast = pts[n - 1];
-    var p0 = pts[0];
-    ctx.moveTo((pLast.x + p0.x) * 0.5, (pLast.y + p0.y) * 0.5);
-    for (var i = 0; i < n; i++) {
-      var curr = pts[i];
-      var next = pts[(i + 1) % n];
-      ctx.arcTo(curr.x, curr.y, next.x, next.y, cr);
-    }
-    ctx.closePath();
-  }
-
-  /**
-   * 局部坐标 -> 世界坐标
-   */
   function localToWorld(plate, lx, ly) {
     var c = Math.cos(plate.angle);
     var s = Math.sin(plate.angle);
@@ -296,9 +297,6 @@
     };
   }
 
-  /**
-   * 世界坐标 -> 板材局部坐标
-   */
   function worldToLocal(plate, wx, wy) {
     var dx = wx - plate.x;
     var dy = wy - plate.y;
@@ -310,10 +308,6 @@
     };
   }
 
-  /**
-   * 计算单钉悬挂解析平衡角：当仅剩局部孔 (lx, ly) 时，静止平衡态角度
-   * 质心 (0,0) 悬挂在枢轴正下方：rx = 0, ry = +hypot(lx, ly) > 0
-   */
   function computeEquilibriumAngle(lx, ly) {
     if (Math.abs(lx) < 1e-4 && Math.abs(ly) < 1e-4) {
       return 0;
@@ -321,9 +315,6 @@
     return Math.atan2(-lx, -ly);
   }
 
-  /**
-   * 将板材绕世界锚点 (wx, wy)（对应局部孔 (lx, ly)）对齐到指定角度
-   */
   function alignPlateAroundPivot(plate, wx, wy, lx, ly, angle) {
     var c = Math.cos(angle);
     var s = Math.sin(angle);
@@ -333,8 +324,264 @@
   }
 
   /**
-   * 创建物理世界实例
+   * 固定时间步长单钉阻尼单摆 ODE 单步更新（运行时与扫掠预计算严格共用）
    */
+  function stepSingleSwing(angle, omega, lxp, lyp, gyrationSq, plateId, h) {
+    var c = Math.cos(angle);
+    var s = Math.sin(angle);
+    var rx = -(lxp * c - lyp * s);
+    var ry = -(lxp * s + lyp * c);
+
+    if (Math.abs(rx) < 0.6 && ry < 0 && Math.abs(omega) < 0.08) {
+      omega += (plateId % 2 === 0 ? 1 : -1) * 0.45;
+    }
+
+    var dSq = lxp * lxp + lyp * lyp;
+    var effInertia = gyrationSq + dSq;
+    var alpha = (rx * GRAVITY_SCALE) / Math.max(220, effInertia) - SWING_DAMPING * omega;
+    omega += alpha * h;
+    angle += omega * h;
+    return { angle: angle, omega: omega };
+  }
+
+  /**
+   * 计算从当前姿态摆动到平衡态的完整角度包络与均匀采样角度序列
+   */
+  function computeSwingSweep(geom, lx, ly, startAngle, startOmega, plateId) {
+    var eqAngle = computeEquilibriumAngle(lx, ly);
+    var angle = startAngle;
+    var omega = startOmega || 0;
+
+    if (Math.abs(lx) < 1e-4 && Math.abs(ly) < 1e-4) {
+      return {
+        eqAngle: startAngle,
+        minAngle: startAngle,
+        maxAngle: startAngle,
+        sampleAngles: [startAngle],
+        alreadySettled: true
+      };
+    }
+
+    var initDiff = Math.abs(normalizeAngle(startAngle - eqAngle));
+    if (initDiff < SETTLE_ANGLE_EPS && Math.abs(omega) < SETTLE_OMEGA_EPS) {
+      return {
+        eqAngle: eqAngle,
+        minAngle: eqAngle,
+        maxAngle: eqAngle,
+        sampleAngles: [eqAngle],
+        alreadySettled: true
+      };
+    }
+
+    var rel = 0;
+    var minRel = 0;
+    var maxRel = 0;
+    var prevAngle = angle;
+    var samples = [startAngle];
+    var lastSampledRel = 0;
+
+    for (var tick = 0; tick < MAX_SWING_TICKS; tick++) {
+      for (var sub = 0; sub < SUB_STEPS; sub++) {
+        var next = stepSingleSwing(angle, omega, lx, ly, geom.gyrationSq, plateId, FIXED_H);
+        angle = next.angle;
+        omega = next.omega;
+      }
+      var dAng = normalizeAngle(angle - prevAngle);
+      rel += dAng;
+      prevAngle = angle;
+
+      if (rel < minRel) {
+        minRel = rel;
+        samples.push(startAngle + minRel);
+        lastSampledRel = rel;
+      }
+      if (rel > maxRel) {
+        maxRel = rel;
+        samples.push(startAngle + maxRel);
+        lastSampledRel = rel;
+      }
+      if (Math.abs(rel - lastSampledRel) >= SWEEP_SAMPLE_STEP) {
+        samples.push(angle);
+        lastSampledRel = rel;
+      }
+
+      if (Math.abs(normalizeAngle(angle - eqAngle)) < SETTLE_ANGLE_EPS && Math.abs(omega) < SETTLE_OMEGA_EPS) {
+        break;
+      }
+    }
+
+    // 用均匀网格补充完整扫掠区间，避免尖峰遗漏
+    var span = maxRel - minRel;
+    var steps = Math.max(1, Math.min(48, Math.ceil(span / SWEEP_SAMPLE_STEP)));
+    var fullSamples = [startAngle, eqAngle];
+    for (var i = 0; i <= steps; i++) {
+      fullSamples.push(startAngle + minRel + (span * i) / steps);
+    }
+
+    // 角度去重（容差 0.02 rad）
+    var dedup = [];
+    for (var j = 0; j < fullSamples.length; j++) {
+      var cand = fullSamples[j];
+      var dup = false;
+      for (var k = 0; k < dedup.length; k++) {
+        if (Math.abs(normalizeAngle(cand - dedup[k])) < 0.02) {
+          dup = true;
+          break;
+        }
+      }
+      if (!dup) dedup.push(cand);
+    }
+
+    return {
+      eqAngle: eqAngle,
+      minAngle: startAngle + minRel,
+      maxAngle: startAngle + maxRel,
+      sampleAngles: dedup,
+      alreadySettled: false
+    };
+  }
+
+  /**
+   * 判定某块板在指定单姿态 (px, py, pAngle) 下是否遮挡世界坐标 (sx, sy)
+   */
+  function isPointOccludedAtPose(geom, px, py, pAngle, sx, sy, threshold) {
+    var dx = sx - px;
+    var dy = sy - py;
+    var maxR = geom.boundRadius + threshold + 4;
+    if (dx * dx + dy * dy > maxR * maxR) return false;
+    var c = Math.cos(pAngle);
+    var s = Math.sin(pAngle);
+    var lx = dx * c + dy * s;
+    var ly = -dx * s + dy * c;
+    return geom.sdf(lx, ly) <= threshold;
+  }
+
+  /**
+   * 判定板材当前状态（含摆动扫掠区）是否遮挡目标螺丝
+   */
+  function doesPlateOccludeScrew(plate, sx, sy, threshold) {
+    if (plate.state === 'gone' || plate.state === 'falling') return false;
+
+    if (plate.state === 'swinging' && !plate.swingSettled && plate.sweepSampleAngles && plate.sweepSampleAngles.length > 0 && plate.pivotLocal && plate.pivotWorld) {
+      var lxp = plate.pivotLocal.lx;
+      var lyp = plate.pivotLocal.ly;
+      var wxp = plate.pivotWorld.x;
+      var wyp = plate.pivotWorld.y;
+      var pivotDist = Math.sqrt(lxp * lxp + lyp * lyp);
+      var maxReach = pivotDist + plate.geom.boundRadius + threshold + 4;
+      var pdx = sx - wxp;
+      var pdy = sy - wyp;
+      if (pdx * pdx + pdy * pdy > maxReach * maxReach) return false;
+
+      if (isPointOccludedAtPose(plate.geom, plate.x, plate.y, plate.angle, sx, sy, threshold)) {
+        return true;
+      }
+      var angles = plate.sweepSampleAngles;
+      for (var i = 0; i < angles.length; i++) {
+        var ang = angles[i];
+        var c = Math.cos(ang);
+        var s = Math.sin(ang);
+        var px = wxp - (lxp * c - lyp * s);
+        var py = wyp - (lxp * s + lyp * c);
+        if (isPointOccludedAtPose(plate.geom, px, py, ang, sx, sy, threshold)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    return isPointOccludedAtPose(plate.geom, plate.x, plate.y, plate.angle, sx, sy, threshold);
+  }
+
+  /**
+   * 为离线求解器与模拟玩家预计算每块板在 pinned / settled / swept 下的 BigInt 遮挡掩码
+   * 与运行时 world.checkScrewOcclusion 使用 100% 同一套 SDF 与摆动扫掠轨迹。
+   */
+  function computePlateOcclusionMasks(levelSpec, occlusionThreshold) {
+    var threshold = typeof occlusionThreshold === 'number' ? occlusionThreshold : 3.5;
+    var screws = levelSpec.screws;
+    var plates = levelSpec.plates;
+    var screwIndexById = {};
+    var screwIdByIndex = [];
+    for (var si = 0; si < screws.length; si++) {
+      screwIndexById[screws[si].id] = si;
+      screwIdByIndex.push(screws[si].id);
+    }
+
+    var masksByPlateId = {};
+    for (var pi = 0; pi < plates.length; pi++) {
+      var ps = plates[pi];
+      var geom = buildShapeGeometry(ps.shapeType, ps.params);
+      var pinnedMask = 0n;
+      var initAngle = ps.angle || 0;
+
+      for (var sj = 0; sj < screws.length; sj++) {
+        var sc = screws[sj];
+        if (sc.layer >= ps.layer) continue;
+        if (isPointOccludedAtPose(geom, ps.x, ps.y, initAngle, sc.x, sc.y, threshold)) {
+          pinnedMask |= (1n << BigInt(sj));
+        }
+      }
+
+      var hangMasks = {};
+      var sweepMasks = {};
+      for (var hi = 0; hi < ps.holes.length; hi++) {
+        var hole = ps.holes[hi];
+        var sid = hole.screwId;
+        var sIdx = screwIndexById[sid];
+        var pivotScrew = screws[sIdx];
+        if (!pivotScrew) continue;
+
+        var sweep = computeSwingSweep(geom, hole.lx, hole.ly, initAngle, 0, ps.id);
+        var cEq = Math.cos(sweep.eqAngle);
+        var sEq = Math.sin(sweep.eqAngle);
+        var eqPx = pivotScrew.x - (hole.lx * cEq - hole.ly * sEq);
+        var eqPy = pivotScrew.y - (hole.lx * sEq + hole.ly * cEq);
+
+        var hMask = 0n;
+        var swMask = 0n;
+        for (var sk = 0; sk < screws.length; sk++) {
+          var lowS = screws[sk];
+          if (lowS.layer >= ps.layer) continue;
+          var bit = 1n << BigInt(sk);
+          if (isPointOccludedAtPose(geom, eqPx, eqPy, sweep.eqAngle, lowS.x, lowS.y, threshold)) {
+            hMask |= bit;
+            swMask |= bit;
+            continue;
+          }
+          var angles = sweep.sampleAngles;
+          for (var ai = 0; ai < angles.length; ai++) {
+            var a = angles[ai];
+            var ca = Math.cos(a);
+            var sa = Math.sin(a);
+            var apx = pivotScrew.x - (hole.lx * ca - hole.ly * sa);
+            var apy = pivotScrew.y - (hole.lx * sa + hole.ly * ca);
+            if (isPointOccludedAtPose(geom, apx, apy, a, lowS.x, lowS.y, threshold)) {
+              swMask |= bit;
+              break;
+            }
+          }
+        }
+        hangMasks[sid] = hMask;
+        sweepMasks[sid] = swMask;
+      }
+
+      masksByPlateId[ps.id] = {
+        plateId: ps.id,
+        layer: ps.layer,
+        pinnedMask: pinnedMask,
+        hangMasks: hangMasks,
+        sweepMasks: sweepMasks
+      };
+    }
+
+    return {
+      masksByPlateId: masksByPlateId,
+      screwIndexById: screwIndexById,
+      screwIdByIndex: screwIdByIndex
+    };
+  }
+
   function createPhysicsWorld(options) {
     options = options || {};
     var world = {
@@ -345,8 +592,16 @@
       screws: [],
       screwById: {},
       plateById: {},
+      accumulator: 0,
+      fallingAdapter: options.fallingAdapter || null,
       onBoardSwingStart: options.onBoardSwingStart || null,
-      onBoardImpactDrop: options.onBoardImpactDrop || null
+      onBoardSwingSettle: options.onBoardSwingSettle || null,
+      onBoardImpactDrop: options.onBoardImpactDrop || null,
+      onPlateEnterFalling: options.onPlateEnterFalling || null
+    };
+
+    world.setFallingAdapter = function (adapter) {
+      world.fallingAdapter = adapter || null;
     };
 
     world.loadLevel = function (levelSpec) {
@@ -354,6 +609,11 @@
       world.screws = [];
       world.screwById = {};
       world.plateById = {};
+      world.accumulator = 0;
+
+      if (world.fallingAdapter && typeof world.fallingAdapter.reset === 'function') {
+        world.fallingAdapter.reset();
+      }
 
       for (var i = 0; i < levelSpec.plates.length; i++) {
         var ps = levelSpec.plates[i];
@@ -370,13 +630,21 @@
           vx: 0,
           vy: 0,
           omega: 0,
-          state: 'pinned', // 'pinned' | 'swinging' | 'falling' | 'gone'
+          state: 'pinned',
           dropImpactTriggered: false,
+          fallAge: 0,
+          fallAlpha: 1,
           holes: [],
           attachedScrewIds: [],
           pivotScrewId: null,
           pivotLocal: null,
           pivotWorld: null,
+          swingEqAngle: ps.angle || 0,
+          sweepMinAngle: ps.angle || 0,
+          sweepMaxAngle: ps.angle || 0,
+          sweepSampleAngles: null,
+          swingTicks: 0,
+          swingSettled: true,
           hoverHighlight: 0
         };
 
@@ -394,7 +662,6 @@
         world.plateById[plate.id] = plate;
       }
 
-      // 按层级升序排列，便于渲染与判定
       world.plates.sort(function (a, b) {
         return a.layer !== b.layer ? a.layer - b.layer : a.id - b.id;
       });
@@ -411,7 +678,7 @@
           lx: ss.lx,
           ly: ss.ly,
           radius: 13,
-          state: 'pinned', // 'pinned' | 'removed'
+          state: 'pinned',
           occluded: false,
           occludingPlateId: null,
           shakeTimer: 0,
@@ -421,16 +688,12 @@
         world.screwById[screw.id] = screw;
       }
 
-      // 若某块板初始仅有1颗螺丝，进入单钉悬挂态
       for (var pIdx = 0; pIdx < world.plates.length; pIdx++) {
         refreshPlateConstraintState(world, world.plates[pIdx], false);
       }
       world.updateOcclusion();
     };
 
-    /**
-     * 检查单颗螺丝是否被更高层级的板材遮挡
-     */
     world.checkScrewOcclusion = function (screw) {
       if (screw.state !== 'pinned') {
         screw.occluded = false;
@@ -444,18 +707,10 @@
 
       for (var i = world.plates.length - 1; i >= 0; i--) {
         var plate = world.plates[i];
-        if (plate.layer <= sLayer) break; // 已按 layer 升序排列
+        if (plate.layer <= sLayer) break;
         if (plate.state === 'gone' || plate.state === 'falling') continue;
 
-        // 包围球快速剔除
-        var dx = sx - plate.x;
-        var dy = sy - plate.y;
-        var maxR = plate.geom.boundRadius + threshold + 4;
-        if (dx * dx + dy * dy > maxR * maxR) continue;
-
-        var local = worldToLocal(plate, sx, sy);
-        var sd = plate.geom.sdf(local.x, local.y);
-        if (sd <= threshold) {
+        if (doesPlateOccludeScrew(plate, sx, sy, threshold)) {
           screw.occluded = true;
           screw.occludingPlateId = plate.id;
           return true;
@@ -473,14 +728,12 @@
       }
     };
 
-    /**
-     * 拧下一颗螺丝，触发所属板材进入单钉摆动或重力坠落
-     */
     world.detachScrew = function (screwId) {
       var screw = world.screwById[screwId];
       if (!screw || screw.state !== 'pinned') return null;
       screw.state = 'removed';
       screw.occluded = false;
+      screw.occludingPlateId = null;
 
       var plate = world.plateById[screw.plateId];
       if (plate && plate.state !== 'gone' && plate.state !== 'falling') {
@@ -495,9 +748,6 @@
       return { screw: screw, plate: plate };
     };
 
-    /**
-     * 鲁班神锤：敲碎一块指定板材，返回其上原本挂着的螺丝列表
-     */
     world.smashPlate = function (plateId) {
       var plate = world.plateById[plateId];
       if (!plate || plate.state === 'gone' || plate.state === 'falling') return null;
@@ -509,6 +759,7 @@
         if (s && s.state === 'pinned') {
           s.state = 'removed';
           s.occluded = false;
+          s.occludingPlateId = null;
           releasedScrews.push(s);
         }
       }
@@ -522,92 +773,119 @@
     };
 
     /**
-     * 物理帧步进 (dt 秒)
+     * 执行单个固定时间步长 (FIXED_DT = 1/60s) 的玩法物理更新
      */
-    world.step = function (dt) {
-      var clampedDt = Math.min(dt, 0.033);
-      // 子步进确保阻尼单摆稳定丝滑
-      var subSteps = 2;
-      var h = clampedDt / subSteps;
-      var anyDynamic = false;
+    world.stepFixed = function () {
+      var anySwingChanged = false;
 
-      for (var stepIdx = 0; stepIdx < subSteps; stepIdx++) {
-        for (var i = 0; i < world.plates.length; i++) {
-          var p = world.plates[i];
-          if (p.state === 'swinging') {
-            anyDynamic = true;
-            var lxp = p.pivotLocal.lx;
-            var lyp = p.pivotLocal.ly;
-            var wxp = p.pivotWorld.x;
-            var wyp = p.pivotWorld.y;
+      for (var i = 0; i < world.plates.length; i++) {
+        var p = world.plates[i];
+        if (p.state === 'swinging' && !p.swingSettled) {
+          anySwingChanged = true;
+          var lxp = p.pivotLocal.lx;
+          var lyp = p.pivotLocal.ly;
+          var wxp = p.pivotWorld.x;
+          var wyp = p.pivotWorld.y;
 
-            var c = Math.cos(p.angle);
-            var s = Math.sin(p.angle);
-            // 从枢轴指向质心的世界向量 r = CM - Pivot
-            var rx = -(lxp * c - lyp * s);
-            var ry = -(lxp * s + lyp * c);
+          for (var sub = 0; sub < SUB_STEPS; sub++) {
+            var res = stepSingleSwing(p.angle, p.omega, lxp, lyp, p.geom.gyrationSq, p.id, FIXED_H);
+            p.angle = res.angle;
+            p.omega = res.omega;
+          }
+          p.swingTicks++;
 
-            // 若恰好处于正上方不稳定平衡点，施加微扰自然翻落
-            if (Math.abs(rx) < 0.6 && ry < 0 && Math.abs(p.omega) < 0.08) {
-              p.omega += (p.id % 2 === 0 ? 1 : -1) * 0.45;
+          var diff = Math.abs(normalizeAngle(p.angle - p.swingEqAngle));
+          if ((diff < SETTLE_ANGLE_EPS && Math.abs(p.omega) < SETTLE_OMEGA_EPS) || p.swingTicks >= MAX_SWING_TICKS) {
+            p.omega = 0;
+            p.swingSettled = true;
+            alignPlateAroundPivot(p, wxp, wyp, lxp, lyp, p.swingEqAngle);
+            if (world.onBoardSwingSettle) {
+              world.onBoardSwingSettle(p);
             }
-
-            var dSq = lxp * lxp + lyp * lyp;
-            var effInertia = p.geom.gyrationSq + dSq;
-            var gravityScale = 2150; // 屏幕像素加速度系数，摆动灵敏爽快
-            var damping = 3.1;
-
-            var alpha = (rx * gravityScale) / Math.max(220, effInertia) - damping * p.omega;
-            p.omega += alpha * h;
-            p.angle += p.omega * h;
-
-            // 严格锁死铰链世界位置
-            var nc = Math.cos(p.angle);
-            var ns = Math.sin(p.angle);
-            p.x = wxp - (lxp * nc - lyp * ns);
-            p.y = wyp - (lxp * ns + lyp * nc);
-          } else if (p.state === 'falling') {
-            anyDynamic = true;
-            p.vy += 1780 * h;
-            p.x += p.vx * h;
-            p.y += p.vy * h;
-            p.angle += p.omega * h;
-
-            if (!p.dropImpactTriggered && p.y > world.playBottom - 22) {
-              p.dropImpactTriggered = true;
-              if (world.onBoardImpactDrop) {
-                world.onBoardImpactDrop(p);
-              }
+          } else {
+            alignPlateAroundPivot(p, wxp, wyp, lxp, lyp, p.angle);
+          }
+        } else if (p.state === 'falling' && !world.fallingAdapter) {
+          // 无视觉刚体适配器时（如纯 Node 验证器）的轻量回退步进
+          for (var fSub = 0; fSub < SUB_STEPS; fSub++) {
+            p.vy += 1780 * FIXED_H;
+            p.x += p.vx * FIXED_H;
+            p.y += p.vy * FIXED_H;
+            p.angle += p.omega * FIXED_H;
+          }
+          p.fallAge += FIXED_DT;
+          if (!p.dropImpactTriggered && p.y > world.playBottom - 22) {
+            p.dropImpactTriggered = true;
+            if (world.onBoardImpactDrop) {
+              world.onBoardImpactDrop(p);
             }
-            if (p.y - p.geom.boundRadius > world.playBottom + 180) {
-              p.state = 'gone';
-            }
+          }
+          if (p.y - p.geom.boundRadius > world.playBottom + 180) {
+            p.state = 'gone';
           }
         }
       }
 
-      // 更新被挡螺丝的震动反馈计时
+      if (anySwingChanged) {
+        world.updateOcclusion();
+      }
+      return anySwingChanged;
+    };
+
+    /**
+     * 帧更新 (dt 秒)：固定步长累加器驱动玩法物理，并同步纯视觉刚体掉落层
+     */
+    world.step = function (dt) {
+      var clampedDt = clamp(dt || FIXED_DT, 0, 0.05);
+      world.accumulator += clampedDt;
+
+      var ticks = 0;
+      while (world.accumulator >= FIXED_DT && ticks < 4) {
+        world.stepFixed();
+        world.accumulator -= FIXED_DT;
+        ticks++;
+      }
+      if (ticks >= 4 && world.accumulator > FIXED_DT) {
+        world.accumulator = 0;
+      }
+
+      if (world.fallingAdapter && typeof world.fallingAdapter.step === 'function') {
+        world.fallingAdapter.step(clampedDt, world.plates, world.playBottom, world.onBoardImpactDrop);
+      }
+
       for (var sIdx = 0; sIdx < world.screws.length; sIdx++) {
         var sc = world.screws[sIdx];
         if (sc.shakeTimer > 0) {
           sc.shakeTimer = Math.max(0, sc.shakeTimer - clampedDt);
         }
       }
-
-      if (anyDynamic) {
-        world.updateOcclusion();
-      }
     };
 
     /**
-     * 命中测试：寻找世界坐标 (wx, wy) 处最顶层可交互螺丝（含锁定螺丝以给震动反馈）
+     * 确定性推进所有摆动中的板材直至稳定到平衡态
      */
+    world.settleAllSwings = function (maxTicks) {
+      var limit = maxTicks || MAX_SWING_TICKS + 4;
+      for (var t = 0; t < limit; t++) {
+        var anyMoving = false;
+        for (var i = 0; i < world.plates.length; i++) {
+          var p = world.plates[i];
+          if (p.state === 'swinging' && !p.swingSettled) {
+            anyMoving = true;
+            break;
+          }
+        }
+        if (!anyMoving) break;
+        world.stepFixed();
+      }
+      world.updateOcclusion();
+    };
+
     world.pickScrewAt = function (wx, wy, hitRadius) {
       var r = hitRadius || 21;
       var bestScrew = null;
       var bestScore = Infinity;
 
-      // 优先拾取未遮挡螺丝；若附近只有被遮挡螺丝，则返回被遮挡螺丝触发震动反馈
       for (var pass = 0; pass < 2; pass++) {
         for (var i = world.screws.length - 1; i >= 0; i--) {
           var s = world.screws[i];
@@ -619,7 +897,6 @@
           var dy = wy - s.y;
           var d = Math.sqrt(dx * dx + dy * dy);
           if (d <= r) {
-            // 同等距离下优先高层级螺丝
             var score = d - s.layer * 2.5;
             if (score < bestScore) {
               bestScore = score;
@@ -632,9 +909,6 @@
       return null;
     };
 
-    /**
-     * 命中测试：鲁班神锤模式下拾取最顶层板材
-     */
     world.pickTopPlateAt = function (wx, wy) {
       for (var i = world.plates.length - 1; i >= 0; i--) {
         var p = world.plates[i];
@@ -674,6 +948,8 @@
       plate.state = 'pinned';
       plate.omega = 0;
       plate.pivotScrewId = null;
+      plate.swingSettled = true;
+      plate.sweepSampleAngles = null;
       return;
     }
 
@@ -692,8 +968,20 @@
         plate.pivotScrewId = remainId;
         plate.pivotLocal = { lx: hole.lx, ly: hole.ly };
         plate.pivotWorld = { x: remainScrew.x, y: remainScrew.y };
-        // 确保当前位置精确铰接在剩余螺丝上
         alignPlateAroundPivot(plate, remainScrew.x, remainScrew.y, hole.lx, hole.ly, plate.angle);
+
+        var sweep = computeSwingSweep(plate.geom, hole.lx, hole.ly, plate.angle, plate.omega, plate.id);
+        plate.swingEqAngle = sweep.eqAngle;
+        plate.sweepMinAngle = sweep.minAngle;
+        plate.sweepMaxAngle = sweep.maxAngle;
+        plate.sweepSampleAngles = sweep.sampleAngles;
+        plate.swingTicks = 0;
+        plate.swingSettled = sweep.alreadySettled;
+        if (sweep.alreadySettled) {
+          plate.omega = 0;
+          alignPlateAroundPivot(plate, remainScrew.x, remainScrew.y, hole.lx, hole.ly, sweep.eqAngle);
+        }
+
         if (notifyEvents && world.onBoardSwingStart) {
           world.onBoardSwingStart(plate, remainScrew);
         }
@@ -701,9 +989,14 @@
       return;
     }
 
-    // count === 0：最后一颗螺丝被拧下，受重力加速坠落
+    // count === 0：进入纯视觉自由坠落状态（不再遮挡任何螺丝）
     plate.state = 'falling';
-    var dir = ((plate.id % 2 === 0) ? 1 : -1);
+    plate.swingSettled = true;
+    plate.sweepSampleAngles = null;
+    plate.fallAge = 0;
+    plate.fallAlpha = 1;
+
+    var dir = plate.id % 2 === 0 ? 1 : -1;
     if (lastRemovedScrew) {
       var offsetX = plate.x - lastRemovedScrew.x;
       if (Math.abs(offsetX) > 3) {
@@ -713,16 +1006,35 @@
     plate.vx = dir * (28 + (plate.id * 13) % 36);
     plate.vy = 45;
     plate.omega = clamp(plate.omega + dir * 2.1, -5.2, 5.2);
+
+    if (world.fallingAdapter && typeof world.fallingAdapter.addFallingPlate === 'function') {
+      world.fallingAdapter.addFallingPlate(plate);
+    }
+    if (notifyEvents && world.onPlateEnterFalling) {
+      world.onPlateEnterFalling(plate, lastRemovedScrew);
+    }
   }
 
-  global.LubanPhysics = {
+  var exported = {
+    FIXED_DT: FIXED_DT,
+    SUB_STEPS: SUB_STEPS,
+    FIXED_H: FIXED_H,
+    MAX_SWING_TICKS: MAX_SWING_TICKS,
     clamp: clamp,
+    normalizeAngle: normalizeAngle,
     distToSegment: distToSegment,
     buildShapeGeometry: buildShapeGeometry,
     localToWorld: localToWorld,
     worldToLocal: worldToLocal,
     computeEquilibriumAngle: computeEquilibriumAngle,
     alignPlateAroundPivot: alignPlateAroundPivot,
+    computeSwingSweep: computeSwingSweep,
+    computePlateOcclusionMasks: computePlateOcclusionMasks,
     createPhysicsWorld: createPhysicsWorld
   };
+
+  global.LubanPhysics = exported;
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = exported;
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

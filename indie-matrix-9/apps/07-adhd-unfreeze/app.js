@@ -19,11 +19,11 @@
   var ahaTrackedSession = false;
 
   var SPICE_LABELS = {
-    1: 'Lv.1 常规概览 (3步)',
-    2: 'Lv.2 轻量拆解 (4步)',
-    3: 'Lv.3 温和引导 (5步)',
-    4: 'Lv.4 细颗粒度 (6步)',
-    5: 'Lv.5 重度瘫痪急救 · 30秒破冰'
+    1: '1 档 · 简略 (3步)',
+    2: '2 档 · 轻量 (4步)',
+    3: '3 档 · 标准 (5步)',
+    4: '4 档 · 拆细 (6步)',
+    5: '5 档 · 30秒起步'
   };
 
   // 安全读写 LocalStorage（兼容严格隐私模式与 file:// 协议）
@@ -45,16 +45,38 @@
   }
 
   // =========================================================================
-  // 🔊 WebAudio API 纯合成神经反馈音效引擎（零外部音频依赖）
+  // WebAudio 物理木桌短混响 + ±4% 音高微抖动音效引擎
   // =========================================================================
   var SoundEngine = (function () {
     var ctx = null;
+    var reverbNode = null;
+    var wetGain = null;
+
+    function jitter() {
+      return 0.96 + Math.random() * 0.08;
+    }
 
     function ensureCtx() {
       if (!ctx) {
         var AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (AudioCtx) {
           ctx = new AudioCtx();
+          try {
+            var irLen = Math.max(64, Math.min(360, Math.floor(ctx.sampleRate * 0.022)));
+            var ir = ctx.createBuffer(1, irLen, ctx.sampleRate);
+            var ch = ir.getChannelData(0);
+            for (var i = 0; i < irLen; i++) {
+              ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (irLen * 0.28)) * 0.55;
+            }
+            reverbNode = ctx.createConvolver();
+            reverbNode.buffer = ir;
+            wetGain = ctx.createGain();
+            wetGain.gain.value = 0.08;
+            reverbNode.connect(wetGain);
+            wetGain.connect(ctx.destination);
+          } catch (_) {
+            reverbNode = null;
+          }
         }
       }
       if (ctx && ctx.state === 'suspended') {
@@ -63,82 +85,104 @@
       return ctx;
     }
 
+    function route(node) {
+      var audio = ensureCtx();
+      if (!audio) return;
+      node.connect(audio.destination);
+      if (reverbNode) node.connect(reverbNode);
+    }
+
+    function playTransientClick(startTime, freq, peak) {
+      var audio = ensureCtx();
+      if (!audio) return;
+      var len = Math.max(48, Math.floor(audio.sampleRate * 0.004));
+      var buf = audio.createBuffer(1, len, audio.sampleRate);
+      var data = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      }
+      var src = audio.createBufferSource();
+      src.buffer = buf;
+      var bp = audio.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(freq * jitter(), startTime);
+      bp.Q.setValueAtTime(2.0, startTime);
+      var g = audio.createGain();
+      g.gain.setValueAtTime(peak, startTime);
+      g.gain.exponentialRampToValueAtTime(0.0008, startTime + 0.005);
+      src.connect(bp);
+      bp.connect(g);
+      route(g);
+      src.start(startTime);
+    }
+
     function playNote(freq, startTime, duration, type, peakGain) {
       var audio = ensureCtx();
       if (!audio) return;
-
       var osc = audio.createOscillator();
       var gain = audio.createGain();
-      osc.type = type || 'sine';
-      osc.frequency.setValueAtTime(freq, startTime);
-
+      osc.type = type || 'triangle';
+      osc.frequency.setValueAtTime(freq * jitter(), startTime);
       gain.gain.setValueAtTime(0.0001, startTime);
-      gain.gain.linearRampToValueAtTime(peakGain || 0.16, startTime + 0.012);
+      gain.gain.linearRampToValueAtTime(peakGain || 0.14, startTime + 0.005);
       gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
-
       osc.connect(gain);
-      gain.connect(audio.destination);
+      route(gain);
       osc.start(startTime);
       osc.stop(startTime + duration + 0.02);
     }
 
-    // 1. 温和木琴/卡林巴提醒音 (Level 1 / Level 2)
     function playGentleMarimba(isLevel2) {
       var audio = ensureCtx();
       if (!audio) return;
       var now = audio.currentTime;
+      playTransientClick(now, 1650, 0.08);
       if (!isLevel2) {
-        // Level 1: 轻柔双音木琴 (C5 -> G5)
-        playNote(523.25, now, 0.34, 'sine', 0.15);
-        playNote(1046.5, now, 0.12, 'triangle', 0.04);
-        playNote(783.99, now + 0.15, 0.42, 'sine', 0.14);
+        playNote(523.25, now, 0.28, 'sine', 0.13);
+        playNote(1046.5, now, 0.09, 'triangle', 0.035);
+        playNote(783.99, now + 0.14, 0.34, 'sine', 0.12);
       } else {
-        // Level 2: 准备启动三连温润提示 (D5 -> F#5 -> A5)
-        playNote(587.33, now, 0.24, 'triangle', 0.15);
-        playNote(739.99, now + 0.13, 0.24, 'triangle', 0.15);
-        playNote(880.0, now + 0.26, 0.38, 'triangle', 0.17);
+        playNote(587.33, now, 0.22, 'triangle', 0.13);
+        playNote(739.99, now + 0.12, 0.22, 'triangle', 0.13);
+        playNote(880.0, now + 0.24, 0.32, 'triangle', 0.14);
       }
     }
 
-    // 2. 紧迫双频蜂鸣升级提醒音 (Level 3 / Level 4 Nag Mode)
     function playUrgentBeep(isLevel4) {
       var audio = ensureCtx();
       if (!audio) return;
       var now = audio.currentTime;
       var pulses = isLevel4 ? 3 : 2;
-
       for (var i = 0; i < pulses; i++) {
         var offset = now + i * 0.22;
-        // 高辨识度双频交替脉冲 (880Hz + 1174.66Hz D6)
-        playNote(880.0, offset, 0.09, 'sawtooth', 0.09);
-        playNote(1174.66, offset + 0.09, 0.1, 'triangle', 0.16);
+        playTransientClick(offset, 2400, 0.11);
+        playNote(784.0, offset, 0.08, 'triangle', 0.14);
+        playNote(1046.5, offset + 0.085, 0.09, 'triangle', 0.16);
       }
-
       if (navigator.vibrate) {
-        navigator.vibrate(isLevel4 ? [180, 80, 180, 80, 220] : [120, 60, 120]);
+        navigator.vibrate(isLevel4 ? [140, 60, 140] : [90, 50, 90]);
       }
     }
 
-    // 3. 完成微步骤的多巴胺撒花和弦音（随连击数微升调！）
     function playDopamineChord(combo) {
       var audio = ensureCtx();
       if (!audio) return;
       var now = audio.currentTime;
       var shiftSemis = Math.min((combo || 1) - 1, 5) * 0.5;
       var mult = Math.pow(2, shiftSemis / 12);
-
-      // 明亮愉悦的大九和弦琶音 C5 - E5 - G5 - B5 - D6 + 高音星光泛音
-      var notes = [523.25, 659.25, 783.99, 987.77, 1174.66];
+      playTransientClick(now, 2100, 0.12);
+      var notes = [523.25, 659.25, 783.99, 1046.5];
       for (var i = 0; i < notes.length; i++) {
-        playNote(notes[i] * mult, now + i * 0.055, 0.36 + i * 0.05, 'triangle', 0.14);
+        playNote(notes[i] * mult, now + i * 0.048, 0.26 + i * 0.04, 'triangle', 0.12);
       }
-      playNote(1567.98 * mult, now + 0.28, 0.52, 'sine', 0.11);
     }
 
     function playSoftTap() {
       var audio = ensureCtx();
       if (!audio) return;
-      playNote(660, audio.currentTime, 0.06, 'sine', 0.06);
+      var now = audio.currentTime;
+      playTransientClick(now, 1800, 0.09);
+      playNote(480, now, 0.045, 'triangle', 0.045);
     }
 
     return {
@@ -165,7 +209,7 @@
     },
     lastDump: '',
     activeTab: 'unfreeze',
-    presetsExpanded: true,
+    presetsExpanded: false,
     selectedRelation: 'boss',
     openRealPickerCardId: null,
 
@@ -213,7 +257,7 @@
     }
 
     state.stats = safeLoad(STORAGE_KEYS.STATS, { stars: 0, combo: 0, stepsDone: 0 });
-    state.theme = safeLoad(STORAGE_KEYS.THEME, 'dark');
+    state.theme = safeLoad(STORAGE_KEYS.THEME, 'light');
     state.supporter = !!safeLoad(STORAGE_KEYS.SUPPORTER, false);
     state.llmConfig = safeLoad(STORAGE_KEYS.LLM_CONFIG, {
       enabled: false,
@@ -240,25 +284,24 @@
   }
 
   function spawnSparkles(x, y) {
-    var icons = ['✨', '⭐', '🌟', '💫', '🎉'];
+    var classes = ['', 'is-brass', 'is-forest'];
     var cx = x || window.innerWidth / 2;
     var cy = y || window.innerHeight / 2;
     for (var i = 0; i < 7; i++) {
       var span = document.createElement('span');
-      span.className = 'sparkle-particle';
-      span.textContent = icons[i % icons.length];
-      var angle = (Math.PI * 2 * i) / 7 + (Math.random() * 0.5 - 0.25);
-      var dist = 36 + Math.random() * 48;
+      span.className = 'sparkle-particle ' + classes[i % classes.length];
+      var angle = (Math.PI * 2 * i) / 7 + (Math.random() * 0.45 - 0.22);
+      var dist = 28 + Math.random() * 40;
       span.style.left = cx + 'px';
       span.style.top = cy + 'px';
       span.style.setProperty('--dx', Math.round(Math.cos(angle) * dist) + 'px');
-      span.style.setProperty('--dy', Math.round(Math.sin(angle) * dist - 22) + 'px');
+      span.style.setProperty('--dy', Math.round(Math.sin(angle) * dist - 16) + 'px');
       document.body.appendChild(span);
       setTimeout((function (node) {
         return function () {
           if (node && node.parentNode) node.parentNode.removeChild(node);
         };
-      })(span), 900);
+      })(span), 620);
     }
   }
 
@@ -266,8 +309,10 @@
     document.documentElement.setAttribute('data-theme', state.theme);
     var btn = document.getElementById('btnThemeToggle');
     if (btn) {
-      btn.textContent = state.theme === 'dark' ? '☀️' : '🌙';
-      btn.title = state.theme === 'dark' ? '切换为暖白纸感浅色主题' : '切换为青蓝抗焦虑深色主题';
+      btn.innerHTML = state.theme === 'dark'
+        ? '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>';
+      btn.title = state.theme === 'dark' ? '切换为暖棉纸索引卡模式' : '切换为炭灰台灯桌模式';
     }
   }
 
@@ -280,15 +325,15 @@
     var buyBtn = document.getElementById('btnBuyLifetime');
     if (state.supporter) {
       banner.classList.add('is-supporter');
-      textEl.innerHTML = '💎 <span class="nosub-tag">Indie Supporter 已永久买断</span>：感谢支持零订阅良心独立开发！';
+      textEl.innerHTML = '<span class="nosub-tag">支持版已买断</span> · 感谢支持独立开发，零自动续费';
       if (buyBtn) {
-        buyBtn.textContent = '💎 已解锁终身买断 Supporter 徽章（点击可切换状态）';
+        buyBtn.textContent = '已解锁终身支持版（点击切换演示状态）';
       }
     } else {
       banner.classList.remove('is-supporter');
-      textEl.innerHTML = '🛡️ <span class="nosub-tag">No-Subscription 反订阅承诺</span>：基础永久免费 · $6.99 买断无暗扣';
+      textEl.innerHTML = '<span class="nosub-tag">反订阅买断</span> · 核心永久免费 · $6.99 一次拥有';
       if (buyBtn) {
-        buyBtn.textContent = '☕ $6.99 一次性买断支持独立开发者（模拟解锁徽章）';
+        buyBtn.textContent = '$6.99 一次性买断支持（演示切换）';
       }
     }
   }
@@ -310,7 +355,7 @@
     if (state.lastDump) {
       row.style.display = 'flex';
       bubble.textContent = state.lastDump;
-      botBubble.innerHTML = '已为你将焦虑乱麻秒拆为下方 <strong>' + state.tasks.length + ' 张微步行动卡</strong>！不知从哪下手？直接点上方「🎲 帮我盲抽最简单一步先做」👇';
+      botBubble.innerHTML = '已拆为 <strong>' + state.tasks.length + ' 张微步卡</strong>，先点上方红色按钮做最简单的一步。';
     } else {
       row.style.display = 'none';
     }
@@ -325,11 +370,10 @@
   }
 
   function formatEstTime(est) {
-    if (est <= 0.5) return '⚡ 30秒';
-    return '⏱ ' + est + '分钟';
+    if (est <= 0.5) return '30 秒';
+    return est + ' 分钟';
   }
 
-  // 渲染核心任务卡片列表
   function renderCards() {
     var container = document.getElementById('cardsList');
     var uncompletedCards = state.tasks.filter(function (c) { return !c.completed; }).length;
@@ -338,9 +382,8 @@
     if (!state.tasks.length) {
       container.innerHTML =
         '<div class="empty-state">' +
-        '<div style="font-size:32px;margin-bottom:8px;">🧊</div>' +
-        '<div style="font-weight:700;margin-bottom:4px;">大脑清空完毕，当前没有任何积压卡片！</div>' +
-        '<div style="font-size:12.5px;">在底部聊天框随手输入任何让你头大的事，或点击 6 大瘫痪场景一键体验秒拆。</div>' +
+        '<div style="font-weight:700;margin-bottom:4px;">桌面清空了，没有积压索引卡</div>' +
+        '<div style="font-size:12px;">在底部输入任何让你头大的事，马上拆成第一步。</div>' +
         '</div>';
       return;
     }
@@ -351,16 +394,18 @@
       var isCascadeOnThis = state.cascade.active && state.cascade.cardId === card.id;
       var isUrgentBreathing = isCascadeOnThis && state.cascade.level >= 3;
 
-      var cardClasses = ['task-card'];
+      var cardClasses = ['task-card', 'urgency-' + (card.urgency || 'normal')];
       if (card.completed) cardClasses.push('card-completed');
       if (isUrgentBreathing) cardClasses.push('breathing-red-border');
 
-      var chiliesHtml = '';
+      var detentsHtml = '';
       for (var lv = 1; lv <= 5; lv++) {
-        chiliesHtml +=
-          '<button type="button" class="btn-chili ' + (lv <= card.spiceLevel ? 'active' : '') + '" ' +
+        var activeCls = lv <= card.spiceLevel ? 'active' : '';
+        var hotCls = lv === 5 && card.spiceLevel === 5 ? 'detent-hot' : '';
+        detentsHtml +=
+          '<button type="button" class="btn-chili ' + activeCls + ' ' + hotCls + '" ' +
           'data-action="set-spice" data-card-id="' + card.id + '" data-spice="' + lv + '" ' +
-          'title="切换为 ' + lv + ' 级辣椒拆解粒度">🌶️</button>';
+          'title="切换为 ' + lv + ' 档拆细度">' + lv + '</button>';
       }
 
       var stepsHtml = card.steps.map(function (step) {
@@ -374,19 +419,19 @@
             '<div class="step-body">' +
               '<div class="step-text">' + escapeHtml(step.text) + '</div>' +
               '<div class="step-meta-row">' +
-                (step.isIcebreaker ? '<span class="ice-pill">🧊 零阻力破冰</span>' : '') +
+                (step.isIcebreaker ? '<span class="ice-pill">30 秒起步</span>' : '') +
                 '<span class="est-pill">' + formatEstTime(step.estMinutes) + '</span>' +
               '</div>' +
             '</div>' +
             (!step.done
-              ? '<button type="button" class="btn-step-tunnel" data-action="focus-step" data-card-id="' + card.id + '" data-step-id="' + step.id + '" title="开启隧道单步圆盘只看这一步">🙈 单盯</button>'
+              ? '<button type="button" class="btn-step-tunnel" data-action="focus-step" data-card-id="' + card.id + '" data-step-id="' + step.id + '" title="只盯这一步计时">专注</button>'
               : '') +
           '</div>'
         );
       }).join('');
 
       var snoozeNoteHtml = card.lastSnoozeReason
-        ? '<div style="font-size:11.5px;color:var(--accent-warm);padding:4px 8px;background:rgba(245,158,11,0.1);border-radius:8px;">📝 上次推迟记录：' + escapeHtml(card.lastSnoozeReason) + '</div>'
+        ? '<div class="snooze-note">上次暂缓原因：' + escapeHtml(card.lastSnoozeReason) + '</div>'
         : '';
 
       var pickerOpen = state.openRealPickerCardId === card.id;
@@ -395,22 +440,22 @@
         '<article class="' + cardClasses.join(' ') + '" id="dom_' + card.id + '">' +
           '<div class="card-top-meta">' +
             '<div class="badge-row">' +
-              '<span class="badge badge-cat">' + card.icon + ' ' + escapeHtml(card.categoryTag) + '</span>' +
-              '<span class="badge badge-urgency-' + card.urgency + '">' + escapeHtml(card.urgencyLabel) + '</span>' +
-              (card.timeBadge ? '<span class="badge badge-time">⏰ ' + escapeHtml(card.timeBadge) + '</span>' : '') +
+              '<span class="badge badge-cat">' + escapeHtml(card.categoryTag) + '</span>' +
+              '<span class="badge badge-urgency-' + card.urgency + '">' + escapeHtml(String(card.urgencyLabel || '').replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/, '').trim()) + '</span>' +
+              (card.timeBadge ? '<span class="badge badge-time">' + escapeHtml(card.timeBadge) + '</span>' : '') +
             '</div>' +
-            '<button type="button" class="btn-delete-card" data-action="delete-card" data-card-id="' + card.id + '" title="移除此卡片">&times;</button>' +
+            '<button type="button" class="btn-delete-card" data-action="delete-card" data-card-id="' + card.id + '" title="移除卡片">&times;</button>' +
           '</div>' +
 
           '<div class="card-title-row">' +
-            '<h3 class="card-title">' + (card.completed ? '✅ ' : '') + escapeHtml(card.title) + '</h3>' +
-            '<span class="card-progress-text">' + doneCount + '/' + totalCount + ' 步</span>' +
+            '<h3 class="card-title">' + escapeHtml(card.title) + '</h3>' +
+            '<span class="card-progress-text">' + doneCount + '/' + totalCount + '</span>' +
           '</div>' +
 
           '<div class="spice-bar">' +
             '<div class="spice-left">' +
-              '<span class="spice-label">焦虑粒度:</span>' +
-              chiliesHtml +
+              '<span class="spice-label">拆细度</span>' +
+              detentsHtml +
             '</div>' +
             '<span class="spice-desc">' + SPICE_LABELS[card.spiceLevel] + '</span>' +
           '</div>' +
@@ -421,16 +466,16 @@
             snoozeNoteHtml +
             '<div class="card-alarm-btns">' +
               (isCascadeOnThis
-                ? '<button type="button" class="btn-card-action active-stop" data-action="stop-cascade">⏹ 停止夺命提醒链 (当前 Lv.' + state.cascade.level + ')</button>'
-                : '<button type="button" class="btn-card-action demo-highlight" data-action="start-demo-cascade" data-card-id="' + card.id + '">⚡ 15秒浓缩夺命提醒演示</button>' +
-                  '<button type="button" class="btn-card-action" data-action="toggle-real-picker" data-card-id="' + card.id + '">🔔 挂载真实提醒链</button>'
+                ? '<button type="button" class="btn-card-action active-stop" data-action="stop-cascade">停止提醒 (Lv.' + state.cascade.level + ')</button>'
+                : '<button type="button" class="btn-card-action demo-highlight" data-action="start-demo-cascade" data-card-id="' + card.id + '">15 秒提醒演示</button>' +
+                  '<button type="button" class="btn-card-action" data-action="toggle-real-picker" data-card-id="' + card.id + '">设定渐进提醒</button>'
               ) +
             '</div>' +
             '<div class="real-timer-picker ' + (pickerOpen && !isCascadeOnThis ? '' : 'hidden') + '">' +
-              '<span style="font-size:11.5px;color:var(--text-secondary);">死线倒计时：</span>' +
-              '<button type="button" class="btn-mini-dur" data-action="start-real-cascade" data-card-id="' + card.id + '" data-min="5">5分钟</button>' +
-              '<button type="button" class="btn-mini-dur" data-action="start-real-cascade" data-card-id="' + card.id + '" data-min="15">15分钟</button>' +
-              '<button type="button" class="btn-mini-dur" data-action="start-real-cascade" data-card-id="' + card.id + '" data-min="30">30分钟</button>' +
+              '<span style="font-size:11px;color:var(--text-secondary);">倒计时：</span>' +
+              '<button type="button" class="btn-mini-dur" data-action="start-real-cascade" data-card-id="' + card.id + '" data-min="5">5分</button>' +
+              '<button type="button" class="btn-mini-dur" data-action="start-real-cascade" data-card-id="' + card.id + '" data-min="15">15分</button>' +
+              '<button type="button" class="btn-mini-dur" data-action="start-real-cascade" data-card-id="' + card.id + '" data-min="30">30分</button>' +
               '<button type="button" class="btn-mini-dur" data-action="start-real-cascade" data-card-id="' + card.id + '" data-min="60">1小时</button>' +
             '</div>' +
           '</div>' +
@@ -441,14 +486,13 @@
     container.innerHTML = html;
   }
 
-  // 渲染底部 6 大经典瘫痪场景胶囊与语气判官预设
   function renderPresetChips() {
     var row = document.getElementById('presetChipsRow');
     var presets = window.UnfreezeDecomposer.BRAIN_DUMP_PRESETS;
     row.innerHTML = presets.map(function (p, idx) {
       return (
         '<button type="button" class="preset-chip" data-preset-idx="' + idx + '">' +
-        p.emoji + ' ' + escapeHtml(p.label) +
+        escapeHtml(p.label) +
         '</button>'
       );
     }).join('');
@@ -472,7 +516,7 @@
     var btnEl = document.getElementById('btnSendDump');
     var text = (inputEl.value || '').trim();
     if (!text) {
-      showToast('💡 先随手打几句让你心烦的事，或点上方场景胶囊一键填入！');
+      showToast('先随手写几句让你发愁的事，或点上方场景胶囊填入。');
       inputEl.focus();
       return;
     }
@@ -485,22 +529,21 @@
     var newCards = result.cards || [];
 
     btnEl.disabled = false;
-    btnEl.textContent = '秒拆 ⚡';
+    btnEl.textContent = '拆解';
 
     if (!newCards.length) {
-      showToast('未能识别具体事项，请换句大白话试试～');
+      showToast('未能识别具体事项，请换一句大白话试试');
       return;
     }
 
     state.lastDump = text;
     safeSave(STORAGE_KEYS.LAST_DUMP, state.lastDump);
 
-    // 新拆解出的卡片置顶在最前面
     state.tasks = newCards.concat(state.tasks);
     safeSave(STORAGE_KEYS.TASKS, state.tasks);
 
     inputEl.value = '';
-    inputEl.style.height = '44px';
+    inputEl.style.height = '40px';
 
     SoundEngine.playDopamineChord(1);
     renderLastDumpBubble();
@@ -514,8 +557,8 @@
     }
 
     var urgentCount = newCards.filter(function (c) { return c.urgency === 'critical' || c.timeBadge; }).length;
-    var suffix = result.source === 'llm' ? '（AI增强引擎）' : '';
-    showToast('✨ 秒拆出 ' + newCards.length + ' 张微步卡' + (urgentCount ? '，已标出紧急时间词！' : '！') + suffix);
+    var suffix = result.source === 'llm' ? '（自定义接口）' : '';
+    showToast('已拆出 ' + newCards.length + ' 张微步卡' + (urgentCount ? '，已标出时间词' : '') + suffix);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -550,9 +593,9 @@
     card.completed = allDone;
     if (allDone && step.done) {
       state.stats.stars += 2;
-      showToast('🎉 太强了！整张卡片全部破冰通关 (+3✨)！');
+      showToast('这张卡片全部勾选完毕 (+3)');
       if (state.cascade.active && state.cascade.cardId === card.id) {
-        stopCascade('🎉 任务已全部完成，连环夺命闹钟自动解除！');
+        stopCascade('卡片已全部完成，渐进提醒自动解除');
       }
     }
 
@@ -580,9 +623,9 @@
     renderCards();
 
     if (newSpice === 5) {
-      showToast('🌶️×5 重度瘫痪急救：第1步已变为「30秒零阻力破冰动作」！');
+      showToast('5 档拆细：第 1 步已缩到 30 秒');
     } else {
-      showToast('🌶️ 已调整为 ' + SPICE_LABELS[newSpice]);
+      showToast('已切换为 ' + SPICE_LABELS[newSpice]);
     }
   }
 
@@ -671,32 +714,88 @@
     pathEl.setAttribute('d', d);
   }
 
+  function ensureNotificationPermission() {
+    try {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        Notification.requestPermission().catch(function () {});
+      }
+    } catch (_) {}
+  }
+
+  function sendBackgroundNotification(title, body) {
+    try {
+      if (!document.hidden || typeof Notification === 'undefined') return;
+      if (Notification.permission === 'granted') {
+        new Notification(title, { body: body, tag: 'unfreeze-alert', renotify: true });
+      }
+    } catch (_) {}
+  }
+
+  function syncTimersOnVisibility() {
+    if (document.hidden) return;
+    if (state.tunnel.running && state.tunnel.endTimeMs) {
+      var rem = Math.max(0, Math.ceil((state.tunnel.endTimeMs - Date.now()) / 1000));
+      state.tunnel.remainingSeconds = rem;
+      updateTimeTimerVisual();
+      if (rem <= 0) {
+        stopTunnelCountdown();
+        SoundEngine.playGentleMarimba(true);
+        showToast('⏰ 专注微冲时间到！做完了就点下方领星星吧～');
+      }
+    }
+    if (state.cascade.active) {
+      var elapsed = Date.now() - state.cascade.startTimeMs;
+      var total = state.cascade.totalDurationMs;
+      var targetLevel = 1;
+      if (state.cascade.mode === 'demo') {
+        if (elapsed >= 14000) targetLevel = 4;
+        else if (elapsed >= 9000) targetLevel = 3;
+        else if (elapsed >= 4000) targetLevel = 2;
+      } else {
+        var ratio = elapsed / total;
+        if (ratio >= 1.0) targetLevel = 4;
+        else if (ratio >= 0.78) targetLevel = 3;
+        else if (ratio >= 0.45) targetLevel = 2;
+      }
+      if (targetLevel > state.cascade.level) {
+        escalateToLevel(targetLevel);
+      } else {
+        updateCascadeBarText(elapsed, total);
+      }
+    }
+  }
+
   function startTunnelCountdown() {
     stopTunnelCountdown();
+    ensureNotificationPermission();
     state.tunnel.running = true;
-    document.getElementById('btnTimerToggle').textContent = '⏸ 暂停计时';
+    state.tunnel.endTimeMs = Date.now() + state.tunnel.remainingSeconds * 1000;
+    document.getElementById('btnTimerToggle').textContent = '暂停';
 
     state.tunnel.intervalId = setInterval(function () {
       if (!state.tunnel.running) return;
-      state.tunnel.remainingSeconds = Math.max(0, state.tunnel.remainingSeconds - 1);
+      var rem = Math.max(0, Math.ceil((state.tunnel.endTimeMs - Date.now()) / 1000));
+      state.tunnel.remainingSeconds = rem;
       updateTimeTimerVisual();
 
       if (state.tunnel.remainingSeconds <= 0) {
         stopTunnelCountdown();
         SoundEngine.playGentleMarimba(true);
+        sendBackgroundNotification('专注微冲结束', '本阶段计时已完成，回来勾选卡片吧。');
         showToast('⏰ 这段专注微冲结束啦！做完了就点下方领星星吧～');
       }
-    }, 1000);
+    }, 500);
   }
 
   function stopTunnelCountdown() {
     state.tunnel.running = false;
+    state.tunnel.endTimeMs = null;
     if (state.tunnel.intervalId) {
       clearInterval(state.tunnel.intervalId);
       state.tunnel.intervalId = null;
     }
     var btn = document.getElementById('btnTimerToggle');
-    if (btn) btn.textContent = '▶ 继续计时';
+    if (btn) btn.textContent = '继续';
   }
 
   function setTunnelTimerMinutes(minutes) {
@@ -761,13 +860,13 @@
     state.tunnel.stepId = step.id;
 
     document.getElementById('tunnelParentHint').textContent =
-      card.icon + ' ' + card.title + ' · 第 ' + (stepIndex + 1) + '/' + card.steps.length + ' 步';
+      card.title + ' · 第 ' + (stepIndex + 1) + '/' + card.steps.length + ' 步';
     document.getElementById('tunnelStepText').textContent = step.text;
 
     var iceBadge = document.getElementById('tunnelIceBadge');
     iceBadge.textContent = step.isIcebreaker
-      ? '🧊 零阻力 30 秒破冰微动作'
-      : '🎯 全世界现在只需管好眼前这一小步';
+      ? '30 秒起步动作'
+      : '眼前只需管这一步';
 
     document.getElementById('tunnelOverlay').classList.remove('hidden');
 
@@ -785,13 +884,13 @@
   function blindPickAndOpenTunnel(reroll) {
     var chosen = findFirstPendingCandidate(reroll ? state.tunnel.stepId : null);
     if (!chosen) {
-      showToast('🎉 所有微步骤都已经做完啦！先在底部倾倒新事项吧～');
+      showToast('所有微步骤都已经做完，先在底部倾倒新事项吧');
       if (state.tunnel.open) closeTunnel();
       return;
     }
     SoundEngine.playGentleMarimba(false);
     openTunnelForStep(chosen.card.id, chosen.step.id);
-    showToast('🎲 已盲抽全列表阻力最小的一步，只做 2 分钟就好！');
+    showToast('已挑出当前最简单的一步，只做 2 分钟就好');
   }
 
   // =========================================================================
@@ -799,20 +898,20 @@
   // =========================================================================
   var LEVEL_META = {
     1: {
-      badge: '🌿 Level 1 · 温和预告',
-      desc: '轻柔木琴提示 + 状态栏微光：大脑先热个身，一会儿准备启动哦'
+      badge: 'Lv.1 轻声预告',
+      desc: '木琴轻响：先热身，准备开始'
     },
     2: {
-      badge: '⏰ Level 2 · 准备启动',
-      desc: '算上找东西穿鞋的时间缓冲，现在不动手就要来不及啦！'
+      badge: 'Lv.2 准备启动',
+      desc: '留出找东西和起身的时间，再不动就要赶了'
     },
     3: {
-      badge: '🚨 Level 3 · 紧迫催促',
-      desc: '高频双音脉冲 + 卡片呼吸红框：最后窗口期，先做30秒破冰第一步！'
+      badge: 'Lv.3 紧迫提醒',
+      desc: '双音提示 + 红框提醒：先做 30 秒第一步'
     },
     4: {
-      badge: '💥 Level 4 · 夺命锁定 Nag Mode',
-      desc: '每 5 秒持续响铃闪烁！必须打卡微步骤或手打推迟理由才闭嘴！'
+      badge: 'Lv.4 强提醒锁屏',
+      desc: '每 5 秒响一次，勾选微步或写原因后静音'
     }
   };
 
@@ -826,6 +925,7 @@
 
     // 启动新提醒链前先彻底清理旧计时器
     stopCascade();
+    ensureNotificationPermission();
 
     state.openRealPickerCardId = null;
     state.cascade.active = true;
@@ -865,9 +965,9 @@
 
     renderCards();
     if (state.cascade.mode === 'demo') {
-      showToast('⚡ 15秒浓缩演示已启动！随时可点顶部红钮「一键停闹钟」');
+      showToast('15秒浓缩演示已启动，随时可点顶部红钮「一键停闹钟」');
     } else {
-      showToast('🔔 已挂载 ' + realMinutes + ' 分钟四级渐进提醒链！');
+      showToast('已开启 ' + realMinutes + ' 分钟四级渐进提醒');
     }
   }
 
@@ -886,6 +986,7 @@
       SoundEngine.playGentleMarimba(true);
     } else if (lv === 3) {
       SoundEngine.playUrgentBeep(false);
+      sendBackgroundNotification('Unfreeze Lv.3 破冰提醒', '卡片【' + (LEVEL_META[3].badge) + '】即将升级，花 30 秒动一下！');
       // 平滑滚动让呼吸红框卡片进入视野
       var cardDom = document.getElementById('dom_' + state.cascade.cardId);
       if (cardDom && state.activeTab === 'unfreeze') {
@@ -893,6 +994,7 @@
       }
     } else if (lv === 4) {
       SoundEngine.playUrgentBeep(true);
+      sendBackgroundNotification('Unfreeze Lv.4 强提醒', '必须打卡微步骤或填写推迟理由才停止！');
       openNagLockModal();
       // Level 4 每 5 秒持续响铃震动闪烁！
       if (state.cascade.nagRepeatTimerId) clearInterval(state.cascade.nagRepeatTimerId);
@@ -931,15 +1033,15 @@
     if (!card) return;
     var nextStep = card.steps.find(function (s) { return !s.done; }) || card.steps[0];
 
-    document.getElementById('nagTaskTitle').textContent = card.icon + ' ' + card.title;
+    document.getElementById('nagTaskTitle').textContent = card.title;
     document.getElementById('nagCurrentStepBox').textContent =
-      '🧊 只需完成眼前这一步即可闭嘴：' + (nextStep ? nextStep.text : card.title);
+      '只需做完眼前这一步：' + (nextStep ? nextStep.text : card.title);
 
     var input = document.getElementById('nagReasonInput');
     var btnSnooze = document.getElementById('btnNagSnooze');
     input.value = '';
     btnSnooze.disabled = true;
-    btnSnooze.textContent = '📝 填写满 4 字理由后可推迟闭嘴';
+    btnSnooze.textContent = '写满 4 字后可静音暂缓';
 
     document.getElementById('nagLockOverlay').classList.remove('hidden');
   }
@@ -975,7 +1077,7 @@
     var msg = (input.value || '').trim();
     if (!msg) {
       if (!silent) {
-        showToast('💬 请先粘贴一句让你纠结的消息，或点击上方预设消息胶囊！');
+        showToast('先粘贴一句让你纠结的消息，或点上方示例胶囊。');
         input.focus();
       }
       return;
@@ -1000,9 +1102,9 @@
         '<div class="reply-draft-card">' +
           '<div class="reply-draft-head">' +
             '<span>' + escapeHtml(rep.style) + '</span>' +
-            '<button type="button" class="btn-copy-reply" data-copy-text="' + escapeHtml(rep.text) + '" id="copyBtn_' + idx + '">📋 一键复制</button>' +
+            '<button type="button" class="btn-copy-reply" data-copy-text="' + escapeHtml(rep.text) + '" id="copyBtn_' + idx + '">复制</button>' +
           '</div>' +
-          '<div style="font-size:13.5px;line-height:1.5;color:var(--text-primary);">' + escapeHtml(rep.text) + '</div>' +
+          '<div style="font-size:13px;line-height:1.48;color:var(--text-primary);">' + escapeHtml(rep.text) + '</div>' +
         '</div>'
       );
     }).join('');
@@ -1012,12 +1114,12 @@
       '<div class="panel-card">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;">' +
           '<span class="badge badge-cat">' + escapeHtml(res.toneBadge) + '</span>' +
-          '<span style="font-size:12px;color:var(--text-muted);">视角：' + escapeHtml(res.relationLabel) + '</span>' +
+          '<span style="font-size:11.5px;color:var(--text-muted);">视角：' + escapeHtml(res.relationLabel) + '</span>' +
         '</div>' +
 
         '<div class="anger-meter-wrap">' +
           '<div class="anger-meter-head">' +
-            '<span>🌡️ 对方真实生气/不满概率评估</span>' +
+            '<span>对方真实不满概率估算</span>' +
             '<span style="color:' + barColor + ';">' + res.angerScore + '%</span>' +
           '</div>' +
           '<div class="anger-meter-track">' +
@@ -1026,21 +1128,21 @@
         '</div>' +
 
         '<div class="contrast-box rsd">' +
-          '<div class="contrast-label" style="color:var(--accent-danger);">🧠 你的 RSD 高敏大脑灾难化脑补</div>' +
+          '<div class="contrast-label" style="color:var(--signal);">容易往坏处想的念头</div>' +
           '<div>' + escapeHtml(res.rsdIllusion) + '</div>' +
         '</div>' +
 
         '<div class="contrast-box truth">' +
-          '<div class="contrast-label" style="color:var(--accent-success);">🔍 客观事实真相还原</div>' +
+          '<div class="contrast-label" style="color:var(--forest);">通常的实际情况</div>' +
           '<div>' + escapeHtml(res.objectiveTruth) + '</div>' +
         '</div>' +
 
         '<div class="contrast-box tip">' +
-          '<div class="contrast-label" style="color:var(--primary);">💡 停止精神内耗锦囊</div>' +
+          '<div class="contrast-label" style="color:var(--brass);">处理建议</div>' +
           '<div>' + escapeHtml(res.calmingTip) + '</div>' +
         '</div>' +
 
-        '<div style="margin-top:14px;font-weight:800;font-size:14px;">✍️ 不卑不亢高情商回复草稿（改完括号直接发）：</div>' +
+        '<div style="margin-top:12px;font-weight:800;font-size:13.5px;">可直接改括号发出的回信</div>' +
         repliesHtml +
       '</div>';
   }
@@ -1049,7 +1151,7 @@
     var clean = text.replace(/^（.*?）/, '');
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(clean).then(function () {
-        showToast('📋 已复制高情商回复草稿！快去粘贴发送吧～');
+        showToast('已复制回复草稿，可以直接粘贴发送');
       }).catch(function () {
         fallbackCopy(clean);
       });
@@ -1067,7 +1169,7 @@
     ta.select();
     try {
       document.execCommand('copy');
-      showToast('📋 已复制高情商回复草稿！');
+      showToast('已复制回复草稿');
     } catch (e) {
       showToast('请长按文本手动复制～');
     }
@@ -1111,7 +1213,7 @@
 
     // 顶部提醒链一键防扰民停止按钮
     document.getElementById('btnStopAllCascade').addEventListener('click', function () {
-      stopCascade('🔇 已一键静音关闭连环提醒闹钟！');
+      stopCascade('已一键静音关闭连环提醒');
     });
 
     // 盲抽最简单一步 & 打开隧道单步模式
@@ -1122,7 +1224,7 @@
     document.getElementById('btnOpenTunnel').addEventListener('click', function () {
       var candidate = findFirstPendingCandidate(null);
       if (!candidate) {
-        showToast('🎉 当前没有未完成的微步骤，先在底部倾倒一件事吧！');
+        showToast('当前没有未完成的微步骤，先在底部倾倒一件事吧');
         return;
       }
       openTunnelForStep(candidate.card.id, candidate.step.id);
@@ -1161,7 +1263,7 @@
         startCascade(cardId, 'real', mins);
       } else if (action === 'stop-cascade') {
         e.stopPropagation();
-        stopCascade('🔇 已停止该卡片的渐进提醒链');
+        stopCascade('已停止该卡片的渐进提醒链');
       }
     });
 
@@ -1179,13 +1281,13 @@
       input.focus();
       document.getElementById('btnSendDump').classList.add('pulse-ready');
       SoundEngine.playSoftTap();
-      showToast('✨ 已填入经典场景！点击右侧「秒拆 ⚡」立即生成行动卡');
+      showToast('已填入示例场景，点击右侧「拆解」生成行动卡。');
     });
 
     document.getElementById('btnTogglePresets').addEventListener('click', function () {
       state.presetsExpanded = !state.presetsExpanded;
       document.getElementById('presetChipsRow').classList.toggle('collapsed', !state.presetsExpanded);
-      this.textContent = state.presetsExpanded ? '收起 ▲' : '展开示例 ▼';
+      this.textContent = state.presetsExpanded ? '收起' : '展开';
     });
 
     // Brain Dump 输入框自适应高度与回车发送
@@ -1237,7 +1339,7 @@
       var nextInCard = card && card.steps.find(function (s) { return !s.done; });
       if (nextInCard) {
         openTunnelForStep(card.id, nextInCard.id);
-        showToast('✨ 干得漂亮！已为你平滑切到下一小步');
+        showToast('已完成这一步，已切到下一小步');
       } else {
         var nextAny = findFirstPendingCandidate(null);
         if (nextAny) {
@@ -1274,7 +1376,7 @@
           toggleStepDone(card.id, nextStep.id, e.clientX, e.clientY);
         }
       }
-      stopCascade('🎉 破冰打卡成功！夺命闹钟已解除，奖励多巴胺星✨');
+      stopCascade('破冰打卡完成，渐进提醒已解除。');
     });
 
     document.getElementById('nagReasonInput').addEventListener('input', function () {
@@ -1282,10 +1384,10 @@
       var btn = document.getElementById('btnNagSnooze');
       if (trimmed.length >= 4) {
         btn.disabled = false;
-        btn.textContent = '📝 提交推迟理由并静音闭嘴';
+        btn.textContent = '提交原因并静音暂缓';
       } else {
         btn.disabled = true;
-        btn.textContent = '📝 还差 ' + (4 - trimmed.length) + ' 个字可解锁推迟闭嘴';
+        btn.textContent = '还差 ' + (4 - trimmed.length) + ' 字可静音暂缓';
       }
     });
 
@@ -1301,7 +1403,7 @@
     });
 
     document.getElementById('btnNagEmergencyStop').addEventListener('click', function () {
-      stopCascade('🔇 已紧急一键停止实测演示闹钟！');
+      stopCascade('已一键停止演示提醒');
     });
 
     // 💬 社恐语气判官交互绑定
@@ -1353,7 +1455,7 @@
         }
         SoundEngine.playDopamineChord(4);
         spawnSparkles(e.clientX, e.clientY);
-        showToast('💎 感谢支持 No-Subscription 买断制！已点亮终身 Supporter 徽章！');
+        showToast('感谢支持买断制，已点亮终身 Supporter 徽章');
       } else {
         showToast('已切换回免费版视图（全部核心功能依然 100% 永久免费）');
       }
@@ -1368,7 +1470,7 @@
       };
       safeSave(STORAGE_KEYS.LLM_CONFIG, state.llmConfig);
       SoundEngine.playGentleMarimba(false);
-      showToast('💾 自定义 AI 接口配置已保存在本机浏览器！');
+      showToast('自定义接口配置已保存在本机浏览器');
     });
 
     document.querySelectorAll('[data-sound]').forEach(function (btn) {
@@ -1376,14 +1478,14 @@
         var kind = btn.getAttribute('data-sound');
         if (kind === 'gentle') {
           SoundEngine.playGentleMarimba(false);
-          showToast('🎵 已播放：Level 1 温和木琴预告音');
+          showToast('已播放：Level 1 温和木琴预告音');
         } else if (kind === 'urgent') {
           SoundEngine.playUrgentBeep(false);
-          showToast('🚨 已播放：Level 3 紧迫双频脉冲蜂鸣');
+          showToast('已播放：Level 3 紧迫双频脉冲蜂鸣');
         } else if (kind === 'dopamine') {
           SoundEngine.playDopamineChord(3);
           spawnSparkles(e.clientX, e.clientY);
-          showToast('✨ 已播放：完成微步骤多巴胺撒花和弦音！');
+          showToast('已试听：步骤完成落音');
         }
       });
     });
@@ -1395,7 +1497,7 @@
       renderLastDumpBubble();
       renderCards();
       switchTab('unfreeze');
-      showToast('🔄 已恢复初始示例卡片！');
+      showToast('已恢复初始示例卡片');
     });
   }
 
@@ -1419,48 +1521,49 @@
     window.MatrixSDK.init({
       appId: '07-adhd-unfreeze',
       appName: '脑雾破冰 Unfreeze',
-      accent: '#06b6d4',
+      accent: '#D64527',
+      showFloatingPill: false,
       quizSteps: [
         {
-          kicker: 'STEP 1 / 3 · ADHD 执行功能瘫痪诊断',
-          title: '过去一周，你经历过几次「心里急得冒火，身体却冻在沙发上动不了」？',
-          sub: '这不是懒惰，而是前额叶面对模糊庞大任务时的典型执行功能过载',
+          kicker: 'STEP 1 / 3 · 卡顿场景',
+          title: '过去一周，哪件事最容易让你盯着屏幕发呆动不了？',
+          sub: '不是懒，是第一步看起来太大太模糊',
           options: [
-            '🧊 经常瘫痪！房间乱成一团、邮件不敢回，越焦虑越刷手机麻痹自己',
-            '🔕 设了七八个系统闹钟，结果顺手一滑关掉，转头忘得一干二净',
-            '💬 收到老板一句冷淡的「好的。」，能内耗脑补半小时不敢打字回复'
+            '房间乱、邮件没回，越急越想刷手机',
+            '设了一堆闹钟，结果顺手划掉彻底忘光',
+            '收到简短冷淡的消息，反复揣摩不敢回'
           ]
         },
         {
-          kicker: 'STEP 2 / 3 · 传统效率工具劝退真相',
-          title: '为什么 Notion / 复杂 Todo 软件反而加重了你的脑雾焦虑？',
-          sub: 'r/ADHD 高赞共识：多填一个分类表单，就多流失 50% 的启动多巴胺',
+          kicker: 'STEP 2 / 3 · 工具阻力',
+          title: '以前的待办软件为什么用三天就闲置？',
+          sub: '每多填一个分类框，就少一半开始的劲头',
           options: [
-            '📋 打开就要建分类、选标签、填截止日，还没干活精力先耗光了',
-            '🧱 列表里写着「整理房间」四个大字像座大山，完全不知第一步抓哪',
-            '💸 免费试用 3 天趁 ADHD 忘取消就暗扣 $69 年费，纯收割「ADHD 税」！'
+            '打开先要建列表、打标签，还没干活先累了',
+            '只写着「整理房间」四个大字，不知从哪抓起',
+            '试用 3 天忘取消就扣一整年年费'
           ]
         },
         {
-          kicker: 'STEP 3 / 3 · 30秒零阻力破冰校准',
-          title: '现在为你启用零表单破冰舱，你最想立刻攻克哪个痛点？',
-          sub: '已装载 5 级辣椒颗粒度拆解 + Time Timer 时间圆盘 + 语气判官',
+          kicker: 'STEP 3 / 3 · 从 30 秒开始',
+          title: '现在你想先用哪个功能破个小头？',
+          sub: '已备好 5 档微步索引卡、红色扇形圆盘与回信参谋',
           options: [
-            '⚡ 像发微信一样乱打一通焦虑大白话，秒拆成 30 秒就能动的微步骤',
-            '🙈 开启隧道单步模式 + 红色消逝扇形圆盘，彻底治好时间盲区',
-            '🚨 启动 4 级渐进夺命提醒链，不打卡或手打理由绝不让你滑掉遗忘'
+            '写一句烦心事，拆成 30 秒能动的第一步',
+            '打开红色扇形圆盘，只盯眼前一件事',
+            '四级渐进提醒，不勾选或写原因不静音'
           ]
         }
       ],
       planA: {
-        title: '开启 Unfreeze Pro 3 天零负担破冰体验',
-        priceDesc: '到期前 24h 强提醒绝不收割 ADHD 税 · 试用后 ¥58/年（随时一键取消）',
-        cta: '0 元开启 3 天安心破冰体验 →'
+        title: '3 天免费体验支持版',
+        priceDesc: '到期前 24h 提醒 · 试用后 ¥58/年（随时取消）',
+        cta: '开始 3 天免费体验 →'
       },
       planB: {
-        title: 'No-Subscription 反订阅承诺 · 终身买断支持版',
-        priceDesc: '仅需 ¥48 ($6.99) 一次买断 · 零自动续费 · 永久解锁 Supporter 闪耀徽章与自定义 AI 槽位',
-        cta: '¥48 一次买断终身拥有（零暗扣）→'
+        title: '反订阅 · ¥48 终身买断',
+        priceDesc: '一次付费 · 零自动续费 · 解锁支持者铭牌与自定义模型槽位',
+        cta: '¥48 一次买断终身拥有 →'
       },
       onProActivated: function () {
         state.supporter = true;
@@ -1468,7 +1571,7 @@
         renderHeaderStats();
         SoundEngine.playDopamineChord(4);
         spawnSparkles();
-        showToast('💎 已解锁 Unfreeze 终身买断 Supporter 徽章！');
+        showToast('已解锁终身支持版铭牌');
       }
     });
 
@@ -1477,6 +1580,8 @@
       safeSave(STORAGE_KEYS.SUPPORTER, true);
     }
   }
+
+  document.addEventListener('visibilitychange', syncTimersOnVisibility);
 
   document.addEventListener('DOMContentLoaded', function () {
     initState();

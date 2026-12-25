@@ -1,0 +1,323 @@
+{
+  "integrityUnitTestsPassed": true,
+  "fairnessChecked": 180,
+  "fairnessFailedCount": 0,
+  "allLevelsCalibrated": true,
+  "levels": [
+    {
+      "level": 1,
+      "totalItems": 18,
+      "uniqueKinds": 6,
+      "distractorPairs": 0,
+      "timeLimitSec": 32,
+      "referenceClearTimeSec": 17.9,
+      "predictedMeanClearTimeSec": 18,
+      "timeErrorPct": 0.2,
+      "failureRatePct": 0,
+      "targetFailBoundsPct": [
+        0,
+        5
+      ],
+      "failReasons": {
+        "timeout": 0,
+        "slot_full": 0,
+        "deadlock": 0
+      },
+      "passed": true
+    },
+    {
+      "level": 2,
+      "totalItems": 36,
+      "uniqueKinds": 9,
+      "distractorPairs": 1,
+      "timeLimitSec": 58,
+      "referenceClearTimeSec": 37.1,
+      "predictedMeanClearTimeSec": 39.1,
+      "timeErrorPct": 5.4,
+      "failureRatePct": 6.9,
+      "targetFailBoundsPct": [
+        5,
+        22
+      ],
+      "failReasons": {
+        "timeout": 5,
+        "slot_full": 0,
+        "deadlock": 0
+      },
+      "passed": true
+    },
+    {
+      "level": 3,
+      "totalItems": 48,
+      "uniqueKinds": 12,
+      "distractorPairs": 1,
+      "timeLimitSec": 79,
+      "referenceClearTimeSec": 52.9,
+      "predictedMeanClearTimeSec": 53.4,
+      "timeErrorPct": 0.9,
+      "failureRatePct": 11.1,
+      "targetFailBoundsPct": [
+        5,
+        22
+      ],
+      "failReasons": {
+        "timeout": 8,
+        "slot_full": 0,
+        "deadlock": 0
+      },
+      "passed": true
+    },
+    {
+      "level": 4,
+      "totalItems": 60,
+      "uniqueKinds": 14,
+      "distractorPairs": 2,
+      "timeLimitSec": 104,
+      "referenceClearTimeSec": 72.8,
+      "predictedMeanClearTimeSec": 68.5,
+      "timeErrorPct": 5.9,
+      "failureRatePct": 16.7,
+      "targetFailBoundsPct": [
+        5,
+        22
+      ],
+      "failReasons": {
+        "timeout": 12,
+        "slot_full": 0,
+        "deadlock": 0
+      },
+      "passed": true
+    },
+    {
+      "level": 5,
+      "totalItems": 63,
+      "uniqueKinds": 15,
+      "distractorPairs": 2,
+      "timeLimitSec": 99,
+      "referenceClearTimeSec": 72.4,
+      "predictedMeanClearTimeSec": 69.5,
+      "timeErrorPct": 4,
+      "failureRatePct": 25,
+      "targetFailBoundsPct": [
+        16,
+        36
+      ],
+      "failReasons": {
+        "timeout": 18,
+        "slot_full": 0,
+        "deadlock": 0
+      },
+      "passed": true
+    },
+    {
+      "level": 6,
+      "totalItems": 72,
+      "uniqueKinds": 16,
+      "distractorPairs": 3,
+      "timeLimitSec": 108,
+      "referenceClearTimeSec": 80.1,
+      "predictedMeanClearTimeSec": 81.5,
+      "timeErrorPct": 1.7,
+      "failureRatePct": 25,
+      "targetFailBoundsPct": [
+        16,
+        36
+      ],
+      "failReasons": {
+        "timeout": 18,
+        "slot_full": 0,
+        "deadlock": 0
+      },
+      "passed": true
+    },
+    {
+      "level": 7,
+      "totalItems": 78,
+      "uniqueKinds": 18,
+      "distractorPairs": 3,
+      "timeLimitSec": 116,
+      "referenceClearTimeSec": 87.3,
+      "predictedMeanClearTimeSec": 91.8,
+      "timeErrorPct": 5.1,
+      "failureRatePct": 25,
+      "targetFailBoundsPct": [
+        16,
+        36
+      ],
+      "failReasons": {
+        "timeout": 18,
+        "slot_full": 0,
+        "deadlock": 0
+      },
+      "passed": true
+    },
+    {
+      "level": 8,
+      "totalItems": 87,
+      "uniqueKinds": 19,
+      "distractorPairs": 4,
+      "timeLimitSec": 128,
+      "referenceClearTimeSec": 97.8,
+      "predictedMeanClearTimeSec": 102,
+      "timeErrorPct": 4.3,
+      "failureRatePct": 29.2,
+      "targetFailBoundsPct": [
+        16,
+        36
+      ],
+      "failReasons": {
+        "timeout": 19,
+        "slot_full": 0,
+        "deadlock": 2
+      },
+      "passed": true
+    },
+    {
+      "level": 9,
+      "totalItems": 93,
+      "uniqueKinds": 20,
+      "distractorPairs": 4,
+      "timeLimitSec": 135,
+      "referenceClearTimeSec": 104.6,
+      "predictedMeanClearTimeSec": 112.6,
+      "timeErrorPct": 7.6,
+      "failureRatePct": 31.9,
+      "targetFailBoundsPct": [
+        26,
+        52
+      ],
+      "failReasons": {
+        "timeout": 21,
+        "slot_full": 0,
+        "deadlock": 2
+      },
+      "passed": true
+    },
+    {
+      "level": 10,
+      "totalItems": 96,
+      "uniqueKinds": 22,
+      "distractorPairs": 5,
+      "timeLimitSec": 146,
+      "referenceClearTimeSec": 114.8,
+      "predictedMeanClearTimeSec": 118.8,
+      "timeErrorPct": 3.6,
+      "failureRatePct": 31.9,
+      "targetFailBoundsPct": [
+        26,
+        52
+      ],
+      "failReasons": {
+        "timeout": 20,
+        "slot_full": 0,
+        "deadlock": 3
+      },
+      "passed": true
+    },
+    {
+      "level": 11,
+      "totalItems": 105,
+      "uniqueKinds": 23,
+      "distractorPairs": 5,
+      "timeLimitSec": 162,
+      "referenceClearTimeSec": 129.1,
+      "predictedMeanClearTimeSec": 134.9,
+      "timeErrorPct": 4.5,
+      "failureRatePct": 29.2,
+      "targetFailBoundsPct": [
+        26,
+        52
+      ],
+      "failReasons": {
+        "timeout": 17,
+        "slot_full": 0,
+        "deadlock": 4
+      },
+      "passed": true
+    },
+    {
+      "level": 12,
+      "totalItems": 111,
+      "uniqueKinds": 24,
+      "distractorPairs": 6,
+      "timeLimitSec": 177,
+      "referenceClearTimeSec": 143,
+      "predictedMeanClearTimeSec": 144.1,
+      "timeErrorPct": 0.7,
+      "failureRatePct": 29.2,
+      "targetFailBoundsPct": [
+        26,
+        52
+      ],
+      "failReasons": {
+        "timeout": 15,
+        "slot_full": 0,
+        "deadlock": 6
+      },
+      "passed": true
+    },
+    {
+      "level": 13,
+      "totalItems": 117,
+      "uniqueKinds": 26,
+      "distractorPairs": 6,
+      "timeLimitSec": 191,
+      "referenceClearTimeSec": 156.4,
+      "predictedMeanClearTimeSec": 156.7,
+      "timeErrorPct": 0.2,
+      "failureRatePct": 34.7,
+      "targetFailBoundsPct": [
+        26,
+        52
+      ],
+      "failReasons": {
+        "timeout": 17,
+        "slot_full": 0,
+        "deadlock": 8
+      },
+      "passed": true
+    },
+    {
+      "level": 14,
+      "totalItems": 126,
+      "uniqueKinds": 27,
+      "distractorPairs": 6,
+      "timeLimitSec": 209,
+      "referenceClearTimeSec": 173.5,
+      "predictedMeanClearTimeSec": 168.5,
+      "timeErrorPct": 2.9,
+      "failureRatePct": 40.3,
+      "targetFailBoundsPct": [
+        26,
+        52
+      ],
+      "failReasons": {
+        "timeout": 15,
+        "slot_full": 0,
+        "deadlock": 14
+      },
+      "passed": true
+    },
+    {
+      "level": 15,
+      "totalItems": 129,
+      "uniqueKinds": 28,
+      "distractorPairs": 6,
+      "timeLimitSec": 223,
+      "referenceClearTimeSec": 187.3,
+      "predictedMeanClearTimeSec": 178,
+      "timeErrorPct": 5,
+      "failureRatePct": 45.8,
+      "targetFailBoundsPct": [
+        26,
+        52
+      ],
+      "failReasons": {
+        "timeout": 14,
+        "slot_full": 0,
+        "deadlock": 19
+      },
+      "passed": true
+    }
+  ]
+}

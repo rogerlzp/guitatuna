@@ -1,56 +1,56 @@
 (function () {
   "use strict";
 
-  // v2.0 工业化完全体增强元数据（无论 HTTP 加载 ../manifest.json 还是 file:// 离线兜底均自动挂载）
+  // v2.0 精修正式版增强元数据（无论 HTTP 加载 ../manifest.json 还是 file:// 离线兜底均自动挂载）
   const V2_UPGRADE_SPECS = {
     "01-diet-scanner": {
-      v2Badge: "v2.0 工业化完全体",
+      v2Badge: "v2.0 精修正式版",
       v2Highlight: "EAN-13 商品条形码云库秒查 + 拍照众包飞轮 + A/B 付费墙",
       v2Tags: ["条码云库秒查", "众包入库飞轮"]
     },
     "02-focus-brick": {
-      v2Badge: "v2.0 工业化完全体",
+      v2Badge: "v2.0 精修正式版",
       v2Highlight: "Android 原生锁机 APK (UsageStats+无障碍) + NFC 标签解锁 + 小组件",
       v2Tags: ["原生签名APK", "NFC一碰解锁"]
     },
     "03-swipe-clean": {
-      v2Badge: "v2.0 工业化完全体",
+      v2Badge: "v2.0 精修正式版",
       v2Highlight: "Android MediaStore 真机相册扫描与系统级物理删除签名 APK",
       v2Tags: ["原生签名APK", "MediaStore真删"]
     },
     "04-luban-screw": {
-      v2Badge: "v2.0 工业化完全体",
+      v2Badge: "v2.0 精修正式版",
       v2Highlight: "鲁班古建工坊局外养成系统 + 微信/抖音原生可提审小游戏包",
       v2Tags: ["古建工坊养成", "微信小游戏工程"]
     },
     "05-goose-market": {
-      v2Badge: "v2.0 工业化完全体",
+      v2Badge: "v2.0 精修正式版",
       v2Highlight: "童年小卖部进货经营 + 全网省份实时战力云榜 + 微信群分享卡",
       v2Tags: ["小卖部经营", "全网省份云榜"]
     },
     "06-desk-backpack": {
-      v2Badge: "v2.0 工业化完全体",
+      v2Badge: "v2.0 精修正式版",
       v2Highlight: "打工职级晋升永久天赋树 + 微信/抖音原生可提审小游戏包",
       v2Tags: ["职级晋升天赋树", "微信小游戏工程"]
     },
     "07-adhd-unfreeze": {
-      v2Badge: "v2.0 工业化完全体",
+      v2Badge: "v2.0 精修正式版",
       v2Highlight: "Onboarding 痛点诊断问卷 + 全链路漏斗埋点 + A/B 买断实验舱",
       v2Tags: ["痛点诊断漏斗", "A/B买断实验"]
     },
     "08-pawsync-meds": {
-      v2Badge: "v2.0 工业化完全体",
+      v2Badge: "v2.0 精修正式版",
       v2Highlight: "6 位房间码多机实时家庭云同步 + 免安装宠托师协助打卡 H5 看板",
       v2Tags: ["家庭实时云同步", "免装宠托看板"],
       passUrl: "./pass.html?code=DEMO88",
-      passLabel: "🐾 免装看板"
+      passLabel: "免装看板"
     },
     "09-lesson-ledger": {
-      v2Badge: "v2.0 工业化完全体",
+      v2Badge: "v2.0 精修正式版",
       v2Highlight: "云端课时防篡改同步 + 家长/学员免安装实时消课核对卡 H5",
       v2Tags: ["云端实时台账", "免装消课核对卡"],
       passUrl: "./pass.html?code=PASS88",
-      passLabel: "🎟️ 核对卡"
+      passLabel: "核对卡"
     }
   };
 
@@ -82,11 +82,11 @@
         track: "market-clones",
         name: "食安秒扫 SafeBite",
         subtitle: "痛风/控糖/过敏原配料表与条形码秒级排雷",
-        icon: "🥗",
-        accent: "#10b981",
+        icon: "食",
+        accent: "#2D6A4F",
         path: "../apps/01-diet-scanner/index.html",
         benchmark: "Cal AI ($2M+ MRR) / Yuka",
-        monetization: "免费体验 3 次 + A组年卡订阅 (¥98/年) vs B组终身买断",
+        monetization: "每日免费 5 次 + A组年卡订阅 (¥98/年) vs B组终身买断",
         channel: "小红书 / 抖音 / TikTok 实测超市配料表排雷短视频",
         hook: "“原来无糖酸奶和火锅浓汤宝里藏着这3种升尿酸刺客！一扫条码秒现形”",
         tags: ["人群画像排雷", "300+成分词典", "菜单/配料扫描", "平替推荐"]
@@ -97,7 +97,7 @@
         track: "market-clones",
         name: "硬核断网锁 BrickLock",
         subtitle: "NFC/物理信物解锁 + Android 底层拦截锁机",
-        icon: "🧱",
+        icon: "锁",
         accent: "#f59e0b",
         path: "../apps/02-focus-brick/index.html",
         benchmark: "Quittr ($500K+ MRR) / Brick / Opal",
@@ -112,11 +112,11 @@
         track: "market-clones",
         name: "滑滑清相册 SwipePurge",
         subtitle: "探探式左滑删废片 + 真机 MediaStore 相册清理",
-        icon: "🧹",
-        accent: "#6366f1",
+        icon: "清",
+        accent: "#C49A45",
         path: "../apps/03-swipe-clean/index.html",
         benchmark: "SwipeWipe (工具榜常青爆款)",
-        monetization: "按月解锁免费 50 张 + 一次性买断 (¥28) 或周卡引流",
+        monetization: "每日免费 20 张 + 一次性买断 (¥28) 或周卡引流",
         channel: "小红书 / Reels 解压清理手机内存前后对比视频",
         hook: "“零云端上传！像刷探探一样左滑删照片，10分钟清出 12GB 手机真实闪存”",
         tags: ["纯本地dHash指纹", "左滑删右滑留", "模糊/连拍聚类", "释放空间战报"]
@@ -127,29 +127,29 @@
         track: "mini-games",
         name: "榫卯打螺丝 Screw Jam",
         subtitle: "多层刚体物理拆板 + 鲁班古建工坊局外修缮",
-        icon: "🔩",
+        icon: "榫",
         accent: "#ef4444",
         path: "../apps/04-luban-screw/index.html",
         benchmark: "微信《打螺丝》/ 海外 Screw Jam",
         monetization: "纯 IAA 激励视频（+1缓冲孔 / 敲碎木板 / 双倍古建建材）",
         channel: "微信小游戏裂变 + 抖音达人“最后一步死局”录屏切片推广",
         hook: "“第一关3秒过，第二关据说只有 1% 的理科生能不加孔通关！”",
-        tags: ["2D刚体悬挂物理", "逆向可解关卡器", "50关渐进卡点", "ASMR金属木音"]
+        tags: ["2D刚体悬挂物理", "逆向可解关卡器", "520关渐进卡点", "ASMR金属木音"]
       },
       {
         id: "05-goose-market",
         number: "05",
         track: "mini-games",
-        name: "抓大鹅·童年小卖部",
-        subtitle: "立体杂物堆翻找三消 + 小卖部经营与全网省份榜",
-        icon: "🪿",
-        accent: "#ec4899",
+        name: "翻翻小卖部 · 童年杂货铺",
+        subtitle: "限时立体翻找三消 + 街坊顾客订单与全网省份榜",
+        icon: "铺",
+        accent: "#c85a32",
         path: "../apps/05-goose-market/index.html",
-        benchmark: "微信/抖音霸榜《抓大鹅》/ Goods Sort",
-        monetization: "纯 IAA 激励视频（移出3格 / 自动凑对 / 颠锅重排 / 进货加速）",
+        benchmark: "头部物理翻找三消 + 小卖部顾客订单经营",
+        monetization: "限次激励道具（每关限用：移出3格×1 / 自动凑对×1 / 超级翻找×2 / 复活×1）",
         channel: "抖音直播连麦互动 + 微信群“为本省上分”战力卡分享助力",
-        hook: "“在满筐童年零食里把压箱底的大白鹅揪出来！今天必须给本省加1分”",
-        tags: ["多层遮挡拨动", "颠锅物理晃动", "30种怀旧图鉴", "省份战力排行"]
+        hook: "“在满筐无品牌童年零食里翻出街坊订单要的干脆面和汽水！限时三星冲榜”",
+        tags: ["限时三星挑战", "3格暂存与限次道具", "36种原创怀旧物", "顾客订单经营"]
       },
       {
         id: "06-desk-backpack",
@@ -157,8 +157,8 @@
         track: "mini-games",
         name: "工位背包保卫战",
         subtitle: "背包格子二合一整理 + 职场肉鸽割草与晋升天赋树",
-        icon: "🎒",
-        accent: "#8b5cf6",
+        icon: "包",
+        accent: "#b67c3b",
         path: "../apps/06-desk-backpack/index.html",
         benchmark: "《花园特攻》/《背包乱斗》轻量化版",
         monetization: "IAA + 混合变现（看广告刷新神装商店 / 额外扩容格子 / 双倍津贴）",
@@ -171,15 +171,15 @@
         number: "07",
         track: "reddit-painpoints",
         name: "脑雾破冰 Unfreeze",
-        subtitle: "ADHD 聊天式随手记秒拆微步骤 + 连环夺命提醒链",
-        icon: "⚡",
-        accent: "#06b6d4",
+        subtitle: "ADHD 聊天式随手记拆微步骤 + 渐进强提醒链",
+        icon: "破",
+        accent: "#D64527",
         path: "../apps/07-adhd-unfreeze/index.html",
         benchmark: "r/ADHD 常年高赞需求 + Goblin.tools 进化版",
         monetization: "无订阅反割韭菜定位：基础免费 + 一次性买断 Pro ($6.99 / ¥38)",
         channel: "Reddit (r/ADHD, r/ProductivityApps) + 小红书 ADHD 互助圈口碑冷启动",
         hook: "“专为‘滑掉闹钟就忘光、看到大任务就瘫痪’的大脑设计的破冰器”",
-        tags: ["聊天流BrainDump", "5级辣椒度拆解", "渐进式连环闹钟", "视觉时间盲区盘"]
+        tags: ["聊天流BrainDump", "5 档启动阻力拆解", "渐进式连环闹钟", "视觉时间盲区盘"]
       },
       {
         id: "08-pawsync-meds",
@@ -187,7 +187,7 @@
         track: "reddit-painpoints",
         name: "毛孩子喂药看板 PawSync",
         subtitle: "多宠家庭用药防重喂云同步看板与免装宠托打卡页",
-        icon: "🐾",
+        icon: "宠",
         accent: "#f97316",
         path: "../apps/08-pawsync-meds/index.html",
         benchmark: "r/SomebodyMakeThis & r/cats 高赞求开发刚需",
@@ -202,7 +202,7 @@
         track: "reddit-painpoints",
         name: "消课印章本 PunchPass",
         subtitle: "独立私教/器乐老师课时台账、手写签字与免装核对卡",
-        icon: "🎟️",
+        icon: "印",
         accent: "#14b8a6",
         path: "../apps/09-lesson-ledger/index.html",
         benchmark: "r/AppIdeas 个体手艺人去中心化口袋台账",
@@ -238,12 +238,12 @@
   };
 
   const EVENT_LABELS = {
-    app_open: "🚀 app_open (激活打开)",
-    onboarding_complete: "✅ onboarding_complete (完成问卷)",
-    aha_moment: "✨ aha_moment (核心Aha达成)",
-    paywall_view: "💎 paywall_view (触发付费墙)",
-    purchase_converted: "💰 purchase_converted (付费成交)",
-    ad_watched: "🎬 ad_watched (看完激励视频)"
+    app_open: "app_open (激活打开)",
+    onboarding_complete: "onboarding_complete (完成问卷)",
+    aha_moment: "aha_moment (核心Aha达成)",
+    paywall_view: "paywall_view (触发付费墙)",
+    purchase_converted: "purchase_converted (付费成交)",
+    ad_watched: "ad_watched (看完激励视频)"
   };
 
   const state = {
@@ -306,7 +306,7 @@
     const base = raw && Array.isArray(raw.apps) ? raw : FALLBACK_MANIFEST;
     base.apps = base.apps.map(function (app) {
       const spec = V2_UPGRADE_SPECS[app.id] || {
-        v2Badge: "v2.0 工业化完全体",
+        v2Badge: "v2.0 精修正式版",
         v2Highlight: "全链路漏斗遥测 + A/B 商业化闭环",
         v2Tags: ["v2.0完全体"]
       };
@@ -490,7 +490,7 @@
     if (showManualToast) {
       showToast(
         state.cloudOnline
-          ? "✅ 已同步云端 SQLite 最新实时埋点与赛马评分"
+          ? "已同步云端实时埋点与赛马评分"
           : "ℹ️ 当前为本地离线模式，已刷新内置赛马看板数据"
       );
     }
@@ -504,8 +504,8 @@
         id: appId,
         number: "00",
         name: appId,
-        icon: "📱",
-        accent: "#6366f1"
+        icon: "端",
+        accent: "#C49A45"
       }
     );
   }
@@ -563,7 +563,7 @@
               ? '<a class="btn-ext" href="' +
                 escapeHtml(app.passUrl) +
                 '" target="_blank" rel="noopener" data-stop-prop="1">' +
-                escapeHtml(app.passLabel || "☁️ 核对页") +
+                escapeHtml(app.passLabel || "核对页") +
                 "</a>"
               : "";
 
@@ -573,7 +573,7 @@
               '" data-app-id="' +
               escapeHtml(app.id) +
               '" style="--card-accent: ' +
-              escapeHtml(app.accent || "#6366f1") +
+              escapeHtml(app.accent || "#2b6a4a") +
               '">' +
               '<div class="card-v2-ribbon">' +
               '<span class="card-num">NO.' +
@@ -581,8 +581,8 @@
               " · " +
               escapeHtml(app.id) +
               "</span>" +
-              '<span class="v2-badge-pill">🚀 ' +
-              escapeHtml(app.v2Badge || "v2.0 工业化完全体") +
+              '<span class="v2-badge-pill">' +
+              escapeHtml(app.v2Badge || "v2.0 精修正式版") +
               "</span>" +
               "</div>" +
               '<div class="card-top">' +
@@ -626,7 +626,7 @@
               '<button class="btn-sim" type="button" data-select="' +
               escapeHtml(app.id) +
               '">' +
-              (isSelected ? "▶ 正在真机舱运行" : "📱 在真机舱试玩") +
+              (isSelected ? "▶ 正在真机舱运行" : "在真机舱试玩") +
               "</button>" +
               passLinkHtml +
               '<a class="btn-ext" href="' +
@@ -781,8 +781,8 @@
           const fillPct = Math.min(100, Math.round((Number(c.d7_ret) / 50) * 100));
           const rankLabel =
             idx === 0
-              ? "👑 TOP 1 赛马总冠军 · 建议倾斜 55% 买量预算"
-              : "🥈 TOP 2 黄金扩量王 · 建议倾斜 35% 买量预算";
+              ? "TOP 1 赛马总冠军 · 建议倾斜 55% 买量预算"
+              : "TOP 2 黄金扩量王 · 建议倾斜 35% 买量预算";
 
           return (
             '<article class="champ-card">' +
@@ -814,7 +814,7 @@
             "%</strong> · 七留 D7: <strong>" +
             escapeHtml(c.d7_ret) +
             "%</strong></span>" +
-            '<span class="voodoo-pass-tag">✅ 超 Voodoo 15% 生死线 +' +
+            '<span class="voodoo-pass-tag">超 Voodoo 15% 生死线 +' +
             d7Diff +
             "%</span>" +
             "</div>" +
@@ -833,12 +833,12 @@
             "</div>" +
             "</div>" +
             '<div class="champ-verdict-row">' +
-            '<span class="champ-winner-pill">🏆 ' +
+            '<span class="champ-winner-pill">' +
             escapeHtml(c.winner_summary) +
             "</span>" +
             '<button class="champ-sim-btn" type="button" data-bi-sim="' +
             escapeHtml(c.app_id) +
-            '">📱 真机实测</button>' +
+            '">真机实测</button>' +
             "</div>" +
             "</article>"
           );
@@ -848,7 +848,7 @@
       champEl.querySelectorAll("[data-bi-sim]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           selectApp(btn.dataset.biSim, true);
-          showToast("📱 已在右侧真机舱切换至冠军单品：" + getAppMeta(btn.dataset.biSim).name);
+          showToast("已在右侧真机舱切换至冠军单品：" + getAppMeta(btn.dataset.biSim).name);
         });
       });
     }
@@ -874,7 +874,7 @@
           if (isGame) {
             monetHtml =
               '<div class="ab-battle-box">' +
-              '<div class="iaa-pill">🎬 人均激励视频 ' +
+              '<div class="iaa-pill">人均激励视频 ' +
               escapeHtml(r.ad_per_user) +
               " 次/人 (总 " +
               Number(r.ad_watches).toLocaleString() +
@@ -899,7 +899,7 @@
               escapeHtml(r.conv_b_rate) +
               "%</span>" +
               "</div>" +
-              '<span class="winner-caption">🏅 ' +
+              '<span class="winner-caption">' +
               escapeHtml(r.winner_summary) +
               "</span>" +
               "</div>";
@@ -917,7 +917,7 @@
             "<div>" +
             '<div class="f-app-title">' +
             escapeHtml(meta.number + " " + meta.name) +
-            (isChamp ? '<span class="crown-mini">👑 晋级投流</span>' : "") +
+            (isChamp ? '<span class="crown-mini">晋级投流</span>' : "") +
             "</div>" +
             '<div style="font-size:11px;color:#64748b;">' +
             escapeHtml(r.app_id) +
@@ -964,7 +964,7 @@
             '">D7: ' +
             escapeHtml(r.d7_ret) +
             "% " +
-            (d7Ok ? "✓达标" : "⚠低于15%") +
+            (d7Ok ? "✓达标" : "低于15%") +
             "</span>" +
             "</td>" +
             "<td>" +
@@ -1000,7 +1000,7 @@
       tableWrap.querySelectorAll("[data-row-sim]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           selectApp(btn.dataset.rowSim, true);
-          showToast("📱 右侧模拟器已加载 " + getAppMeta(btn.dataset.rowSim).name + "，交互埋点将实时滚动！");
+          showToast("右侧模拟器已加载 " + getAppMeta(btn.dataset.rowSim).name + "，交互埋点将实时滚动！");
         });
       });
     }
@@ -1061,7 +1061,7 @@
     const origText = btn ? btn.textContent : "";
     if (btn) {
       btn.disabled = true;
-      btn.textContent = "⚡ 正在注入 +50 买量激活漏斗 (0/50)...";
+      btn.textContent = "正在注入 +50 买量激活漏斗 (0/50)...";
     }
 
     const appIds = state.manifest.apps.map(function (a) {
@@ -1109,7 +1109,7 @@
         if (item.event === "app_open") {
           activationsSent += 1;
           if (btn && activationsSent % 10 === 0) {
-            btn.textContent = "⚡ 正在注入 +50 买量激活漏斗 (" + activationsSent + "/50)...";
+            btn.textContent = "正在注入 +50 买量激活漏斗 (" + activationsSent + "/50)...";
           }
         }
       }
@@ -1127,7 +1127,7 @@
       btn.textContent = origText;
     }
     state.burstRunning = false;
-    showToast("🚀 买量压测完成！已上报 +50 激活与全链路转化事件，赛马排行榜已实时跳动更新");
+    showToast("买量压测完成，已上报 +50 激活与全链路转化事件");
   }
 
   // ==================== 顶层视角切换 & 右侧模拟器控制 ====================
@@ -1193,7 +1193,7 @@
     document.getElementById("strat-benchmark").textContent = app.benchmark;
     document.getElementById("strat-monetization").textContent = app.monetization;
     document.getElementById("strat-channel").textContent = app.channel;
-    document.getElementById("strat-v2-upgrade").textContent = app.v2Highlight || "v2.0 全链路工业化升级";
+    document.getElementById("strat-v2-upgrade").textContent = app.v2Highlight || "v2.0 核心升级亮点";
     document.getElementById("strat-hook").textContent = app.hook;
 
     const iframe = document.getElementById("sim-iframe");
@@ -1225,7 +1225,7 @@
     const iframe = document.getElementById("sim-iframe");
     iframe.src = url;
     iframe.dataset.currentSrc = url;
-    document.getElementById("sim-app-icon").textContent = "☁️";
+    document.getElementById("sim-app-icon").textContent = "云";
     document.getElementById("sim-app-name").textContent = title || "免安装云端实时协同页";
     document.getElementById("sim-app-sub").textContent = "每 5 秒自动轮询 /api/v1/rooms · 零安装跨端协同";
     document.getElementById("sim-v2-pill").textContent = "H5 免装云看板";
@@ -1235,7 +1235,7 @@
       document.getElementById("simulator-pane").classList.add("open");
       document.getElementById("mobile-sim-fab").textContent = "✕ 返回总控工作台";
     }
-    showToast("📱 已在右侧 iPhone 模拟器加载免安装云看板：" + url);
+    showToast("已在右侧 iPhone 模拟器加载免安装云看板：" + url);
   }
 
   function bindEvents() {
@@ -1291,7 +1291,7 @@
           ts: Date.now()
         });
         await fetchBiDashboard(false);
-        showToast("📡 已为「" + getAppMeta(appId).name + "」上报 aha_moment 实时埋点！");
+        showToast("已为「" + getAppMeta(appId).name + "」上报 aha_moment 实时埋点！");
       });
     }
 
@@ -1313,11 +1313,11 @@
         const ok = await copyTextSafe(text);
         if (ok) {
           const orig = btn.textContent;
-          btn.textContent = "✅ 已复制";
+          btn.textContent = "已复制";
           setTimeout(function () {
             btn.textContent = orig;
           }, 1400);
-          showToast("📋 已复制到剪贴板：" + text);
+          showToast("已复制到剪贴板：" + text);
         }
       });
     });
@@ -1328,7 +1328,7 @@
         const code = document.getElementById("wx-ad-snippet").textContent;
         const ok = await copyTextSafe(code);
         if (ok) {
-          showToast("✅ 已复制微信激励视频流量主接入代码段");
+          showToast("已复制微信激励视频流量主接入代码段");
         }
       });
     }
@@ -1336,7 +1336,7 @@
     document.querySelectorAll("[data-preview-app]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         selectApp(btn.getAttribute("data-preview-app"), true);
-        showToast("📱 已联动右侧 iPhone 模拟器试玩");
+        showToast("已联动右侧 iPhone 模拟器试玩");
       });
     });
 
@@ -1393,7 +1393,7 @@
     document.getElementById("btn-viewport").addEventListener("click", function (e) {
       state.wideMode = !state.wideMode;
       document.getElementById("phone-bezel").classList.toggle("wide-mode", state.wideMode);
-      e.currentTarget.textContent = state.wideMode ? "🖥 宽屏" : "📱 标准";
+      e.currentTarget.textContent = state.wideMode ? "宽屏" : "标准";
     });
 
     document.getElementById("btn-strategy").addEventListener("click", function () {
@@ -1406,7 +1406,7 @@
       const ok = await copyTextSafe(text);
       if (ok) {
         const orig = text;
-        btn.textContent = "✅ 已复制爆款文案钩子！";
+        btn.textContent = "已复制爆款文案钩子";
         setTimeout(function () {
           btn.textContent = orig;
         }, 1400);
@@ -1417,14 +1417,17 @@
     fab.addEventListener("click", function () {
       const pane = document.getElementById("simulator-pane");
       const isOpen = pane.classList.toggle("open");
-      fab.textContent = isOpen ? "✕ 返回总控工作台" : "📱 查看预览舱";
+      fab.textContent = isOpen ? "✕ 返回总控工作台" : "查看预览舱";
     });
 
     // 监听子应用 postMessage 实时埋点桥（兼容离线与在线真机联动）
     window.addEventListener("message", function (ev) {
+      if (ev.origin && ev.origin !== "null" && window.location.origin !== "null" && ev.origin !== window.location.origin) {
+        return;
+      }
       const d = ev && ev.data;
       if (!d || typeof d !== "object") return;
-      if (d.type === "telemetry" || d.type === "matrix_telemetry" || d.telemetryEvent) {
+      if (d.type === "matrix_sdk_event" || d.type === "telemetry" || d.type === "matrix_telemetry" || d.telemetryEvent) {
         const appId = d.app_id || d.appId || state.selectedAppId;
         const evName = d.event_name || d.event || d.telemetryEvent;
         if (appId && evName) {

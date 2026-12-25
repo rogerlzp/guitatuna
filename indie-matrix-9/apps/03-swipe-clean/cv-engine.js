@@ -387,6 +387,7 @@
      WebAudio API Synthesized Sound Engine (Zero External Audio Files)
      ========================================================================== */
   var audioCtx = null;
+  var roomConvolver = null;
   var soundEnabled = true;
 
   try {
@@ -394,17 +395,44 @@
     if (savedSound === '0') soundEnabled = false;
   } catch (e) {}
 
+  function buildDarkroomIR(c) {
+    var len = Math.max(1, Math.floor(c.sampleRate * 0.02));
+    var buf = c.createBuffer(1, len, c.sampleRate);
+    var ch = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.5) * 0.32;
+    }
+    return buf;
+  }
+
   function getAudioCtx() {
     if (!soundEnabled) return null;
     if (!audioCtx) {
       var AC = global.AudioContext || global.webkitAudioContext;
       if (!AC) return null;
       audioCtx = new AC();
+      if (audioCtx.createConvolver) {
+        roomConvolver = audioCtx.createConvolver();
+        roomConvolver.buffer = buildDarkroomIR(audioCtx);
+        var wet = audioCtx.createGain();
+        wet.gain.value = 0.06;
+        roomConvolver.connect(wet);
+        wet.connect(audioCtx.destination);
+      }
     }
     if (audioCtx.state === 'suspended') {
       audioCtx.resume().catch(function () {});
     }
     return audioCtx;
+  }
+
+  function jitter(freq) {
+    return freq * (0.96 + Math.random() * 0.08);
+  }
+
+  function connectOut(node, ctx) {
+    node.connect(ctx.destination);
+    if (roomConvolver) node.connect(roomConvolver);
   }
 
   // 👈 Left Swipe: Tactile filtered noise whoosh + soft low drop
@@ -425,7 +453,7 @@
 
     var filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(950, now);
+    filter.frequency.setValueAtTime(jitter(950), now);
     filter.frequency.exponentialRampToValueAtTime(190, now + 0.19);
     filter.Q.value = 1.4;
 
@@ -435,7 +463,7 @@
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    connectOut(gain, ctx);
     noise.start(now);
 
     var osc = ctx.createOscillator();
@@ -446,7 +474,7 @@
     oGain.gain.setValueAtTime(0.16, now);
     oGain.gain.exponentialRampToValueAtTime(0.005, now + 0.16);
     osc.connect(oGain);
-    oGain.connect(ctx.destination);
+    connectOut(oGain, ctx);
     osc.start(now);
     osc.stop(now + 0.17);
   }
@@ -463,12 +491,12 @@
       var gain = ctx.createGain();
       var t = now + idx * 0.055;
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.setValueAtTime(jitter(freq), t);
       gain.gain.setValueAtTime(0.001, t);
       gain.gain.linearRampToValueAtTime(0.18, t + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.004, t + 0.2);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      connectOut(gain, ctx);
       osc.start(t);
       osc.stop(t + 0.21);
     });
@@ -486,11 +514,11 @@
       var gain = ctx.createGain();
       var t = now + idx * 0.045;
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.setValueAtTime(jitter(freq), t);
       gain.gain.setValueAtTime(0.15, t);
       gain.gain.exponentialRampToValueAtTime(0.004, t + 0.24);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      connectOut(gain, ctx);
       osc.start(t);
       osc.stop(t + 0.25);
     });
@@ -510,7 +538,7 @@
     gain.gain.setValueAtTime(0.15, now);
     gain.gain.exponentialRampToValueAtTime(0.005, now + 0.14);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    connectOut(gain, ctx);
     osc.start(now);
     osc.stop(now + 0.15);
   }
@@ -544,7 +572,7 @@
 
       src.connect(hp);
       hp.connect(g);
-      g.connect(ctx.destination);
+      connectOut(g, ctx);
       src.start(t);
     }
 
@@ -555,11 +583,11 @@
       var gain = ctx.createGain();
       var start = now + 0.42 + idx * 0.04;
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, start);
+      osc.frequency.setValueAtTime(jitter(freq), start);
       gain.gain.setValueAtTime(0.13, start);
       gain.gain.exponentialRampToValueAtTime(0.003, start + 0.52);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      connectOut(gain, ctx);
       osc.start(start);
       osc.stop(start + 0.54);
     });

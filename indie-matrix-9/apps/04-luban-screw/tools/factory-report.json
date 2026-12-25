@@ -1,0 +1,28 @@
+{
+  "packVersion": "1.0.0",
+  "elapsedMs": 82250,
+  "totalLevels": 520,
+  "packSizeKB": 122.9,
+  "filterStats": {
+    "totalCandidates": 1900,
+    "rejectedGenFail": 0,
+    "rejectedUnsolvable": 34,
+    "rejectedTooSimple": 39,
+    "rejectedTooSimilar": 0,
+    "acceptedPool": 1827
+  },
+  "tierCounts": {
+    "tutorial": 3,
+    "relief": 103,
+    "normal": 310,
+    "hard": 52,
+    "super_hard": 52
+  },
+  "avgPredictedFailRateByTier": {
+    "tutorial": 0.0302,
+    "relief": 0.2549,
+    "normal": 0.3965,
+    "hard": 0.5301,
+    "super_hard": 0.647
+  }
+}

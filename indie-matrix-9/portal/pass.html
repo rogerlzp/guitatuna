@@ -6,21 +6,21 @@
   <title>免安装云端实时协同看板 &amp; 专属核对卡 · Indie Matrix 9</title>
   <style>
     :root {
-      --bg-page: #f4f6fb;
+      --bg-page: #F5F1E9;
       --surface: #ffffff;
-      --text-primary: #0f172a;
-      --text-secondary: #475569;
-      --text-muted: #94a3b8;
-      --border-light: #e2e8f0;
-      --teal: #0d9488;
-      --teal-soft: #f0fdfa;
-      --orange: #ea580c;
-      --orange-soft: #fff7ed;
-      --emerald: #10b981;
-      --emerald-soft: #ecfdf5;
-      --amber: #f59e0b;
-      --amber-soft: #fffbeb;
-      --crimson: #dc2626;
+      --text-primary: #1F1D1A;
+      --text-secondary: #5C554B;
+      --text-muted: #787065;
+      --border-light: #E2DACB;
+      --teal: #263B4D;
+      --teal-soft: #EEF2F5;
+      --orange: #A85D22;
+      --orange-soft: #FDF5EC;
+      --emerald: #356B4F;
+      --emerald-soft: #EDF5F0;
+      --amber: #9A6718;
+      --amber-soft: #FCF5E6;
+      --crimson: #B83227;
     }
 
     * {
@@ -39,11 +39,11 @@
     }
 
     body.theme-paw {
-      background: linear-gradient(180deg, #fff7ed 0%, #fef3c7 35%, #f8fafc 100%);
+      background: #F6F1E8;
     }
 
     body.theme-ledger {
-      background: linear-gradient(180deg, #f0fdfa 0%, #f1f5f9 45%, #e2e8f0 100%);
+      background: #F3ECE0;
     }
 
     /* 顶部免装查询与 5 秒实时轮询状态栏 */
@@ -51,11 +51,11 @@
       position: sticky;
       top: 0;
       z-index: 30;
-      background: rgba(15, 23, 42, 0.94);
+      background: rgba(24, 26, 24, 0.96);
       backdrop-filter: blur(10px);
       color: #f8fafc;
       padding: 10px 16px;
-      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+      border-bottom: 1px solid rgba(212, 188, 138, 0.22);
     }
 
     .sync-bar-inner {
@@ -69,7 +69,7 @@
     }
 
     .back-portal-link {
-      color: #cbd5e1;
+      color: #E2DACB;
       text-decoration: none;
       font-size: 12.5px;
       font-weight: 600;
@@ -94,7 +94,7 @@
       padding: 6px 10px;
       border-radius: 8px;
       border: 1px solid rgba(148, 163, 184, 0.38);
-      background: #090d16;
+      background: #121312;
       color: #fff;
       font-size: 13px;
       font-weight: 800;
@@ -104,15 +104,15 @@
     }
 
     .code-search-form input:focus {
-      border-color: #38bdf8;
+      border-color: #C49A45;
     }
 
     .btn-query {
       padding: 6px 12px;
       border-radius: 8px;
       border: none;
-      background: #6366f1;
-      color: #fff;
+      background: #C49A45;
+      color: #141514;
       font-size: 12.5px;
       font-weight: 700;
       cursor: pointer;
@@ -169,9 +169,9 @@
     }
 
     .demo-chip {
-      border: 1px solid #cbd5e1;
-      background: rgba(255, 255, 255, 0.85);
-      color: #1e293b;
+      border: 1px solid #D7CEC0;
+      background: rgba(255, 254, 250, 0.92);
+      color: #2B2620;
       padding: 4px 10px;
       border-radius: 999px;
       font-size: 12px;
@@ -180,9 +180,9 @@
     }
 
     .demo-chip.active {
-      background: #0f172a;
-      color: #fff;
-      border-color: #0f172a;
+      background: #263B4D;
+      color: #FFFEFA;
+      border-color: #263B4D;
     }
 
     .page-wrap {
@@ -196,13 +196,13 @@
       background: #fffef9;
       border: 1px solid #d6d3d1;
       border-radius: 24px;
-      box-shadow: 0 22px 50px rgba(15, 23, 42, 0.1);
+      box-shadow: 0 22px 50px rgba(31, 29, 26, 0.1);
       overflow: hidden;
       position: relative;
     }
 
     .ledger-banner {
-      background: linear-gradient(135deg, #0f766e, #115e59 60%, #134e4a);
+      background: linear-gradient(135deg, #263B4D, #1E3040 60%, #172531);
       color: #ffffff;
       padding: 26px 26px 22px;
       position: relative;
@@ -230,7 +230,7 @@
     .studio-sub {
       margin-top: 6px;
       font-size: 13.5px;
-      color: #ccfbf1;
+      color: #D8E3EC;
       display: flex;
       flex-wrap: wrap;
       gap: 14px;
@@ -249,9 +249,25 @@
       filter: drop-shadow(0 4px 10px rgba(220, 38, 38, 0.18));
     }
 
+    @media (max-width: 520px) {
+      .ledger-banner {
+        padding: 20px 18px 18px;
+      }
+      .ledger-banner .studio-kicker,
+      .ledger-banner .studio-title {
+        max-width: calc(100% - 88px);
+      }
+      .official-seal {
+        width: 78px;
+        height: 78px;
+        right: 12px;
+        top: 14px;
+      }
+    }
+
     .ledger-student-strip {
-      background: #f0fdfa;
-      border-bottom: 2px dashed #cbd5e1;
+      background: #FAF6EE;
+      border-bottom: 2px dashed #D6CCBC;
       padding: 14px 26px;
       display: flex;
       flex-wrap: wrap;
@@ -263,14 +279,14 @@
     .student-badge {
       font-size: 15px;
       font-weight: 800;
-      color: #0f172a;
+      color: #1F1D1A;
     }
 
     .course-pill {
       font-size: 12.5px;
       font-weight: 700;
-      color: #0f766e;
-      background: #ccfbf1;
+      color: #263B4D;
+      background: #EEF2F5;
       padding: 4px 12px;
       border-radius: 999px;
     }
@@ -285,7 +301,7 @@
 
     .lesson-stat-box {
       background: #f8fafc;
-      border: 1px solid #e2e8f0;
+      border: 1px solid #E2DACB;
       border-radius: 16px;
       padding: 16px 12px;
       text-align: center;
@@ -312,7 +328,7 @@
       font-size: 36px;
       font-weight: 900;
       line-height: 1.05;
-      color: #0f172a;
+      color: #1F1D1A;
     }
 
     .lesson-stat-box.remain .stat-num {
@@ -356,15 +372,15 @@
       justify-content: center;
       font-size: 11.5px;
       font-weight: 800;
-      border: 1px dashed #cbd5e1;
-      color: #94a3b8;
+      border: 1px dashed #D7CEC0;
+      color: #787065;
       background: #fff;
     }
 
     .stamp-cell.stamped {
-      border: 1px solid rgba(13, 148, 136, 0.4);
-      background: #ccfbf1;
-      color: #0f766e;
+      border: 1px solid #C7D3DD;
+      background: #EEF2F5;
+      color: #263B4D;
     }
 
     .low-balance-alert {
@@ -400,7 +416,7 @@
 
     .record-item {
       background: #ffffff;
-      border: 1px solid #e2e8f0;
+      border: 1px solid #E2DACB;
       border-left: 4px solid #0d9488;
       border-radius: 12px;
       padding: 12px 14px;
@@ -420,15 +436,15 @@
     .record-date {
       font-size: 13px;
       font-weight: 800;
-      color: #0f172a;
+      color: #1F1D1A;
     }
 
     .record-deduct {
       font-size: 12px;
       font-weight: 800;
-      color: #0f766e;
-      background: #f0fdfa;
-      border: 1px solid #99f6e4;
+      color: #263B4D;
+      background: #EEF2F5;
+      border: 1px solid #C7D3DD;
       padding: 2px 8px;
       border-radius: 6px;
     }
@@ -458,11 +474,11 @@
     .sig-handwriting {
       font-family: "Snell Roundhand", "STKaiti", "KaiTi", cursive;
       font-size: 15px;
-      color: #1e293b;
+      color: #2B2620;
       background: #f8fafc;
       padding: 1px 10px;
       border-radius: 6px;
-      border: 1px solid #e2e8f0;
+      border: 1px solid #E2DACB;
     }
 
     .sig-img {
@@ -473,7 +489,7 @@
 
     .pass-footer {
       background: #f8fafc;
-      border-top: 1px solid #e2e8f0;
+      border-top: 1px solid #E2DACB;
       padding: 14px 26px;
       display: flex;
       flex-wrap: wrap;
@@ -492,9 +508,9 @@
     .btn-outline {
       padding: 7px 13px;
       border-radius: 9px;
-      border: 1px solid #cbd5e1;
+      border: 1px solid #D7CEC0;
       background: #fff;
-      color: #0f172a;
+      color: #1F1D1A;
       font-size: 12.5px;
       font-weight: 700;
       cursor: pointer;
@@ -590,7 +606,7 @@
     .sec-title {
       font-size: 14px;
       font-weight: 800;
-      color: #1e293b;
+      color: #2B2620;
       margin-bottom: 10px;
     }
 
@@ -624,7 +640,7 @@
     .pet-info strong {
       display: block;
       font-size: 14.5px;
-      color: #0f172a;
+      color: #1F1D1A;
     }
 
     .pet-info small {
@@ -653,7 +669,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      border: 1px solid #e2e8f0;
+      border: 1px solid #E2DACB;
     }
 
     .med-item.done {
@@ -682,7 +698,7 @@
     }
 
     .med-pet-tag {
-      background: #0f172a;
+      background: #1B1D1B;
       color: #fff;
       font-size: 11.5px;
       padding: 2px 8px;
@@ -691,7 +707,7 @@
 
     .med-sub {
       font-size: 12.5px;
-      color: #475569;
+      color: #5C554B;
     }
 
     .safety-lock-pill {
@@ -736,7 +752,7 @@
     .quick-add-box {
       margin: 0 24px 22px;
       background: #f8fafc;
-      border: 1px dashed #cbd5e1;
+      border: 1px dashed #D7CEC0;
       border-radius: 14px;
       padding: 14px 16px;
     }
@@ -758,7 +774,7 @@
     .quick-add-form input {
       padding: 8px 11px;
       border-radius: 9px;
-      border: 1px solid #cbd5e1;
+      border: 1px solid #D7CEC0;
       font-size: 13px;
       background: #fff;
     }
@@ -781,7 +797,7 @@
 
     .empty-room-card {
       background: #fff;
-      border: 1px solid #e2e8f0;
+      border: 1px solid #E2DACB;
       border-radius: 20px;
       padding: 40px 24px;
       text-align: center;
@@ -804,7 +820,7 @@
       left: 50%;
       bottom: 24px;
       transform: translateX(-50%) translateY(20px);
-      background: #0f172a;
+      background: #1B1D1B;
       color: #fff;
       padding: 10px 18px;
       border-radius: 999px;
@@ -855,7 +871,7 @@
       }
       .ledger-pass-card {
         box-shadow: none;
-        border: 1px solid #94a3b8;
+        border: 1px solid #787065;
       }
     }
   </style>
@@ -875,7 +891,7 @@
           aria-label="6位云同步房间码"
           autocomplete="off"
         />
-        <button class="btn-query" type="submit">🔍 查询核对</button>
+        <button class="btn-query" type="submit">查询核对</button>
       </form>
 
       <div class="sync-live-indicator" id="sync-indicator">
@@ -889,8 +905,8 @@
   <div class="quick-demo-strip">
     <span>免安装跨端实时协同页 · 支持任意 6 位房间码每 5 秒轮询最新状态：</span>
     <div class="demo-chips">
-      <button class="demo-chip" type="button" data-preset-code="DEMO88">🐾 示例家庭喂药看板 (DEMO88)</button>
-      <button class="demo-chip" type="button" data-preset-code="PASS88">🎟️ 示例学员消课核对卡 (PASS88)</button>
+      <button class="demo-chip" type="button" data-preset-code="DEMO88">示例家庭喂药看板 (DEMO88)</button>
+      <button class="demo-chip" type="button" data-preset-code="PASS88">示例学员消课核对卡 (PASS88)</button>
       <button class="demo-chip" type="button" id="btn-manual-sync">↻ 立即刷新</button>
     </div>
   </div>
@@ -903,7 +919,7 @@
     <section id="paw-extra-form-wrap" style="display:none; margin-top: 12px;">
       <div class="paw-board-card" style="padding-top: 18px;">
         <div class="quick-add-box" style="margin-bottom: 18px;">
-          <div class="quick-add-title">➕ 宠托师 / 家人补充护理或加餐打卡（实时回写 POST /api/v1/rooms/&lt;code&gt;）</div>
+          <div class="quick-add-title">宠托师 / 家人补充护理或加餐打卡</div>
           <form class="quick-add-form" id="paw-add-form">
             <select id="paw-pet-select" aria-label="选择宠物"></select>
             <input
@@ -912,7 +928,7 @@
               placeholder="输入已完成的喂药/换水/铲屎记录（如：喂化毛膏 3cm）"
               required
             />
-            <button class="btn-add-log" type="submit">✅ 打卡并同步云端</button>
+            <button class="btn-add-log" type="submit">打卡并同步云端</button>
           </form>
         </div>
       </div>
@@ -943,8 +959,8 @@
               { name: "豆包", icon: "🐶", meta: "柯基 · 11.5kg" }
             ],
             logs: [
-              { pet: "橘座", med: "速诺消炎片 0.5片", by: "👩 妈妈", time: "08:20", status: "done" },
-              { pet: "煤球", med: "耳肤灵左耳 2滴", by: "👨 爸爸", time: "08:35", status: "done" },
+              { pet: "橘座", med: "速诺消炎片 0.5片", by: "妈妈", time: "08:20", status: "done" },
+              { pet: "煤球", med: "耳肤灵左耳 2滴", by: "爸爸", time: "08:35", status: "done" },
               { pet: "豆包", med: "关节软骨素 1片", by: "待投喂", time: "晚间档", status: "pending" }
             ]
           }
@@ -974,12 +990,12 @@
         }
       };
 
-      const ACTORS = ["🧑‍⚕️ 宠托师", "👩 妈妈", "👨 爸爸", "👵 家人"];
+      const ACTORS = ["宠托师", "妈妈", "爸爸", "家人"];
 
       const state = {
         code: "DEMO88",
         roomData: null,
-        selectedActor: "🧑‍⚕️ 宠托师",
+        selectedActor: "宠托师",
         selectedStudentIdx: 0,
         online: false,
         isSubmitting: false,
@@ -1027,7 +1043,7 @@
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
             await navigator.clipboard.writeText(url);
-            showToast("📋 专属免装核对链接已复制，可直接发给微信家人/家长！");
+            showToast("专属免装核对链接已复制");
             return;
           }
         } catch (_) {}
@@ -1039,7 +1055,7 @@
         ta.select();
         document.execCommand("copy");
         document.body.removeChild(ta);
-        showToast("📋 专属免装核对链接已复制！");
+        showToast("专属免装核对链接已复制");
       }
 
       function getLocalOfflineRoom(code) {
@@ -1134,7 +1150,7 @@
         if (opts && opts.manual) {
           showToast(
             state.online
-              ? "🔄 已从云端刷新房间 " + cleanCode + " 最新状态"
+              ? "已从云端刷新房间 " + cleanCode + " 最新状态"
               : "ℹ️ 离线模式下已加载房间 " + cleanCode + " 本地状态"
           );
         }
@@ -1184,15 +1200,20 @@
 
         const info = normalizeLedgerPayload(room.payload);
         const isLow = info.remainingLessons <= 3;
-        const stampCount = Math.min(40, Math.max(info.totalLessons, info.usedLessons, 1));
+        const stampCount = Math.min(40, Math.max(Math.ceil(info.totalLessons), Math.ceil(info.usedLessons), 1));
+        const wholeUsed = Math.floor(info.usedLessons);
+        const hasHalfUsed = info.usedLessons - wholeUsed >= 0.25;
         let stampsHtml = "";
         for (let i = 1; i <= stampCount; i++) {
-          const done = i <= info.usedLessons;
+          const isWhole = i <= wholeUsed;
+          const isHalf = !isWhole && hasHalfUsed && i === wholeUsed + 1;
           stampsHtml +=
             '<div class="stamp-cell ' +
-            (done ? "stamped" : "") +
-            '">' +
-            (done ? "✓" + i : i) +
+            (isWhole ? "stamped" : isHalf ? "stamped half" : "") +
+            '"' +
+            (isHalf ? ' style="opacity:.72"' : "") +
+            ">" +
+            (isWhole ? "✓" + i : isHalf ? "½" : i) +
             "</div>";
         }
 
@@ -1206,7 +1227,7 @@
                     (idx === state.selectedStudentIdx ? "active" : "") +
                     '" data-stu-idx="' +
                     idx +
-                    '">👤 ' +
+                    '">' +
                     escapeHtml(s.studentName || s.name || "学员" + (idx + 1)) +
                     "</button>"
                   );
@@ -1224,7 +1245,7 @@
                 return (
                   '<article class="record-item">' +
                   '<div class="record-top">' +
-                  '<span class="record-date">📅 ' +
+                  '<span class="record-date">' +
                   escapeHtml(rec.date || rec.time || "近期消课") +
                   "</span>" +
                   '<span class="record-deduct">消课 -' +
@@ -1236,12 +1257,12 @@
                   "</p>" +
                   '<div class="record-sign-row">' +
                   '<span class="sig-verified">' +
-                  (isSigned ? "✅ 学员/家长当面确认核销" : "⏳ 待补签确认") +
+                  (isSigned ? "学员/家长当面确认核销" : "待补签确认") +
                   "</span>" +
                   (sigImg && String(sigImg).indexOf("data:image") === 0
                     ? '<img class="sig-img" src="' + escapeHtml(sigImg) + '" alt="手写签字凭证" />'
                     : isSigned
-                    ? '<span class="sig-handwriting">✍️ ' + escapeHtml(info.studentName) + " · 已签认</span>"
+                    ? '<span class="sig-handwriting">' + escapeHtml(info.studentName) + " · 已签认</span>"
                     : "") +
                   "</div>" +
                   "</article>"
@@ -1256,15 +1277,15 @@
         root.innerHTML =
           '<section class="ledger-pass-card">' +
           '<div class="ledger-banner">' +
-          '<div class="studio-kicker">🎟️ OFFICIAL LESSON VERIFICATION PASS · 学员专属课时实时核对卡</div>' +
+          '<div class="studio-kicker">学员专属课时实时核对卡</div>' +
           '<h1 class="studio-title">' +
           escapeHtml(info.studioName) +
           "</h1>" +
           '<div class="studio-sub">' +
-          "<span>👨‍🏫 主讲导师：" +
+          "<span>主讲导师：" +
           escapeHtml(info.instructor) +
           "</span>" +
-          "<span>🔐 核对码：" +
+          "<span>核对码：" +
           escapeHtml(room.room_code) +
           " (版本 v" +
           escapeHtml(room.version || 1) +
@@ -1288,10 +1309,10 @@
           "</div>" +
           studentTabsHtml +
           '<div class="ledger-student-strip">' +
-          '<div class="student-badge">🎓 学员姓名：' +
+          '<div class="student-badge">学员姓名：' +
           escapeHtml(info.studentName) +
           "</div>" +
-          '<span class="course-pill">📘 ' +
+          '<span class="course-pill">' +
           escapeHtml(info.courseName) +
           "</span>" +
           "</div>" +
@@ -1318,12 +1339,12 @@
           escapeHtml(info.remainingLessons) +
           "</div>" +
           '<div class="stat-unit">' +
-          (isLow ? "⚠ 余量偏低" : "✓ 课时充足") +
+          (isLow ? "余量偏低" : "✓ 课时充足") +
           "</div>" +
           "</div>" +
           "</div>" +
           (isLow
-            ? '<div class="low-balance-alert">🔔 温馨提示：当前剩余课时仅剩 <strong>' +
+            ? '<div class="low-balance-alert">提示：当前剩余课时仅剩 <strong>' +
               escapeHtml(info.remainingLessons) +
               " 节</strong>，可提前联系 " +
               escapeHtml(info.instructor) +
@@ -1331,7 +1352,7 @@
             : "") +
           '<div class="stamp-matrix-wrap">' +
           '<div class="stamp-matrix-head">' +
-          "<span>💮 消课印章进度格（每格代表 1 课时）</span>" +
+          "<span>消课印章进度格（每格代表 1 课时）</span>" +
           "<span>完成度 " +
           Math.min(100, Math.round((info.usedLessons / Math.max(1, info.totalLessons)) * 100)) +
           "%</span>" +
@@ -1342,7 +1363,7 @@
           "</div>" +
           '<div class="records-section">' +
           '<div class="records-title">' +
-          "<span>📝 历次上课消课与手写签字流水</span>" +
+          "<span>历次上课消课与手写签字流水</span>" +
           '<span style="font-size:12px;color:#64748b;font-weight:500;">共 ' +
           info.records.length +
           " 条核销记录</span>" +
@@ -1356,8 +1377,8 @@
           escapeHtml(room.updated_by || info.instructor) +
           "</strong> 更新 · 云端防伪存证</span>" +
           '<div class="pass-btn-row">' +
-          '<button class="btn-outline" type="button" id="btn-share-pass">📋 复制核对卡链接</button>' +
-          '<button class="btn-outline" type="button" id="btn-print-pass">🖨️ 打印/存PDF凭证</button>' +
+          '<button class="btn-outline" type="button" id="btn-share-pass">复制核对卡链接</button>' +
+          '<button class="btn-outline" type="button" id="btn-print-pass">打印/存PDF凭证</button>' +
           "</div>" +
           "</div>" +
           "</section>";
@@ -1406,14 +1427,14 @@
           state.roomData.updated_by = actor;
           state.roomData.version = (res && res.version) || (state.roomData.version || 1) + 1;
           state.roomData.updated_at = (res && res.updated_at) || Math.floor(Date.now() / 1000);
-          showToast("🎉 " + actionNote + "（已回写云端房间 v" + state.roomData.version + "）");
+          showToast(actionNote + "（已回写云端房间 v" + state.roomData.version + "）");
         } catch (_) {
           state.roomData.payload = updatedPayload;
           state.roomData.updated_by = actor;
           state.roomData.version = (state.roomData.version || 1) + 1;
           state.roomData.updated_at = Math.floor(Date.now() / 1000);
           saveLocalOfflineRoom(state.roomData);
-          showToast("✅ " + actionNote + "（离线容灾已保存至本地）");
+          showToast(actionNote + "（离线容灾已保存至本地）");
         } finally {
           state.isSubmitting = false;
           updateSyncBanner();
@@ -1490,19 +1511,19 @@
                   "</div>" +
                   '<div class="med-sub">' +
                   (isDone
-                    ? "✅ 已由 <strong>" + escapeHtml(byWho) + "</strong> 于 <strong>" + escapeHtml(atTime) + "</strong> 完成投喂"
+                    ? "已由 <strong>" + escapeHtml(byWho) + "</strong> 于 <strong>" + escapeHtml(atTime) + "</strong> 完成投喂"
                     : "⏰ 计划时段：<strong>" + escapeHtml(atTime) + "</strong> · 当前状态：<strong>尚未投喂</strong>") +
                   "</div>" +
                   "</div>" +
                   '<div style="display:flex;align-items:center;gap:8px;">' +
                   (isDone
-                    ? '<span class="safety-lock-pill">🔒 已喂·勿重复投喂</span>' +
+                    ? '<span class="safety-lock-pill">已喂 · 勿重复投喂</span>' +
                       '<button type="button" class="btn-undo-mini" data-toggle-idx="' +
                       idx +
                       '" data-to-state="pending" title="误触可撤销为待投喂">撤销</button>'
                     : '<button type="button" class="btn-checkin" data-toggle-idx="' +
                       idx +
-                      '" data-to-state="done">✅ 我已喂完 · 一键打卡</button>') +
+                      '" data-to-state="done">我已喂完 · 一键打卡</button>') +
                   "</div>" +
                   "</article>"
                 );
@@ -1514,40 +1535,40 @@
         root.innerHTML =
           '<section class="paw-board-card">' +
           '<div class="paw-header">' +
-          '<div class="paw-kicker">🐾 PAWSYNC FAMILY CLOUD BOARD · 防重喂实时云看板</div>' +
+          '<div class="paw-kicker">PAWSYNC FAMILY CLOUD BOARD · 防重喂实时云看板</div>' +
           "<h1>" +
           escapeHtml(familyName) +
           "</h1>" +
           '<div class="paw-header-sub">' +
-          "<span>🏠 房间码：<strong>" +
+          "<span>房间码：<strong>" +
           escapeHtml(room.room_code) +
           "</strong> (v" +
           escapeHtml(room.version || 1) +
           ")</span>" +
-          "<span>💊 今日进度：<strong>" +
+          "<span>今日进度：<strong>" +
           doneCount +
           " / " +
           rawLogs.length +
           " 已完成</strong></span>" +
-          "<span>👤 最近同步：" +
+          "<span>最近同步：" +
           escapeHtml(room.updated_by || "家庭成员") +
           "</span>" +
           "</div>" +
           "</div>" +
           '<div class="actor-bar">' +
-          '<span class="actor-label">👋 选择您的打卡身份（点击下方一键协助打卡立即同步全家人）：</span>' +
+          '<span class="actor-label">选择打卡身份（点击下方一键协助打卡立即同步全家人）：</span>' +
           '<div class="actor-chips">' +
           actorChipsHtml +
           "</div>" +
           "</div>" +
           '<div class="pets-section">' +
-          '<div class="sec-title">🐱🐶 毛孩子护理档案与忌口提醒</div>' +
+          '<div class="sec-title">毛孩子护理档案与忌口提醒</div>' +
           '<div class="pets-grid">' +
           petsHtml +
           "</div>" +
           "</div>" +
           '<div class="med-logs-section">' +
-          '<div class="sec-title">📋 今日喂药与护理协同流水（防重复投喂实时锁）</div>' +
+          '<div class="sec-title">今日喂药与护理协同流水（防重复投喂实时锁）</div>' +
           '<div class="med-list">' +
           logsHtml +
           "</div>" +
@@ -1555,7 +1576,7 @@
           '<div class="pass-footer">' +
           "<span>宠托师或家人无需下载 App，收藏本页即可每 5 秒同步喂药状态</span>" +
           '<div class="pass-btn-row">' +
-          '<button class="btn-outline" type="button" id="btn-share-paw">📋 复制家庭看板链接</button>' +
+          '<button class="btn-outline" type="button" id="btn-share-paw">复制家庭看板链接</button>' +
           "</div>" +
           "</div>" +
           "</section>";
@@ -1622,14 +1643,14 @@
         const root = document.getElementById("board-root");
         root.innerHTML =
           '<section class="empty-room-card">' +
-          '<div style="font-size:44px;">🔍</div>' +
+          '<div style="font-size:20px;font-weight:800;letter-spacing:0.08em;color:#5C554B;">未找到房间</div>' +
           "<h2>未找到房间码「" +
           escapeHtml(code) +
           "」的云端档案</h2>" +
           "<p>请确认 6 位房间码拼写无误，或直接点击上方示例按钮查看预置看板（<strong>DEMO88</strong> 家庭喂药 / <strong>PASS88</strong> 学员消课核对卡）。</p>" +
           '<div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">' +
-          '<button type="button" class="btn-query" data-jump-demo="DEMO88">🐾 查看示例家庭喂药看板 (DEMO88)</button>' +
-          '<button type="button" class="btn-query" style="background:#0d9488;" data-jump-demo="PASS88">🎟️ 查看示例学员消课卡 (PASS88)</button>' +
+          '<button type="button" class="btn-query" data-jump-demo="DEMO88">查看示例家庭喂药看板 (DEMO88)</button>' +
+          '<button type="button" class="btn-query" style="background:#263B4D;" data-jump-demo="PASS88">查看示例学员消课卡 (PASS88)</button>' +
           "</div>" +
           "</section>";
 
@@ -1656,12 +1677,12 @@
           document.getElementById("paw-extra-form-wrap").style.display = "none";
           document.getElementById("board-root").innerHTML =
             '<section class="empty-room-card" style="text-align:left;">' +
-            "<h2>☁️ 云同步房间：" +
+            "<h2>云同步房间：" +
             escapeHtml(r.room_code) +
             " (" +
             escapeHtml(r.app_id) +
             ")</h2>" +
-            '<pre style="margin-top:12px;background:#0f172a;color:#a7f3d0;padding:14px;border-radius:12px;overflow:auto;font-size:12px;">' +
+            '<pre style="margin-top:12px;background:#1B1D1B;color:#a7f3d0;padding:14px;border-radius:12px;overflow:auto;font-size:12px;">' +
             escapeHtml(JSON.stringify(r.payload, null, 2)) +
             "</pre>" +
             "</section>";

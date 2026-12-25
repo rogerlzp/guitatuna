@@ -17,8 +17,9 @@
       basinFill: ['#f8dda4', '#dfaf6b'],
       coreItems: [
         'crispy_noodle', 'bubble_gum', 'rabbit_candy', 'spicy_strip',
-        'orange_soda', 'brick_game', 'haw_flakes', 'pop_candy',
-        'whistle_candy', 'auto_pencil_box', 'eraser_scented', 'plasticine_fig'
+        'orange_soda', 'lemon_soda', 'brick_game', 'haw_flakes',
+        'pop_candy', 'whistle_candy', 'auto_pencil_box', 'eraser_scented',
+        'peach_candy', 'mint_candy'
       ]
     },
     {
@@ -26,16 +27,17 @@
       emoji: '📺',
       shortName: '外婆茶几',
       name: '📺 90年代外婆家茶几',
-      vesselName: '红双喜牡丹搪瓷盆',
+      vesselName: '大红牡丹搪瓷盆',
       desc: '蒲扇摇啊摇，大红搪瓷盆里装着奶糖、清凉油和老磁带',
       bgTint: ['#ffeedd', '#ffd1b8'],
       rimOuter: '#d63629',
       rimInner: '#ffffff',
       basinFill: ['#fff9f2', '#f5dfd5'],
       coreItems: [
-        'enamel_mug', 'rabbit_candy', 'flashlight', 'tiger_balm',
-        'floral_water', 'mosquito_coil', 'mini_tv', 'cassette_tape',
-        'yarn_ball', 'haw_flakes', 'orange_soda', 'umbrella_choc'
+        'enamel_mug', 'rabbit_candy', 'mint_candy', 'flashlight',
+        'tiger_balm', 'floral_water', 'mosquito_coil', 'mini_tv',
+        'cassette_tape', 'retro_radio', 'haw_flakes', 'plum_flakes',
+        'orange_soda', 'umbrella_choc'
       ]
     },
     {
@@ -44,15 +46,16 @@
       shortName: '夜市地摊',
       name: '🎪 夜市套圈地摊',
       vesselName: '霓虹蓝大圆盆',
-      desc: '十块钱三十个圈！铁皮青蛙、溜溜球和镇摊大白鹅等你套中',
+      desc: '十块钱三十个圈！铁皮青蛙、溜溜球和镇店招财鹅等你套中',
       bgTint: ['#eef2ff', '#d5dcff'],
       rimOuter: '#2962cc',
       rimInner: '#5d9bff',
       basinFill: ['#e8f2ff', '#bfd8ff'],
       coreItems: [
         'tin_frog', 'water_rings', 'marble_ball', 'yo_yo',
-        'paper_cap_gun', 'slap_bracelet', 'brick_game', 'shuttlecock',
-        'orange_soda', 'pop_candy', 'umbrella_choc', 'whistle_candy'
+        'spinning_top', 'paper_cap_gun', 'slap_bracelet', 'brick_game',
+        'retro_radio', 'shuttlecock', 'orange_soda', 'lemon_soda',
+        'pop_candy', 'umbrella_choc'
       ]
     },
     {
@@ -61,7 +64,7 @@
       shortName: '猫床底堆',
       name: '🐱 猫主子床底赃物堆',
       vesselName: '藤编藏宝猫窝筐',
-      desc: '失踪半年的橡皮、毛线团、玻璃珠和小鱼仔全被藏在这儿！',
+      desc: '失踪半年的橡皮、毛线团、玻璃珠和小鱼干全被藏在这儿！',
       bgTint: ['#fff5eb', '#f5d8bd'],
       rimOuter: '#9b5c34',
       rimInner: '#c88656',
@@ -69,18 +72,19 @@
       coreItems: [
         'yarn_ball', 'dried_fish', 'shuttlecock', 'marble_ball',
         'eraser_scented', 'slap_bracelet', 'tin_frog', 'bubble_gum',
-        'tiger_balm', 'whistle_candy', 'crispy_noodle', 'spicy_strip'
+        'peach_candy', 'tiger_balm', 'whistle_candy', 'crispy_noodle',
+        'spicy_strip', 'plum_flakes'
       ]
     }
   ];
 
-  // ==================== 8 款通关解锁大白鹅装扮 ====================
+  // ==================== 8 款通关解锁招财鹅装扮 ====================
   var GOOSE_SKINS = [
     {
       id: 'classic',
-      name: '村口霸主原皮鹅',
+      name: '村口原皮招财鹅',
       unlockLv: 0,
-      desc: '经典红冠白肚皮，昂首挺胸巡视整条胡同，战斗力爆表！'
+      desc: '经典红冠白肚皮，昂首挺胸巡视整条胡同，店里人气旺旺！'
     },
     {
       id: 'scarf_student',
@@ -122,38 +126,38 @@
       id: 'astronaut',
       name: '泡泡糖太空漫游鹅',
       unlockLv: 7,
-      desc: '用大大泡泡糖吹成透明宇航头盔，载着童年梦想直冲云霄！'
+      desc: '用透明泡泡糖吹成宇航头盔，载着童年梦想直冲云霄！'
     }
   ];
 
-  // ==================== 30 种童年怀旧小卖部图鉴 ====================
+  // ==================== 36 种无品牌通用怀旧小卖部图鉴（含 6 种高相似视觉干扰物） ====================
   var ITEMS_DB = [
     {
       id: 'goose_boss',
-      name: '镇店大白鹅',
-      shortTag: '大白鹅',
+      name: '镇店招财鹅',
+      shortTag: '招财鹅',
       shape: 'round',
       bg: '#fff9ec',
       edge: '#d49b35',
       border: '#ffae19',
       tagBg: '#e63e26',
       isBoss: true,
-      desc: '压箱底王牌神兽！红冠橙嘴大白肚，抓出全部三只即可荣耀通关！'
+      desc: '压箱底王牌吉祥物！红冠橙嘴大白肚，抓出全部三只即可满载而归！'
     },
     {
       id: 'crispy_noodle',
-      name: '小浣熊干脆面',
+      name: '香脆干脆面',
       shortTag: '干脆面',
       shape: 'squircle',
       bg: '#ffe5bf',
       edge: '#b85318',
       border: '#ef7a26',
       tagBg: '#c94c14',
-      desc: '先捏碎再撒粉摇匀！当年省下早饭钱买一整箱，只为集齐水浒108将闪卡！'
+      desc: '先捏碎再撒粉摇匀！当年省下早饭钱买一整箱，只为集齐袋里的闪卡！'
     },
     {
       id: 'bubble_gum',
-      name: '大大泡泡糖',
+      name: '草莓泡泡糖',
       shortTag: '泡泡糖',
       shape: 'squircle',
       bg: '#ffe2ee',
@@ -164,7 +168,7 @@
     },
     {
       id: 'tin_frog',
-      name: '发条铁皮青蛙',
+      name: '发条铁皮蛙',
       shortTag: '铁皮蛙',
       shape: 'round',
       bg: '#dff8e5',
@@ -175,7 +179,7 @@
     },
     {
       id: 'orange_soda',
-      name: '北冰洋橘子汽水',
+      name: '橘子味汽水',
       shortTag: '橘子水',
       shape: 'capsuleV',
       bg: '#fff0d6',
@@ -186,41 +190,41 @@
     },
     {
       id: 'flashlight',
-      name: '老式绿皮手电筒',
+      name: '老式手电筒',
       shortTag: '手电筒',
       shape: 'capsuleH',
       bg: '#e0f4e8',
       edge: '#235e46',
       border: '#3d9973',
       tagBg: '#27694e',
-      desc: '铁壳装两节一号大电池，夜里往天上一照，坚信自己发出了奥特曼光束！'
+      desc: '铁壳装两节一号大电池，夜里往天上一照，坚信自己发出了英雄光束！'
     },
     {
       id: 'brick_game',
-      name: '俄罗斯方块掌机',
-      shortTag: '游戏机',
+      name: '像素小掌机',
+      shortTag: '小掌机',
       shape: 'capsuleV',
       bg: '#e5eeff',
       edge: '#294898',
       border: '#4d79e8',
       tagBg: '#2f54b0',
-      desc: '号称9999合1黑白液晶屏，哒哒哒的黄色按键声里藏着整个暑假的快乐！'
+      desc: '号称海量合集黑白液晶屏，哒哒哒的黄色按键声里藏着整个暑假的快乐！'
     },
     {
       id: 'rabbit_candy',
-      name: '大白兔奶糖',
-      shortTag: '大白兔',
+      name: '醇香大奶糖',
+      shortTag: '大奶糖',
       shape: 'capsuleH',
-      bg: '#eef6ff',
-      edge: '#1e539c',
-      border: '#3882e8',
-      tagBg: '#215db0',
-      desc: '蓝白糖纸剥开还有一层神奇糯米纸，舌尖含化的奶香甜了整整三代人！'
+      bg: '#fff7e0',
+      edge: '#b57b1b',
+      border: '#e6a82e',
+      tagBg: '#b8760e',
+      desc: '奶香糖纸剥开还有一层神奇糯米纸，舌尖含化的甜香温暖了整整三代人！'
     },
     {
       id: 'spicy_strip',
-      name: '五毛大辣条',
-      shortTag: '大辣条',
+      name: '香辣小辣条',
+      shortTag: '小辣条',
       shape: 'squircle',
       bg: '#ffe3dc',
       edge: '#a82214',
@@ -230,29 +234,29 @@
     },
     {
       id: 'enamel_mug',
-      name: '搪瓷红双喜杯',
+      name: '怀旧搪瓷杯',
       shortTag: '搪瓷杯',
       shape: 'squircle',
       bg: '#fff5f2',
       edge: '#ad2820',
       border: '#e5483d',
       tagBg: '#c22d24',
-      desc: '杯沿磕掉一块瓷也摔不坏，外婆泡麦乳精和冰糖菊花茶的御用神杯！'
+      desc: '杯沿磕掉一块瓷也摔不坏，外婆泡热豆浆和冰糖菊花茶的御用神杯！'
     },
     {
       id: 'haw_flakes',
-      name: '果丹皮山楂片',
+      name: '酸甜山楂片',
       shortTag: '山楂片',
       shape: 'round',
       bg: '#ffe5e8',
       edge: '#9c2839',
       border: '#d9485d',
       tagBg: '#ad2c40',
-      desc: '圆圆一筒十小片，总爱假装是武侠剧里的九转仙丹分给小伙伴解救内伤！'
+      desc: '圆圆一筒十小片，总爱假装是武侠剧里的绝世丹药分给小伙伴！'
     },
     {
       id: 'water_rings',
-      name: '水中套圈游戏机',
+      name: '水中套圈机',
       shortTag: '套圈机',
       shape: 'squircle',
       bg: '#def8ff',
@@ -263,7 +267,7 @@
     },
     {
       id: 'marble_ball',
-      name: '七彩猫眼玻璃珠',
+      name: '彩色玻璃珠',
       shortTag: '玻璃珠',
       shape: 'round',
       bg: '#e3fbf6',
@@ -274,7 +278,7 @@
     },
     {
       id: 'pop_candy',
-      name: '跳跳糖爆炸果',
+      name: '噼啪跳跳糖',
       shortTag: '跳跳糖',
       shape: 'squircle',
       bg: '#f5e6ff',
@@ -285,7 +289,7 @@
     },
     {
       id: 'umbrella_choc',
-      name: '花伞巧克力棒',
+      name: '小伞巧克力',
       shortTag: '伞巧克',
       shape: 'capsuleV',
       bg: '#f9ece4',
@@ -296,40 +300,40 @@
     },
     {
       id: 'cassette_tape',
-      name: '周董经典老磁带',
+      name: '复古双轮磁带',
       shortTag: '老磁带',
       shape: 'capsuleH',
       bg: '#eaeef5',
       edge: '#3d4c63',
       border: '#697f9e',
       tagBg: '#465773',
-      desc: '磁带松了就拿2B铅笔插进齿孔转几圈，折叠歌词本被工工整整抄满同学录！'
+      desc: '磁带松了就拿铅笔插进齿孔转几圈，折叠歌词本被工工整整抄满同学录！'
     },
     {
       id: 'floral_water',
-      name: '六神绿瓶花露水',
+      name: '清凉花露水',
       shortTag: '花露水',
       shape: 'capsuleV',
       bg: '#dffae6',
       edge: '#166e35',
       border: '#29b85b',
       tagBg: '#1a7d3d',
-      desc: '经典深绿玻璃瓶，夏夜凉席上洒几滴清香驱蚊，凉快得裹紧小毛巾被！'
+      desc: '经典翠绿玻璃瓶，夏夜凉席上洒几滴清香驱蚊，凉快得裹紧小毛巾被！'
     },
     {
       id: 'tiger_balm',
-      name: '红铁盒清凉油',
+      name: '薄荷清凉油',
       shortTag: '清凉油',
       shape: 'round',
-      bg: '#ffe8e0',
-      edge: '#a82b12',
-      border: '#e85133',
-      tagBg: '#bf3215',
-      desc: '全人类最难抠开的袖珍红铁盒！蚊子包涂一点、上课犯困抹一点瞬间清醒！'
+      bg: '#e2faeb',
+      edge: '#166e3a',
+      border: '#2cb865',
+      tagBg: '#1a7d43',
+      desc: '最难抠开的袖珍绿铁盒！蚊子包涂一点、上课犯困抹一点瞬间清醒！'
     },
     {
       id: 'whistle_candy',
-      name: '口哨糖吹响圈',
+      name: '薄荷口哨糖',
       shortTag: '口哨糖',
       shape: 'round',
       bg: '#fff9db',
@@ -340,30 +344,30 @@
     },
     {
       id: 'yo_yo',
-      name: '火力少年溜溜球',
+      name: '炫彩溜溜球',
       shortTag: '溜溜球',
       shape: 'round',
-      bg: '#ffe4ea',
-      edge: '#a61c3c',
-      border: '#eb3b64',
-      tagBg: '#bd2044',
-      desc: '睡眠、遛狗、天外银龙！校门口耍出一套连招立马收获十几个崇拜眼神！'
+      bg: '#e4f0ff',
+      edge: '#1d448f',
+      border: '#3b74e6',
+      tagBg: '#2453b8',
+      desc: '睡眠、遛狗、大风车！校门口耍出一套连招立马收获十几个崇拜眼神！'
     },
     {
       id: 'slap_bracelet',
-      name: '啪啪圈卡通手环',
+      name: '彩色啪啪圈',
       shortTag: '啪啪圈',
       shape: 'capsuleH',
-      bg: '#fff0db',
-      edge: '#b56112',
-      border: '#f5922f',
-      tagBg: '#cc6e14',
+      bg: '#e0f7ff',
+      edge: '#11688a',
+      border: '#24a8d9',
+      tagBg: '#167da6',
       desc: '内置薄铁片一掰笔直，往手腕上啪地一拍自动卷紧，上课偷拍被收走一抽屉！'
     },
     {
       id: 'paper_cap_gun',
-      name: '八响火药红砸炮',
-      shortTag: '红砸炮',
+      name: '节日红响炮',
+      shortTag: '红响炮',
       shape: 'round',
       bg: '#ffe1de',
       edge: '#991b14',
@@ -373,18 +377,18 @@
     },
     {
       id: 'auto_pencil_box',
-      name: '机关弹射文具盒',
+      name: '按键文具盒',
       shortTag: '文具盒',
       shape: 'capsuleH',
       bg: '#e3f2ff',
       edge: '#1c578f',
       border: '#3b92e6',
       tagBg: '#2065a6',
-      desc: '一排密码按键按下去咔嚓弹出削笔刀、橡皮仓和温度计，堪比课桌变形金刚！'
+      desc: '一排密码按键按下去咔嚓弹出削笔刀、橡皮仓和温度计，课桌上的宝贝机关！'
     },
     {
       id: 'eraser_scented',
-      name: '西瓜香香橡皮擦',
+      name: '水果香橡皮',
       shortTag: '香橡皮',
       shape: 'squircle',
       bg: '#e5fae8',
@@ -395,18 +399,18 @@
     },
     {
       id: 'plasticine_fig',
-      name: '无花果干丝小袋',
-      shortTag: '无花果',
+      name: '酸甜萝卜丝',
+      shortTag: '萝卜丝',
       shape: 'capsuleV',
       bg: '#f7f3eb',
       edge: '#6e583b',
       border: '#a88960',
       tagBg: '#7d6443',
-      desc: '一毛钱小小白色印花袋，酸甜白霜丝一根一根抿着吃，长大才知是萝卜丝！'
+      desc: '一毛钱小小白色印花袋，酸甜白霜丝一根一根抿着吃，越嚼越有回味！'
     },
     {
       id: 'mosquito_coil',
-      name: '绿盘铁架老蚊香',
+      name: '螺旋老蚊香',
       shortTag: '老蚊香',
       shape: 'round',
       bg: '#e2f5dc',
@@ -417,7 +421,7 @@
     },
     {
       id: 'shuttlecock',
-      name: '五彩鸡毛花毽子',
+      name: '五彩花毽子',
       shortTag: '花毽子',
       shape: 'capsuleV',
       bg: '#fff1fa',
@@ -428,8 +432,8 @@
     },
     {
       id: 'mini_tv',
-      name: '雪花屏大肚彩电',
-      shortTag: '老彩电',
+      name: '天线小彩电',
+      shortTag: '小彩电',
       shape: 'squircle',
       bg: '#ebe8f5',
       edge: '#473c6e',
@@ -439,29 +443,96 @@
     },
     {
       id: 'yarn_ball',
-      name: '外婆大红毛线团',
+      name: '暖心毛线团',
       shortTag: '毛线团',
       shape: 'round',
-      bg: '#ffe6eb',
-      edge: '#9e223d',
-      border: '#e64568',
-      tagBg: '#b82847',
+      bg: '#f2e8ff',
+      edge: '#5a2b8c',
+      border: '#9055db',
+      tagBg: '#6c34b0',
       desc: '插着两根光滑竹针织毛衣，一不留神就被小橘猫踢进床底滚成一团乱麻！'
     },
     {
       id: 'dried_fish',
-      name: '香辣小鱼仔零食',
-      shortTag: '小鱼仔',
+      name: '香辣小鱼干',
+      shortTag: '小鱼干',
       shape: 'capsuleH',
       bg: '#ffeed9',
       edge: '#9c4e14',
       border: '#e6802e',
       tagBg: '#b55b18',
-      desc: '金黄铝箔小包封装整条洞庭湖小银鱼，连家里猫主子闻见都要喵喵讨食！'
+      desc: '金黄铝箔小包封装整条香辣小鱼干，连家里猫主子闻见都要喵喵讨食！'
+    },
+    // ==================== 6 种外观相似视觉干扰物 ====================
+    {
+      id: 'lemon_soda',
+      name: '柠檬味汽水',
+      shortTag: '柠檬水',
+      shape: 'capsuleV',
+      bg: '#fff8d4',
+      edge: '#b88b0b',
+      border: '#f0c419',
+      tagBg: '#c98e08',
+      desc: '和橘子汽水并排摆在冰水桶里的柠檬汽水！瓶身瘦高金黄，眼花可容易拿错！'
+    },
+    {
+      id: 'mint_candy',
+      name: '冰爽薄荷糖',
+      shortTag: '薄荷糖',
+      shape: 'capsuleH',
+      bg: '#f5fbe8',
+      edge: '#6b8c23',
+      border: '#9ec940',
+      tagBg: '#6e941f',
+      desc: '同样是两头拧花的经典糖纸包！奶白糖身配青柠薄荷条，跟大奶糖摆一起最考眼力！'
+    },
+    {
+      id: 'peach_candy',
+      name: '水蜜桃软糖',
+      shortTag: '桃软糖',
+      shape: 'squircle',
+      bg: '#ffe6ec',
+      edge: '#b5385c',
+      border: '#f0678e',
+      tagBg: '#cf426a',
+      desc: '粉嘟嘟的方形水蜜桃软糖，远远一看差点以为是草莓泡泡糖！'
+    },
+    {
+      id: 'plum_flakes',
+      name: '话梅小圆片',
+      shortTag: '话梅片',
+      shape: 'round',
+      bg: '#ffece6',
+      edge: '#912816',
+      border: '#de553b',
+      tagBg: '#b53822',
+      desc: '酸咸回甘的小圆片糖饼，和山楂片一样圆滚滚堆在竹筐里让人傻傻分不清！'
+    },
+    {
+      id: 'spinning_top',
+      name: '木纹老陀螺',
+      shortTag: '老陀螺',
+      shape: 'round',
+      bg: '#e8efff',
+      edge: '#2d4682',
+      border: '#5c7cd6',
+      tagBg: '#3955a3',
+      desc: '彩漆老陀螺，绳子一抽在水泥地上嗡嗡打转，圆盘造型酷似溜溜球！'
+    },
+    {
+      id: 'retro_radio',
+      name: '袖珍收音机',
+      shortTag: '收音机',
+      shape: 'capsuleH',
+      bg: '#ececf2',
+      edge: '#474c5e',
+      border: '#727994',
+      tagBg: '#4c5266',
+      desc: '爷爷兜里的小巧便携收音机，横方造型和旋钮跟老磁带放在一起最容易看混！'
     }
   ];
 
-  // ==================== 全国抓鹅省份战力榜配置（对齐云端 SQLite 省份键名 + 离线平滑兜底） ====================
+  // ==================== 全国省份战力榜配置 ====================
   var PROVINCES_DB = [
     { id: 'gd', name: '广东队', cloudName: '广东省', tag: '粤', base: 18420 },
     { id: 'sd', name: '山东队', cloudName: '山东省', tag: '鲁', base: 17690 },
@@ -494,7 +565,7 @@
       costScale: 1.65,
       maxLv: 5,
       incomePerMin: [0, 8, 18, 32, 50, 72],
-      desc: '摆满大白兔、口哨糖与大大泡泡糖的木框玻璃柜台，放学小学生的第一站！',
+      desc: '摆满大奶糖、口哨糖与草莓泡泡糖的木框玻璃柜台，放学小学生的第一站！',
       perkShort: '三消怀旧币加成',
       perkDetail: function (lv) {
         var bonus = lv <= 0 ? 3 : lv * 3;
@@ -510,11 +581,12 @@
       costScale: 1.7,
       maxLv: 5,
       incomePerMin: [0, 16, 36, 62, 95, 135],
-      desc: '“爸爸的爸爸叫爷爷~”投币一响整条巷子最靓的仔，全天候自动揽客！',
-      perkShort: '颠筐冷却缩短',
+      desc: '投币叮咚一响整条巷子最靓的仔，门前欢声笑语全天候自动揽客！',
+      perkShort: '颠筐冷却缩短/加次',
       perkDetail: function (lv) {
         var reduce = ((lv <= 0 ? 1 : lv) * 0.35).toFixed(2);
-        return '永久特权：局内免费「👋 颠筐」冷却缩短 ' + reduce + ' 秒';
+        var extra = lv >= 4 ? ' + 每关免费颠筐上限 +1 次' : '（Lv.4 解锁颠筐 +1 次）';
+        return '永久特权：局内「👋 颠筐」冷却缩短 ' + reduce + ' 秒' + extra;
       }
     },
     {
@@ -526,11 +598,11 @@
       costScale: 1.75,
       maxLv: 5,
       incomePerMin: [0, 30, 68, 115, 175, 250],
-      desc: '厚棉被盖着的卧式白冰柜，揭开冒着仙气，绿舌头与老冰棍日销百根！',
-      perkShort: '开局自动移出格',
+      desc: '厚棉被盖着的卧式白冰柜，揭开冒着白气，山楂冰棍与甜牛奶冰砖日销百根！',
+      perkShort: '开局限时延长',
       perkDetail: function (lv) {
-        var cnt = lv >= 3 ? 2 : 1;
-        return '永久特权：每局开场自动将 ' + cnt + ' 件顶层杂物移入暂存区';
+        var bonusSec = (lv <= 0 ? 1 : lv) * 3;
+        return '永久特权：每局关卡倒计时额外延长 +' + bonusSec + ' 秒';
       }
     },
     {
@@ -542,7 +614,7 @@
       costScale: 1.8,
       maxLv: 5,
       incomePerMin: [0, 56, 125, 210, 315, 440],
-      desc: '恐龙快打与拳皇97摇杆搓出火星子，围观同学里三层外三层！',
+      desc: '经典像素清版与格斗摇杆搓出火星子，围观同学里三层外三层！',
       perkShort: '连击时间延长',
       perkDetail: function (lv) {
         var extraSec = ((lv <= 0 ? 1 : lv) * 0.65).toFixed(1);
@@ -553,37 +625,39 @@
       id: 'neon_goose_sign',
       order: 5,
       icon: '🪿',
-      name: '黄金镇店大鹅霓虹招牌',
+      name: '黄金镇店招财鹅招牌',
       baseCost: 760,
       costScale: 1.85,
       maxLv: 5,
       incomePerMin: [0, 98, 215, 360, 530, 740],
-      desc: '夜幕降临金光闪耀半条街！镇店大白鹅亲自代言的校门口地标招牌！',
-      perkShort: '大鹅金光透视+通关币',
+      desc: '夜幕降临金光闪耀半条街！镇店招财鹅亲自代言的校门口地标招牌！',
+      perkShort: '招财鹅金光+通关币',
       perkDetail: function (lv) {
         var clearCoin = (lv <= 0 ? 1 : lv) * 35;
-        return '永久特权：压箱底大鹅泛起霓虹金光 + 通关额外奖 +' + clearCoin + ' 🪙';
+        return '永久特权：压箱底招财鹅泛起霓虹金光 + 通关额外奖 +' + clearCoin + ' 🪙';
       }
     },
     {
       id: 'video_parlor',
       order: 6,
       icon: '📼',
-      name: '二楼录像厅',
+      name: '二楼怀旧放映室',
       baseCost: 1450,
       costScale: 1.9,
       maxLv: 5,
       incomePerMin: [0, 168, 360, 600, 880, 1220],
-      desc: '二楼雅座循环放映周星驰与古惑仔经典港片，小卖部晋升商业帝国！',
-      perkShort: '开局再移1格+大亨头衔',
+      desc: '二楼雅座循环放映武侠与喜剧经典老电影，小卖部晋升街坊文化客厅！',
+      perkShort: '订单赏金+大亨分红',
       perkDetail: function (lv) {
-        var clearBonus = (lv <= 0 ? 1 : lv) * 50;
-        return '永久特权：开局再多移出 1 格至暂存区 + 通关大亨分红 +' + clearBonus + ' 🪙';
+        var effLv = lv <= 0 ? 1 : lv;
+        var tipPct = effLv * 15;
+        var clearBonus = effLv * 50;
+        return '永久特权：街坊订单小费 +' + tipPct + '% + 通关分红 +' + clearBonus + ' 🪙';
       }
     }
   ];
 
-  // ==================== 🎟️ 童年抓鹅赛季通行证（Lv.1 ~ Lv.15 双轨制） ====================
+  // ==================== 🎟️ 童年小卖部通行证（Lv.1 ~ Lv.15 双轨制） ====================
   var SEASON_PASS_TIERS = [
     { lv: 1, need: 3, free: { coins: 40, vouchers: 0, label: '🪙 40 怀旧币' }, gold: { coins: 90, vouchers: 1, label: '🪙 90币 + 🎟️免广券x1' } },
     { lv: 2, need: 6, free: { coins: 55, vouchers: 0, label: '🪙 55 怀旧币' }, gold: { coins: 120, vouchers: 1, label: '🪙 120币 + 🎟️免广券x1' } },
@@ -602,21 +676,21 @@
     { lv: 15, need: 270, free: { coins: 500, vouchers: 2, label: '🪙 500币 + 🎟️免广券x2' }, gold: { coins: 1200, vouchers: 5, skinId: 'astronaut', label: '🚀 太空漫游鹅 + 1200币' } }
   ];
 
-  // ==================== 3秒模拟激励视频怀旧小剧场文案 ====================
+  // ==================== 3秒模拟激励视频怀旧小剧场文案（100%去品牌化） ====================
   var RETRO_ADS = [
     {
       icon: '🍜',
-      title: '小浣熊干脆面 · 水浒卡大放送！',
-      desc: '先捏碎，再撒粉，摇一摇香脆一整天，集齐宋江呼保义！'
+      title: '香脆干脆面 · 收集趣味闪卡！',
+      desc: '先捏碎，再撒粉，摇一摇香脆一整天，看看今天能拆出哪张闪卡！'
     },
     {
       icon: '🍬',
-      title: '大白兔奶糖 · 七颗奶糖一杯奶！',
-      desc: '浓浓奶香化不开，过年揣满两口袋，童年甜蜜天花板！'
+      title: '醇香大奶糖 · 童年甜蜜滋味！',
+      desc: '浓浓奶香化不开，过年揣满两口袋，全胡同小孩都馋哭啦！'
     },
     {
       icon: '🫧',
-      title: '大大泡泡糖 · 超人变身吹大泡！',
+      title: '草莓泡泡糖 · 挑战大泡泡冠军！',
       desc: '粉红草莓香甜Q弹，看看谁吹的泡泡能遮住整张脸！'
     },
     {
@@ -657,7 +731,7 @@
     }
   }
 
-  // ==================== 30 种怀旧物件厚涂风高辨识度矢量图标 ====================
+  // ==================== 36 种无品牌怀旧物件厚涂风高辨识度矢量图标 ====================
   function drawItemArtwork(ctx, itemId, s, skinId) {
     ctx.save();
     ctx.translate(0, -s * 0.13);
@@ -666,7 +740,6 @@
 
     switch (itemId) {
       case 'goose_boss': {
-        // 白胖鹅头 + 红鹅冠 + 橙扁嘴 + 装扮彩蛋
         ctx.fillStyle = '#ffffff';
         ctx.strokeStyle = '#6b3e18';
         ctx.lineWidth = s * 0.08;
@@ -680,28 +753,24 @@
         ctx.fill();
         ctx.stroke();
 
-        // 红冠肉瘤
         ctx.fillStyle = '#f03e2f';
         ctx.beginPath();
         ctx.arc(0, -s * 0.44, s * 0.13, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        // 橙扁嘴
         ctx.fillStyle = '#ff921c';
         ctx.beginPath();
         ctx.ellipse(0, -s * 0.08, s * 0.22, s * 0.1, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        // 灵动小眼睛
         ctx.fillStyle = '#2d1606';
         ctx.beginPath();
         ctx.arc(-s * 0.12, -s * 0.2, s * 0.045, 0, Math.PI * 2);
         ctx.arc(s * 0.12, -s * 0.2, s * 0.045, 0, Math.PI * 2);
         ctx.fill();
 
-        // 皮肤小配饰
         if (skinId === 'sunglasses_boss') {
           ctx.fillStyle = '#1f2430';
           ctx.fillRect(-s * 0.24, -s * 0.26, s * 0.2, s * 0.11);
@@ -731,7 +800,7 @@
       }
 
       case 'crispy_noodle': {
-        // 橙红锯齿包装袋 + 小浣熊圆脸
+        // 原创暖橙零食袋 + 波浪面饼图标（无品牌卡通脸）
         ctx.fillStyle = '#ff7b24';
         ctx.strokeStyle = '#6e2c07';
         ctx.lineWidth = s * 0.07;
@@ -739,31 +808,27 @@
         ctx.fill();
         ctx.stroke();
 
-        // 顶部金边
         ctx.fillStyle = '#ffd447';
         ctx.fillRect(-s * 0.4, -s * 0.43, s * 0.8, s * 0.14);
 
-        // 小浣熊萌脸
-        ctx.fillStyle = '#d97b38';
-        ctx.beginPath();
-        ctx.arc(0, s * 0.04, s * 0.26, 0, Math.PI * 2);
+        // 金黄波浪面饼
+        ctx.fillStyle = '#ffe184';
+        roundRectPath(ctx, -s * 0.28, -s * 0.18, s * 0.56, s * 0.44, s * 0.1);
         ctx.fill();
-        ctx.fillStyle = '#fff5e6';
+        ctx.strokeStyle = '#9c4b0e';
+        ctx.lineWidth = s * 0.05;
         ctx.beginPath();
-        ctx.ellipse(-s * 0.1, s * 0.05, s * 0.09, s * 0.07, 0, 0, Math.PI * 2);
-        ctx.ellipse(s * 0.1, s * 0.05, s * 0.09, s * 0.07, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#3b1d09';
-        ctx.beginPath();
-        ctx.arc(-s * 0.09, s * 0.05, s * 0.035, 0, Math.PI * 2);
-        ctx.arc(s * 0.09, s * 0.05, s * 0.035, 0, Math.PI * 2);
-        ctx.arc(0, s * 0.13, s * 0.04, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.moveTo(-s * 0.2, -s * 0.04);
+        ctx.quadraticCurveTo(-s * 0.08, -s * 0.14, 0, -s * 0.04);
+        ctx.quadraticCurveTo(s * 0.08, s * 0.06, s * 0.2, -s * 0.04);
+        ctx.moveTo(-s * 0.2, s * 0.12);
+        ctx.quadraticCurveTo(-s * 0.08, s * 0.02, 0, s * 0.12);
+        ctx.quadraticCurveTo(s * 0.08, s * 0.22, s * 0.2, s * 0.12);
+        ctx.stroke();
         break;
       }
 
       case 'bubble_gum': {
-        // 粉红糖纸 + 大圆泡泡
         ctx.fillStyle = '#ff5c9e';
         ctx.strokeStyle = '#7d1742';
         ctx.lineWidth = s * 0.07;
@@ -771,14 +836,12 @@
         ctx.fill();
         ctx.stroke();
 
-        // 糖纸两翼蝴蝶结
         ctx.fillStyle = '#ff8fbc';
         ctx.beginPath();
         ctx.arc(-s * 0.46, 0, s * 0.13, 0, Math.PI * 2);
         ctx.arc(s * 0.46, 0, s * 0.13, 0, Math.PI * 2);
         ctx.fill();
 
-        // 高光粉泡泡
         ctx.fillStyle = '#ffc2dc';
         ctx.beginPath();
         ctx.arc(s * 0.12, -s * 0.18, s * 0.25, 0, Math.PI * 2);
@@ -791,31 +854,54 @@
         break;
       }
 
+      case 'peach_candy': {
+        // 视觉干扰物：水蜜桃方形软糖（与草莓泡泡糖近似轮廓和粉调）
+        ctx.fillStyle = '#ff85a2';
+        ctx.strokeStyle = '#7a1f3d';
+        ctx.lineWidth = s * 0.07;
+        roundRectPath(ctx, -s * 0.4, -s * 0.34, s * 0.8, s * 0.68, s * 0.18);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffb3c6';
+        ctx.beginPath();
+        ctx.arc(-s * 0.44, 0, s * 0.11, 0, Math.PI * 2);
+        ctx.arc(s * 0.44, 0, s * 0.11, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 水蜜桃心与小绿叶
+        ctx.fillStyle = '#ffd0d9';
+        ctx.beginPath();
+        ctx.arc(0, s * 0.02, s * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#40c057';
+        ctx.beginPath();
+        ctx.ellipse(s * 0.12, -s * 0.2, s * 0.12, s * 0.06, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
       case 'tin_frog': {
-        // 铁皮绿青蛙 + 金色发条钥匙
         ctx.strokeStyle = '#174f2b';
         ctx.lineWidth = s * 0.07;
-        // 发条钥匙
         ctx.fillStyle = '#ffd038';
         ctx.beginPath();
         ctx.arc(s * 0.44, -s * 0.06, s * 0.13, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        // 蛙身
         ctx.fillStyle = '#33c468';
         ctx.beginPath();
         ctx.ellipse(0, s * 0.05, s * 0.42, s * 0.32, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        // 黄肚花纹
         ctx.fillStyle = '#d9f99d';
         ctx.beginPath();
         ctx.ellipse(0, s * 0.12, s * 0.25, s * 0.16, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // 大蛙眼
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
         ctx.arc(-s * 0.2, -s * 0.24, s * 0.14, 0, Math.PI * 2);
@@ -831,24 +917,19 @@
       }
 
       case 'orange_soda': {
-        // 橘子汽水玻璃瓶
         ctx.strokeStyle = '#7a3805';
         ctx.lineWidth = s * 0.07;
         ctx.fillStyle = '#ff921c';
-        // 瓶身
         roundRectPath(ctx, -s * 0.26, -s * 0.12, s * 0.52, s * 0.58, s * 0.16);
         ctx.fill();
         ctx.stroke();
-        // 瓶颈
         roundRectPath(ctx, -s * 0.13, -s * 0.46, s * 0.26, s * 0.38, s * 0.07);
         ctx.fill();
         ctx.stroke();
-        // 铁瓶盖
         ctx.fillStyle = '#e63929';
         roundRectPath(ctx, -s * 0.17, -s * 0.54, s * 0.34, s * 0.11, s * 0.05);
         ctx.fill();
         ctx.stroke();
-        // 白标贴+小橘子
         ctx.fillStyle = '#fff8eb';
         ctx.fillRect(-s * 0.22, s * 0.06, s * 0.44, s * 0.2);
         ctx.fillStyle = '#ff6b1a';
@@ -858,8 +939,31 @@
         break;
       }
 
+      case 'lemon_soda': {
+        // 视觉干扰物：柠檬味汽水（与橘子味汽水近似玻璃瓶造型）
+        ctx.strokeStyle = '#785a06';
+        ctx.lineWidth = s * 0.07;
+        ctx.fillStyle = '#ffd43b';
+        roundRectPath(ctx, -s * 0.26, -s * 0.12, s * 0.52, s * 0.58, s * 0.16);
+        ctx.fill();
+        ctx.stroke();
+        roundRectPath(ctx, -s * 0.13, -s * 0.46, s * 0.26, s * 0.38, s * 0.07);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#2f9e44';
+        roundRectPath(ctx, -s * 0.17, -s * 0.54, s * 0.34, s * 0.11, s * 0.05);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fffdf0';
+        ctx.fillRect(-s * 0.22, s * 0.06, s * 0.44, s * 0.2);
+        ctx.fillStyle = '#f59f00';
+        ctx.beginPath();
+        ctx.ellipse(0, s * 0.16, s * 0.1, s * 0.07, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
       case 'flashlight': {
-        // 复古绿铁皮手电筒 + 暖黄光束
         ctx.fillStyle = 'rgba(255, 224, 92, 0.78)';
         ctx.beginPath();
         ctx.moveTo(s * 0.24, -s * 0.18);
@@ -876,7 +980,6 @@
         ctx.fill();
         ctx.stroke();
 
-        // 银色灯头碗
         ctx.fillStyle = '#dce5ed';
         roundRectPath(ctx, s * 0.1, -s * 0.26, s * 0.22, s * 0.46, s * 0.07);
         ctx.fill();
@@ -885,7 +988,7 @@
       }
 
       case 'brick_game': {
-        // 蓝色掌机 + 液晶屏 + 黄色十字键
+        // 像素小掌机 + 原创点阵笑脸/柱状图（不画受版权争议方阵块）
         ctx.fillStyle = '#4776eb';
         ctx.strokeStyle = '#1b3375';
         ctx.lineWidth = s * 0.07;
@@ -893,19 +996,16 @@
         ctx.fill();
         ctx.stroke();
 
-        // 绿灰屏幕
         ctx.fillStyle = '#b9d8a7';
         roundRectPath(ctx, -s * 0.25, -s * 0.4, s * 0.5, s * 0.42, s * 0.06);
         ctx.fill();
         ctx.stroke();
 
-        // 屏幕内俄罗斯方块
         ctx.fillStyle = '#2d4722';
-        ctx.fillRect(-s * 0.14, -s * 0.22, s * 0.12, s * 0.12);
-        ctx.fillRect(-s * 0.02, -s * 0.22, s * 0.12, s * 0.12);
-        ctx.fillRect(-s * 0.02, -s * 0.34, s * 0.12, s * 0.12);
+        ctx.fillRect(-s * 0.16, -s * 0.26, s * 0.09, s * 0.18);
+        ctx.fillRect(-s * 0.04, -s * 0.32, s * 0.09, s * 0.24);
+        ctx.fillRect(s * 0.08, -s * 0.2, s * 0.09, s * 0.12);
 
-        // 黄色按键
         ctx.fillStyle = '#ffd238';
         ctx.beginPath();
         ctx.arc(-s * 0.15, s * 0.22, s * 0.09, 0, Math.PI * 2);
@@ -915,11 +1015,10 @@
       }
 
       case 'rabbit_candy': {
-        // 蓝白大白兔糖纸两端拧花
-        ctx.strokeStyle = '#173e78';
+        // 原创醇香大奶糖：金黄扭结糖纸 + 奶滴徽章（非蓝白兔耳包装）
+        ctx.strokeStyle = '#754608';
         ctx.lineWidth = s * 0.065;
-        ctx.fillStyle = '#4a94f7';
-        // 左右糖纸翼
+        ctx.fillStyle = '#f5b83d';
         ctx.beginPath();
         ctx.moveTo(-s * 0.32, 0);
         ctx.lineTo(-s * 0.56, -s * 0.24);
@@ -936,24 +1035,56 @@
         ctx.fill();
         ctx.stroke();
 
-        // 白色糖体 + 蓝条 + 小白兔耳
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = '#fff9eb';
         roundRectPath(ctx, -s * 0.35, -s * 0.25, s * 0.7, s * 0.5, s * 0.16);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = '#256de0';
+        ctx.fillStyle = '#f08c00';
         ctx.fillRect(-s * 0.33, s * 0.08, s * 0.66, s * 0.1);
-        ctx.fillStyle = '#e83a2d';
+        ctx.fillStyle = '#ffd43b';
         ctx.beginPath();
-        ctx.ellipse(-s * 0.06, -s * 0.08, s * 0.05, s * 0.13, -0.2, 0, Math.PI * 2);
-        ctx.ellipse(s * 0.07, -s * 0.08, s * 0.05, s * 0.13, 0.2, 0, Math.PI * 2);
+        ctx.arc(0, -s * 0.06, s * 0.11, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
+      case 'mint_candy': {
+        // 视觉干扰物：冰爽薄荷糖（与大奶糖同样拧花糖纸包）
+        ctx.strokeStyle = '#4c6614';
+        ctx.lineWidth = s * 0.065;
+        ctx.fillStyle = '#94d82d';
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.32, 0);
+        ctx.lineTo(-s * 0.56, -s * 0.24);
+        ctx.lineTo(-s * 0.56, s * 0.24);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(s * 0.32, 0);
+        ctx.lineTo(s * 0.56, -s * 0.24);
+        ctx.lineTo(s * 0.56, s * 0.24);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#fffcf0';
+        roundRectPath(ctx, -s * 0.35, -s * 0.25, s * 0.7, s * 0.5, s * 0.16);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#74b816';
+        ctx.fillRect(-s * 0.33, s * 0.08, s * 0.66, s * 0.1);
+        ctx.fillStyle = '#51cf66';
+        ctx.beginPath();
+        ctx.ellipse(0, -s * 0.06, s * 0.12, s * 0.07, -0.35, 0, Math.PI * 2);
         ctx.fill();
         break;
       }
 
       case 'spicy_strip': {
-        // 红油辣条 + 芝麻粒
         ctx.strokeStyle = '#6e1108';
         ctx.lineWidth = s * 0.065;
         var offsets = [-0.22, 0, 0.22];
@@ -963,7 +1094,6 @@
           ctx.fill();
           ctx.stroke();
         }
-        // 白芝麻点缀
         ctx.fillStyle = '#fff4bd';
         ctx.beginPath();
         ctx.arc(-s * 0.2, -s * 0.16, s * 0.035, 0, Math.PI * 2);
@@ -975,10 +1105,9 @@
       }
 
       case 'enamel_mug': {
-        // 白底红边搪瓷杯 + 红双喜图案
+        // 复古红边搪瓷杯 + 红牡丹花徽（去商标符号）
         ctx.strokeStyle = '#7d1b14';
         ctx.lineWidth = s * 0.07;
-        // 杯把手
         ctx.beginPath();
         ctx.arc(s * 0.34, s * 0.02, s * 0.18, -Math.PI * 0.5, Math.PI * 0.5);
         ctx.stroke();
@@ -988,21 +1117,26 @@
         ctx.fill();
         ctx.stroke();
 
-        // 红杯沿与红底线
         ctx.fillStyle = '#e03126';
         ctx.fillRect(-s * 0.38, -s * 0.4, s * 0.72, s * 0.12);
         ctx.fillRect(-s * 0.34, s * 0.24, s * 0.64, s * 0.09);
 
-        // 红双喜方章
-        ctx.fillRect(-s * 0.15, -s * 0.12, s * 0.26, s * 0.26);
-        ctx.fillStyle = '#fffdf9';
-        ctx.fillRect(-s * 0.04, -s * 0.12, s * 0.04, s * 0.26);
-        ctx.fillRect(-s * 0.15, -s * 0.01, s * 0.26, s * 0.04);
+        // 五瓣红花饰
+        ctx.fillStyle = '#f03e3e';
+        for (var p = 0; p < 5; p++) {
+          var pa = (p * Math.PI * 2) / 5;
+          ctx.beginPath();
+          ctx.arc(-s * 0.02 + Math.cos(pa) * s * 0.08, -s * 0.02 + Math.sin(pa) * s * 0.08, s * 0.065, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#ffd43b';
+        ctx.beginPath();
+        ctx.arc(-s * 0.02, -s * 0.02, s * 0.055, 0, Math.PI * 2);
+        ctx.fill();
         break;
       }
 
       case 'haw_flakes': {
-        // 叠放圆山楂片
         ctx.strokeStyle = '#751726';
         ctx.lineWidth = s * 0.065;
         var centers = [
@@ -1020,8 +1154,30 @@
         break;
       }
 
+      case 'plum_flakes': {
+        // 视觉干扰物：话梅小圆片（与山楂片同样三片叠圆，暖柿红话梅色）
+        ctx.strokeStyle = '#6e1d0e';
+        ctx.lineWidth = s * 0.065;
+        var pCenters = [
+          [-0.16, 0.14, '#db5038'],
+          [0.16, 0.1, '#eb6248'],
+          [-0.02, -0.14, '#f5765c']
+        ];
+        for (var pi = 0; pi < pCenters.length; pi++) {
+          ctx.fillStyle = pCenters[pi][2];
+          ctx.beginPath();
+          ctx.arc(pCenters[pi][0] * s, pCenters[pi][1] * s, s * 0.26, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#fff5ed';
+        ctx.beginPath();
+        ctx.arc(-s * 0.02, -s * 0.14, s * 0.07, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
       case 'water_rings': {
-        // 水中套圈机 + 两枚彩圈
         ctx.fillStyle = '#4ad2f5';
         ctx.strokeStyle = '#11586e';
         ctx.lineWidth = s * 0.07;
@@ -1029,7 +1185,6 @@
         ctx.fill();
         ctx.stroke();
 
-        // 细针
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = s * 0.05;
         ctx.beginPath();
@@ -1039,7 +1194,6 @@
         ctx.lineTo(s * 0.18, -s * 0.14);
         ctx.stroke();
 
-        // 小彩圈
         ctx.strokeStyle = '#ff4757';
         ctx.lineWidth = s * 0.07;
         ctx.beginPath();
@@ -1053,7 +1207,6 @@
       }
 
       case 'marble_ball': {
-        // 晶莹玻璃珠 + 猫眼螺旋芯
         ctx.fillStyle = '#5ef2db';
         ctx.strokeStyle = '#0f5c4f';
         ctx.lineWidth = s * 0.07;
@@ -1062,7 +1215,6 @@
         ctx.fill();
         ctx.stroke();
 
-        // 内部三色花瓣芯
         ctx.fillStyle = '#ff6b6b';
         ctx.beginPath();
         ctx.ellipse(0, 0, s * 0.28, s * 0.1, 0.6, 0, Math.PI * 2);
@@ -1072,7 +1224,6 @@
         ctx.ellipse(0, 0, s * 0.28, s * 0.1, -0.7, 0, Math.PI * 2);
         ctx.fill();
 
-        // 玻璃强高光
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
         ctx.arc(-s * 0.15, -s * 0.16, s * 0.1, 0, Math.PI * 2);
@@ -1081,7 +1232,6 @@
       }
 
       case 'pop_candy': {
-        // 紫色跳跳糖包装 + 黄色爆炸闪电星
         ctx.fillStyle = '#9c4df5';
         ctx.strokeStyle = '#471580';
         ctx.lineWidth = s * 0.07;
@@ -1089,7 +1239,6 @@
         ctx.fill();
         ctx.stroke();
 
-        // 黄色爆炸闪电
         ctx.fillStyle = '#ffe033';
         ctx.beginPath();
         ctx.moveTo(s * 0.06, -s * 0.32);
@@ -1104,7 +1253,6 @@
       }
 
       case 'umbrella_choc': {
-        // 花伞巧克力 + 粉弯柄
         ctx.strokeStyle = '#5c2b12';
         ctx.lineWidth = s * 0.075;
         ctx.beginPath();
@@ -1113,7 +1261,6 @@
         ctx.arc(-s * 0.1, s * 0.32, s * 0.1, 0, Math.PI);
         ctx.stroke();
 
-        // 锥形巧克力伞面
         ctx.fillStyle = '#8c4620';
         ctx.beginPath();
         ctx.moveTo(0, -s * 0.46);
@@ -1123,7 +1270,6 @@
         ctx.fill();
         ctx.stroke();
 
-        // 彩锡纸条纹
         ctx.fillStyle = '#ff6b81';
         ctx.beginPath();
         ctx.moveTo(0, -s * 0.46);
@@ -1135,7 +1281,6 @@
       }
 
       case 'cassette_tape': {
-        // 复古磁带双转轮
         ctx.fillStyle = '#576b8a';
         ctx.strokeStyle = '#232e40';
         ctx.lineWidth = s * 0.07;
@@ -1143,11 +1288,9 @@
         ctx.fill();
         ctx.stroke();
 
-        // 暖黄贴纸条
         ctx.fillStyle = '#ffe082';
         ctx.fillRect(-s * 0.4, -s * 0.24, s * 0.8, s * 0.34);
 
-        // 双齿轮孔
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
         ctx.arc(-s * 0.2, -s * 0.07, s * 0.11, 0, Math.PI * 2);
@@ -1157,8 +1300,35 @@
         break;
       }
 
+      case 'retro_radio': {
+        // 视觉干扰物：袖珍收音机（炭灰机壳+暖黄刻度屏+红指针+大喇叭）
+        ctx.fillStyle = '#596075';
+        ctx.strokeStyle = '#252936';
+        ctx.lineWidth = s * 0.07;
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.35, -s * 0.34);
+        ctx.lineTo(-s * 0.48, -s * 0.52);
+        ctx.stroke();
+
+        roundRectPath(ctx, -s * 0.48, -s * 0.34, s * 0.96, s * 0.68, s * 0.12);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffe599';
+        ctx.fillRect(-s * 0.38, -s * 0.24, s * 0.46, s * 0.32);
+        ctx.fillStyle = '#e03131';
+        ctx.fillRect(-s * 0.18, -s * 0.24, s * 0.06, s * 0.32);
+
+        ctx.fillStyle = '#2d3240';
+        ctx.beginPath();
+        ctx.arc(s * 0.24, -s * 0.04, s * 0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#dfe4ed';
+        ctx.stroke();
+        break;
+      }
+
       case 'floral_water': {
-        // 经典翠绿修长玻璃瓶 + 金色喷头盖
         ctx.strokeStyle = '#0e4d23';
         ctx.lineWidth = s * 0.07;
         ctx.fillStyle = '#22c45e';
@@ -1171,7 +1341,6 @@
         ctx.fill();
         ctx.stroke();
 
-        // 金框小标贴
         ctx.fillStyle = '#d8f5a2';
         roundRectPath(ctx, -s * 0.16, s * 0.02, s * 0.32, s * 0.28, s * 0.06);
         ctx.fill();
@@ -1179,22 +1348,20 @@
       }
 
       case 'tiger_balm': {
-        // 大红圆铁盒清凉油 + 金色五角星/虎纹圈
-        ctx.fillStyle = '#e83a25';
-        ctx.strokeStyle = '#6e1409';
+        ctx.fillStyle = '#28a85c';
+        ctx.strokeStyle = '#0f4f28';
         ctx.lineWidth = s * 0.07;
         ctx.beginPath();
         ctx.arc(0, 0, s * 0.42, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        ctx.strokeStyle = '#ffd43b';
-        ctx.lineWidth = s * 0.055;
+        ctx.fillStyle = '#ffe066';
         ctx.beginPath();
-        ctx.arc(0, 0, s * 0.28, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.arc(0, 0, s * 0.27, 0, Math.PI * 2);
+        ctx.fill();
 
-        ctx.fillStyle = '#ffd43b';
+        ctx.fillStyle = '#e03131';
         ctx.beginPath();
         ctx.arc(0, 0, s * 0.12, 0, Math.PI * 2);
         ctx.fill();
@@ -1202,7 +1369,6 @@
       }
 
       case 'whistle_candy': {
-        // 白色环形口哨糖 + 欢快音符
         ctx.fillStyle = '#ffffff';
         ctx.strokeStyle = '#8c650b';
         ctx.lineWidth = s * 0.07;
@@ -1217,7 +1383,6 @@
         ctx.fill();
         ctx.stroke();
 
-        // 吹出音符
         ctx.fillStyle = '#ff4757';
         ctx.beginPath();
         ctx.arc(s * 0.32, -s * 0.22, s * 0.09, 0, Math.PI * 2);
@@ -1233,21 +1398,19 @@
       }
 
       case 'yo_yo': {
-        // 炫酷火焰红溜溜球 + 白棉绳
-        ctx.strokeStyle = '#5c1024';
+        ctx.strokeStyle = '#143066';
         ctx.lineWidth = s * 0.065;
         ctx.beginPath();
         ctx.moveTo(s * 0.2, -s * 0.2);
         ctx.quadraticCurveTo(s * 0.52, -s * 0.44, s * 0.34, -s * 0.52);
         ctx.stroke();
 
-        ctx.fillStyle = '#f03e68';
+        ctx.fillStyle = '#3b74e6';
         ctx.beginPath();
         ctx.arc(0, s * 0.03, s * 0.4, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        // 银色轴承耀斑
         ctx.fillStyle = '#ffe066';
         ctx.beginPath();
         ctx.moveTo(0, -s * 0.23);
@@ -1263,22 +1426,43 @@
         break;
       }
 
+      case 'spinning_top': {
+        // 视觉干扰物：木纹老陀螺（蓝紫圆盘+金环，与炫彩溜溜球形成干扰对）
+        ctx.strokeStyle = '#1e2f5c';
+        ctx.lineWidth = s * 0.065;
+        ctx.fillStyle = '#5c7cd6';
+        ctx.beginPath();
+        ctx.arc(0, s * 0.02, s * 0.39, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffe066';
+        ctx.lineWidth = s * 0.06;
+        ctx.beginPath();
+        ctx.arc(0, s * 0.02, s * 0.24, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ff922b';
+        ctx.beginPath();
+        ctx.arc(0, s * 0.02, s * 0.1, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+
       case 'slap_bracelet': {
-        // 卷曲橙黄啪啪圈手环
-        ctx.strokeStyle = '#753b06';
+        ctx.strokeStyle = '#0f546e';
         ctx.lineWidth = s * 0.15;
         ctx.beginPath();
         ctx.arc(0, s * 0.02, s * 0.32, 0.3, Math.PI * 1.85);
         ctx.stroke();
 
-        ctx.strokeStyle = '#ff9f2e';
+        ctx.strokeStyle = '#24a8d9';
         ctx.lineWidth = s * 0.09;
         ctx.beginPath();
         ctx.arc(0, s * 0.02, s * 0.32, 0.3, Math.PI * 1.85);
         ctx.stroke();
 
-        // 星星徽章头
-        ctx.fillStyle = '#ff4757';
+        ctx.fillStyle = '#ff6b6b';
         ctx.beginPath();
         ctx.arc(s * 0.28, -s * 0.14, s * 0.15, 0, Math.PI * 2);
         ctx.fill();
@@ -1286,7 +1470,6 @@
       }
 
       case 'paper_cap_gun': {
-        // 八响红塑胶砸炮圈
         ctx.strokeStyle = '#6e110c';
         ctx.lineWidth = s * 0.11;
         ctx.beginPath();
@@ -1310,7 +1493,6 @@
       }
 
       case 'auto_pencil_box': {
-        // 蓝色机关文具盒 + 五彩弹射按钮排
         ctx.fillStyle = '#3b95eb';
         ctx.strokeStyle = '#143c66';
         ctx.lineWidth = s * 0.07;
@@ -1322,7 +1504,6 @@
         roundRectPath(ctx, -s * 0.42, -s * 0.2, s * 0.52, s * 0.38, s * 0.06);
         ctx.fill();
 
-        // 彩色机关琴键
         var btnColors = ['#ff595e', '#ffca3a', '#8ac926', '#ff924c'];
         for (var bi = 0; bi < 4; bi++) {
           ctx.fillStyle = btnColors[bi];
@@ -1332,22 +1513,18 @@
       }
 
       case 'eraser_scented': {
-        // 西瓜图案香橡皮 + 蓝色纸套
         ctx.strokeStyle = '#1b5725';
         ctx.lineWidth = s * 0.07;
-        // 粉红西瓜肉橡皮
         ctx.fillStyle = '#ff6b81';
         roundRectPath(ctx, -s * 0.36, -s * 0.42, s * 0.72, s * 0.82, s * 0.12);
         ctx.fill();
         ctx.stroke();
 
-        // 下半截绿白纸套
         ctx.fillStyle = '#3dc95b';
         roundRectPath(ctx, -s * 0.38, -s * 0.02, s * 0.76, s * 0.44, s * 0.09);
         ctx.fill();
         ctx.stroke();
 
-        // 西瓜黑籽
         ctx.fillStyle = '#2d1a1e';
         ctx.beginPath();
         ctx.arc(-s * 0.14, -s * 0.22, s * 0.04, 0, Math.PI * 2);
@@ -1358,7 +1535,6 @@
       }
 
       case 'plasticine_fig': {
-        // 白底棕印无花果小袋
         ctx.fillStyle = '#fffdf7';
         ctx.strokeStyle = '#5c462c';
         ctx.lineWidth = s * 0.07;
@@ -1378,7 +1554,6 @@
       }
 
       case 'mosquito_coil': {
-        // 翠绿螺旋蚊香 + 红火星头
         ctx.strokeStyle = '#2d7a1c';
         ctx.lineWidth = s * 0.095;
         ctx.beginPath();
@@ -1391,7 +1566,6 @@
         }
         ctx.stroke();
 
-        // 燃烧红点
         var endA = Math.PI * 5.25;
         ctx.fillStyle = '#ff3b2e';
         ctx.beginPath();
@@ -1401,7 +1575,6 @@
       }
 
       case 'shuttlecock': {
-        // 五彩鸡毛毽子 + 铜底座
         var feathers = [
           [-0.36, -0.38, '#ff4d6d'],
           [-0.12, -0.48, '#ffd166'],
@@ -1419,7 +1592,6 @@
           ctx.fill();
           ctx.stroke();
         }
-        // 铜钱底座
         ctx.fillStyle = '#d99326';
         roundRectPath(ctx, -s * 0.24, s * 0.14, s * 0.48, s * 0.2, s * 0.08);
         ctx.fill();
@@ -1428,10 +1600,8 @@
       }
 
       case 'mini_tv': {
-        // 复古兔耳天线大肚彩电 + 彩条屏
         ctx.strokeStyle = '#312652';
         ctx.lineWidth = s * 0.07;
-        // 天线
         ctx.beginPath();
         ctx.moveTo(-s * 0.06, -s * 0.28);
         ctx.lineTo(-s * 0.28, -s * 0.5);
@@ -1439,13 +1609,11 @@
         ctx.lineTo(s * 0.28, -s * 0.5);
         ctx.stroke();
 
-        // 电视机壳
         ctx.fillStyle = '#7e6bc4';
         roundRectPath(ctx, -s * 0.46, -s * 0.28, s * 0.92, s * 0.68, s * 0.12);
         ctx.fill();
         ctx.stroke();
 
-        // 彩条信号屏
         var tvBars = ['#ffe066', '#4dabf7', '#69db7c', '#ff6b6b'];
         for (var ti = 0; ti < 4; ti++) {
           ctx.fillStyle = tvBars[ti];
@@ -1455,8 +1623,7 @@
       }
 
       case 'yarn_ball': {
-        // 红毛线团 + 交叉竹织针
-        ctx.strokeStyle = '#7a491d';
+        ctx.strokeStyle = '#5c3d1e';
         ctx.lineWidth = s * 0.075;
         ctx.beginPath();
         ctx.moveTo(-s * 0.46, -s * 0.42);
@@ -1465,15 +1632,14 @@
         ctx.lineTo(-s * 0.46, s * 0.36);
         ctx.stroke();
 
-        ctx.fillStyle = '#f04369';
-        ctx.strokeStyle = '#731429';
+        ctx.fillStyle = '#9055db';
+        ctx.strokeStyle = '#3f1973';
         ctx.lineWidth = s * 0.07;
         ctx.beginPath();
         ctx.arc(0, 0, s * 0.37, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        // 毛线纹理弧线
         ctx.beginPath();
         ctx.arc(-s * 0.08, -s * 0.05, s * 0.26, -0.6, 1.8);
         ctx.moveTo(-s * 0.28, s * 0.12);
@@ -1483,11 +1649,9 @@
       }
 
       default: {
-        // dried_fish 香辣小鱼仔
         ctx.fillStyle = '#ff922b';
         ctx.strokeStyle = '#692f05';
         ctx.lineWidth = s * 0.07;
-        // 鱼尾
         ctx.beginPath();
         ctx.moveTo(-s * 0.26, 0);
         ctx.lineTo(-s * 0.5, -s * 0.22);
@@ -1496,13 +1660,11 @@
         ctx.fill();
         ctx.stroke();
 
-        // 鱼身
         ctx.beginPath();
         ctx.ellipse(s * 0.06, 0, s * 0.38, s * 0.22, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        // 红辣椒点缀 + 鱼眼
         ctx.fillStyle = '#e03131';
         ctx.beginPath();
         ctx.arc(-s * 0.05, s * 0.06, s * 0.06, 0, Math.PI * 2);
@@ -1518,7 +1680,7 @@
     ctx.restore();
   }
 
-  // ==================== 立体 3D 厚涂胶囊离屏纹理缓存系统 ====================
+  // ==================== 立体 2.5D 厚涂胶囊离屏纹理缓存系统 ====================
   var spriteCache = {};
 
   function clearGooseSpriteCache() {
@@ -1530,6 +1692,18 @@
     }
   }
 
+  var ITEM_ASPECT = {
+    orange_soda: [0.68, 1.18], lemon_soda: [0.68, 1.18], floral_water: [0.68, 1.18],
+    brick_game: [0.72, 1.14], spicy_strip: [0.68, 1.18], umbrella_choc: [0.68, 1.16],
+    shuttlecock: [0.76, 1.12], plasticine_fig: [0.72, 1.12],
+    rabbit_candy: [1.26, 0.72], mint_candy: [1.26, 0.72], flashlight: [1.30, 0.66],
+    auto_pencil_box: [1.34, 0.68], cassette_tape: [1.22, 0.78], retro_radio: [1.18, 0.82],
+    dried_fish: [1.24, 0.74], slap_bracelet: [1.22, 0.70],
+    crispy_noodle: [0.92, 1.06], enamel_mug: [0.94, 1.04], water_rings: [0.94, 1.04],
+    pop_candy: [0.94, 1.04], mini_tv: [1.06, 0.94], bubble_gum: [1.08, 0.84],
+    peach_candy: [1.04, 0.88], eraser_scented: [1.04, 0.88]
+  };
+
   function getItemSprite(itemId, dimmed, skinId) {
     var skinKey = itemId === 'goose_boss' ? (skinId || 'classic') : 'std';
     var key = itemId + '_' + (dimmed ? 'dim' : 'lit') + '_' + skinKey;
@@ -1538,6 +1712,7 @@
     }
 
     var item = ITEM_MAP[itemId] || ITEMS_DB[0];
+    var asp = ITEM_ASPECT[itemId] || [1.0, 1.0];
     var size = 148;
     var r = 52;
     var off = document.createElement('canvas');
@@ -1545,82 +1720,45 @@
     off.height = size;
     var c = off.getContext('2d');
 
+    // 纯真实剪影本体（彻底取消统一圆角白底牌与正面汉字胶囊，50ms前注意靠轮廓与材质区分）
     c.save();
-    c.translate(size / 2, size / 2 - 4);
-
-    // 1. 3D 立体下沿厚度层 (Extruded 3D bottom lip)
-    c.save();
-    c.translate(0, 8);
-    drawTokenShapePath(c, item.shape, r);
-    c.fillStyle = item.edge;
-    c.fill();
-    c.lineWidth = 3.5;
-    c.strokeStyle = '#3d1e0a';
-    c.stroke();
+    c.translate(size / 2, size / 2);
+    c.shadowColor = 'rgba(40, 18, 6, 0.30)';
+    c.shadowBlur = 6;
+    c.shadowOffsetX = 0;
+    c.shadowOffsetY = 4;
+    var drawS = r * (asp[0] > 1.15 || asp[1] > 1.1 ? 1.18 : 1.12);
+    drawItemArtwork(c, itemId, drawS, skinKey);
     c.restore();
 
-    // 2. 物件主正面厚涂胶囊底板
-    drawTokenShapePath(c, item.shape, r);
-    c.fillStyle = item.bg;
-    c.fill();
-    c.lineWidth = 4;
-    c.strokeStyle = item.border;
-    c.stroke();
-
-    // 王牌大白鹅专属金光内圈
-    if (item.isBoss) {
-      c.save();
-      drawTokenShapePath(c, item.shape, r * 0.89);
-      c.lineWidth = 2.5;
-      c.setLineDash([6, 4]);
-      c.strokeStyle = '#ff922b';
-      c.stroke();
-      c.restore();
+    // 真实材质表面微高光（糖纸/玻璃瓶/锡箔/铁盒）
+    c.save();
+    c.globalCompositeOperation = 'source-atop';
+    if (itemId === 'orange_soda' || itemId === 'lemon_soda' || itemId === 'floral_water') {
+      var gGrad = c.createLinearGradient(size * 0.34, 0, size * 0.5, 0);
+      gGrad.addColorStop(0, 'rgba(255,255,255,0)');
+      gGrad.addColorStop(0.5, 'rgba(255,255,255,0.40)');
+      gGrad.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = gGrad;
+      c.fillRect(size * 0.32, size * 0.14, size * 0.18, size * 0.72);
+    } else if (itemId === 'rabbit_candy' || itemId === 'mint_candy' || itemId === 'crispy_noodle' || itemId === 'dried_fish' || itemId === 'pop_candy') {
+      c.translate(size / 2, size / 2);
+      c.rotate(-0.32);
+      c.fillStyle = 'rgba(255,255,255,0.34)';
+      c.fillRect(-10, -size * 0.6, 12, size * 1.2);
+      c.setTransform(1, 0, 0, 1, 0, 0);
     }
-
-    // 3. 顶部果冻高光弧
-    c.save();
-    drawTokenShapePath(c, item.shape, r * 0.92);
-    c.clip();
-    c.fillStyle = 'rgba(255, 255, 255, 0.65)';
-    c.beginPath();
-    c.ellipse(0, -r * 0.72, r * 0.78, r * 0.34, 0, 0, Math.PI * 2);
-    c.fill();
-    c.restore();
-
-    // 4. 中心高辨识度矢量图标
-    drawItemArtwork(c, itemId, r * 0.84, skinKey);
-
-    // 5. 底部迷你高对比标签胶囊 (一眼认出绝不眼花)
-    var tagW = r * 1.36;
-    var tagH = 20;
-    var tagY = r * 0.52;
-    roundRectPath(c, -tagW / 2, tagY, tagW, tagH, 10);
-    c.fillStyle = item.tagBg;
-    c.fill();
-    c.lineWidth = 2;
-    c.strokeStyle = '#ffffff';
-    c.stroke();
-
-    c.fillStyle = '#ffffff';
-    c.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText(item.shortTag, 0, tagY + tagH / 2 + 0.5);
-
-    // 6. 被上层杂物大面积压住时的柔和半暗遮罩
     if (dimmed) {
-      drawTokenShapePath(c, item.shape, r * 1.02);
-      c.fillStyle = 'rgba(42, 22, 8, 0.32)';
-      c.fill();
+      c.fillStyle = 'rgba(46, 24, 9, 0.38)';
+      c.fillRect(0, 0, size, size);
     }
-
     c.restore();
+
     spriteCache[key] = off;
     return off;
   }
 
-  // ==================== 首页吉祥物 & 通关庆典全身换装大白鹅渲染 ====================
+  // ==================== 首页吉祥物 & 通关庆典全身换装招财鹅渲染 ====================
   function drawMascotGoose(ctx, w, h, skinId, timeSec, honkAmt) {
     ctx.clearRect(0, 0, w, h);
     ctx.save();
@@ -1630,13 +1768,11 @@
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
 
-    // 地面投影
     ctx.fillStyle = 'rgba(110, 62, 20, 0.16)';
     ctx.beginPath();
     ctx.ellipse(0, s * 0.72 - bob * 0.6, s * 0.72, s * 0.18, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 皇冠披风后摆
     if (skinId === 'king_crown') {
       ctx.fillStyle = '#e03131';
       ctx.strokeStyle = '#5c110c';
@@ -1651,7 +1787,6 @@
       ctx.stroke();
     }
 
-    // 橙色脚蹼
     ctx.fillStyle = '#ff921c';
     ctx.strokeStyle = '#6e3809';
     ctx.lineWidth = 2.8;
@@ -1661,7 +1796,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // 圆滚滚大白肚皮
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = '#5c3416';
     ctx.lineWidth = 3.2;
@@ -1670,7 +1804,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // 东北大花袄马甲
     if (skinId === 'grandma_flower') {
       ctx.save();
       ctx.beginPath();
@@ -1690,7 +1823,6 @@
       ctx.restore();
     }
 
-    // 扑腾小翅膀
     var wingAng = Math.sin(timeSec * 5.2) * 0.14 + (honkAmt || 0) * 0.55;
     ctx.fillStyle = '#fffcf5';
     ctx.save();
@@ -1711,7 +1843,6 @@
     ctx.stroke();
     ctx.restore();
 
-    // 鹅脖子与鹅头
     ctx.fillStyle = '#ffffff';
     roundRectPath(ctx, -s * 0.22, -s * 0.62, s * 0.44, s * 0.68, s * 0.22);
     ctx.fill();
@@ -1722,7 +1853,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // 脖子装扮：红领巾 或 大金链
     if (skinId === 'scarf_student') {
       ctx.fillStyle = '#e82c20';
       ctx.beginPath();
@@ -1740,7 +1870,6 @@
       ctx.stroke();
     }
 
-    // 标志性红冠肉瘤
     ctx.fillStyle = '#f03e2f';
     ctx.strokeStyle = '#5c3416';
     ctx.lineWidth = 2.6;
@@ -1749,7 +1878,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // 橙色大扁嘴（叫唤时张嘴）
     var mouthOpen = (honkAmt || 0) * s * 0.1;
     ctx.fillStyle = '#ff921c';
     ctx.beginPath();
@@ -1763,7 +1891,6 @@
       ctx.fill();
     }
 
-    // 眨眼与腮红
     ctx.fillStyle = '#ffb3c1';
     ctx.beginPath();
     ctx.ellipse(-s * 0.21, -s * 0.53, s * 0.07, s * 0.045, 0, 0, Math.PI * 2);
@@ -1776,7 +1903,6 @@
     ctx.arc(s * 0.15, -s * 0.62, s * 0.05, 0, Math.PI * 2);
     ctx.fill();
 
-    // 头部专属装扮
     if (skinId === 'sunglasses_boss') {
       ctx.fillStyle = '#1b1f2a';
       roundRectPath(ctx, -s * 0.3, -s * 0.7, s * 0.26, s * 0.15, 4);
@@ -1832,7 +1958,6 @@
       ctx.stroke();
     }
 
-    // 嘎嘎声波特效
     if (honkAmt > 0.15) {
       ctx.fillStyle = '#e63929';
       ctx.font = '900 14px "PingFang SC", sans-serif';
@@ -1848,7 +1973,6 @@
     ctx.clearRect(0, 0, w, h);
     ctx.save();
 
-    // 1. 怀旧黄昏暖霞天空背景
     var sky = ctx.createLinearGradient(0, 0, 0, h);
     sky.addColorStop(0, lv.video_parlor > 0 ? '#2b1b4d' : '#ffcf87');
     sky.addColorStop(0.62, '#ffefc7');
@@ -1856,7 +1980,6 @@
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, h);
 
-    // 街道地面砖纹
     ctx.fillStyle = '#d8b480';
     ctx.fillRect(0, h * 0.78, w, h * 0.22);
     ctx.strokeStyle = 'rgba(110, 68, 28, 0.25)';
@@ -1870,7 +1993,6 @@
     var shopW = w * 0.72;
     var groundY = h * 0.79;
 
-    // 2. 二楼录像厅 (设施 6: video_parlor)
     if (lv.video_parlor > 0) {
       ctx.fillStyle = '#5c3366';
       ctx.strokeStyle = '#2d1436';
@@ -1879,7 +2001,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // 霓虹灯窗
       var glow = 0.55 + Math.sin(timeSec * 4) * 0.25;
       ctx.fillStyle = 'rgba(255, 92, 184, ' + glow + ')';
       roundRectPath(ctx, shopX + 26, h * 0.13, shopW - 52, h * 0.16, 4);
@@ -1888,7 +2009,7 @@
       ctx.fillStyle = '#fff5fb';
       ctx.font = '900 11px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('📼 二楼经典港片录像厅 Lv.' + lv.video_parlor, w / 2, h * 0.23);
+      ctx.fillText('📼 二楼怀旧放映室 Lv.' + lv.video_parlor, w / 2, h * 0.23);
     } else {
       ctx.save();
       ctx.setLineDash([4, 3]);
@@ -1899,11 +2020,10 @@
       ctx.fillStyle = 'rgba(120, 70, 30, 0.55)';
       ctx.font = '700 10px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('二楼待扩建：📼 录像厅', w / 2, h * 0.23);
+      ctx.fillText('二楼待扩建：📼 怀旧放映室', w / 2, h * 0.23);
       ctx.restore();
     }
 
-    // 3. 一楼红砖小卖部主体房屋
     ctx.fillStyle = '#f7e4c3';
     ctx.strokeStyle = '#6e3d19';
     ctx.lineWidth = 2.5;
@@ -1911,7 +2031,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // 红白条纹遮阳篷
     var stripes = 9;
     var sw = (shopW + 12) / stripes;
     for (var i = 0; i < stripes; i++) {
@@ -1923,7 +2042,6 @@
       ctx.stroke();
     }
 
-    // 4. 黄金镇店大鹅霓虹招牌 (设施 5: neon_goose_sign)
     if (lv.neon_goose_sign > 0) {
       var pulse = 0.8 + Math.sin(timeSec * 5.5) * 0.2;
       ctx.save();
@@ -1940,7 +2058,7 @@
       ctx.fillStyle = '#ffe066';
       ctx.font = '900 11px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('✨ 🪿 金鹅百货总店 Lv.' + lv.neon_goose_sign + ' ✨', w / 2, h * 0.24 + 15);
+      ctx.fillText('✨ 🪿 金鹅杂货总店 Lv.' + lv.neon_goose_sign + ' ✨', w / 2, h * 0.24 + 15);
     } else {
       ctx.fillStyle = '#8c4b20';
       roundRectPath(ctx, w * 0.3, h * 0.26, w * 0.4, 18, 5);
@@ -1948,16 +2066,14 @@
       ctx.fillStyle = '#ffefd2';
       ctx.font = '800 10px "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('校门口小卖部', w / 2, h * 0.26 + 13);
+      ctx.fillText('翻翻童年杂货铺', w / 2, h * 0.26 + 13);
     }
 
-    // 5. 店内深色营业窗口与 玻璃糖果罐柜台 (设施 1: candy_counter)
     ctx.fillStyle = '#522c14';
     roundRectPath(ctx, shopX + 16, h * 0.46, shopW * 0.52, h * 0.28, 4);
     ctx.fill();
 
     if (lv.candy_counter > 0) {
-      // 木柜台 + 彩色玻璃糖果罐
       ctx.fillStyle = '#c77d3b';
       ctx.strokeStyle = '#5c2f0e';
       ctx.lineWidth = 2;
@@ -1990,7 +2106,6 @@
       ctx.fillText('待添糖果罐', shopX + 14 + shopW * 0.27, h * 0.74);
     }
 
-    // 6. 街机游戏框体 (设施 4: arcade_cabinet) 位于店铺右侧门廊
     var arcX = shopX + shopW * 0.72;
     if (lv.arcade_cabinet > 0) {
       ctx.fillStyle = '#2b50aa';
@@ -2008,7 +2123,6 @@
       ctx.fill();
     }
 
-    // 7. 老式冰棍大冰柜 (设施 3: popsicle_freezer) 位于右侧店门前
     if (lv.popsicle_freezer > 0) {
       var fzX = w * 0.74;
       ctx.fillStyle = '#f1f7fc';
@@ -2017,7 +2131,6 @@
       roundRectPath(ctx, fzX, h * 0.61, 56, groundY - h * 0.61 + 4, 5);
       ctx.fill();
       ctx.stroke();
-      // 蓝条冰棍贴纸 + 棉被角
       ctx.fillStyle = '#339af0';
       ctx.fillRect(fzX + 4, h * 0.68, 48, 8);
       ctx.fillStyle = '#fff';
@@ -2026,14 +2139,12 @@
       ctx.fillText('老冰棍 5毛', fzX + 28, h * 0.68 + 6.5);
     }
 
-    // 8. 门口 1 元摇摇车 (设施 2: rocking_car) 位于左侧门前摇摆！
     if (lv.rocking_car > 0) {
       var carX = w * 0.13;
       var carY = groundY - 8;
       var rockAng = Math.sin(timeSec * 5) * 0.11;
       ctx.save();
       ctx.translate(carX, carY);
-      // 底座弹簧台
       ctx.fillStyle = '#7c4d25';
       roundRectPath(ctx, -22, 0, 44, 8, 3);
       ctx.fill();
@@ -2051,7 +2162,6 @@
       ctx.arc(12, -12, 5, 0, Math.PI * 2);
       ctx.fill();
 
-      // 音符飘动
       ctx.fillStyle = '#d6336c';
       ctx.font = '900 11px sans-serif';
       ctx.fillText('♪', 18, -26 - Math.abs(Math.sin(timeSec * 4)) * 6);
@@ -2066,6 +2176,7 @@
     GOOSE_SKINS: GOOSE_SKINS,
     ITEMS_DB: ITEMS_DB,
     ITEM_MAP: ITEM_MAP,
+    ITEM_ASPECT: ITEM_ASPECT,
     PROVINCES_DB: PROVINCES_DB,
     SHOP_FACILITIES: SHOP_FACILITIES,
     SEASON_PASS_TIERS: SEASON_PASS_TIERS,
