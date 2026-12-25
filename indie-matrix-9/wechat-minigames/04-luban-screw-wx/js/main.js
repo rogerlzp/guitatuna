@@ -3,14 +3,16 @@
  * 特性：
  * 1. 100% 纯 Canvas 2D 绘制全套 UI、弹窗、激励视频兜底播放器与 6 阶古建筑营造全景图（零 DOM 依赖）
  * 2. 自动避让刘海屏与微信右上角官方胶囊按钮（MenuButtonBoundingClientRect）
- * 3. 多层半透明木纹/亚克力刚体单摆物理 + 50 关逆向验证必可解关卡
- * 4. 完整接入 wx.vibrateShort 触感、wx.createRewardedVideoAd 流量主激励广告、wx.shareAppMessage 好友分享复活
+ * 3. 多层半透明木纹/亚克力刚体单摆物理 + Planck.js 视觉碰撞掉落 + 520 关求解器验证关卡
+ * 4. 完整接入 wx.vibrateShort 触感、wx.createRewardedVideoAd 流量主激励广告（已移除分享复活奖励）
  * 5. wx.getStorageSync / wx.setStorageSync 持久化关卡星级与古建工坊 6 阶修缮进度
  */
 'use strict';
 
 var Adapter = require('./wx-adapter');
+var ComplianceGate = require('./cn-compliance-gate');
 var Physics = require('./physics');
+var FallingPhysics = require('./falling-physics');
 var Levels = require('./levels');
 
 var STAGE_W = 390;
@@ -363,7 +365,7 @@ function bootMiniGame() {
   // 2. 读取微信持久化存档
   var clearedMap = Adapter.getStorage(STORE_KEYS.CLEARED, {}) || {};
   var unlockedLevel = Physics.clamp(Number(Adapter.getStorage(STORE_KEYS.UNLOCKED, 1)) || 1, 1, Levels.TOTAL_LEVELS);
-  var currentLevelNum = Physics.clamp(Number(Adapter.getStorage(STORE_KEYS.CURRENT, 1)) || 1, 1, Levels.TOTAL_LEVELS);
+  var currentLevelNum = Physics.clamp(Number(Adapter.getStorage(STORE_KEYS.CURRENT, 1)) || 1, 1, unlockedLevel);
 
   var meta = Object.assign(
     {
@@ -381,6 +383,17 @@ function bootMiniGame() {
   function saveMeta() {
     Adapter.setStorage(STORE_KEYS.META, meta);
   }
+
+  ComplianceGate.initSidebarAndComplianceOverlay({
+    gameId: 'sunmao_screw',
+    gameTitle: '榫卯打螺丝',
+    onClaimSidebarGift: function () {
+      meta.coins += 60;
+      meta.wood += 12;
+      saveMeta();
+      showToast('🎁 侧边栏礼：赏银 +60 · 金丝楠木 +12', 2.4);
+    }
+  });
 
   function getBuffs() {
     var s = meta.pavilionStage || 0;
@@ -436,7 +449,7 @@ function bootMiniGame() {
     layout.metaBarY = hudTop + 40;
     layout.stageTop = layout.metaBarY + 34;
 
-    var dockH = 68;
+    var dockH = 74;
     layout.dockY = vp.height - Math.max(10, vp.safeBottom) - dockH;
 
     var availW = vp.width;
@@ -458,11 +471,20 @@ function bootMiniGame() {
     bufferSlots: [null, null, null, null, null, null, null],
     externalTray: [],
     flyingScrews: [],
+    slidingPins: [],
     particles: [],
     shards: [],
     floatingTexts: [],
     hammerMode: false,
     adsUsedThisLevel: 0,
+    adRevivesUsed: 0,
+    coinRevivesUsed: 0,
+    hardFailed: false,
+    clearUsesThisLevel: 0,
+    hammerUsesThisLevel: 0,
+    pendingWood: 0,
+    pendingBp: 0,
+    levelPage: 0,
     comboCount: 0,
     comboTimer: 0,
     levelScore: 0,
@@ -470,7 +492,7 @@ function bootMiniGame() {
     winTriggered: false,
     modal: null, // null | 'crisis' | 'win' | 'courtyard' | 'levels' | 'sim_ad'
     adSession: null,
-    lastWinLoot: { wood: 0, bp: 0, coins: 0, elapsed: '0.0', stars: 3, doubled: false },
+    lastWinLoot: { wood: 0, bp: 0, coins: 0, elapsed: '0.0', stars: 3, doubled: false, isFirstClear: true },
     selectedCyStage: 1,
     animTime: 0,
     shakeTime: 0,
@@ -489,10 +511,20 @@ function bootMiniGame() {
     state.shakeTime = Math.max(state.shakeTime, sec);
   }
 
+  var fallingWorld = FallingPhysics.createFallingWorld({
+    width: STAGE_W,
+    playBottom: 594,
+    onCollision: function (cx, cy, impulse) {
+      sound.playPlateCollide(impulse);
+      spawnDustBurst(Physics.clamp(cx, 36, STAGE_W - 36), Physics.clamp(cy, 200, 588), 3);
+    }
+  });
+
   var physicsWorld = Physics.createPhysicsWorld({
     width: STAGE_W,
     playBottom: 594,
     occlusionThreshold: 3.5,
+    fallingAdapter: fallingWorld,
     onBoardSwingStart: function (plate, pivotScrew) {
       sound.playSwingStart();
       spawnFloatingText(pivotScrew.x, pivotScrew.y - 18, '单钉摆动!', '#fde68a', 11);
@@ -523,8 +555,13 @@ function bootMiniGame() {
     return { x: startX + idx * step, y: 154 };
   }
 
-  function startLevel(lvNum, grantBonus) {
-    currentLevelNum = Physics.clamp(lvNum, 1, Levels.TOTAL_LEVELS);
+  function startLevel(lvNum) {
+    var targetLv = Physics.clamp(Math.floor(lvNum) || 1, 1, Levels.TOTAL_LEVELS);
+    if (targetLv > unlockedLevel) {
+      showToast('🔒 请先通关第 ' + unlockedLevel + ' 关解锁！', 1.8);
+      return false;
+    }
+    currentLevelNum = targetLv;
     Adapter.setStorage(STORE_KEYS.CURRENT, currentLevelNum);
     refreshDailyProps();
 
@@ -553,19 +590,26 @@ function bootMiniGame() {
     state.floatingTexts = [];
     state.hammerMode = false;
     state.adsUsedThisLevel = 0;
+    state.adRevivesUsed = 0;
+    state.coinRevivesUsed = 0;
+    state.hardFailed = false;
+    state.clearUsesThisLevel = 0;
+    state.hammerUsesThisLevel = 0;
+    state.pendingWood = 0;
+    state.pendingBp = 0;
     state.comboCount = 0;
     state.comboTimer = 0;
     state.levelScore = 0;
     state.levelStartTime = Adapter.nowMs();
+    if (state.winTimerId) {
+      clearTimeout(state.winTimerId);
+      state.winTimerId = null;
+    }
+    state.levelRunToken = (state.levelRunToken || 0) + 1;
     state.winTriggered = false;
     state.modal = null;
     state.shakeTime = 0;
-
-    if (grantBonus !== false && buffs.startCoins > 0) {
-      meta.coins += buffs.startCoins;
-      saveMeta();
-      spawnFloatingText(195, 224, '🏯 古建赐福: 开局 +' + buffs.startCoins + '赏银', '#fde047', 12);
-    }
+    return true;
   }
 
   function canAffordNextStage() {
@@ -677,8 +721,7 @@ function bootMiniGame() {
     var gainedScore = Math.round(90 * state.comboCount * buffs.comboScoreMul);
     state.levelScore += gainedScore;
     var sealWood = state.comboCount >= 2 ? 2 : 1;
-    meta.wood += sealWood;
-    saveMeta();
+    state.pendingWood += sealWood;
 
     spawnSparkBurst(124, 45, Levels.SCREW_COLORS[finishedBox.color].hex, 16);
     spawnFloatingText(124, 38, '封箱 +' + gainedScore + '分 +🪵' + sealWood, '#fde68a', 12);
@@ -711,7 +754,11 @@ function bootMiniGame() {
 
     if (state.activeBoxIdx >= state.boxQueue.length && state.flyingScrews.length === 0) {
       state.winTriggered = true;
-      setTimeout(function () {
+      var expectedToken = state.levelRunToken;
+      if (state.winTimerId) clearTimeout(state.winTimerId);
+      state.winTimerId = setTimeout(function () {
+        state.winTimerId = null;
+        if (state.levelRunToken !== expectedToken || !state.winTriggered) return;
         onLevelWin();
       }, 340);
       return;
@@ -729,6 +776,7 @@ function bootMiniGame() {
       sound.playSlotFullAlarm();
       Adapter.vibrateLong();
       triggerShake(5.2, 0.25);
+      state.hardFailed = state.adRevivesUsed >= 1 && state.coinRevivesUsed >= 1;
       state.modal = 'crisis';
     }
   }
@@ -741,6 +789,7 @@ function bootMiniGame() {
     }
 
     var lv = state.levelSpec.level;
+    var isFirstClear = !clearedMap[lv];
     var stars = state.adsUsedThisLevel === 0 ? 3 : 2;
     clearedMap[lv] = Math.max(clearedMap[lv] || 0, stars);
     Adapter.setStorage(STORE_KEYS.CLEARED, clearedMap);
@@ -751,14 +800,25 @@ function bootMiniGame() {
     }
 
     var buffs = getBuffs();
-    var dropWood = Math.round((13 + lv * 2.5 + (state.levelSpec.isBoss ? 12 : 0)) * buffs.woodDropMul);
-    var dropBp = 1 + (state.levelSpec.isBoss ? 1 : 0) + (stars === 3 && lv % 3 === 0 ? 1 : 0);
-    var dropCoins = 28 + lv * 4 + (stars === 3 ? 12 : 0);
+    var tierMul = state.levelSpec.rewardMul || 1.0;
+    var dropWood = 0;
+    var dropBp = 0;
+    var dropCoins = 0;
+
+    if (isFirstClear) {
+      dropWood = Math.round((13 + lv * 1.4) * tierMul * buffs.woodDropMul) + state.pendingWood;
+      dropBp = 1 + (state.levelSpec.isSuperHard ? 2 : state.levelSpec.isHard ? 1 : 0) + state.pendingBp;
+      dropCoins = Math.round((28 + Math.min(80, lv * 2) + (stars === 3 ? 12 : 0)) * tierMul) + buffs.startCoins;
+      meta.totalScore += state.levelScore + lv * 100;
+    } else {
+      dropWood = 3;
+    }
 
     meta.wood += dropWood;
     meta.blueprints += dropBp;
     meta.coins += dropCoins;
-    meta.totalScore += state.levelScore + lv * 100;
+    state.pendingWood = 0;
+    state.pendingBp = 0;
     state.levelScore = 0;
     saveMeta();
 
@@ -768,7 +828,8 @@ function bootMiniGame() {
       coins: dropCoins,
       elapsed: ((Adapter.nowMs() - state.levelStartTime) / 1000).toFixed(1),
       stars: stars,
-      doubled: false
+      doubled: false,
+      isFirstClear: isFirstClear
     };
     state.modal = 'win';
   }
@@ -786,6 +847,10 @@ function bootMiniGame() {
         return;
       }
     } else if (propType === 'hammer') {
+      if (state.hammerUsesThisLevel >= 2) {
+        showToast('🔨 本关神锤限用 2 次！', 1.5);
+        return;
+      }
       if (state.hammerMode) {
         showToast('🔨 神锤已就绪，请点击要敲碎的木板！', 1.5);
         return;
@@ -793,6 +858,7 @@ function bootMiniGame() {
       if (physicsWorld.getRemainingPlateCount() <= 0) return;
       if (meta.freeHammerLeft > 0) {
         meta.freeHammerLeft--;
+        state.hammerUsesThisLevel++;
         saveMeta();
         sound.playPropGrant();
         Adapter.vibrateShort('medium');
@@ -801,10 +867,16 @@ function bootMiniGame() {
         return;
       }
     } else if (propType === 'clear') {
+      if (state.clearUsesThisLevel >= 1) {
+        showToast('🧹 本关底部清空暂存限用 1 次！', 1.5);
+        return;
+      }
       if (countOccupiedBuffer() === 0) {
         showToast('备用孔为空，无需清空！', 1.4);
         return;
       }
+    } else if (propType === 'crisis_clear') {
+      if (state.adRevivesUsed >= 1) return;
     }
 
     // 优先调用微信/抖音真实激励视频组件，无广告位时自动回退至画布 3 秒模拟视频
@@ -835,7 +907,7 @@ function bootMiniGame() {
     Adapter.vibrateShort('medium');
 
     if (propType === 'double_loot') {
-      if (!state.lastWinLoot.doubled) {
+      if (state.lastWinLoot.isFirstClear && !state.lastWinLoot.doubled) {
         state.lastWinLoot.doubled = true;
         meta.wood += state.lastWinLoot.wood;
         meta.blueprints += state.lastWinLoot.bp;
@@ -855,9 +927,14 @@ function bootMiniGame() {
       showToast('🎉 成功扩充至 ' + state.bufferCapacity + ' 个备用螺丝孔位！', 1.8);
       evaluateCrisisOrVictory();
     } else if (propType === 'hammer') {
+      state.hammerUsesThisLevel++;
       state.hammerMode = true;
       showToast('🔨 鲁班神锤就绪：点击任意挡路木板直接敲碎！', 2.2);
     } else if (propType === 'clear') {
+      state.clearUsesThisLevel++;
+      executeClearBufferToTray();
+    } else if (propType === 'crisis_clear') {
+      state.adRevivesUsed++;
       executeClearBufferToTray();
     }
   }
@@ -897,9 +974,8 @@ function bootMiniGame() {
     Adapter.vibrateShort('heavy');
     triggerShake(7.0, 0.24);
     spawnPlateShards(px, py, mat.fill, mat.edge, 14);
-    meta.wood += 3;
-    saveMeta();
-    spawnFloatingText(px, py - 12, '🔨 神锤碎板 +🪵3', '#fde68a', 13);
+    state.pendingWood += 3;
+    spawnFloatingText(px, py - 12, '🔨 神锤碎板 +🪵3(暂存)', '#fde68a', 13);
 
     for (var i = 0; i < res.releasedScrews.length; i++) {
       var s = res.releasedScrews[i];
@@ -954,6 +1030,7 @@ function bootMiniGame() {
   // 触摸事件分发
   // ==========================================================================
   function handleScreenTouch(sx, sy) {
+    if (ComplianceGate.handleOverlayTouch(sx, sy)) return;
     sound.unlock();
 
     // 1. 优先命中当前帧注册的顶层 UI 按钮热区（逆序确保弹窗按钮高于底层按钮）
@@ -994,14 +1071,17 @@ function bootMiniGame() {
       return;
     }
 
-    var screw = physicsWorld.pickScrewAt(lx, ly, 22);
+    var screw = physicsWorld.pickScrewAt(lx, ly, 28);
     if (!screw) return;
 
     if (screw.occluded) {
       screw.shakeTimer = 0.34;
+      if (screw.occludingPlateId && physicsWorld.plateById[screw.occludingPlateId]) {
+        physicsWorld.plateById[screw.occludingPlateId].hoverHighlight = 0.72;
+      }
       sound.playBlocked();
       Adapter.vibrateShort('light');
-      spawnFloatingText(screw.x, screw.y - 16, '🔒 被上层板挡住', '#fca5a5', 11);
+      triggerShake(2.2, 0.09);
       return;
     }
 
@@ -1053,23 +1133,54 @@ function bootMiniGame() {
     });
   }
 
+  function getMortiseSlotAngle(screw, plate) {
+    if (!plate || !plate.holes || plate.holes.length < 2) return 0;
+    var h0 = plate.holes[0];
+    var h1 = plate.holes[1];
+    return plate.angle + Math.atan2(h0.ly - h1.ly, h0.lx - h1.lx);
+  }
+
+  function isMortisePin(screw, plate) {
+    if (currentLevelNum < 2 || !plate || plate.layer < 1 || !plate.holes || plate.holes.length < 2) {
+      return false;
+    }
+    var mat = Levels.LAYER_MATERIALS[plate.layer % Levels.LAYER_MATERIALS.length];
+    if (!mat || mat.kind !== 'wood') return false;
+    return screw.id === plate.holes[0].screwId || screw.holeIndex === 0;
+  }
+
   function detachScrewWithLoot(screw) {
-    sound.playUnscrew();
+    var plate = physicsWorld.plateById[screw.plateId];
+    if (isMortisePin(screw, plate)) {
+      var slotAng = getMortiseSlotAngle(screw, plate);
+      sound.playMortiseSlide();
+      state.slidingPins.push({
+        x: screw.x,
+        y: screw.y,
+        angle: slotAng,
+        color: screw.color,
+        radius: screw.radius,
+        t: 0,
+        duration: 0.11
+      });
+      spawnSparkBurst(screw.x + Math.cos(slotAng) * 8, screw.y + Math.sin(slotAng) * 8, '#e8cfa0', 6);
+    } else {
+      sound.playUnscrew();
+      spawnSparkBurst(screw.x, screw.y, Levels.SCREW_COLORS[screw.color].light, 8);
+    }
     Adapter.vibrateShort('light');
-    spawnSparkBurst(screw.x, screw.y, Levels.SCREW_COLORS[screw.color].light, 8);
 
     var buffs = getBuffs();
     var woodGain = buffs.woodDropMul > 1.2 && screw.id % 2 === 0 ? 2 : 1;
-    meta.wood += woodGain;
+    state.pendingWood += woodGain;
 
     var res = physicsWorld.detachScrew(screw.id);
     if (res && res.plate && res.plate.state === 'falling' && res.plate.layer >= 3 && res.plate.id % 4 === 0) {
-      meta.blueprints += 1;
-      spawnFloatingText(screw.x, screw.y - 18, '+🪵' + woodGain + ' +📜图纸!', '#fde047', 11);
+      state.pendingBp += 1;
+      spawnFloatingText(screw.x, screw.y - 18, '+🪵' + woodGain + ' +📜图纸(通关入库)', '#fde047', 11);
     } else {
       spawnFloatingText(screw.x, screw.y - 14, '+🪵' + woodGain, '#fcd34d', 10.5);
     }
-    saveMeta();
   }
 
   // ==========================================================================
@@ -1376,19 +1487,26 @@ function bootMiniGame() {
           drawMetallicScrew(tp.x, tp.y - 2, 10.5, state.externalTray[t].color, t * 0.3, false);
         }
       }
-    } else {
-      ctx.fillStyle = nearFull ? '#fca5a5' : 'rgba(248, 222, 188, 0.72)';
+    } else if (state.hammerMode || nearFull) {
+      ctx.fillStyle = nearFull ? '#fca5a5' : '#fde68a';
       ctx.font = 'bold 10.5px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(
         state.hammerMode
-          ? '🔨 神锤瞄准中：点击任意挡路木板直接敲碎！'
-          : nearFull
-            ? '⚠️ 备用孔快满！优先拧当前目标盒同色螺丝！'
-            : '拆钉与通关掉金丝楠木 · 点上方「古建工坊」修缮鲁班阁',
+          ? '🔨 点击木板敲碎'
+          : '⚠️ 备用孔将满',
         195,
         156
       );
+    } else {
+      ctx.strokeStyle = 'rgba(210, 174, 124, 0.16)';
+      ctx.lineWidth = 1;
+      for (var tx = 44; tx <= 346; tx += 18) {
+        ctx.beginPath();
+        ctx.moveTo(tx, 149);
+        ctx.lineTo(tx, tx % 36 === 0 ? 156 : 153);
+        ctx.stroke();
+      }
     }
 
     // 4. 实木底板与螺丝底孔
@@ -1433,8 +1551,22 @@ function bootMiniGame() {
       for (var sIdx = 0; sIdx < physicsWorld.screws.length; sIdx++) {
         var sc = physicsWorld.screws[sIdx];
         if (sc.layer !== layer || sc.state !== 'pinned') continue;
-        var skX = sc.shakeTimer > 0 ? Math.sin(sc.shakeTimer * 62) * 4 : 0;
-        drawMetallicScrew(sc.x + skX, sc.y, sc.radius, sc.color, sc.spinAngle, sc.occluded);
+        var sPlate = physicsWorld.plateById[sc.plateId];
+        if (isMortisePin(sc, sPlate)) {
+          var mAngle = getMortiseSlotAngle(sc, sPlate);
+          var kick = sc.shakeTimer > 0 ? Math.sin(sc.shakeTimer * 52) * 4.5 : 0;
+          drawMortisePin(
+            sc.x + Math.cos(mAngle) * kick,
+            sc.y + Math.sin(mAngle) * kick,
+            sc.radius,
+            sc.color,
+            mAngle,
+            sc.occluded
+          );
+        } else {
+          var skX = sc.shakeTimer > 0 ? Math.sin(sc.shakeTimer * 62) * 4 : 0;
+          drawMetallicScrew(sc.x + skX, sc.y, sc.radius, sc.color, sc.spinAngle, sc.occluded);
+        }
       }
     }
 
@@ -1447,6 +1579,21 @@ function bootMiniGame() {
       ctx.rotate(sh.rot);
       ctx.fillStyle = sh.fill;
       ctx.fillRect(-sh.w * 0.5, -sh.h * 0.5, sh.w, sh.h);
+      ctx.restore();
+    }
+    for (var spIdx = 0; spIdx < state.slidingPins.length; spIdx++) {
+      var sp = state.slidingPins[spIdx];
+      var ease = 1 - Math.pow(1 - Math.min(1, sp.t), 3);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - sp.t * 0.85);
+      drawMortisePin(
+        sp.x + Math.cos(sp.angle) * (ease * 22),
+        sp.y + Math.sin(sp.angle) * (ease * 22),
+        sp.radius,
+        sp.color,
+        sp.angle,
+        false
+      );
       ctx.restore();
     }
     for (var f = 0; f < state.flyingScrews.length; f++) {
@@ -1480,11 +1627,204 @@ function bootMiniGame() {
       ctx.fillText(ft.text, ft.x, ft.y);
       ctx.restore();
     }
+
+    renderTutorialOverlay();
+  }
+
+  function findFirstPinnedScrew(predicate) {
+    for (var i = physicsWorld.screws.length - 1; i >= 0; i--) {
+      var s = physicsWorld.screws[i];
+      if (s.state === 'pinned' && predicate(s)) return s;
+    }
+    return null;
+  }
+
+  function renderTutorialOverlay() {
+    if (currentLevelNum > 3 || state.winTriggered || state.hammerMode || state.modal) return;
+    var targetScrew = null;
+    var blockedScrew = null;
+    var mainText = '';
+    var subText = '';
+    var arrowTarget = null;
+    var useSpotlight = false;
+    var activeBox = state.boxQueue[state.activeBoxIdx];
+    var wantCol = activeBox ? activeBox.color : -1;
+    var removedCount = state.levelSpec.screws.length - physicsWorld.getRemainingScrewCount();
+
+    if (currentLevelNum === 1) {
+      blockedScrew = findFirstPinnedScrew(function (s) { return s.occluded; });
+      targetScrew = findFirstPinnedScrew(function (s) { return !s.occluded && s.color === wantCol; }) ||
+        findFirstPinnedScrew(function (s) { return !s.occluded; });
+      if (state.activeBoxIdx === 0 && removedCount === 0) {
+        useSpotlight = true;
+        arrowTarget = getActiveBoxSlotPos(0);
+        mainText = '👆 点一下这颗【红螺丝】，装进上方红盒子！';
+        subText = '凑满 3 颗自动封箱 · 把所有木板拆光就过关';
+      } else if (state.activeBoxIdx === 0) {
+        arrowTarget = getActiveBoxSlotPos(Math.min(2, activeBox ? activeBox.assigned : 0));
+        mainText = '👆 继续点剩下的【红螺丝】，拆掉顶层木板！';
+        subText = '还差 ' + Math.max(1, 3 - (activeBox ? activeBox.assigned : 0)) + ' 颗红螺丝就能封箱';
+      } else if (state.activeBoxIdx === 1) {
+        arrowTarget = getActiveBoxSlotPos(Math.min(2, activeBox ? activeBox.assigned : 0));
+        mainText = '🎉 顶板掉了！点 3 颗【蓝螺丝】装进蓝盒子！';
+        subText = '上层板掉走后，原本压住的螺丝就会解锁';
+      } else {
+        arrowTarget = getActiveBoxSlotPos(Math.min(2, activeBox ? activeBox.assigned : 0));
+        mainText = '✨ 最后一步：点 3 颗【绿螺丝】拆光全部木板！';
+        subText = '凑满这盒即刻通关';
+      }
+    } else if (currentLevelNum === 2) {
+      var topBar = physicsWorld.plateById[4];
+      var screw6 = physicsWorld.screwById[6];
+      if (topBar && topBar.state === 'pinned') {
+        targetScrew = findFirstPinnedScrew(function (s) { return s.plateId === 4 && !s.occluded; });
+        blockedScrew = screw6 && screw6.state === 'pinned' && screw6.occluded ? screw6 : null;
+        mainText = '👆 点这颗【红螺丝】，看木板单钉下垂摆动！';
+        subText = '木板只剩 1 颗钉时会自动摆开，露出下面螺丝';
+      } else if (topBar && topBar.state === 'swinging' && !topBar.swingSettled) {
+        mainText = '⏳ 观察单钉摆动！木板停稳后露出下方红螺丝';
+        subText = '摆动过程中先别急着点被扫过的区域';
+      } else if (screw6 && screw6.state === 'pinned' && !screw6.occluded) {
+        targetScrew = screw6;
+        arrowTarget = getActiveBoxSlotPos(Math.min(2, activeBox ? activeBox.assigned : 0));
+        mainText = '🎉 木板摆开了！快点露出来的这颗【红螺丝】！';
+        subText = '装满上方红盒子即可继续';
+      } else {
+        targetScrew = findFirstPinnedScrew(function (s) { return !s.occluded && s.color === wantCol; }) ||
+          findFirstPinnedScrew(function (s) { return !s.occluded; });
+        mainText = '✨ 跟着顶部目标盒颜色，把剩余木板拆光！';
+        subText = '只剩 1 颗钉的板会自动让开位置';
+      }
+    } else if (currentLevelNum === 3) {
+      var topTri = physicsWorld.plateById[4];
+      if (topTri && topTri.state !== 'gone' && topTri.state !== 'falling') {
+        targetScrew = findFirstPinnedScrew(function (s) { return s.plateId === 4 && !s.occluded; });
+        arrowTarget = getBufferSlotPos(Math.min(countOccupiedBuffer(), state.bufferCapacity - 1));
+        mainText = '👆 蓝螺丝被挡住了！先点【红螺丝】暂存到圆孔';
+        subText = '不同色螺丝会先放进中间 5 个圆孔，塞满 5 颗会失败';
+      } else {
+        targetScrew = findFirstPinnedScrew(function (s) { return !s.occluded && s.color === wantCol; }) ||
+          findFirstPinnedScrew(function (s) { return !s.occluded; });
+        mainText = '✨ 蓝盒凑满 3 颗后，圆孔里的红螺丝会自动飞上去！';
+        subText = '先点蓝螺丝给蓝盒子封箱';
+      }
+    }
+
+    if (!mainText) return;
+    var pulse = 0.5 + 0.5 * Math.sin(state.animTime * 6);
+
+    if (useSpotlight && targetScrew) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(8, 4, 2, 0.56)';
+      ctx.beginPath();
+      ctx.rect(0, 0, STAGE_W, STAGE_H);
+      ctx.rect(ACTIVE_BOX_RECT.x - 4, ACTIVE_BOX_RECT.y - 4, ACTIVE_BOX_RECT.w + 8, ACTIVE_BOX_RECT.h + 8);
+      ctx.moveTo(targetScrew.x + 28, targetScrew.y);
+      ctx.arc(targetScrew.x, targetScrew.y, 28, 0, Math.PI * 2, true);
+      ctx.fill('evenodd');
+      ctx.restore();
+    }
+
+    if (blockedScrew) {
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(blockedScrew.x, blockedScrew.y, 17 + pulse * 3, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (arrowTarget && targetScrew) {
+      ctx.save();
+      ctx.setLineDash([6, 4]);
+      ctx.lineDashOffset = -(state.animTime * 28) % 20;
+      ctx.beginPath();
+      ctx.moveTo(targetScrew.x, targetScrew.y - 16);
+      ctx.quadraticCurveTo(
+        (targetScrew.x + arrowTarget.x) * 0.5 - 48,
+        (targetScrew.y + arrowTarget.y) * 0.5,
+        arrowTarget.x,
+        arrowTarget.y + 18
+      );
+      ctx.strokeStyle = 'rgba(245, 232, 200, 0.85)';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (targetScrew) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(targetScrew.x, targetScrew.y, 17 + pulse * 4, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(245, 232, 200, 0.90)';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(targetScrew.x, targetScrew.y, 23 + pulse * 5, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(245, 232, 200, 0.55)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawMortisePin(x, y, radius, colorIdx, slotAngle, isOccluded) {
+    var col = Levels.SCREW_COLORS[colorIdx % Levels.SCREW_COLORS.length];
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(slotAngle);
+    if (isOccluded) ctx.globalAlpha = 0.52;
+
+    roundRectPath(ctx, -radius * 0.85, -radius * 0.62 + 2.2, radius * 2.15, radius * 1.24, 4);
+    ctx.fillStyle = 'rgba(10, 5, 2, 0.42)';
+    ctx.fill();
+
+    var wGrad = ctx.createLinearGradient(0, -radius * 0.62, 0, radius * 0.62);
+    wGrad.addColorStop(0, '#DFBE8C');
+    wGrad.addColorStop(0.55, '#B78852');
+    wGrad.addColorStop(1, '#7A512B');
+    roundRectPath(ctx, -radius * 0.85, -radius * 0.62, radius * 2.15, radius * 1.24, 4);
+    ctx.fillStyle = wGrad;
+    ctx.fill();
+    ctx.strokeStyle = '#5B3A1D';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    roundRectPath(ctx, -radius * 0.58, -radius * 0.38, radius * 1.16, radius * 0.76, 3);
+    ctx.fillStyle = col.hex;
+    ctx.fill();
+    ctx.strokeStyle = col.light;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(radius * 0.78, -radius * 0.28);
+    ctx.lineTo(radius * 1.05, 0);
+    ctx.lineTo(radius * 0.78, radius * 0.28);
+    ctx.strokeStyle = '#F7E7C6';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    if (isOccluded) {
+      ctx.globalAlpha = 0.78;
+      ctx.setLineDash([2.5, 2.5]);
+      roundRectPath(ctx, -radius * 0.96, -radius * 0.74, radius * 2.36, radius * 1.48, 5);
+      ctx.strokeStyle = 'rgba(255,255,255,0.58)';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function drawSinglePlate(plate) {
     var mat = Levels.LAYER_MATERIALS[plate.layer % Levels.LAYER_MATERIALS.length];
     ctx.save();
+    if (plate.state === 'falling' && typeof plate.fallAlpha === 'number') {
+      ctx.globalAlpha = Math.max(0, plate.fallAlpha);
+    }
 
     function traceWithHoles() {
       ctx.beginPath();
@@ -1520,9 +1860,30 @@ function bootMiniGame() {
 
     ctx.beginPath();
     plate.geom.traceContour(ctx);
-    ctx.strokeStyle = state.hammerMode ? '#fde047' : mat.highlight;
-    ctx.lineWidth = state.hammerMode ? 2.4 : 1.5;
+    if (plate.hoverHighlight > 0) {
+      ctx.strokeStyle = '#f87171';
+      ctx.lineWidth = 3.2;
+    } else {
+      ctx.strokeStyle = state.hammerMode ? '#fde047' : mat.highlight;
+      ctx.lineWidth = state.hammerMode ? 2.4 : 1.5;
+    }
     ctx.stroke();
+    for (var k = 0; k < plate.holes.length; k++) {
+      var hole = plate.holes[k];
+      if (currentLevelNum >= 2 && mat.kind === 'wood' && plate.layer >= 1 && plate.holes.length >= 2 && k === 0) {
+        var gAng = Math.atan2(hole.ly - plate.holes[1].ly, hole.lx - plate.holes[1].lx);
+        ctx.save();
+        ctx.translate(hole.lx, hole.ly);
+        ctx.rotate(gAng);
+        roundRectPath(ctx, -10, -5.5, 28, 11, 4);
+        ctx.fillStyle = 'rgba(28, 15, 7, 0.56)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(232, 200, 150, 0.32)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
     ctx.restore();
   }
 
@@ -1535,20 +1896,27 @@ function bootMiniGame() {
     ctx.fillRect(0, hy, w, 38);
 
     drawButton('btn_levels', 10, hy + 5, 62, 28, 14, '#634024', '#462b17', 'rgba(246,198,126,0.4)', '☰ 选关', '#fde8c8', 11.5, function () {
+      state.levelPage = Math.floor((currentLevelNum - 1) / 40);
       state.modal = 'levels';
     });
 
     ctx.fillStyle = '#ffe5b4';
     ctx.font = 'bold 14px sans-serif';
     ctx.textAlign = 'center';
-    var bossMark = state.levelSpec && state.levelSpec.isBoss ? ' · 难关' : '';
+    var bossMark = state.levelSpec && state.levelSpec.isSuperHard
+      ? ' · 💀超难×2'
+      : state.levelSpec && state.levelSpec.isHard
+        ? ' · 🔥困难×1.5'
+        : state.levelSpec && state.levelSpec.isRelief
+          ? ' · ✨解压'
+          : '';
     ctx.fillText('第 ' + currentLevelNum + ' 关' + bossMark, w * 0.5, hy + 24);
 
     drawButton('btn_sound', w - 74, hy + 5, 28, 28, 14, '#5d3b21', '#402715', 'rgba(246,198,126,0.35)', sound.isEnabled() ? '🔊' : '🔇', '#ffe8c4', 12, function () {
       sound.toggle();
     });
     drawButton('btn_restart', w - 38, hy + 5, 28, 28, 14, '#5d3b21', '#402715', 'rgba(246,198,126,0.35)', '↻', '#ffe8c4', 13, function () {
-      startLevel(currentLevelNum, false);
+      startLevel(currentLevelNum);
       showToast('↻ 已重开第 ' + currentLevelNum + ' 关', 1.2);
     });
 
@@ -1610,6 +1978,11 @@ function bootMiniGame() {
     drawButton('prop_clear', padX + (bw + gap) * 2, dy, bw, bh, 13, '#5b3920', '#3d2514', 'rgba(245,194,118,0.4)', '🧹 清空暂存', '#ffedd5', 12, function () {
       requestProp('clear');
     });
+
+    ctx.fillStyle = 'rgba(253, 230, 138, 0.56)';
+    ctx.font = '9.5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('适龄 8+ · 《健康游戏忠告》抵制不良游戏 适度游戏益脑', w * 0.5, dy + 69);
   }
 
   function renderModals() {
@@ -1623,63 +1996,86 @@ function bootMiniGame() {
     var cw = Math.min(344, w - 24);
     var cx = (w - cw) * 0.5;
 
-    // 1. 「只差一步！」卡位复活弹窗（含视频复活与微信好友分享复活）
+    // 1. 卡位危机 / 硬失败弹窗（每关限 1 次广告复活 + 1 次赏银复活，无分享复活）
     if (state.modal === 'crisis') {
-      var ch = 292;
+      var ch = 286;
       var cy = (h - ch) * 0.5;
       roundRectPath(ctx, cx, cy, cw, ch, 20);
       ctx.fillStyle = '#382213';
       ctx.fill();
-      ctx.strokeStyle = '#f59e0b';
+      ctx.strokeStyle = state.hardFailed ? '#ef4444' : '#f59e0b';
       ctx.lineWidth = 2;
       ctx.stroke();
 
       var totalS = state.levelSpec.screws.length;
       var remS = physicsWorld.getRemainingScrewCount();
-      var pct = Math.min(98, Math.max(15, Math.round(((totalS - remS) / totalS) * 100)));
+      var pct = Math.round(((totalS - remS) / Math.max(1, totalS)) * 100);
+      var adLeft = Math.max(0, 1 - state.adRevivesUsed);
+      var coinLeft = Math.max(0, 1 - state.coinRevivesUsed);
+      var canRevive = adLeft > 0 || coinLeft > 0;
 
       ctx.fillStyle = '#fca5a5';
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('⚠️ 备用孔位已满 · 只差一步！', w * 0.5, cy + 28);
+      ctx.fillText(canRevive ? '⚠️ 备用孔位已满 · 本关复活 广告' + adLeft + '/1 赏银' + coinLeft + '/1' : '💥 挑战失败 · 复活次数已耗尽', w * 0.5, cy + 28);
 
       ctx.fillStyle = '#fff3d6';
       ctx.font = 'bold 19px sans-serif';
-      ctx.fillText('已完成 ' + pct + '%！别放弃！', w * 0.5, cy + 56);
+      ctx.fillText('真实完成度 ' + pct + '%', w * 0.5, cy + 56);
 
       roundRectPath(ctx, cx + 20, cy + 70, cw - 40, 18, 9);
       ctx.fillStyle = '#180e08';
       ctx.fill();
-      roundRectPath(ctx, cx + 20, cy + 70, (cw - 40) * (pct / 100), 18, 9);
-      ctx.fillStyle = '#22c55e';
-      ctx.fill();
+      if (pct > 0) {
+        roundRectPath(ctx, cx + 20, cy + 70, (cw - 40) * (pct / 100), 18, 9);
+        ctx.fillStyle = '#22c55e';
+        ctx.fill();
+      }
 
-      drawButton('crisis_clear', cx + 18, cy + 104, cw - 36, 40, 12, '#22c55e', '#15803d', null, '🎬 看激励视频 · 清空暂存复活', '#fff', 13, function () {
-        requestProp('clear');
-      });
-      drawButton('crisis_share', cx + 18, cy + 152, cw - 36, 40, 12, '#f59e0b', '#b45309', null, '💬 分享好友 · 免费清空暂存复活', '#fffbeb', 13, function () {
-        Adapter.shareForRevive({
-          onSuccess: function () {
+      if (adLeft > 0) {
+        drawButton('crisis_clear', cx + 18, cy + 106, cw - 36, 42, 12, '#22c55e', '#15803d', null, '🎬 看广告复活（清空暂存 · 限1次）', '#fff', 13, function () {
+          requestProp('crisis_clear');
+        });
+      }
+      if (coinLeft > 0) {
+        var canPay = meta.coins >= 90;
+        drawButton(
+          'crisis_coin',
+          cx + 18,
+          cy + 158,
+          cw - 36,
+          42,
+          12,
+          canPay ? '#0284c7' : '#475569',
+          canPay ? '#0369a1' : '#334155',
+          null,
+          canPay ? '🪙 90赏银复活（清空暂存 · 限1次）' : '🪙 需90赏银复活（当前' + meta.coins + '）',
+          '#f0f9ff',
+          12.5,
+          function () {
+            if (state.coinRevivesUsed >= 1) return;
+            if (meta.coins < 90) {
+              showToast('🪙 赏银不足 90！', 1.5);
+              return;
+            }
+            meta.coins -= 90;
+            state.coinRevivesUsed++;
+            saveMeta();
             state.modal = null;
             sound.playPropGrant();
             executeClearBufferToTray();
           }
-        });
-      });
-      if (state.bufferCapacity < 7) {
-        drawButton('crisis_exp', cx + 18, cy + 200, cw - 36, 36, 11, '#0284c7', '#0369a1', null, '🎬 看视频 · 扩充 +1 备用孔', '#f0f9ff', 12.5, function () {
-          requestProp('expand');
-        });
+        );
       }
-      drawButton('crisis_retry', cx + 40, cy + 246, cw - 80, 32, 8, 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', null, '↻ 重新挑战本关', '#fde68a', 12, function () {
-        startLevel(currentLevelNum, false);
+      drawButton('crisis_retry', cx + 40, cy + (canRevive ? 222 : 148), cw - 80, 40, 10, '#78350f', '#451a03', '#fbbf24', canRevive ? '↻ 放弃复活并重开' : '↻ 重新挑战本关', '#fde68a', 13, function () {
+        startLevel(currentLevelNum);
       });
       return;
     }
 
-    // 2. 通关胜利结算弹窗
+    // 2. 通关胜利结算弹窗（含古建知识卡与防刷限制）
     if (state.modal === 'win') {
-      var wh = 310;
+      var wh = 368;
       var wy = (h - wh) * 0.5;
       roundRectPath(ctx, cx, wy, cw, wh, 20);
       ctx.fillStyle = '#3a2314';
@@ -1692,52 +2088,75 @@ function bootMiniGame() {
       var mul = loot.doubled ? 2 : 1;
 
       ctx.fillStyle = '#fbbf24';
-      ctx.font = 'bold 24px sans-serif';
+      ctx.font = 'bold 22px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(loot.stars === 3 ? '★★★' : '★★☆', w * 0.5, wy + 34);
+      ctx.fillText(loot.stars === 3 ? '★★★' : '★★☆', w * 0.5, wy + 30);
 
       ctx.fillStyle = '#fff3d6';
-      ctx.font = 'bold 19px sans-serif';
-      ctx.fillText('🏆 第 ' + currentLevelNum + ' 关完美拆解！', w * 0.5, wy + 62);
+      ctx.font = 'bold 17.5px sans-serif';
+      ctx.fillText('🏆 第 ' + currentLevelNum + ' 关通过！', w * 0.5, wy + 56);
 
       ctx.fillStyle = 'rgba(255,237,213,0.8)';
-      ctx.font = '12px sans-serif';
-      ctx.fillText('用时 ' + loot.elapsed + ' 秒 · 总分 ' + meta.totalScore, w * 0.5, wy + 84);
+      ctx.font = '11.5px sans-serif';
+      ctx.fillText('用时 ' + loot.elapsed + ' 秒 · 总分 ' + meta.totalScore, w * 0.5, wy + 76);
 
-      roundRectPath(ctx, cx + 16, wy + 96, cw - 32, 52, 11);
+      roundRectPath(ctx, cx + 16, wy + 86, cw - 32, 46, 11);
       ctx.fillStyle = 'rgba(18,10,5,0.6)';
       ctx.fill();
       ctx.fillStyle = '#fef08a';
-      ctx.font = 'bold 12.5px sans-serif';
+      ctx.font = 'bold 12px sans-serif';
       ctx.fillText(
-        '掉落: 🪵楠木 +' + loot.wood * mul + '   📜图纸 +' + loot.bp * mul + '   🪙+' + loot.coins * mul,
+        loot.isFirstClear
+          ? '首通掉落: 🪵+' + loot.wood * mul + '   📜+' + loot.bp * mul + '   🪙+' + loot.coins * mul
+          : '练习模式: 🪵+' + loot.wood + '（已通关卡无重复赏银）',
         w * 0.5,
-        wy + 127
+        wy + 113
       );
 
-      if (!loot.doubled) {
-        drawButton('win_double', cx + 18, wy + 160, cw - 36, 40, 12, '#22c55e', '#15803d', null, '🎬 看视频双倍领取楠木与图纸 ×2', '#fff', 13, function () {
+      var kCard = state.levelSpec.knowledgeCard;
+      if (kCard) {
+        roundRectPath(ctx, cx + 16, wy + 140, cw - 32, 62, 10);
+        ctx.fillStyle = 'rgba(26, 15, 9, 0.72)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.32)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = '#fde68a';
+        ctx.font = 'bold 11.5px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('🏯 古建卡 · ' + kCard.title + '（' + kCard.era + '）', cx + 24, wy + 160);
+        ctx.fillStyle = 'rgba(255, 237, 213, 0.86)';
+        ctx.font = '10.5px sans-serif';
+        ctx.fillText(kCard.summary.slice(0, 26), cx + 24, wy + 178);
+        if (kCard.summary.length > 26) {
+          ctx.fillText(kCard.summary.slice(26, 52), cx + 24, wy + 193);
+        }
+        ctx.textAlign = 'center';
+      }
+
+      if (loot.isFirstClear && !loot.doubled) {
+        drawButton('win_double', cx + 18, wy + 212, cw - 36, 38, 12, '#22c55e', '#15803d', null, '🎬 看视频双倍领取楠木与图纸 ×2', '#fff', 12.5, function () {
           requestProp('double_loot');
         });
       }
       drawButton(
         'win_next',
         cx + 18,
-        wy + 208,
+        wy + 258,
         cw - 36,
         42,
         12,
         '#fbbf24',
         '#d97706',
         null,
-        currentLevelNum < Levels.TOTAL_LEVELS ? '下一关（第 ' + (currentLevelNum + 1) + ' 关）▶' : '再战第 1 关 ▶',
+        currentLevelNum < Levels.TOTAL_LEVELS ? '下一关（第 ' + (currentLevelNum + 1) + ' 关）▶' : '回顾第 1 关 ▶',
         '#271303',
         14,
         function () {
-          startLevel(currentLevelNum < Levels.TOTAL_LEVELS ? currentLevelNum + 1 : 1, true);
+          startLevel(currentLevelNum < Levels.TOTAL_LEVELS ? currentLevelNum + 1 : 1);
         }
       );
-      drawButton('win_cy', cx + 18, wy + 258, cw - 36, 36, 10, '#57361d', '#3b2312', '#fbbf24', '🏯 前往鲁班古建工坊修缮', '#fde68a', 12, function () {
+      drawButton('win_cy', cx + 18, wy + 308, cw - 36, 36, 10, '#57361d', '#3b2312', '#fbbf24', '🏯 前往鲁班古建工坊修缮', '#fde68a', 12, function () {
         state.selectedCyStage = Math.min(6, meta.pavilionStage + 1);
         state.modal = 'courtyard';
       });
@@ -1860,9 +2279,9 @@ function bootMiniGame() {
       return;
     }
 
-    // 4. 50 关全屏选关网格弹窗（5列×10行一屏尽览）
+    // 4. 520 关分页选关弹窗（严格按通关解锁，绝不跳关）
     if (state.modal === 'levels') {
-      var lh = 436;
+      var lh = 446;
       var ly = (h - lh) * 0.5;
       roundRectPath(ctx, cx, ly, cw, lh, 20);
       ctx.fillStyle = '#362012';
@@ -1871,27 +2290,49 @@ function bootMiniGame() {
       ctx.lineWidth = 2;
       ctx.stroke();
 
+      var perPage = 40;
+      var totalPages = Math.max(1, Math.ceil(Levels.TOTAL_LEVELS / perPage));
+      state.levelPage = Physics.clamp(state.levelPage, 0, totalPages - 1);
+      var startLv = state.levelPage * perPage + 1;
+      var endLv = Math.min(Levels.TOTAL_LEVELS, startLv + perPage - 1);
+
       ctx.fillStyle = '#ffe8bd';
-      ctx.font = 'bold 15.5px sans-serif';
+      ctx.font = 'bold 14.5px sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText('榫卯图谱 · 50关任意跳关', cx + 14, ly + 28);
+      ctx.fillText('榫卯图谱 · 已解锁 ' + unlockedLevel + '/' + Levels.TOTAL_LEVELS, cx + 14, ly + 28);
 
       drawButton('lv_close', cx + cw - 38, ly + 10, 26, 26, 13, '#24140b', '#180d07', 'rgba(255,224,178,0.3)', '✕', '#fde8c8', 12, function () {
         state.modal = null;
       });
 
+      drawButton('lv_prev', cx + 14, ly + 42, 72, 26, 8, '#462b17', '#2c1b0e', 'rgba(251,191,36,0.4)', '◀ 上一页', '#fde68a', 11, function () {
+        if (state.levelPage > 0) state.levelPage--;
+      });
+      ctx.fillStyle = '#fde68a';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('第 ' + startLv + ' - ' + endLv + ' 关', cx + cw * 0.5, ly + 59);
+      drawButton('lv_next', cx + cw - 86, ly + 42, 72, 26, 8, '#462b17', '#2c1b0e', 'rgba(251,191,36,0.4)', '下一页 ▶', '#fde68a', 11, function () {
+        if (state.levelPage < totalPages - 1) state.levelPage++;
+      });
+
       var cols = 5;
       var cellGap = 5;
       var cellW = (cw - 24 - cellGap * (cols - 1)) / cols;
-      var cellH = 32;
-      for (var lv = 1; lv <= Levels.TOTAL_LEVELS; lv++) {
-        var r = Math.floor((lv - 1) / cols);
-        var c = (lv - 1) % cols;
+      var cellH = 38;
+      for (var lv = startLv; lv <= endLv; lv++) {
+        var idx = lv - startLv;
+        var r = Math.floor(idx / cols);
+        var c = idx % cols;
         var gx = cx + 12 + c * (cellW + cellGap);
-        var gy = ly + 44 + r * (cellH + cellGap);
+        var gy = ly + 78 + r * (cellH + cellGap);
         var isCur = lv === currentLevelNum;
         var isClr = Boolean(clearedMap[lv]);
-        (function (targetLv) {
+        var isUnl = lv <= unlockedLevel;
+        var lMeta = Levels.getLevelMeta(lv);
+        var tierTag = lMeta.tier === 'super_hard' ? '💀' : lMeta.tier === 'hard' ? '🔥' : '';
+        var cellLabel = isUnl ? (String(lv) + (isClr ? '★' : tierTag)) : (String(lv) + '🔒');
+        (function (targetLv, unlocked) {
           drawButton(
             'lv_' + targetLv,
             gx,
@@ -1899,17 +2340,21 @@ function bootMiniGame() {
             cellW,
             cellH,
             7,
-            isCur ? '#d97706' : isClr ? '#059669' : '#24140b',
-            isCur ? '#92400e' : isClr ? '#065f46' : '#180d07',
-            isCur ? '#fde047' : 'rgba(246,198,126,0.28)',
-            String(targetLv) + (isClr ? '★' : ''),
-            '#fff7ed',
-            11.5,
+            isCur ? '#d97706' : isClr ? '#059669' : isUnl ? '#24140b' : '#160d07',
+            isCur ? '#92400e' : isClr ? '#065f46' : isUnl ? '#180d07' : '#0f0804',
+            isCur ? '#fde047' : lMeta.tier === 'super_hard' ? '#ef4444' : lMeta.tier === 'hard' ? '#f97316' : 'rgba(246,198,126,0.28)',
+            cellLabel,
+            isUnl ? '#fff7ed' : '#78716c',
+            11,
             function () {
-              startLevel(targetLv, true);
+              if (!unlocked) {
+                showToast('🔒 请先通关第 ' + unlockedLevel + ' 关解锁！', 1.6);
+                return;
+              }
+              startLevel(targetLv);
             }
           );
-        })(lv);
+        })(lv, isUnl);
       }
       return;
     }
@@ -2000,12 +2445,24 @@ function bootMiniGame() {
 
     physicsWorld.step(dt);
 
+    for (var hp = 0; hp < physicsWorld.plates.length; hp++) {
+      if (physicsWorld.plates[hp].hoverHighlight > 0) {
+        physicsWorld.plates[hp].hoverHighlight = Math.max(0, physicsWorld.plates[hp].hoverHighlight - dt);
+      }
+    }
+
     if (state.comboTimer > 0) state.comboTimer = Math.max(0, state.comboTimer - dt);
     if (state.shakeTime > 0) state.shakeTime = Math.max(0, state.shakeTime - dt);
 
     var activeBox = state.boxQueue[state.activeBoxIdx];
     if (activeBox && activeBox.slideOffset > 0) {
       activeBox.slideOffset = Math.max(0, activeBox.slideOffset - dt * 680);
+    }
+
+    for (var spUp = state.slidingPins.length - 1; spUp >= 0; spUp--) {
+      var spItem = state.slidingPins[spUp];
+      spItem.t += dt / spItem.duration;
+      if (spItem.t >= 1) state.slidingPins.splice(spUp, 1);
     }
 
     for (var i = state.flyingScrews.length - 1; i >= 0; i--) {
@@ -2078,13 +2535,17 @@ function bootMiniGame() {
     renderHudAndDock();
     renderModals();
     renderToastOverlay();
+    ComplianceGate.drawOverlay(ctx, layout.winW, layout.winH, {
+      x: 8,
+      y: Math.max(4, layout.safeTop - 22)
+    });
   }
 
   applyViewport(Adapter.getViewportInfo());
   Adapter.onResize(applyViewport);
   Adapter.onTouchStart(handleScreenTouch);
 
-  startLevel(currentLevelNum, true);
+  startLevel(currentLevelNum);
 
   var lastTime = Adapter.nowMs();
   function frame(now) {

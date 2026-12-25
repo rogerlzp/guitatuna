@@ -1,28 +1,50 @@
 "use strict";
 
 /**
- * 06 工位背包保卫战 — 微信/抖音小游戏纯 Canvas 2D 原生渲染主引擎
- * 零 DOM 依赖：上半屏实时弹幕割草战场 + 下半屏 5×5 异形多联骨牌拖拽收纳 + 商店 + 局外职级晋升与盲盒抽卡
+ * 06 工位背包保卫战 — 微信/抖音小游戏纯 Canvas 2D 原生渲染主引擎 (v2.0 确定性内核版)
+ * - 与 Web 版共享 catalog.js / sim-engine.js / diagnostics.js 单一数据源
+ * - 30Hz 确定性逻辑模拟、32 件道具、8 大标签与联动、6 条合体进阶、5 大职位、战后诊断与同种子回放
+ * - 局外增伤上限 1.45×、补给配比说明、限次复活、防强退 SL 持久化
  */
 
 const Adapter = require("./wx-adapter.js");
+const ComplianceGate = require("./cn-compliance-gate.js");
+const Sim = require("./sim-engine.js");
+const Diagnostics = require("./diagnostics.js");
+const DeskArt = require("./desk-art.js");
 const Config = require("./weapons.js");
 
 const {
+  META_MAX_DAMAGE_MUL,
+  MAX_WEAPON_STAR,
+  MAX_REVIVES_PER_RUN,
   WEAPONS_ORDER,
+  SHOP_POOL_ORDER,
   WEAPONS_DB,
+  TAGS_DB,
+  RARITIES_DB,
+  ROLES_DB,
+  ROLES_ORDER,
   TIER_INFO,
   ENEMIES_DB,
   PERKS_DB,
-  CORP_RANKS,
+  GACHA_RATES,
   TALENTS_DB,
   MetaHelper,
   GridMath
 } = Config;
 
-const SAVE_KEY = "wx_im9_06_run_v2";
-const META_KEY = "wx_im9_06_meta_v2";
-const BEST_KEY = "wx_im9_06_best_v2";
+const TIER_VISUAL = {
+  1: { border: "#8A7B68", bgTop: "#FAF5EC", bgBot: "#EAE0CE" },
+  2: { border: "#4D8B68", bgTop: "#E2F0E6", bgBot: "#C9DFD0" },
+  3: { border: "#4A6FA5", bgTop: "#E2EBF5", bgBot: "#CAD8EA" },
+  4: { border: "#7E579E", bgTop: "#EFE5F5", bgBot: "#DCCCE8" },
+  5: { border: "#B8862D", bgTop: "#FBF1D4", bgBot: "#EBD49E" }
+};
+
+const SAVE_KEY = "wx_im9_06_run_v3";
+const META_KEY = "wx_im9_06_meta_v3";
+const BEST_KEY = "wx_im9_06_best_v3";
 
 function boot() {
   const env = Adapter.createMainCanvas();
@@ -41,27 +63,27 @@ function boot() {
           }, 16);
         };
 
-  /* ==================== 布局几何分区计算 ==================== */
-  const battleBottom = Math.floor(H * 0.41);
-  const deskY = battleBottom - 26;
+  /* ==================== 布局几何分区计算（5×5 大网格占屏宽 90%） ==================== */
+  const battleBottom = Math.floor(H * 0.34);
+  const deskY = (Sim.DESK_LINE_Y / Sim.WORLD_H) * battleBottom;
   const bpTop = battleBottom;
   const bpH = H - bpTop;
 
   const padX = 10;
-  const toolbarY = bpTop + 6;
+  const toolbarY = bpTop + 5;
   const toolbarH = 26;
 
   const bottomBarH = 42;
-  const bottomBarY = H - bottomBarH - 8;
+  const bottomBarY = H - bottomBarH - 14;
 
-  const shopH = 68;
+  const shopH = 66;
   const shopY = bottomBarY - shopH - 6;
 
-  const workTop = toolbarY + toolbarH + 6;
-  const workAvailH = Math.max(140, shopY - workTop - 6);
-  const sidePanelW = 98;
-  const gridOuterSize = Math.floor(Math.min(workAvailH, W - padX * 2 - sidePanelW - 8, 236));
-  const gridX = padX;
+  const stripH = 30;
+  const workTop = toolbarY + toolbarH + 5;
+  const workAvailH = Math.max(150, shopY - workTop - stripH - 8);
+  const gridOuterSize = Math.floor(Math.min(workAvailH, W * 0.90));
+  const gridX = Math.floor((W - gridOuterSize) * 0.5);
   const gridY = workTop + Math.floor((workAvailH - gridOuterSize) * 0.5);
   const gridPad = 5;
   const gridGap = 3;
@@ -81,11 +103,21 @@ function boot() {
     step: cellStep
   };
 
-  const sideX = gridX + gridOuterSize + 8;
-  const sideW = W - sideX - padX;
-  const recycleH = 52;
-  const inspRect = { x: sideX, y: gridY, w: sideW, h: gridOuterSize - recycleH - 6 };
-  const recycleRect = { x: sideX, y: gridY + gridOuterSize - recycleH, w: sideW, h: recycleH };
+  const recycleW = 78;
+  const stripY = gridY + gridOuterSize + 4;
+  const inspRect = { x: gridX, y: stripY, w: gridOuterSize - recycleW - 6, h: stripH };
+  const recycleRect = { x: gridX + gridOuterSize - recycleW, y: stripY, w: recycleW, h: stripH };
+
+  function worldToScreen(wx, wy) {
+    return {
+      x: (wx / Sim.WORLD_W) * W,
+      y: (wy / Sim.WORLD_H) * battleBottom
+    };
+  }
+
+  function worldScale(r) {
+    return r * Math.min(W / Sim.WORLD_W, battleBottom / Sim.WORLD_H);
+  }
 
   /* ==================== 局外养成与局内存档状态 ==================== */
   let uidSeed = 100;
@@ -121,6 +153,13 @@ function boot() {
   meta.talents = Object.assign(createDefaultMeta().talents, meta.talents || {});
   meta.weaponStars = Object.assign(createDefaultMeta().weaponStars, meta.weaponStars || {});
   meta.weaponShards = Object.assign(createDefaultMeta().weaponShards, meta.weaponShards || {});
+  // 强制收敛局外上限
+  Object.keys(meta.talents).forEach(function (k) {
+    meta.talents[k] = Math.min(5, Math.max(0, meta.talents[k] || 0));
+  });
+  Object.keys(meta.weaponStars).forEach(function (k) {
+    meta.weaponStars[k] = Math.min(MAX_WEAPON_STAR, Math.max(1, meta.weaponStars[k] || 1));
+  });
 
   let bestWave = Number(Adapter.getStorage(BEST_KEY, 1)) || 1;
 
@@ -140,40 +179,71 @@ function boot() {
     return g;
   }
 
-  function createNewRunState() {
-    const initGoldBonus = (meta.talents.init_gold || 0) * 30;
-    const hpBonus = (meta.talents.max_shield || 0) * 15;
+  function createNewRunState(roleIdArg) {
+    const roleId = ROLES_DB[roleIdArg] ? roleIdArg : "coder";
+    const roleDef = ROLES_DB[roleId];
+    const initGoldBonus = Math.min(5, meta.talents.init_gold || 0) * 6;
+    const hpBonus = Math.min(5, meta.talents.max_shield || 0) * 6 + (roleId === "qa" ? 20 : 0);
+    const freeRef = Math.min(3, Math.ceil((meta.talents.free_refresh || 0) * 0.6));
+    const starterItems = roleDef.starterItems.map(function (st) {
+      return {
+        id: genId(),
+        type: st.type,
+        level: st.level,
+        r: st.r,
+        c: st.c,
+        rotation: st.rotation || 0,
+        investedGold: WEAPONS_DB[st.type] ? WEAPONS_DB[st.type].price : 12
+      };
+    });
     return {
       wave: 1,
+      roleId: roleId,
       endlessMode: false,
-      gold: 42 + initGoldBonus,
+      gold: roleDef.startGold + initGoldBonus,
       hp: 100 + hpBonus,
       maxHp: 100 + hpBonus,
       shield: 0,
       speedMul: 1,
-      expandTokens: 0,
-      freeRefreshesLeft: meta.talents.free_refresh || 0,
+      expandTokens: roleDef.extraExpandTokens || 0,
+      freeRefreshesLeft: freeRef,
+      revivesUsed: 0,
+      defeated: false,
+      inBattle: false,
+      activeBattleSeed: null,
+      defeatSubsidyClaimedWave: 0,
       unlocked: createInitialUnlocked(),
-      items: [
-        { id: genId(), type: "americano", level: 1, r: 2, c: 1, rotation: 0, investedGold: 10 },
-        { id: genId(), type: "keyboard", level: 1, r: 2, c: 2, rotation: 0, investedGold: 16 }
-      ],
+      items: starterItems,
       shop: [
-        { type: "americano", level: 1, price: 10, rotation: 0, sold: false },
-        { type: "cactus", level: 1, price: 11, rotation: 0, sold: false },
-        { type: "charger", level: 1, price: 15, rotation: 0, sold: false }
+        { type: "americano", level: 1, price: WEAPONS_DB.americano.price, rotation: 0, sold: false },
+        { type: "cactus", level: 1, price: WEAPONS_DB.cactus.price, rotation: 0, sold: false },
+        { type: "charger", level: 1, price: WEAPONS_DB.charger.price, rotation: 0, sold: false }
       ],
       perks: {}
     };
   }
 
-  let state = createNewRunState();
+  let state = createNewRunState("coder");
   const savedRun = Adapter.getStorage(SAVE_KEY, null);
   if (savedRun && Array.isArray(savedRun.unlocked) && Array.isArray(savedRun.items)) {
     state = Object.assign(state, savedRun);
-    const minMaxHp = 100 + (meta.talents.max_shield || 0) * 15;
+    if (!ROLES_DB[state.roleId]) state.roleId = "coder";
+    const minMaxHp = 100 + Math.min(5, meta.talents.max_shield || 0) * 6 + (state.roleId === "qa" ? 20 : 0);
     state.maxHp = Math.max(minMaxHp, state.maxHp || 100);
-    state.hp = Math.max(1, Math.min(state.maxHp, state.hp || state.maxHp));
+    state.items = state.items.filter(function (it) {
+      return it && WEAPONS_DB[it.type];
+    });
+    if (state.defeated) {
+      state.hp = 0;
+    } else {
+      state.hp = Math.max(1, Math.min(state.maxHp, state.hp || state.maxHp));
+      if (state.inBattle) {
+        // 防强退 SL 惩罚：扣除 25% 最大 SAN，归零直接判负
+        state.hp = Math.max(0, state.hp - Math.max(15, Math.round(state.maxHp * 0.25)));
+        state.inBattle = false;
+        if (state.hp <= 0) state.defeated = true;
+      }
+    }
   }
 
   function saveRun() {
@@ -189,44 +259,41 @@ function boot() {
     return { wave: Math.max(bestWave, state.wave), rank: rk.name };
   });
 
-  /* ==================== 局内交互与战斗运行态 ==================== */
+  /* ==================== 局内交互与确定性战斗运行态 ==================== */
   let selectedItemId = null;
-  let synergyMap = GridMath.computeSynergies(state.items, state.perks, meta);
+  let synergyBundle = GridMath.computeSynergyBundle(state.items, state.perks, meta, state.roleId);
+  let synergyMap = synergyBundle.byItemId;
   let toast = { text: "", until: 0 };
   let banner = { text: "", until: 0 };
   let hintState = { ids: [], layout: null, expiresAt: 0 };
 
-  // 模态框状态: null | "perk" | "meta" | "sim_ad" | "gameover" | "victory"
-  let activeModal = null;
+  // 模态框状态: null | "perk" | "meta" | "sim_ad" | "gameover" | "victory" | "report" | "role"
+  let activeModal = state.defeated ? "gameover" : null;
   let metaTab = "talent"; // "talent" | "gacha"
   let gachaDrops = [];
   let perkChoices = [];
   let simAdState = { title: "", startMs: 0, onReward: null, onCancel: null };
   let lastClearDrop = { vouchers: 0, diamonds: 0 };
+  let lastBattleReport = null;
+  let lastBattleSnapshot = null;
 
-  // 帧级可点击热区表
   let hitZones = [];
   function addHitZone(x, y, w, h, onClick) {
     hitZones.push({ x: x, y: y, w: w, h: h, onClick: onClick });
   }
 
-  let drag = null; // 当前拖拽上下文
+  let drag = null;
 
   const battle = {
     active: false,
+    replayMode: false,
     paused: false,
-    elapsed: 0,
-    plan: null,
-    spawnIdx: 0,
-    enemies: [],
-    bullets: [],
+    sim: null,
+    simAcc: 0,
+    processedEventCount: 0,
     shockwaves: [],
-    bombs: [],
     floatTexts: [],
-    particles: [],
-    weaponTimers: {},
-    shakeTime: 0,
-    shakeMag: 0
+    particles: []
   };
 
   function showToast(msg, ms) {
@@ -238,7 +305,8 @@ function boot() {
   }
 
   function recomputeSynergies() {
-    synergyMap = GridMath.computeSynergies(state.items, state.perks, meta);
+    synergyBundle = GridMath.computeSynergyBundle(state.items, state.perks, meta, state.roleId);
+    synergyMap = synergyBundle.byItemId;
   }
 
   function countUnlocked() {
@@ -294,7 +362,7 @@ function boot() {
   }
 
   function getMaxShieldCap() {
-    return Math.round(state.maxHp * (1.25 + (meta.talents.max_shield || 0) * 0.35));
+    return Math.round(state.maxHp * (1.25 + Math.min(5, meta.talents.max_shield || 0) * 0.1));
   }
 
   function getRefreshCost() {
@@ -310,22 +378,38 @@ function boot() {
       if (lv < t.maxLv && meta.vouchers >= t.costs[lv]) return true;
     }
     if (meta.diamonds >= 60) return true;
-    for (let i = 0; i < WEAPONS_ORDER.length; i++) {
-      const wId = WEAPONS_ORDER[i];
+    for (let i = 0; i < SHOP_POOL_ORDER.length; i++) {
+      const wId = SHOP_POOL_ORDER[i];
       const st = MetaHelper.getWeaponMetaStar(wId, meta);
-      if (st < 10 && (meta.weaponShards[wId] || 0) >= MetaHelper.getShardCostForNextStar(st)) {
+      if (st < MAX_WEAPON_STAR && (meta.weaponShards[wId] || 0) >= MetaHelper.getShardCostForNextStar(st)) {
         return true;
       }
     }
     return false;
   }
 
+  function pickWeightedType(weightKey) {
+    let total = 0;
+    const acc = [];
+    for (let i = 0; i < SHOP_POOL_ORDER.length; i++) {
+      const def = WEAPONS_DB[SHOP_POOL_ORDER[i]];
+      const w = (RARITIES_DB[def.rarity] && RARITIES_DB[def.rarity][weightKey]) || 20;
+      total += w;
+      acc.push(total);
+    }
+    const r = Math.random() * total;
+    for (let i = 0; i < SHOP_POOL_ORDER.length; i++) {
+      if (r <= acc[i]) return SHOP_POOL_ORDER[i];
+    }
+    return SHOP_POOL_ORDER[0];
+  }
+
   function rollShopSlots(forceEpicFree) {
     const slots = [];
     for (let i = 0; i < 3; i++) {
-      let type = WEAPONS_ORDER[Math.floor(Math.random() * WEAPONS_ORDER.length)];
+      let type = pickWeightedType("shopWeight");
       if (forceEpicFree && i === 0) {
-        const pool = ["keyboard", "pan", "headphones", "printer", "americano", "cactus"];
+        const pool = ["keyboard", "pan", "headphones", "printer", "shredder", "bluetooth_spk", "expense_form"];
         type = pool[Math.floor(Math.random() * pool.length)];
         slots.push({ type: type, level: 4, price: 0, rotation: 0, sold: false });
         continue;
@@ -375,7 +459,7 @@ function boot() {
   }
 
   function performMergeUpgrade(target) {
-    const jumpRate = (meta.talents.lucky_merge || 0) * 0.1;
+    const jumpRate = Math.min(5, meta.talents.lucky_merge || 0) * 0.03;
     let jumped = false;
     if (target.level <= 3 && jumpRate > 0 && Math.random() < jumpRate) {
       target.level = Math.min(5, target.level + 2);
@@ -383,9 +467,10 @@ function boot() {
     } else {
       target.level = Math.min(5, target.level + 1);
     }
+    triggerDropSquash(target.id);
     Adapter.vibrateMerge(target.level);
     Adapter.MiniSound.playMerge(target.level);
-    spawnParticles(W * 0.5, deskY - 40, TIER_INFO[target.level].border, 20);
+    spawnParticles(W * 0.5, deskY - 40, TIER_VISUAL[target.level].border, 20);
     recomputeSynergies();
     saveRun();
     showToast(
@@ -449,7 +534,7 @@ function boot() {
     showToast("周围格子不足，请挪出空位后再旋转");
   }
 
-  /* ==================== 触屏交互绑定（拖拽收纳 / 点击旋转 / 按钮热区） ==================== */
+  /* ==================== 触屏交互绑定（拖拽收纳 / 合体进阶 / 点击旋转） ==================== */
   function getShopCardRect(idx) {
     const gap = 6;
     const cardW = (W - padX * 2 - gap * 2) / 3;
@@ -483,7 +568,6 @@ function boot() {
       pressCandidate = null;
       if (activeModal) return;
 
-      // 检测是否按在 5×5 工位网格内
       if (
         x >= gridRect.innerX &&
         x <= gridRect.innerX + gridRect.innerSize &&
@@ -509,7 +593,6 @@ function boot() {
         return;
       }
 
-      // 检测是否按在底部 3 槽位商店卡片上
       for (let i = 0; i < 3; i++) {
         const sr = getShopCardRect(i);
         if (inRect(x, y, sr)) {
@@ -523,8 +606,8 @@ function boot() {
               type: slot.type,
               level: slot.level,
               rotation: slot.rotation || 0,
-              grabOffsetX: (bounds.cols * gridRect.step) * 0.5,
-              grabOffsetY: (bounds.rows * gridRect.step) * 0.5
+              grabOffsetX: bounds.cols * gridRect.step * 0.5,
+              grabOffsetY: bounds.rows * gridRect.step * 0.5
             };
           }
           return;
@@ -604,6 +687,33 @@ function boot() {
         return;
       }
 
+      if (out.mode === "evolve") {
+        const target = out.targetItem;
+        const rec = out.recipe;
+        if (d.source === "shop") {
+          if (state.gold < d.shopSlot.price) return;
+          state.gold -= d.shopSlot.price;
+          d.shopSlot.sold = true;
+          target.investedGold = (target.investedGold || 0) + d.shopSlot.price;
+        } else {
+          state.items = state.items.filter(function (it) {
+            return it.id !== d.item.id;
+          });
+          target.investedGold = (target.investedGold || 0) + (d.item.investedGold || 0);
+        }
+        target.type = rec.result;
+        target.level = Math.max(target.level, d.level);
+        selectedItemId = target.id;
+        triggerDropSquash(target.id);
+        Adapter.vibrateMerge(5);
+        Adapter.MiniSound.playMerge(5);
+        spawnParticles(W * 0.5, deskY - 40, "#C4782A", 24);
+        recomputeSynergies();
+        saveRun();
+        showToast("进阶合成：" + WEAPONS_DB[rec.result].name, 2600);
+        return;
+      }
+
       if (out.mode === "merge") {
         const target = out.targetItem;
         if (d.source === "shop") {
@@ -638,11 +748,13 @@ function boot() {
           };
           state.items.push(created);
           selectedItemId = created.id;
+          triggerDropSquash(created.id);
         } else {
           d.item.r = out.anchorR;
           d.item.c = out.anchorC;
           d.item.rotation = d.rotation;
           selectedItemId = d.item.id;
+          triggerDropSquash(d.item.id);
         }
         Adapter.vibrateShort("light");
         Adapter.MiniSound.playSnap();
@@ -658,6 +770,8 @@ function boot() {
         d.item.c = out.anchorC;
         d.item.rotation = d.rotation;
         selectedItemId = d.item.id;
+        triggerDropSquash(d.item.id);
+        triggerDropSquash(out.otherItem.id);
         Adapter.vibrateShort("light");
         Adapter.MiniSound.playSnap();
         recomputeSynergies();
@@ -669,7 +783,7 @@ function boot() {
     },
 
     onTap: function (x, y) {
-      // 1) 优先匹配按钮热区（倒序匹配最上层 UI / 弹窗）
+      if (ComplianceGate.handleOverlayTouch(x, y)) return;
       for (let i = hitZones.length - 1; i >= 0; i--) {
         const hz = hitZones[i];
         if (x >= hz.x && x <= hz.x + hz.w && y >= hz.y && y <= hz.y + hz.h) {
@@ -680,7 +794,6 @@ function boot() {
       }
       if (activeModal) return;
 
-      // 2) 轻触商店卡片：原地 90° 旋转预览
       if (pressCandidate && pressCandidate.source === "shop") {
         const slot = pressCandidate.shopSlot;
         pressCandidate = null;
@@ -695,7 +808,6 @@ function boot() {
         return;
       }
 
-      // 3) 轻触网格内神装：选中并尝试 90° 旋转
       if (pressCandidate && pressCandidate.source === "grid") {
         const item = pressCandidate.item;
         pressCandidate = null;
@@ -708,7 +820,6 @@ function boot() {
         return;
       }
 
-      // 4) 轻触未解锁扩容灰格
       if (
         x >= gridRect.innerX &&
         x <= gridRect.innerX + gridRect.innerSize &&
@@ -735,7 +846,7 @@ function boot() {
     }
   });
 
-  /* ==================== 弹幕割草战斗逻辑 ==================== */
+  /* ==================== 确定性 30Hz 战斗驱动与事件映射 ==================== */
   function addFloatText(x, y, text, color, big) {
     if (battle.floatTexts.length > 36) battle.floatTexts.shift();
     battle.floatTexts.push({
@@ -767,320 +878,157 @@ function boot() {
     }
   }
 
-  function startWave() {
-    if (battle.active) {
+  function buildBattleSnapshot(seedOverride) {
+    return {
+      version: 1,
+      wave: state.wave,
+      seed: seedOverride || state.activeBattleSeed || ((Date.now() ^ (state.wave * 9973)) >>> 0) || 1,
+      roleId: state.roleId || "coder",
+      hp: state.hp,
+      maxHp: state.maxHp,
+      shield: 0,
+      items: state.items.map(function (it) {
+        return {
+          id: it.id,
+          type: it.type,
+          level: it.level,
+          r: it.r,
+          c: it.c,
+          rotation: it.rotation || 0
+        };
+      }),
+      perks: JSON.parse(JSON.stringify(state.perks || {})),
+      meta: {
+        talents: Object.assign({}, meta.talents || {}),
+        weaponStars: Object.assign({}, meta.weaponStars || {})
+      }
+    };
+  }
+
+  function startWave(replaySnapshot) {
+    const isReplay = !!(replaySnapshot && replaySnapshot.items);
+    if (!isReplay && battle.active) {
       state.speedMul = state.speedMul === 1 ? 2 : 1;
       Adapter.MiniSound.playSnap();
       showToast("⏩ 战斗倍速已切换为 " + state.speedMul + "x");
       return;
     }
-    const hasWeapon = state.items.some(function (it) {
-      return WEAPONS_DB[it.type].baseDamage > 0 || it.type === "charger";
-    });
-    if (!hasWeapon) {
+    if (!isReplay && (state.defeated || state.hp <= 0)) {
       Adapter.MiniSound.playError();
-      showToast("⚠️ 请先从下方商店拖入至少 1 件输出神装！");
+      activeModal = "gameover";
       return;
     }
+    if (!isReplay) {
+      const hasWeapon = state.items.some(function (it) {
+        return WEAPONS_DB[it.type] && WEAPONS_DB[it.type].baseDamage > 0;
+      });
+      if (!hasWeapon) {
+        Adapter.MiniSound.playError();
+        showToast("⚠️ 请先从下方商店拖入至少 1 件输出神装！");
+        return;
+      }
+    }
+
+    const snap = isReplay
+      ? JSON.parse(JSON.stringify(replaySnapshot))
+      : buildBattleSnapshot(state.activeBattleSeed);
+    if (!isReplay) {
+      state.activeBattleSeed = snap.seed;
+      state.inBattle = true;
+      lastBattleSnapshot = snap;
+      saveRun();
+    }
+
     recomputeSynergies();
     battle.active = true;
+    battle.replayMode = isReplay;
     battle.paused = false;
-    battle.elapsed = 0;
-    battle.plan = GridMath.buildWavePlan(state.wave);
-    battle.spawnIdx = 0;
-    battle.enemies = [];
-    battle.bullets = [];
+    battle.sim = Sim.createBattleSim(snap, { recordEvents: true });
+    battle.simAcc = 0;
+    battle.processedEventCount = 0;
     battle.shockwaves = [];
-    battle.bombs = [];
-    battle.weaponTimers = {};
-    state.shield = Math.min(
-      getMaxShieldCap(),
-      (state.perks.startShield || 0) + (meta.talents.max_shield || 0) * 15
-    );
-    for (let i = 0; i < state.items.length; i++) {
-      const it = state.items[i];
-      battle.weaponTimers[it.id] = WEAPONS_DB[it.type].cooldown * (0.55 + (i % 3) * 0.14);
-    }
+    battle.floatTexts = [];
+    battle.particles = [];
+
+    if (!isReplay) state.shield = battle.sim.state.shield;
+
     showBanner(
-      battle.plan.isBossWave
+      isReplay
+        ? "▶️ 回放模式 · 第 " + snap.wave + " 波"
+        : battle.sim.plan.isBossWave
         ? "⚠️ 第 " + state.wave + " 波 BOSS 来袭！"
         : "⚔️ 第 " + state.wave + " 波需求涌入！",
       1800
     );
   }
 
-  function spawnEnemy(typeId, hpScale, cx, cy) {
-    const def = ENEMIES_DB[typeId];
-    const margin = def.radius + 14;
-    const x = cx !== undefined ? Math.max(margin, Math.min(W - margin, cx)) : margin + Math.random() * (W - margin * 2);
-    const y = cy !== undefined ? cy : hudTop + 34;
-    const maxHp = Math.round(def.hp * hpScale);
-    battle.enemies.push({
-      uid: genId(),
-      type: typeId,
-      name: def.name,
-      emoji: def.emoji,
-      x: x,
-      y: y,
-      hp: maxHp,
-      maxHp: maxHp,
-      speed: def.speed,
-      radius: def.radius,
-      damage: def.damage,
-      gold: def.gold,
-      color: def.color,
-      dasher: !!def.dasher,
-      splitter: !!def.splitter,
-      isBoss: !!def.isBoss,
-      phase: Math.random() * 6.28,
-      poisonTimer: 0,
-      poisonDps: 0,
-      poisonAcc: 0,
-      slowTimer: 0,
-      slowFactor: 0,
-      hitCd: 0,
-      summonTimer: 4.0
-    });
-  }
-
-  function getTurretPos(idx, total) {
-    const m = 32;
-    const x = total <= 1 ? W * 0.5 : m + ((W - m * 2) * idx) / (total - 1);
-    return { x: x, y: deskY - 5 };
-  }
-
-  function findNearestEnemy(x, y) {
-    let best = null;
-    let bestD = Infinity;
-    for (let i = 0; i < battle.enemies.length; i++) {
-      const d = Math.hypot(battle.enemies[i].x - x, battle.enemies[i].y - y);
-      if (d < bestD) {
-        bestD = d;
-        best = battle.enemies[i];
-      }
-    }
-    return best;
-  }
-
-  function rollDamage(item, def) {
-    const tierMul = TIER_INFO[item.level].dmgMul;
-    const metaMul = MetaHelper.getWeaponMetaMul(item.type, meta);
-    const syn = synergyMap[item.id] || { dmgBonus: 0 };
-    const raw = def.baseDamage * tierMul * metaMul * (1 + syn.dmgBonus);
-    const critChance = Math.min(
-      0.95,
-      (def.critRate || 0.08) + (state.perks.bonusCrit || 0) + (meta.talents.crit_dmg || 0) * 0.03
-    );
-    const isCrit = Math.random() < critChance;
-    const critMul = 2.0 + (state.perks.bonusCritDmg || 0) + (meta.talents.crit_dmg || 0) * 0.25;
-    return { dmg: Math.max(1, Math.round(isCrit ? raw * critMul : raw)), isCrit: isCrit };
-  }
-
-  function hitEnemy(en, dmg, isCrit, col) {
-    if (en.hp <= 0) return;
-    en.hp -= dmg;
-    addFloatText(en.x, en.y - en.radius, (isCrit ? "暴击!" : "-") + dmg, isCrit ? "#fde047" : col || "#fff", isCrit);
-    if (en.hp <= 0) {
-      state.gold += en.gold;
-      spawnParticles(en.x, en.y, en.color, en.isBoss ? 22 : 7);
-      if (en.splitter) {
-        const sc = Math.max(1, en.maxHp / ENEMIES_DB.voice.hp);
-        spawnEnemy("voice_mini", sc, en.x - 12, en.y);
-        spawnEnemy("voice_mini", sc, en.x + 12, en.y);
-      }
-      if (en.isBoss) {
+  function consumeSimEvent(ev) {
+    const p = ev.x !== undefined && ev.y !== undefined ? worldToScreen(ev.x, ev.y) : null;
+    if (ev.type === "fire") {
+      if (ev.kind === "keyboard" || ev.kind === "quantum_keyboard") Adapter.MiniSound.playShoot();
+      else if (ev.kind === "americano" || ev.kind === "cold_brew_cannon") Adapter.MiniSound.playShoot();
+    } else if ((ev.type === "hit" || ev.type === "dot") && p) {
+      if (ev.kind === "crit") Adapter.MiniSound.playCrit();
+      addFloatText(
+        p.x,
+        p.y - 8,
+        (ev.kind === "crit" ? "暴击!" : "-") + ev.dmg,
+        ev.kind === "crit" ? "#fde047" : ev.type === "dot" ? "#4ade80" : "#fff",
+        ev.kind === "crit"
+      );
+    } else if (ev.type === "kill" && p) {
+      if (!battle.replayMode) state.gold += ev.dmg || 0;
+      spawnParticles(p.x, p.y, ev.kind === "boss" ? "#ef4444" : "#cbd5e1", ev.kind === "boss" ? 22 : 7);
+      if (ev.kind === "boss") {
         Adapter.vibrateShort("heavy");
         Adapter.MiniSound.playCoin();
       }
+    } else if (ev.type === "shockwave" && p) {
+      battle.shockwaves.push({
+        x: p.x,
+        y: p.y,
+        r: 6,
+        maxR: worldScale(ev.dmg || 60),
+        color: ev.kind === "arc" ? "#facc15" : ev.kind === "poison_splash" ? "#4ade80" : "#c084fc",
+        alpha: 0.92
+      });
+    } else if (ev.type === "explosion" && p) {
+      Adapter.MiniSound.playBoom();
+      battle.shockwaves.push({
+        x: p.x,
+        y: p.y,
+        r: 8,
+        maxR: worldScale(ev.dmg || 62),
+        color: "#fb923c",
+        alpha: 1
+      });
+      spawnParticles(p.x, p.y, "#fdba74", 12);
+    } else if (ev.type === "desk_hit" && p) {
+      Adapter.vibrateShort("heavy");
+      Adapter.MiniSound.playError();
+      addFloatText(p.x, deskY - 12, "💔-" + ev.dmg, "#f87171", true);
     }
   }
 
-  function fireWeapon(item, idx, total) {
-    const def = WEAPONS_DB[item.type];
-    const origin = getTurretPos(idx, total);
-    item._recoil = 1;
-
-    if (item.type === "luckycat") {
-      addFloatText(origin.x, origin.y - 10, "🧧招财", "#fde68a", false);
-      return;
-    }
-    if (item.type === "charger") {
-      const t = findNearestEnemy(origin.x, origin.y);
-      if (t) {
-        const z = Math.round(9 * TIER_INFO[item.level].dmgMul * MetaHelper.getWeaponMetaMul("charger", meta));
-        battle.shockwaves.push({ x: t.x, y: t.y, r: 4, maxR: 20, color: "#facc15", alpha: 0.9 });
-        hitEnemy(t, z, false, "#fef08a");
-      }
-      return;
-    }
-    if (!battle.enemies.length) return;
-    const extraPierce = state.perks.bonusPierce || 0;
-
-    if (item.type === "americano") {
-      const t = findNearestEnemy(origin.x, origin.y);
-      const baseA = Math.atan2(t.y - origin.y, t.x - origin.x);
-      const cnt = state.perks.doubleAmericano ? 5 : 3;
-      for (let k = 0; k < cnt; k++) {
-        const a = baseA + (k - (cnt - 1) / 2) * 0.16;
-        const r = rollDamage(item, def);
-        battle.bullets.push({
-          kind: "ice",
-          x: origin.x,
-          y: origin.y,
-          vx: Math.cos(a) * 265,
-          vy: Math.sin(a) * 265,
-          r: 4.5,
-          dmg: r.dmg,
-          isCrit: r.isCrit,
-          pierce: 1 + extraPierce,
-          hitIds: {},
-          color: "#38bdf8"
-        });
-      }
-      Adapter.MiniSound.playShoot();
-      return;
-    }
-
-    if (item.type === "keyboard") {
-      const t = findNearestEnemy(origin.x, origin.y);
-      const a = Math.atan2(t.y - origin.y, t.x - origin.x);
-      const r = rollDamage(item, def);
-      battle.bullets.push({
-        kind: "keycap",
-        x: origin.x,
-        y: origin.y,
-        vx: Math.cos(a) * 350,
-        vy: Math.sin(a) * 350,
-        r: 7,
-        dmg: r.dmg,
-        isCrit: r.isCrit,
-        pierce: 2 + extraPierce,
-        hitIds: {},
-        color: r.isCrit ? "#fde047" : "#93c5fd"
-      });
-      if (r.isCrit) Adapter.MiniSound.playCrit();
-      else Adapter.MiniSound.playShoot();
-      return;
-    }
-
-    if (item.type === "pan") {
-      const shAdd = Math.round(
-        def.shieldGain *
-          TIER_INFO[item.level].dmgMul *
-          MetaHelper.getWeaponMetaMul("pan", meta) *
-          (1 + (state.perks.shieldBoost || 0))
-      );
-      state.shield = Math.min(getMaxShieldCap(), state.shield + shAdd);
-      const t = battle.enemies[0];
-      const a = Math.atan2(hudTop + 36 - origin.y, t.x - origin.x);
-      const r = rollDamage(item, def);
-      battle.bullets.push({
-        kind: "pan",
-        x: origin.x,
-        y: origin.y,
-        ox: origin.x,
-        oy: origin.y,
-        vx: Math.cos(a) * 205,
-        vy: Math.sin(a) * 205,
-        returning: false,
-        spin: 0,
-        r: 15,
-        dmg: r.dmg,
-        isCrit: r.isCrit,
-        pierce: 999,
-        hitIds: {},
-        color: "#34d399"
-      });
-      return;
-    }
-
-    if (item.type === "cactus") {
-      const t = findNearestEnemy(origin.x, origin.y);
-      const a = Math.atan2(t.y - origin.y, t.x - origin.x);
-      const r = rollDamage(item, def);
-      const pDps = Math.round(
-        def.poisonDps * TIER_INFO[item.level].dmgMul * MetaHelper.getWeaponMetaMul("cactus", meta)
-      );
-      battle.bullets.push({
-        kind: "cactus",
-        targetUid: t.uid,
-        x: origin.x,
-        y: origin.y,
-        vx: Math.cos(a) * 235,
-        vy: Math.sin(a) * 235,
-        r: 5,
-        dmg: r.dmg,
-        isCrit: r.isCrit,
-        poisonDps: pDps,
-        pierce: 1 + extraPierce,
-        hitIds: {},
-        color: "#4ade80"
-      });
-      return;
-    }
-
-    if (item.type === "headphones") {
-      let front = battle.enemies[0];
-      for (let i = 1; i < battle.enemies.length; i++) {
-        if (battle.enemies[i].y > front.y) front = battle.enemies[i];
-      }
-      const rad = 82;
-      const r = rollDamage(item, def);
-      battle.shockwaves.push({ x: front.x, y: front.y, r: 8, maxR: rad, color: "#c084fc", alpha: 0.95 });
-      for (let i = battle.enemies.length - 1; i >= 0; i--) {
-        const en = battle.enemies[i];
-        if (Math.hypot(en.x - front.x, en.y - front.y) <= rad + en.radius) {
-          en.slowTimer = 2.4;
-          en.slowFactor = 0.45;
-          en.y = Math.max(hudTop + 28, en.y - (en.isBoss ? 10 : 32));
-          hitEnemy(en, r.dmg, r.isCrit, "#e9d5ff");
-        }
-      }
-      return;
-    }
-
-    if (item.type === "printer") {
-      const t = battle.enemies[Math.floor(Math.random() * battle.enemies.length)];
-      const r = rollDamage(item, def);
-      battle.bombs.push({
-        sx: origin.x,
-        sy: origin.y,
-        tx: t.x,
-        ty: t.y,
-        t: 0,
-        dur: 0.46,
-        dmg: r.dmg,
-        isCrit: r.isCrit,
-        blastR: 60
-      });
-    }
-  }
-
-  function onWaveCleared() {
+  function onWaveCleared(simResult) {
     battle.active = false;
-    battle.bullets = [];
-    battle.bombs = [];
+    state.inBattle = false;
+    state.activeBattleSeed = null;
     const cw = state.wave;
     const isBoss = cw % 5 === 0;
+    const stStats = simResult.stats;
+    const waveGold = (stStats.waveClearGold || 20) + (stStats.economyGold || 0);
 
-    let catGold = 0;
-    for (let i = 0; i < state.items.length; i++) {
-      if (state.items[i].type === "luckycat") {
-        catGold += GridMath.getLuckyCatPayout(state.items[i].level, state.perks, meta);
-      }
-    }
-    const waveGold = (battle.plan ? battle.plan.clearGold : 20) + catGold;
     state.gold += waveGold;
-    state.hp = Math.min(state.maxHp, state.hp + 15);
+    state.hp = Math.min(state.maxHp, state.hp + (stStats.waveHeal || 15));
     state.shield = 0;
     if (countUnlocked() < 25) state.expandTokens += 2;
     else state.gold += 20;
 
     if (isBoss && (meta.talents.free_refresh || 0) > 0) {
-      state.freeRefreshesLeft = Math.min(meta.talents.free_refresh, (state.freeRefreshesLeft || 0) + 1);
+      state.freeRefreshesLeft = Math.min(3, (state.freeRefreshesLeft || 0) + 1);
     }
 
-    // 掉落局外期权券与摸鱼钻石
     let vDrop = 12 + cw * 3 + (isBoss ? 18 : 0);
     let dDrop = 25 + cw * 5 + (isBoss ? 45 : 0);
     if (cw === 10 && !state.endlessMode) {
@@ -1125,149 +1073,61 @@ function boot() {
   }
 
   function updateBattle(rawDt) {
-    if (!battle.active || battle.paused || activeModal) return;
-    const dt = Math.min(0.05, rawDt) * state.speedMul;
-    battle.elapsed += dt;
+    if (!battle.active || battle.paused || activeModal || !battle.sim) return;
 
-    while (
-      battle.plan &&
-      battle.spawnIdx < battle.plan.spawns.length &&
-      battle.elapsed >= battle.plan.spawns[battle.spawnIdx].delay
-    ) {
-      const sp = battle.plan.spawns[battle.spawnIdx++];
-      spawnEnemy(sp.type, sp.hpScale);
+    battle.simAcc += Math.min(0.08, rawDt) * state.speedMul;
+    let steps = 0;
+    while (battle.simAcc >= Sim.FIXED_DT && !battle.sim.state.finished && steps < 10) {
+      battle.simAcc -= Sim.FIXED_DT;
+      battle.sim.step();
+      steps += 1;
     }
 
-    for (let i = 0; i < state.items.length; i++) {
-      const it = state.items[i];
-      const def = WEAPONS_DB[it.type];
-      const syn = synergyMap[it.id] || { speedBonus: 0 };
-      battle.weaponTimers[it.id] = (battle.weaponTimers[it.id] || 0) + dt * (1 + syn.speedBonus);
-      if (it._recoil > 0) it._recoil = Math.max(0, it._recoil - rawDt * 6);
-      if (battle.weaponTimers[it.id] >= def.cooldown) {
-        battle.weaponTimers[it.id] -= def.cooldown;
-        fireWeapon(it, i, state.items.length);
-      }
+    const evs = battle.sim.events || [];
+    while (battle.processedEventCount < evs.length) {
+      consumeSimEvent(evs[battle.processedEventCount]);
+      battle.processedEventCount += 1;
     }
 
-    for (let i = battle.bombs.length - 1; i >= 0; i--) {
-      const b = battle.bombs[i];
-      b.t += dt / b.dur;
-      if (b.t >= 1) {
-        battle.bombs.splice(i, 1);
-        Adapter.MiniSound.playBoom();
-        battle.shockwaves.push({ x: b.tx, y: b.ty, r: 8, maxR: b.blastR, color: "#fb923c", alpha: 1 });
-        spawnParticles(b.tx, b.ty, "#fdba74", 12);
-        for (let k = battle.enemies.length - 1; k >= 0; k--) {
-          const en = battle.enemies[k];
-          if (Math.hypot(en.x - b.tx, en.y - b.ty) <= b.blastR + en.radius) {
-            hitEnemy(en, b.dmg, b.isCrit, "#fdba74");
-          }
-        }
-      }
+    if (!battle.replayMode) {
+      state.hp = Math.max(0, battle.sim.state.hp);
+      state.shield = Math.max(0, battle.sim.state.shield);
     }
 
-    for (let i = battle.bullets.length - 1; i >= 0; i--) {
-      const bl = battle.bullets[i];
-      if (bl.kind === "pan") {
-        bl.spin += dt * 14;
-        if (!bl.returning && (bl.y <= hudTop + 30 || bl.x <= 16 || bl.x >= W - 16)) {
-          bl.returning = true;
-          bl.hitIds = {};
-        }
-        if (bl.returning) {
-          const a = Math.atan2(bl.oy - bl.y, bl.ox - bl.x);
-          bl.vx = Math.cos(a) * 235;
-          bl.vy = Math.sin(a) * 235;
-          if (Math.hypot(bl.ox - bl.x, bl.oy - bl.y) < 16) {
-            battle.bullets.splice(i, 1);
-            continue;
-          }
-        }
-      }
-      bl.x += bl.vx * dt;
-      bl.y += bl.vy * dt;
-      if (bl.x < -25 || bl.x > W + 25 || bl.y < 0 || bl.y > battleBottom + 20) {
-        battle.bullets.splice(i, 1);
-        continue;
-      }
-      for (let k = battle.enemies.length - 1; k >= 0; k--) {
-        const en = battle.enemies[k];
-        if (en.hp <= 0 || bl.hitIds[en.uid]) continue;
-        if (Math.hypot(en.x - bl.x, en.y - bl.y) <= en.radius + bl.r) {
-          bl.hitIds[en.uid] = true;
-          if (bl.kind === "cactus") {
-            en.poisonTimer = 4;
-            en.poisonDps = Math.max(en.poisonDps, bl.poisonDps);
-          }
-          hitEnemy(en, bl.dmg, bl.isCrit, bl.color);
-          bl.pierce -= 1;
-          if (bl.pierce <= 0) {
-            battle.bullets.splice(i, 1);
-            break;
-          }
-        }
-      }
-    }
+    if (battle.sim.state.finished) {
+      const res = battle.sim.getResult();
+      lastBattleReport = {
+        outcome: res.outcome,
+        wave: res.wave,
+        seed: res.seed,
+        eventHash: res.eventHash,
+        stats: res.stats,
+        diagnosis: Diagnostics.analyzeBattle(res, lastBattleSnapshot)
+      };
 
-    for (let i = battle.enemies.length - 1; i >= 0; i--) {
-      const en = battle.enemies[i];
-      if (en.hp <= 0) {
-        battle.enemies.splice(i, 1);
-        continue;
+      if (battle.replayMode) {
+        battle.active = false;
+        battle.replayMode = false;
+        showBanner("✅ 回放完毕 · 哈希一致: " + res.eventHash, 2600);
+        return;
       }
-      if (en.poisonTimer > 0) {
-        en.poisonTimer -= dt;
-        en.poisonAcc += dt;
-        if (en.poisonAcc >= 0.5) {
-          en.poisonAcc -= 0.5;
-          hitEnemy(en, Math.max(1, Math.round(en.poisonDps * 0.5)), false, "#4ade80");
-          if (en.hp <= 0) {
-            battle.enemies.splice(i, 1);
-            continue;
-          }
+
+      if (res.outcome === "defeat") {
+        battle.active = false;
+        state.hp = 0;
+        state.defeated = true;
+        state.inBattle = false;
+        if (state.defeatSubsidyClaimedWave !== state.wave) {
+          state.defeatSubsidyClaimedWave = state.wave;
+          meta.vouchers += 8;
+          meta.diamonds += 15;
+          saveMeta();
         }
+        saveRun();
+        activeModal = "gameover";
+      } else {
+        onWaveCleared(res);
       }
-      if (en.slowTimer > 0) en.slowTimer = Math.max(0, en.slowTimer - dt);
-      if (en.hitCd > 0) en.hitCd = Math.max(0, en.hitCd - dt);
-
-      const sm = en.slowTimer > 0 ? 1 - en.slowFactor : 1;
-      en.phase += dt * 5;
-      if (en.dasher) {
-        en.x = Math.max(en.radius + 6, Math.min(W - en.radius - 6, en.x + Math.sin(en.phase * 1.4) * 38 * dt * sm));
-      }
-      en.y += en.speed * sm * dt;
-
-      if (en.y + en.radius >= deskY) {
-        en.y = deskY - en.radius - (en.isBoss ? 10 : 24);
-        if (en.hitCd <= 0) {
-          en.hitCd = 1.05;
-          let dmgLeft = en.damage;
-          if (state.shield > 0) {
-            const ab = Math.min(state.shield, dmgLeft);
-            state.shield -= ab;
-            dmgLeft -= ab;
-          }
-          if (dmgLeft > 0) {
-            state.hp = Math.max(0, state.hp - dmgLeft);
-            Adapter.vibrateShort("heavy");
-            Adapter.MiniSound.playError();
-            addFloatText(en.x, deskY - 12, "💔-" + dmgLeft, "#f87171", true);
-          }
-          if (state.hp <= 0) {
-            battle.active = false;
-            meta.vouchers += 8;
-            meta.diamonds += 15;
-            saveMeta();
-            activeModal = "gameover";
-            return;
-          }
-        }
-      }
-    }
-
-    if (battle.plan && battle.spawnIdx >= battle.plan.spawns.length && battle.enemies.length === 0) {
-      onWaveCleared();
     }
   }
 
@@ -1314,18 +1174,53 @@ function boot() {
     }
   }
 
+  const squashMap = {};
+  function triggerDropSquash(itemId) {
+    if (!itemId) return;
+    squashMap[itemId] = { sy: 0.88, vy: -0.6 };
+  }
+  function stepSquashMap(dt) {
+    const k = 420;
+    const c = 2 * 0.55 * Math.sqrt(k);
+    const ids = Object.keys(squashMap);
+    for (let i = 0; i < ids.length; i++) {
+      const s = squashMap[ids[i]];
+      s.vy += (-k * (s.sy - 1) - c * s.vy) * dt;
+      s.sy = Math.max(0.78, Math.min(1.16, s.sy + s.vy * dt));
+      if (Math.abs(s.sy - 1) < 0.004 && Math.abs(s.vy) < 0.01) {
+        delete squashMap[ids[i]];
+      }
+    }
+  }
+
   function drawPolyominoOnCanvas(item, originX, originY, alpha, showCd) {
     const def = WEAPONS_DB[item.type];
-    const tier = TIER_INFO[item.level];
+    if (!def) return;
+    const tier = TIER_VISUAL[item.level] || TIER_VISUAL[1];
     const relCells = GridMath.getRotatedCells(item.type, item.rotation || 0);
     const set = {};
+    let minX = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (let i = 0; i < relCells.length; i++) {
       set[relCells[i][0] + "," + relCells[i][1]] = true;
+      const lx = originX + relCells[i][1] * gridRect.step;
+      const ly = originY + relCells[i][0] * gridRect.step;
+      if (lx < minX) minX = lx;
+      if (lx + gridRect.cell > maxX) maxX = lx + gridRect.cell;
+      if (ly + gridRect.cell > maxY) maxY = ly + gridRect.cell;
     }
 
     ctx.save();
     ctx.globalAlpha = alpha !== undefined ? alpha : 1;
+    const sq = showCd && item.id ? squashMap[item.id] : null;
+    if (sq) {
+      const ax = (minX + maxX) * 0.5;
+      const ay = maxY;
+      ctx.translate(ax, ay);
+      ctx.scale(1 / sq.sy, sq.sy);
+      ctx.translate(-ax, -ay);
+    }
 
+    const timers = battle.sim ? battle.sim.state.weaponTimers : {};
     for (let i = 0; i < relCells.length; i++) {
       const dr = relCells[i][0];
       const dc = relCells[i][1];
@@ -1344,15 +1239,13 @@ function boot() {
       grad.addColorStop(1, tier.bgBot);
       fillRoundRect(cx, cy, cw, ch, 5, grad, null);
 
-      // 冷却进度遮罩
       if (showCd && battle.active) {
-        const pct = Math.min(1, Math.max(0, (battle.weaponTimers[item.id] || 0) / def.cooldown));
+        const pct = Math.min(1, Math.max(0, (timers[item.id] || 0) / def.cooldown));
         const sh = ch * pct;
-        ctx.fillStyle = "rgba(56, 189, 248, 0.24)";
+        ctx.fillStyle = "rgba(74, 111, 165, 0.24)";
         ctx.fillRect(cx, cy + ch - sh, cw, sh);
       }
 
-      // 仅在外边缘绘制亮色品阶边框，让多格异形神装浑然一体！
       ctx.strokeStyle = item.id === selectedItemId ? "#ffffff" : tier.border;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1379,18 +1272,13 @@ function boot() {
     const hx = originX + hub[1] * gridRect.step;
     const hy = originY + hub[0] * gridRect.step;
 
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = Math.round(gridRect.cell * 0.5) + "px sans-serif";
-    ctx.fillText(def.emoji, hx + gridRect.cell * 0.5, hy + gridRect.cell * 0.46);
+    DeskArt.drawWeaponIcon(ctx, item.type, hx + gridRect.cell * 0.5, hy + gridRect.cell * 0.46, gridRect.cell * 0.76, item.level);
 
-    // 等级角标
-    fillRoundRect(hx + gridRect.cell - 22, hy + gridRect.cell - 13, 21, 12, 3, "rgba(15,23,42,0.88)", tier.border, 0.8);
-    ctx.fillStyle = "#f8fafc";
+    fillRoundRect(hx + gridRect.cell - 22, hy + gridRect.cell - 13, 21, 12, 3, "rgba(58,48,38,0.88)", tier.border, 0.8);
+    ctx.fillStyle = "#FAF4EA";
     ctx.font = "bold 8.5px sans-serif";
     ctx.fillText(item.level >= 5 ? "MAX" : "Lv" + item.level, hx + gridRect.cell - 11.5, hy + gridRect.cell - 7);
 
-    // 羁绊角标
     if (showCd && synergyMap[item.id]) {
       const st = synergyMap[item.id];
       const mark = (st.americanoLinks > 0 ? "⚡" : "") + (st.chargerLinks > 0 ? "🔋" : "");
@@ -1408,56 +1296,59 @@ function boot() {
     hitZones = [];
     ctx.clearRect(0, 0, W, H);
 
-    // ========== 1. 上半屏割草战场 ==========
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, battleBottom);
-    bgGrad.addColorStop(0, "#0b1226");
-    bgGrad.addColorStop(1, "#18274c");
-    ctx.fillStyle = bgGrad;
+    // ========== 1. 上半屏 21:9 带鱼屏显示器战场 ==========
+    ctx.fillStyle = "#C8B79E";
     ctx.fillRect(0, 0, W, battleBottom);
+    ctx.fillStyle = "#2A2724";
+    ctx.fillRect(4, hudTop + 24, W - 8, battleBottom - hudTop - 30);
+    ctx.fillStyle = "#F4EFE6";
+    ctx.fillRect(8, hudTop + 28, W - 16, battleBottom - hudTop - 38);
 
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.08)";
+    ctx.strokeStyle = "rgba(92, 70, 50, 0.10)";
     ctx.lineWidth = 1;
-    for (let x = 0; x <= W; x += 38) {
+    for (let x = 8; x <= W - 8; x += 34) {
       ctx.beginPath();
-      ctx.moveTo(x, hudTop);
-      ctx.lineTo(x, battleBottom);
+      ctx.moveTo(x, hudTop + 28);
+      ctx.lineTo(x, battleBottom - 10);
       ctx.stroke();
     }
-    for (let y = hudTop + 28; y < battleBottom; y += 32) {
+    for (let y = hudTop + 34; y < battleBottom - 10; y += 28) {
       ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
+      ctx.moveTo(8, y);
+      ctx.lineTo(W - 8, y);
       ctx.stroke();
     }
 
-    // 工位防线与炮台
-    ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-    ctx.fillRect(0, deskY, W, battleBottom - deskY);
-    ctx.strokeStyle = state.shield > 0 ? "#38bdf8" : "#4ade80";
+    const activeShield = battle.active && battle.sim ? battle.sim.state.shield : state.shield;
+    ctx.fillStyle = "rgba(196, 165, 116, 0.42)";
+    ctx.fillRect(8, deskY, W - 16, Math.max(0, battleBottom - 10 - deskY));
+    ctx.strokeStyle = activeShield > 0 ? "#6C7A86" : "#457D5B";
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(0, deskY);
-    ctx.lineTo(W, deskY);
+    ctx.moveTo(8, deskY);
+    ctx.lineTo(W - 8, deskY);
     ctx.stroke();
 
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+    const recoils = battle.sim ? battle.sim.state.weaponRecoils : {};
     for (let i = 0; i < state.items.length; i++) {
       const it = state.items[i];
-      const pos = getTurretPos(i, state.items.length);
-      const ry = (it._recoil || 0) * 4;
+      const def = WEAPONS_DB[it.type];
+      if (!def) continue;
+      const wp = Sim.getTurretPosition(i, state.items.length);
+      const pos = worldToScreen(wp.x, wp.y);
+      const ry = (recoils[it.id] || 0) * 4;
       ctx.beginPath();
-      ctx.arc(pos.x, pos.y + ry, 9.5, 0, Math.PI * 2);
-      ctx.fillStyle = "#0f172a";
+      ctx.arc(pos.x, pos.y + ry, 10, 0, Math.PI * 2);
+      ctx.fillStyle = "#FAF4EA";
       ctx.fill();
-      ctx.strokeStyle = TIER_INFO[it.level].border;
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#8C7456";
+      ctx.lineWidth = 1.4;
       ctx.stroke();
-      ctx.font = "12px sans-serif";
-      ctx.fillText(WEAPONS_DB[it.type].emoji, pos.x, pos.y + ry + 0.5);
+      DeskArt.drawWeaponIcon(ctx, it.type, pos.x, pos.y + ry, 15, it.level);
     }
 
-    // 声波圆环
     for (let i = 0; i < battle.shockwaves.length; i++) {
       const s = battle.shockwaves[i];
       ctx.save();
@@ -1470,51 +1361,61 @@ function boot() {
       ctx.restore();
     }
 
-    // 怪物
     let activeBoss = null;
-    for (let i = 0; i < battle.enemies.length; i++) {
-      const en = battle.enemies[i];
-      if (en.isBoss) activeBoss = en;
-      ctx.beginPath();
-      ctx.arc(en.x, en.y, en.radius + 2, 0, Math.PI * 2);
-      ctx.fillStyle = en.isBoss ? "rgba(239,68,68,0.28)" : "rgba(15,23,42,0.6)";
-      ctx.fill();
-      ctx.strokeStyle = en.poisonTimer > 0 ? "#4ade80" : en.isBoss ? "#ef4444" : "rgba(148,163,184,0.4)";
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-      ctx.font = Math.round(en.radius * 1.45) + "px sans-serif";
-      ctx.fillText(en.emoji, en.x, en.y + 1);
-      if (!en.isBoss && en.hp < en.maxHp) {
-        const bw = en.radius * 1.8;
-        ctx.fillStyle = "#0f172a";
-        ctx.fillRect(en.x - bw * 0.5, en.y - en.radius - 6, bw, 3);
-        ctx.fillStyle = "#f43f5e";
-        ctx.fillRect(en.x - bw * 0.5, en.y - en.radius - 6, bw * Math.max(0, en.hp / en.maxHp), 3);
+    if (battle.active && battle.sim) {
+      const simEnemies = battle.sim.state.enemies;
+      for (let i = 0; i < simEnemies.length; i++) {
+        const en = simEnemies[i];
+        const p = worldToScreen(en.x, en.y);
+        const er = worldScale(en.radius);
+        if (en.isBoss) activeBoss = en;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, er + 2, 0, Math.PI * 2);
+        ctx.fillStyle = en.isBoss ? "rgba(239,68,68,0.28)" : "rgba(15,23,42,0.6)";
+        ctx.fill();
+        ctx.strokeStyle = en.poisonTimer > 0 ? "#4ade80" : en.isBoss ? "#ef4444" : "rgba(148,163,184,0.4)";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        DeskArt.drawEnemyIcon(ctx, en.type, p.x, p.y, er * 0.95);
+        if (!en.isBoss && en.hp < en.maxHp) {
+          const bw = er * 1.8;
+          ctx.fillStyle = "#2F261E";
+          ctx.fillRect(p.x - bw * 0.5, p.y - er - 6, bw, 3);
+          ctx.fillStyle = "#f43f5e";
+          ctx.fillRect(p.x - bw * 0.5, p.y - er - 6, bw * Math.max(0, en.hp / en.maxHp), 3);
+        }
+      }
+
+      const simBullets = battle.sim.state.bullets;
+      for (let i = 0; i < simBullets.length; i++) {
+        const bl = simBullets[i];
+        const p = worldToScreen(bl.x, bl.y);
+        const br = worldScale(bl.r);
+        if (bl.kind === "pan") {
+          ctx.font = "19px sans-serif";
+          ctx.fillText("🍳", p.x, p.y);
+        } else if (bl.kind === "keycap") {
+          fillRoundRect(p.x - 8, p.y - 5, 16, 10, 2, "#1e3a8a", bl.color, 1.2);
+        } else {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, br, 0, Math.PI * 2);
+          ctx.fillStyle = bl.color;
+          ctx.fill();
+        }
+      }
+
+      const simBombs = battle.sim.state.bombs;
+      for (let i = 0; i < simBombs.length; i++) {
+        const b = simBombs[i];
+        const sp = worldToScreen(b.startX, b.startY);
+        const tp = worldToScreen(b.targetX, b.targetY);
+        const bx = sp.x + (tp.x - sp.x) * b.t;
+        const by = sp.y + (tp.y - sp.y) * b.t - Math.sin(b.t * Math.PI) * 40;
+        ctx.font = "18px sans-serif";
+        ctx.fillText("📄", bx, by);
       }
     }
 
-    // 弹幕与A4炸弹
-    for (let i = 0; i < battle.bullets.length; i++) {
-      const bl = battle.bullets[i];
-      if (bl.kind === "pan") {
-        ctx.font = "19px sans-serif";
-        ctx.fillText("🍳", bl.x, bl.y);
-      } else if (bl.kind === "keycap") {
-        fillRoundRect(bl.x - 8, bl.y - 5, 16, 10, 2, "#1e3a8a", bl.color, 1.2);
-      } else {
-        ctx.beginPath();
-        ctx.arc(bl.x, bl.y, bl.r, 0, Math.PI * 2);
-        ctx.fillStyle = bl.color;
-        ctx.fill();
-      }
-    }
-    for (let i = 0; i < battle.bombs.length; i++) {
-      const b = battle.bombs[i];
-      const bx = b.sx + (b.tx - b.sx) * b.t;
-      const by = b.sy + (b.ty - b.sy) * b.t - Math.sin(b.t * Math.PI) * 40;
-      ctx.font = "18px sans-serif";
-      ctx.fillText("📄", bx, by);
-    }
     for (let i = 0; i < battle.particles.length; i++) {
       const p = battle.particles[i];
       ctx.save();
@@ -1526,11 +1427,7 @@ function boot() {
       ctx.restore();
     }
 
-    if (!battle.active) {
-      ctx.fillStyle = "rgba(226, 232, 240, 0.72)";
-      ctx.font = "bold 12px sans-serif";
-      ctx.fillText("🛠️ 整备阶段：拖拽排布下方工位神装，点击开始迎战！", W * 0.5, (hudTop + deskY) * 0.54);
-    }
+    // 整备阶段保持干净带鱼屏桌面，零说明书横幅
 
     for (let i = 0; i < battle.floatTexts.length; i++) {
       const f = battle.floatTexts[i];
@@ -1539,99 +1436,89 @@ function boot() {
       ctx.fillText(f.text, f.x, f.y);
     }
 
-    // 顶部 HUD（完全避让微信右上角胶囊安全区）
+    // 顶部 HUD（完全避让微信胶囊安全区）
     const rk = MetaHelper.getCorpRankInfo(meta).current;
-    fillRoundRect(8, hudTop, 82, 22, 11, "#1d4ed8", "#93c5fd", 1);
+    const roleDef = ROLES_DB[state.roleId] || ROLES_DB.coder;
+    fillRoundRect(8, hudTop, 74, 22, 11, "#3A3228", "#93c5fd", 1);
     ctx.fillStyle = "#fff";
-    ctx.font = "bold 11px sans-serif";
-    ctx.fillText(state.endlessMode ? "无尽第" + state.wave + "波" : "第 " + state.wave + "/10 波", 49, hudTop + 11);
+    ctx.font = "bold 10.5px sans-serif";
+    ctx.fillText(state.endlessMode ? "无尽" + state.wave + "波" : "第 " + state.wave + "/10 波", 45, hudTop + 11);
 
-    fillRoundRect(94, hudTop, 74, 22, 11, "rgba(120,53,15,0.85)", "#fde047", 1);
-    ctx.fillStyle = "#fde68a";
-    ctx.fillText(rk.icon + rk.name, 131, hudTop + 11);
-    addHitZone(94, hudTop, 74, 22, function () {
-      metaTab = "talent";
-      activeModal = "meta";
+    fillRoundRect(86, hudTop, 68, 22, 11, "#EFE4D0", "#A88B63", 1);
+    ctx.fillStyle = "#2F261E";
+    ctx.fillText(roleDef.icon + roleDef.name, 120, hudTop + 11);
+    addHitZone(86, hudTop, 68, 22, function () {
+      activeModal = "role";
     });
 
-    fillRoundRect(172, hudTop, 64, 22, 11, "rgba(15,23,42,0.86)", "#fbbf24", 1);
+    fillRoundRect(158, hudTop, 56, 22, 11, "rgba(15,23,42,0.86)", "#fbbf24", 1);
     ctx.fillStyle = "#fbbf24";
-    ctx.fillText("💰" + state.gold, 204, hudTop + 11);
+    ctx.fillText("💰" + state.gold, 186, hudTop + 11);
 
-    const spdX = W - 92;
-    fillRoundRect(spdX, hudTop, 36, 22, 7, state.speedMul === 2 ? "#d97706" : "#1e293b", "#94a3b8", 1);
-    ctx.fillStyle = "#fff";
+    const rptX = W - 128;
+    fillRoundRect(rptX, hudTop, 34, 22, 7, "#FAF4EA", "#A58B68", 1);
+    ctx.fillStyle = "#2F261E";
+    ctx.fillText("📊", rptX + 17, hudTop + 11);
+    addHitZone(rptX, hudTop, 34, 22, function () {
+      activeModal = "report";
+    });
+
+    const spdX = W - 90;
+    fillRoundRect(spdX, hudTop, 36, 22, 7, state.speedMul === 2 ? "#D99B38" : "#FAF4EA", "#A58B68", 1);
+    ctx.fillStyle = "#2F261E";
     ctx.fillText(state.speedMul + "x", spdX + 18, hudTop + 11);
     addHitZone(spdX, hudTop, 36, 22, function () {
       state.speedMul = state.speedMul === 1 ? 2 : 1;
       Adapter.MiniSound.playSnap();
     });
 
-    const shrX = W - 52;
-    fillRoundRect(shrX, hudTop, 44, 22, 7, "#0f766e", "#5eead4", 1);
+    const shrX = W - 50;
+    fillRoundRect(shrX, hudTop, 42, 22, 7, "#3E6A50", "#FAF4EA", 1);
     ctx.fillStyle = "#fff";
-    ctx.font = "bold 10.5px sans-serif";
-    ctx.fillText("📤炫耀", shrX + 22, hudTop + 11);
-    addHitZone(shrX, hudTop, 44, 22, function () {
+    ctx.font = "bold 10px sans-serif";
+    ctx.fillText("📤炫耀", shrX + 21, hudTop + 11);
+    addHitZone(shrX, hudTop, 42, 22, function () {
       const ok = Adapter.shareBattleReport(Math.max(bestWave, state.wave), rk.name, MetaHelper.calcMetaPower(meta));
       if (!ok) showToast("📤 战报已生成：最高坚守第 " + Math.max(bestWave, state.wave) + " 波！");
     });
 
-    // 第二行局外货币简报条
-    fillRoundRect(8, hudTop + 25, 198, 18, 9, "rgba(11,16,32,0.8)", "rgba(148,163,184,0.3)", 1);
+    fillRoundRect(8, hudTop + 25, 220, 18, 9, "rgba(47,38,30,0.8)", "rgba(148,163,184,0.3)", 1);
     ctx.fillStyle = "#e2e8f0";
     ctx.font = "bold 9.5px sans-serif";
     ctx.fillText(
-      "📄期权券 " + meta.vouchers + " · 💎钻石 " + meta.diamonds + " · ⚡" + MetaHelper.calcMetaPower(meta),
-      107,
+      rk.icon + rk.name + " · 📄" + meta.vouchers + " · 💎" + meta.diamonds + " · ⚡" + MetaHelper.calcMetaPower(meta),
+      118,
       hudTop + 34
     );
-    addHitZone(8, hudTop + 25, 198, 18, function () {
+    addHitZone(8, hudTop + 25, 220, 18, function () {
       metaTab = "gacha";
       activeModal = "meta";
     });
 
     if (activeBoss) {
       fillRoundRect(24, hudTop + 46, W - 48, 12, 6, "rgba(15,23,42,0.9)", "#f43f5e", 1);
-      fillRoundRect(
-        26,
-        hudTop + 48,
-        Math.max(0, (W - 52) * (activeBoss.hp / activeBoss.maxHp)),
-        8,
-        4,
-        "#ef4444",
-        null
-      );
+      fillRoundRect(26, hudTop + 48, Math.max(0, (W - 52) * (activeBoss.hp / activeBoss.maxHp)), 8, 4, "#ef4444", null);
     }
 
     // 防线 HP 条
-    fillRoundRect(8, battleBottom - 22, W - 16, 18, 6, "rgba(11,16,32,0.9)", "rgba(148,163,184,0.35)", 1);
+    fillRoundRect(8, battleBottom - 22, W - 16, 18, 6, "rgba(47,38,30,0.9)", "rgba(148,163,184,0.35)", 1);
     const barX = 78;
     const barW = W - 140;
-    fillRoundRect(barX, battleBottom - 17, barW, 8, 4, "#1e293b", null);
+    fillRoundRect(barX, battleBottom - 17, barW, 8, 4, "#C5B59B", null);
     fillRoundRect(barX, battleBottom - 17, barW * Math.max(0, state.hp / state.maxHp), 8, 4, "#22c55e", null);
-    if (state.shield > 0) {
-      fillRoundRect(
-        barX,
-        battleBottom - 17,
-        barW * Math.min(1, state.shield / getMaxShieldCap()),
-        8,
-        4,
-        "rgba(56,189,248,0.8)",
-        null
-      );
+    if (activeShield > 0) {
+      fillRoundRect(barX, battleBottom - 17, barW * Math.min(1, activeShield / getMaxShieldCap()), 8, 4, "rgba(56,189,248,0.8)", null);
     }
     ctx.fillStyle = "#e2e8f0";
     ctx.font = "bold 10px sans-serif";
     ctx.fillText("🖥️ " + Math.ceil(state.hp) + "/" + state.maxHp, 43, battleBottom - 13);
-    ctx.fillStyle = "#38bdf8";
-    ctx.fillText("🛡️" + Math.round(state.shield), W - 34, battleBottom - 13);
+    ctx.fillStyle = "#3E6396";
+    ctx.fillText("🛡️" + Math.round(activeShield), W - 34, battleBottom - 13);
 
     // ========== 2. 下半屏 5×5 工位背包与备战商店 ==========
-    ctx.fillStyle = "#0f172a";
+    ctx.fillStyle = "#2F261E";
     ctx.fillRect(0, bpTop, W, bpH);
 
-    // 工具栏
     const unl = countUnlocked();
     ctx.textAlign = "left";
     ctx.fillStyle = "#cbd5e1";
@@ -1653,7 +1540,6 @@ function boot() {
       });
     }
 
-    // 右侧 3 个工具小按钮：[💼晋升&盲盒] [🎁扩容] [💡理包]
     const btnHintW = 52;
     const btnExpW = 64;
     const btnMetaW = 80;
@@ -1665,7 +1551,7 @@ function boot() {
     ctx.textAlign = "center";
     ctx.fillStyle = "#fef9c3";
     ctx.font = "bold 10.5px sans-serif";
-    ctx.fillText("💼晋升&盲盒", bxMeta + btnMetaW * 0.5, toolbarY + 13);
+    ctx.fillText("💼晋升&补给", bxMeta + btnMetaW * 0.5, toolbarY + 13);
     if (hasMetaRedDot()) {
       ctx.beginPath();
       ctx.arc(bxMeta + btnMetaW - 3, toolbarY + 3, 4, 0, Math.PI * 2);
@@ -1677,7 +1563,7 @@ function boot() {
       activeModal = "meta";
     });
 
-    fillRoundRect(bxExp, toolbarY + 1, btnExpW, 24, 7, "#0284c7", "#7dd3fc", 1);
+    fillRoundRect(bxExp, toolbarY + 1, btnExpW, 24, 7, "#3E6396", "#7dd3fc", 1);
     ctx.fillStyle = "#fff";
     ctx.fillText(unl >= 25 ? "🎁领金币" : "🎁扩容2格", bxExp + btnExpW * 0.5, toolbarY + 13);
     addHitZone(bxExp, toolbarY + 1, btnExpW, 24, function () {
@@ -1695,6 +1581,23 @@ function boot() {
     ctx.fillText("💡理包", bxHint + btnHintW * 0.5, toolbarY + 13);
     addHitZone(bxHint, toolbarY + 1, btnHintW, 24, function () {
       if (battle.active) return;
+      const evoPair = GridMath.findEvolutionPair(state.items);
+      if (evoPair) {
+        const keep = evoPair.baseItem;
+        const rem = evoPair.catalystItem;
+        state.items = state.items.filter(function (x) {
+          return x.id !== rem.id;
+        });
+        keep.type = evoPair.recipe.result;
+        keep.level = Math.max(keep.level, rem.level);
+        keep.investedGold = (keep.investedGold || 0) + (rem.investedGold || 0);
+        recomputeSynergies();
+        saveRun();
+        Adapter.vibrateMerge(5);
+        Adapter.MiniSound.playMerge(5);
+        showToast("理包进阶合成：" + evoPair.recipe.name);
+        return;
+      }
       const pair = GridMath.findMergePair(state.items);
       if (pair) {
         const keep = pair[0];
@@ -1706,9 +1609,9 @@ function boot() {
         performMergeUpgrade(keep);
         return;
       }
-      const solved = GridMath.solveSmartLayout(state.unlocked, state.items, state.perks, meta);
-      if (solved) {
-        state.items = solved;
+      const solved = GridMath.solveSmartLayout(state.unlocked, state.items, state.perks, meta, state.roleId);
+      if (solved && solved.layout) {
+        state.items = solved.layout;
         recomputeSynergies();
         saveRun();
         Adapter.MiniSound.playCoin();
@@ -1718,30 +1621,26 @@ function boot() {
       }
     });
 
-    // 绘制 5×5 工位底盘
-    fillRoundRect(gridRect.x, gridRect.y, gridRect.size, gridRect.size, 11, "#090e1c", "#475569", 1.6);
+    // 5×5 暖橡木软木工位底盘
+    fillRoundRect(gridRect.x, gridRect.y, gridRect.size, gridRect.size, 11, "#EFE8DC", "#8A745A", 2);
     for (let r = 0; r < 5; r++) {
       for (let c = 0; c < 5; c++) {
         const cx = gridRect.innerX + c * gridRect.step;
         const cy = gridRect.innerY + r * gridRect.step;
         const isU = state.unlocked[r][c];
         if (isU) {
-          fillRoundRect(cx, cy, gridRect.cell, gridRect.cell, 5, "#1e2b4d", "rgba(100,116,139,0.4)", 1);
+          fillRoundRect(cx, cy, gridRect.cell, gridRect.cell, 5, "#FAF4EA", "rgba(138,116,90,0.34)", 1);
         } else if (state.expandTokens > 0 && isUnlockCandidate(r, c)) {
-          fillRoundRect(cx, cy, gridRect.cell, gridRect.cell, 5, "rgba(234,179,8,0.22)", "#facc15", 1.2);
-          ctx.fillStyle = "#fde047";
-          ctx.font = "bold 10px sans-serif";
-          ctx.fillText("+🧩", cx + gridRect.cell * 0.5, cy + gridRect.cell * 0.5);
+          fillRoundRect(cx, cy, gridRect.cell, gridRect.cell, 5, "rgba(201,162,77,0.28)", "#B8862D", 1.2);
+          ctx.fillStyle = "#6B491A";
+          ctx.font = "bold 12px sans-serif";
+          ctx.fillText("+", cx + gridRect.cell * 0.5, cy + gridRect.cell * 0.5);
         } else {
-          fillRoundRect(cx, cy, gridRect.cell, gridRect.cell, 5, "#111827", "rgba(71,85,105,0.3)", 1);
-          ctx.fillStyle = "rgba(148,163,184,0.35)";
-          ctx.font = "10px sans-serif";
-          ctx.fillText("🔒", cx + gridRect.cell * 0.5, cy + gridRect.cell * 0.5);
+          fillRoundRect(cx, cy, gridRect.cell, gridRect.cell, 5, "#CFC0A8", "rgba(108,86,62,0.32)", 1);
         }
       }
     }
 
-    // 绘制已放置的异形神装
     for (let i = 0; i < state.items.length; i++) {
       const it = state.items[i];
       const isDraggingThis = drag && drag.source === "grid" && drag.item.id === it.id;
@@ -1754,71 +1653,55 @@ function boot() {
       );
     }
 
-    // 拖拽网格落点预览
     if (drag && drag.outcome && drag.outcome.cells) {
       const mode = drag.outcome.mode;
       const fillC =
-        mode === "merge"
+        mode === "evolve"
+          ? "rgba(244,114,182,0.42)"
+          : mode === "merge"
           ? "rgba(250,204,21,0.38)"
           : mode === "place" || mode === "swap"
           ? "rgba(34,197,94,0.32)"
           : "rgba(239,68,68,0.32)";
-      const strC = mode === "merge" ? "#fde047" : mode === "place" || mode === "swap" ? "#4ade80" : "#f87171";
+      const strC =
+        mode === "evolve" ? "#C4782A" : mode === "merge" ? "#D99B38" : mode === "place" || mode === "swap" ? "#457D5B" : "#B84A39";
       for (let i = 0; i < drag.outcome.cells.length; i++) {
         const rr = drag.outcome.cells[i][0];
         const cc = drag.outcome.cells[i][1];
         if (rr < 0 || rr >= 5 || cc < 0 || cc >= 5) continue;
-        fillRoundRect(
-          gridRect.innerX + cc * gridRect.step,
-          gridRect.innerY + rr * gridRect.step,
-          gridRect.cell,
-          gridRect.cell,
-          5,
-          fillC,
-          strC,
-          2
-        );
+        fillRoundRect(gridRect.innerX + cc * gridRect.step, gridRect.innerY + rr * gridRect.step, gridRect.cell, gridRect.cell, 5, fillC, strC, 2);
       }
     }
 
-    // 右侧装备详情卡 & 回收箱
-    fillRoundRect(inspRect.x, inspRect.y, inspRect.w, inspRect.h, 9, "#17213c", "rgba(148,163,184,0.28)", 1);
+    // 紧凑单行牛皮纸信息条 & 碎纸回收口
+    fillRoundRect(inspRect.x, inspRect.y, inspRect.w, inspRect.h, 7, "#F4EAD6", "#A89070", 1);
     const sel = state.items.find(function (x) {
       return x.id === selectedItemId;
     });
     ctx.textAlign = "left";
     if (!sel) {
-      ctx.fillStyle = "#f8fafc";
+      ctx.fillStyle = "#3A3228";
       ctx.font = "bold 10.5px sans-serif";
-      ctx.fillText("👆 点击/拖拽", inspRect.x + 6, inspRect.y + 16);
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = "9.5px sans-serif";
-      ctx.fillText("同种同阶二合一", inspRect.x + 6, inspRect.y + 34);
-      ctx.fillText("轻触异形可旋转", inspRect.x + 6, inspRect.y + 48);
-      ctx.fillText("盲盒升阶加面板", inspRect.x + 6, inspRect.y + 62);
+      ctx.fillText("两件同款叠一起升级 · 轻点旋转", inspRect.x + 8, inspRect.y + inspRect.h * 0.5);
     } else {
       const def = WEAPONS_DB[sel.type];
-      const st = MetaHelper.getWeaponMetaStar(sel.type, meta);
-      const mul = MetaHelper.getWeaponMetaMul(sel.type, meta);
+      const mul = MetaHelper.getEffectiveMetaDamageMul(sel.type, meta);
       const syn = synergyMap[sel.id] || { dmgBonus: 0, speedBonus: 0 };
-      ctx.fillStyle = "#fde68a";
+      const dmgTxt = def.baseDamage > 0
+        ? " · 攻" + Math.round(def.baseDamage * TIER_INFO[sel.level].dmgMul * mul * (1 + syn.dmgBonus))
+        : "";
+      ctx.fillStyle = "#2F261E";
       ctx.font = "bold 10.5px sans-serif";
-      ctx.fillText(def.emoji + def.shortName + " Lv" + sel.level, inspRect.x + 5, inspRect.y + 15);
-      ctx.fillStyle = "#38bdf8";
-      ctx.font = "bold 9.5px sans-serif";
-      ctx.fillText("★局外专精 " + st + "阶", inspRect.x + 5, inspRect.y + 31);
-      if (def.baseDamage > 0) {
-        const dmg = Math.round(def.baseDamage * TIER_INFO[sel.level].dmgMul * mul * (1 + syn.dmgBonus));
-        ctx.fillStyle = "#4ade80";
-        ctx.fillText("⚔️伤害: " + dmg, inspRect.x + 5, inspRect.y + 46);
-      }
+      ctx.fillText(def.shortName + " Lv" + sel.level + dmgTxt, inspRect.x + 8, inspRect.y + inspRect.h * 0.5);
       if (GridMath.isRotatable(sel.type) && !battle.active) {
-        const rbY = inspRect.y + inspRect.h - 26;
-        fillRoundRect(inspRect.x + 5, rbY, inspRect.w - 10, 21, 5, "#2563eb", "#93c5fd", 1);
+        const rbW = 50;
+        const rbX = inspRect.x + inspRect.w - rbW - 4;
+        fillRoundRect(rbX, inspRect.y + 4, rbW, inspRect.h - 8, 5, "#3A3228", "#5C4632", 1);
         ctx.textAlign = "center";
-        ctx.fillStyle = "#fff";
-        ctx.fillText("↻ 旋转90°", inspRect.x + inspRect.w * 0.5, rbY + 10.5);
-        addHitZone(inspRect.x + 5, rbY, inspRect.w - 10, 21, function () {
+        ctx.fillStyle = "#FAF4EA";
+        ctx.font = "bold 10px sans-serif";
+        ctx.fillText("↻旋转", rbX + rbW * 0.5, inspRect.y + inspRect.h * 0.5);
+        addHitZone(rbX, inspRect.y + 4, rbW, inspRect.h - 8, function () {
           tryRotateItem(sel);
         });
       }
@@ -1830,34 +1713,31 @@ function boot() {
       recycleRect.y,
       recycleRect.w,
       recycleRect.h,
-      9,
-      overRec ? "rgba(220,38,38,0.38)" : "#162038",
-      overRec ? "#ef4444" : "rgba(148,163,184,0.38)",
+      7,
+      overRec ? "#EBC9BE" : "#E5D6BE",
+      overRec ? "#B54B34" : "#8F775A",
       1.2
     );
     ctx.textAlign = "center";
-    ctx.fillStyle = "#e2e8f0";
-    ctx.font = "bold 10.5px sans-serif";
-    ctx.fillText("♻️ 拖入回收", recycleRect.x + recycleRect.w * 0.5, recycleRect.y + 19);
-    ctx.fillStyle = "#fbbf24";
-    ctx.font = "9.5px sans-serif";
-    ctx.fillText("折算金币", recycleRect.x + recycleRect.w * 0.5, recycleRect.y + 35);
+    ctx.fillStyle = "#3A3228";
+    ctx.font = "bold 10px sans-serif";
+    ctx.fillText("回收折算", recycleRect.x + recycleRect.w * 0.5, recycleRect.y + recycleRect.h * 0.5);
 
-    // 底部 3 槽位商店
+    // 底部 3 槽位牛皮纸商店
     for (let i = 0; i < 3; i++) {
       const sr = getShopCardRect(i);
       const slot = state.shop[i];
-      const def = WEAPONS_DB[slot.type];
-      const tier = TIER_INFO[slot.level];
+      const def = WEAPONS_DB[slot.type] || WEAPONS_DB.stapler;
+      const tier = TIER_VISUAL[slot.level] || TIER_VISUAL[1];
       fillRoundRect(
         sr.x,
         sr.y,
         sr.w,
         sr.h,
         9,
-        slot.sold ? "rgba(15,23,42,0.45)" : "#1a2542",
-        slot.sold ? "#334155" : tier.border,
-        1.4
+        slot.sold ? "rgba(216,204,186,0.45)" : "#F4EAD6",
+        slot.sold ? "#B0A08A" : tier.border,
+        1.5
       );
       if (!slot.sold) {
         ctx.textAlign = "left";
@@ -1865,24 +1745,21 @@ function boot() {
         ctx.font = "bold 9px sans-serif";
         ctx.fillText("Lv." + slot.level + (GridMath.isRotatable(slot.type) ? " ↻" : ""), sr.x + 6, sr.y + 11);
 
-        ctx.textAlign = "center";
-        ctx.font = "21px sans-serif";
-        ctx.fillText(def.emoji, sr.x + sr.w * 0.36, sr.y + 34);
+        DeskArt.drawWeaponIcon(ctx, slot.type, sr.x + sr.w * 0.34, sr.y + 34, 30, slot.level);
 
-        // 迷你多联骨牌点阵预览
         const rc = GridMath.getRotatedCells(slot.type, slot.rotation || 0);
         for (let k = 0; k < rc.length; k++) {
-          ctx.fillStyle = "#38bdf8";
+          ctx.fillStyle = "#5C4632";
           ctx.fillRect(sr.x + sr.w * 0.62 + rc[k][1] * 8, sr.y + 23 + rc[k][0] * 8, 6.5, 6.5);
         }
 
         ctx.textAlign = "left";
-        ctx.fillStyle = "#e2e8f0";
+        ctx.fillStyle = "#2F261E";
         ctx.font = "bold 9.5px sans-serif";
         ctx.fillText(def.shortName, sr.x + 6, sr.y + sr.h - 10);
 
         ctx.textAlign = "right";
-        ctx.fillStyle = slot.price === 0 ? "#4ade80" : state.gold >= slot.price ? "#fbbf24" : "#f87171";
+        ctx.fillStyle = slot.price === 0 ? "#3E6A50" : state.gold >= slot.price ? "#8A5A18" : "#B54B34";
         ctx.fillText(slot.price === 0 ? "免费" : "💰" + slot.price, sr.x + sr.w - 6, sr.y + sr.h - 10);
       } else {
         ctx.textAlign = "center";
@@ -1900,7 +1777,7 @@ function boot() {
     const epicX = refX + refW + 6;
     const goX = epicX + epicW + 6;
 
-    fillRoundRect(refX, bottomBarY, refW, bottomBarH, 9, "#1e293b", "#64748b", 1);
+    fillRoundRect(refX, bottomBarY, refW, bottomBarH, 9, "#5E4C3B", "#3A2C1E", 1);
     ctx.textAlign = "center";
     ctx.fillStyle = "#fff";
     ctx.font = "bold 11.5px sans-serif";
@@ -1932,7 +1809,7 @@ function boot() {
       rollShopSlots(false);
     });
 
-    fillRoundRect(epicX, bottomBarY, epicW, bottomBarH, 9, "#7e22ce", "#d8b4fe", 1);
+    fillRoundRect(epicX, bottomBarY, epicW, bottomBarH, 9, "#B07D20", "#d8b4fe", 1);
     ctx.fillStyle = "#fff";
     ctx.font = "bold 11.5px sans-serif";
     ctx.fillText("🎬 必出史诗", epicX + epicW * 0.5, bottomBarY + 15);
@@ -1948,24 +1825,21 @@ function boot() {
       });
     });
 
-    fillRoundRect(
-      goX,
-      bottomBarY,
-      goW,
-      bottomBarH,
-      9,
-      battle.active ? "#0284c7" : "#ea580c",
-      "#fde047",
-      1.2
-    );
+    fillRoundRect(goX, bottomBarY, goW, bottomBarH, 9, battle.active ? "#3E6396" : "#ea580c", "#fde047", 1.2);
     ctx.fillStyle = "#fff";
     ctx.font = "bold 12.5px sans-serif";
     ctx.fillText(battle.active ? "⚔️ 迎战中(切倍速)" : "⚔️ 开始本波迎战", goX + goW * 0.5, bottomBarY + 15);
     ctx.font = "9.5px sans-serif";
     ctx.fillText("第 " + state.wave + " 波 · " + state.speedMul + "x 倍速", goX + goW * 0.5, bottomBarY + 30);
-    addHitZone(goX, bottomBarY, goW, bottomBarH, startWave);
+    addHitZone(goX, bottomBarY, goW, bottomBarH, function () {
+      startWave(null);
+    });
 
-    // 拖拽中的悬浮异形幽灵
+    ctx.fillStyle = "rgba(148, 163, 184, 0.72)";
+    ctx.font = "9px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("适龄 8+ · 《健康游戏忠告》抵制不良游戏 适度游戏益脑", W * 0.5, H - 6);
+
     if (drag) {
       drawPolyominoOnCanvas(
         { type: drag.type, level: drag.level, rotation: drag.rotation },
@@ -1976,29 +1850,31 @@ function boot() {
       );
     }
 
-    // ========== 3. 纯 Canvas 模态弹窗层 ==========
     if (activeModal) {
-      // 屏蔽底层点击
       hitZones = [];
       ctx.fillStyle = "rgba(6, 10, 22, 0.84)";
       ctx.fillRect(0, 0, W, H);
       renderActiveModal();
     }
 
-    // 横幅与轻提示 Toast
     const now = Date.now();
     if (banner.text && now < banner.until) {
-      fillRoundRect(22, battleBottom * 0.45, W - 44, 32, 10, "rgba(15,23,42,0.95)", "#fbbf24", 1.5);
+      fillRoundRect(22, battleBottom * 0.45, W - 44, 32, 10, "rgba(47,38,30,0.95)", "#fbbf24", 1.5);
       ctx.textAlign = "center";
-      ctx.fillStyle = "#fde68a";
+      ctx.fillStyle = "#FAF4EA";
       ctx.font = "bold 12px sans-serif";
       ctx.fillText(banner.text, W * 0.5, battleBottom * 0.45 + 16);
     }
+
+    ComplianceGate.drawOverlay(ctx, W, H, {
+      x: 8,
+      y: Math.max(4, env.safeTop - 22)
+    });
     if (toast.text && now < toast.until) {
-      fillRoundRect(24, hudTop + 48, W - 48, 28, 14, "rgba(15,23,42,0.96)", "#38bdf8", 1.2);
+      fillRoundRect(24, hudTop + 48, W - 48, 28, 14, "rgba(47,38,30,0.95)", "#C9A24D", 1.2);
       ctx.textAlign = "center";
-      ctx.fillStyle = "#f8fafc";
-      ctx.font = "bold 11px sans-serif";
+      ctx.fillStyle = "#FAF4EA";
+      ctx.font = "bold 10.5px sans-serif";
       ctx.fillText(toast.text, W * 0.5, hudTop + 62);
     }
   }
@@ -2007,26 +1883,25 @@ function boot() {
     const mx = 16;
     const mw = W - 32;
 
-    // 弹窗 A：肉鸽三选一
     if (activeModal === "perk") {
       const mh = 310;
       const my = (H - mh) * 0.5;
-      fillRoundRect(mx, my, mw, mh, 16, "#17223f", "#60a5fa", 1.5);
+      fillRoundRect(mx, my, mw, mh, 16, "#F4ECDD", "#9E876B", 1.5);
       ctx.textAlign = "center";
-      ctx.fillStyle = "#fde68a";
+      ctx.fillStyle = "#6B491A";
       ctx.font = "bold 15px sans-serif";
       ctx.fillText("✨ 部门特批 · 肉鸽词条三选一", W * 0.5, my + 26);
       for (let i = 0; i < perkChoices.length; i++) {
         (function (p, idx) {
           const cy = my + 50 + idx * 80;
-          fillRoundRect(mx + 12, cy, mw - 24, 70, 10, "#1e2d52", "#93c5fd", 1);
+          fillRoundRect(mx + 12, cy, mw - 24, 70, 10, "#FAF4EA", "#93c5fd", 1);
           ctx.textAlign = "left";
           ctx.font = "24px sans-serif";
           ctx.fillText(p.icon, mx + 24, cy + 36);
-          ctx.fillStyle = "#fde047";
+          ctx.fillStyle = "#8A5A18";
           ctx.font = "bold 12.5px sans-serif";
           ctx.fillText(p.title, mx + 58, cy + 24);
-          ctx.fillStyle = "#cbd5e1";
+          ctx.fillStyle = "#4F4033";
           ctx.font = "10.5px sans-serif";
           ctx.fillText(p.desc, mx + 58, cy + 46);
           addHitZone(mx + 12, cy, mw - 24, 70, function () {
@@ -2042,7 +1917,6 @@ function boot() {
       return;
     }
 
-    // 弹窗 B：3秒模拟激励视频兜底层
     if (activeModal === "sim_ad") {
       const mh = 230;
       const my = (H - mh) * 0.5;
@@ -2050,19 +1924,19 @@ function boot() {
       const remain = Math.max(0, Math.ceil(3 - elapsed));
       const done = elapsed >= 3;
 
-      fillRoundRect(mx, my, mw, mh, 16, "#17223f", "#fbbf24", 1.5);
+      fillRoundRect(mx, my, mw, mh, 16, "#F4ECDD", "#fbbf24", 1.5);
       ctx.textAlign = "center";
-      ctx.fillStyle = "#fde047";
+      ctx.fillStyle = "#8A5A18";
       ctx.font = "bold 13px sans-serif";
-      ctx.fillText("📺 职场赞助商激励视频（开发预览模式）", W * 0.5, my + 26);
+      ctx.fillText("📺 职场赞助商激励视频（虚构赞助）", W * 0.5, my + 26);
       ctx.font = "36px sans-serif";
       ctx.fillText("☕", W * 0.5, my + 74);
-      ctx.fillStyle = "#e2e8f0";
+      ctx.fillStyle = "#3D3127";
       ctx.font = "bold 12px sans-serif";
       ctx.fillText("奖励：" + simAdState.title, W * 0.5, my + 114);
 
-      fillRoundRect(mx + 20, my + 132, mw - 40, 8, 4, "#0f172a", null);
-      fillRoundRect(mx + 20, my + 132, (mw - 40) * Math.min(1, elapsed / 3), 8, 4, "#38bdf8", null);
+      fillRoundRect(mx + 20, my + 132, mw - 40, 8, 4, "#D6C6AC", null);
+      fillRoundRect(mx + 20, my + 132, (mw - 40) * Math.min(1, elapsed / 3), 8, 4, "#457D5B", null);
 
       const btnY = my + 154;
       fillRoundRect(mx + 20, btnY, mw - 40, 38, 9, done ? "#16a34a" : "#334155", "#86efac", 1);
@@ -2077,7 +1951,7 @@ function boot() {
           if (cb) cb();
         });
       }
-      ctx.fillStyle = "#94a3b8";
+      ctx.fillStyle = "#6B5A49";
       ctx.font = "11px sans-serif";
       ctx.fillText("关闭放弃", W * 0.5, my + 210);
       addHitZone(W * 0.5 - 40, my + 198, 80, 24, function () {
@@ -2089,28 +1963,129 @@ function boot() {
       return;
     }
 
-    // 弹窗 C：海彼式「💼 职级晋升 & 🎁 茶水间盲盒养成舱」
+    if (activeModal === "role") {
+      const mh = 420;
+      const my = hudTop + (H - hudTop - mh) * 0.5;
+      fillRoundRect(mx, my, mw, mh, 16, "#F4ECDD", "#9E876B", 1.5);
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#2F261E";
+      ctx.font = "bold 14px sans-serif";
+      ctx.fillText("💼 选择打工人职位套装", mx + 12, my + 24);
+      fillRoundRect(mx + mw - 34, my + 8, 26, 24, 6, "#E2D4BC", "#9E876B", 1);
+      ctx.textAlign = "center";
+      ctx.fillText("✕", mx + mw - 21, my + 20);
+      addHitZone(mx + mw - 38, my + 6, 32, 28, function () { activeModal = null; });
+
+      for (let i = 0; i < ROLES_ORDER.length; i++) {
+        (function (roleId, idx) {
+          const rDef = ROLES_DB[roleId];
+          const ry = my + 48 + idx * 70;
+          const isCur = state.roleId === roleId;
+          fillRoundRect(mx + 12, ry, mw - 24, 62, 9, isCur ? "#F6E6C4" : "#FAF4EA", isCur ? "#B07D20" : "#B8A58A", 1.2);
+          ctx.textAlign = "left";
+          ctx.fillStyle = "#7A5218";
+          ctx.font = "bold 12px sans-serif";
+          ctx.fillText(rDef.icon + " " + rDef.name + " · " + rDef.passiveName, mx + 20, ry + 20);
+          ctx.fillStyle = "#4F4033";
+          ctx.font = "9.5px sans-serif";
+          ctx.fillText(rDef.passiveDesc.slice(0, 28), mx + 20, ry + 42);
+          addHitZone(mx + 12, ry, mw - 24, 62, function () {
+            if (battle.active) return;
+            state = createNewRunState(roleId);
+            recomputeSynergies();
+            saveRun();
+            activeModal = null;
+            showToast("💼 已切换职位：【" + rDef.name + "】");
+          });
+        })(ROLES_ORDER[i], i);
+      }
+      return;
+    }
+
+    if (activeModal === "report") {
+      const mh = 390;
+      const my = hudTop + (H - hudTop - mh) * 0.5;
+      fillRoundRect(mx, my, mw, mh, 16, "#F4ECDD", "#9E876B", 1.5);
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#2F261E";
+      ctx.font = "bold 14px sans-serif";
+      ctx.fillText("本波战报与看回放", mx + 12, my + 24);
+      fillRoundRect(mx + mw - 34, my + 8, 26, 24, 6, "#E2D4BC", "#9E876B", 1);
+      ctx.textAlign = "center";
+      ctx.fillText("✕", mx + mw - 21, my + 20);
+      addHitZone(mx + mw - 38, my + 6, 32, 28, function () { activeModal = null; });
+
+      if (!lastBattleReport) {
+        ctx.fillStyle = "#6B5A49";
+        ctx.font = "12px sans-serif";
+        ctx.fillText("暂无战斗记录，先开战打一波吧！", W * 0.5, my + 160);
+        return;
+      }
+
+      const r = lastBattleReport;
+      fillRoundRect(mx + 12, my + 44, mw - 24, 68, 8, "#FAF4EA", "#A58B68", 1);
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#2F261E";
+      ctx.font = "10.5px sans-serif";
+      const txt = r.diagnosis.summaryText || "";
+      ctx.fillText("🩺 " + txt.slice(0, 26), mx + 20, my + 66);
+      if (txt.length > 26) ctx.fillText(txt.slice(26, 54), mx + 20, my + 86);
+      ctx.fillStyle = "#6B5A49";
+      ctx.font = "9.5px sans-serif";
+      ctx.fillText("记录号: " + r.eventHash + " · 种子: " + r.seed, mx + 20, my + 104);
+
+      const bp = r.diagnosis.breakdownPct;
+      ctx.fillStyle = "#7A5218";
+      ctx.font = "bold 10.5px sans-serif";
+      ctx.fillText("单体 " + bp.single + "% · AOE " + bp.aoe + "% · 毒伤 " + bp.dot + "% · 控制 " + bp.control + "%", mx + 14, my + 132);
+
+      const list = (r.diagnosis.itemStatsList || []).slice(0, 5);
+      for (let i = 0; i < list.length; i++) {
+        const it = list[i];
+        const ry = my + 148 + i * 34;
+        fillRoundRect(mx + 12, ry, mw - 24, 28, 6, "#FAF4EA", "rgba(110,93,76,0.28)", 1);
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#2F261E";
+        ctx.font = "10.5px sans-serif";
+        ctx.fillText(it.emoji + " " + it.name + " Lv." + it.level, mx + 20, ry + 14);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#2F6E4C";
+        ctx.fillText(it.total + " 伤 (" + it.pct + "%)", mx + mw - 20, ry + 14);
+      }
+
+      fillRoundRect(mx + 16, my + mh - 48, mw - 32, 36, 9, "#3E6396", "#7dd3fc", 1);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText("▶️ 使用同种子回放本波战斗", W * 0.5, my + mh - 30);
+      addHitZone(mx + 16, my + mh - 48, mw - 32, 36, function () {
+        if (!lastBattleSnapshot || battle.active) return;
+        activeModal = null;
+        startWave(lastBattleSnapshot);
+      });
+      return;
+    }
+
     if (activeModal === "meta") {
       const mh = Math.min(H - hudTop - 16, 510);
       const my = hudTop + (H - hudTop - mh) * 0.5;
-      fillRoundRect(mx, my, mw, mh, 16, "#131c36", "#fbbf24", 1.5);
+      fillRoundRect(mx, my, mw, mh, 16, "#F4ECDD", "#B07D20", 1.5);
 
       ctx.textAlign = "left";
-      ctx.fillStyle = "#f8fafc";
+      ctx.fillStyle = "#2F261E";
       ctx.font = "bold 14px sans-serif";
-      ctx.fillText("💼 职级晋升 & 茶水间盲盒舱", mx + 12, my + 22);
+      ctx.fillText("💼 职级晋升 & 茶水间补给 (上限+45%)", mx + 12, my + 22);
 
-      fillRoundRect(mx + mw - 34, my + 8, 26, 24, 6, "#1e293b", "#64748b", 1);
+      fillRoundRect(mx + mw - 34, my + 8, 26, 24, 6, "#E2D4BC", "#9E876B", 1);
       ctx.textAlign = "center";
-      ctx.fillStyle = "#fff";
+      ctx.fillStyle = "#2F261E";
       ctx.fillText("✕", mx + mw - 21, my + 20);
       addHitZone(mx + mw - 38, my + 6, 32, 28, function () {
         activeModal = null;
       });
 
-      // 货币栏
-      fillRoundRect(mx + 12, my + 36, mw - 24, 24, 7, "#0b1120", "rgba(148,163,184,0.3)", 1);
-      ctx.fillStyle = "#fde047";
+      fillRoundRect(mx + 12, my + 36, mw - 24, 24, 7, "#E8DAC1", "rgba(148,163,184,0.3)", 1);
+      ctx.fillStyle = "#8A5A18";
       ctx.font = "bold 10.5px sans-serif";
       ctx.fillText(
         "📄期权券: " + meta.vouchers + "   💎摸鱼钻: " + meta.diamonds + "   ⚡战力: " + MetaHelper.calcMetaPower(meta),
@@ -2118,41 +2093,26 @@ function boot() {
         my + 48
       );
 
-      // 两个主 Tab
       const tabW = (mw - 28) * 0.5;
-      fillRoundRect(mx + 12, my + 66, tabW, 28, 7, metaTab === "talent" ? "#2563eb" : "#1e293b", null);
-      fillRoundRect(mx + 16 + tabW, my + 66, tabW, 28, 7, metaTab === "gacha" ? "#7c3aed" : "#1e293b", null);
-      ctx.fillStyle = "#fff";
+      fillRoundRect(mx + 12, my + 66, tabW, 28, 7, metaTab === "talent" ? "#4A6FA5" : "#E2D4BC", null);
+      fillRoundRect(mx + 16 + tabW, my + 66, tabW, 28, 7, metaTab === "gacha" ? "#B07D20" : "#E2D4BC", null);
+      ctx.fillStyle = "#2F261E";
       ctx.font = "bold 11.5px sans-serif";
       ctx.fillText("💼 职级晋升天赋", mx + 12 + tabW * 0.5, my + 80);
-      ctx.fillText("🎁 茶水间神装盲盒", mx + 16 + tabW * 1.5, my + 80);
-      addHitZone(mx + 12, my + 66, tabW, 28, function () {
-        metaTab = "talent";
-      });
-      addHitZone(mx + 16 + tabW, my + 66, tabW, 28, function () {
-        metaTab = "gacha";
-      });
+      ctx.fillText("📦 茶水间补给", mx + 16 + tabW * 1.5, my + 80);
+      addHitZone(mx + 12, my + 66, tabW, 28, function () { metaTab = "talent"; });
+      addHitZone(mx + 16 + tabW, my + 66, tabW, 28, function () { metaTab = "gacha"; });
 
       if (metaTab === "talent") {
         const rkInfo = MetaHelper.getCorpRankInfo(meta);
-        fillRoundRect(mx + 12, my + 100, mw - 24, 44, 8, "#172554", "#facc15", 1);
-        ctx.fillStyle = "#fef08a";
+        fillRoundRect(mx + 12, my + 100, mw - 24, 44, 8, "#F6E6C4", "#facc15", 1);
+        ctx.fillStyle = "#6B491A";
         ctx.font = "bold 10.5px sans-serif";
-        ctx.fillText(
-          "职级路线：🌱实习生 → 💼专员 → 🎖️专家 → 👑总监 → 🐉合伙人",
-          W * 0.5,
-          my + 114
-        );
-        ctx.fillStyle = "#93c5fd";
+        ctx.fillText("职级：🌱实习生 → 💼专员 → 🎖️专家 → 👑总监 → 🐉合伙人", W * 0.5, my + 114);
+        ctx.fillStyle = "#355887";
         ctx.font = "10px sans-serif";
         ctx.fillText(
-          "当前【" +
-            rkInfo.current.icon +
-            rkInfo.current.name +
-            " · 伤害+" +
-            Math.round(rkInfo.globalDmgBonus * 100) +
-            "%】" +
-            (rkInfo.next ? " · 再点亮" + (rkInfo.next.minLv - rkInfo.totalLv) + "级晋升" + rkInfo.next.name : " · 已满阶"),
+          "当前【" + rkInfo.current.icon + rkInfo.current.name + " · 伤害+" + Math.round(rkInfo.globalDmgBonus * 100) + "%】",
           W * 0.5,
           my + 132
         );
@@ -2166,33 +2126,30 @@ function boot() {
             const cost = isMax ? 0 : t.costs[lv];
             const can = !isMax && meta.vouchers >= cost;
 
-            fillRoundRect(mx + 12, ry, mw - 24, rowH, 8, "#1e293b", "rgba(148,163,184,0.28)", 1);
+            fillRoundRect(mx + 12, ry, mw - 24, rowH, 8, "#FAF4EA", "rgba(110,93,76,0.30)", 1);
             ctx.textAlign = "left";
             ctx.font = "16px sans-serif";
             ctx.fillText(t.icon, mx + 20, ry + rowH * 0.5);
-            ctx.fillStyle = "#f8fafc";
+            ctx.fillStyle = "#2F261E";
             ctx.font = "bold 11px sans-serif";
             ctx.fillText(t.name + " Lv." + lv + "/" + t.maxLv, mx + 42, ry + rowH * 0.36);
-            ctx.fillStyle = "#4ade80";
+            ctx.fillStyle = "#2F6E4C";
             ctx.font = "9.5px sans-serif";
-            ctx.fillText(t.descFn(isMax ? lv : lv + 1), mx + 42, ry + rowH * 0.72);
+            ctx.fillText(t.shortEffect(isMax ? lv : lv + 1), mx + 42, ry + rowH * 0.72);
 
             const bx = mx + mw - 84;
             fillRoundRect(bx, ry + 6, 66, rowH - 12, 6, can ? "#d97706" : "#334155", can ? "#fde047" : null, 1);
             ctx.textAlign = "center";
-            ctx.fillStyle = can ? "#fff" : "#94a3b8";
+            ctx.fillStyle = can ? "#fff" : "#6B5A49";
             ctx.font = "bold 10px sans-serif";
             ctx.fillText(isMax ? "已满级" : "📄" + cost, bx + 33, ry + rowH * 0.5);
             if (can) {
               addHitZone(bx, ry + 4, 66, rowH - 8, function () {
                 meta.vouchers -= cost;
                 meta.talents[t.id] = lv + 1;
-                if (t.id === "init_gold") state.gold += 30;
-                if (t.id === "max_shield") {
-                  state.maxHp += 15;
-                  state.hp += 15;
-                }
-                if (t.id === "free_refresh") state.freeRefreshesLeft = (state.freeRefreshesLeft || 0) + 1;
+                if (t.id === "init_gold") state.gold += 6;
+                if (t.id === "max_shield") { state.maxHp += 6; state.hp += 6; }
+                if (t.id === "free_refresh") state.freeRefreshesLeft = Math.min(3, (state.freeRefreshesLeft || 0) + 1);
                 saveMeta();
                 recomputeSynergies();
                 saveRun();
@@ -2204,77 +2161,69 @@ function boot() {
           })(TALENTS_DB[i], i);
         }
       } else {
-        // 茶水间盲盒抽卡与 8 大神装升阶
-        fillRoundRect(mx + 12, my + 100, mw - 24, 88, 10, "#2e1065", "#c084fc", 1.2);
+        fillRoundRect(mx + 12, my + 100, mw - 24, 96, 10, "#F3E5CE", "#c084fc", 1.2);
         ctx.textAlign = "center";
-        ctx.fillStyle = "#fef08a";
-        ctx.font = "bold 11.5px sans-serif";
+        ctx.fillStyle = "#6B491A";
+        ctx.font = "bold 10.5px sans-serif";
         ctx.fillText(
           gachaDrops.length
-            ? "🎊 最新抽中：" + gachaDrops.slice(0, 4).join(" ") + (gachaDrops.length > 4 ? " 等10盒！" : "")
-            : "🎁 开启茶水间盲盒，收集8大神装碎片永久提升基础伤害！",
+            ? "📦 获得：" + gachaDrops.slice(0, 4).join(" ") + (gachaDrops.length > 4 ? " 等10份" : "")
+            : "📦 补给说明：普通50% · 精良30% · 稀有15% · 传说5%",
           W * 0.5,
-          my + 118
+          my + 116
         );
+        ctx.fillStyle = "#4F4033";
+        ctx.font = "9px sans-serif";
+        ctx.fillText("8+ 适龄提示：无充值入口 · 局外总增伤封顶 +45%", W * 0.5, my + 132);
 
         const bw = (mw - 38) / 3;
-        const by = my + 136;
-        // 免费看视频抽
-        fillRoundRect(mx + 16, by, bw, 44, 7, "#0284c7", "#7dd3fc", 1);
+        const by = my + 144;
+        fillRoundRect(mx + 16, by, bw, 44, 7, "#3E6396", "#7dd3fc", 1);
         ctx.fillStyle = "#fff";
         ctx.font = "bold 10.5px sans-serif";
-        ctx.fillText("🎬免费单抽", mx + 16 + bw * 0.5, by + 16);
+        ctx.fillText("免费领1份", mx + 16 + bw * 0.5, by + 16);
         ctx.font = "9px sans-serif";
         ctx.fillText("看视频领碎片", mx + 16 + bw * 0.5, by + 32);
         addHitZone(mx + 16, by, bw, 44, function () {
-          triggerRewardedAd("茶水间盲盒免费抽", function () {
+          triggerRewardedAd("茶水间免费领补给", function () {
             doGachaPull(1);
             activeModal = "meta";
             metaTab = "gacha";
           });
         });
 
-        // 单抽
-        fillRoundRect(mx + 21 + bw, by, bw, 44, 7, "#4f46e5", "#c4b5fd", 1);
+        fillRoundRect(mx + 21 + bw, by, bw, 44, 7, "#3E6A50", "#A8CBB4", 1);
         ctx.font = "bold 10.5px sans-serif";
-        ctx.fillText("🎁盲盒单抽", mx + 21 + bw * 1.5, by + 16);
+        ctx.fillText("领1份补给", mx + 21 + bw * 1.5, by + 16);
         ctx.font = "9.5px sans-serif";
-        ctx.fillText("💎 60", mx + 21 + bw * 1.5, by + 32);
+        ctx.fillText("钻 60", mx + 21 + bw * 1.5, by + 32);
         addHitZone(mx + 21 + bw, by, bw, 44, function () {
-          if (meta.diamonds < 60) {
-            showToast("💎 钻石不足60！");
-            return;
-          }
+          if (meta.diamonds < 60) { showToast("钻石不足 60"); return; }
           meta.diamonds -= 60;
           doGachaPull(1);
         });
 
-        // 十连抽
         fillRoundRect(mx + 26 + bw * 2, by, bw, 44, 7, "#ea580c", "#fde047", 1.2);
         ctx.font = "bold 10.5px sans-serif";
-        ctx.fillText("🎊豪华十连", mx + 26 + bw * 2.5, by + 16);
+        ctx.fillText("批量领10份", mx + 26 + bw * 2.5, by + 16);
         ctx.font = "9px sans-serif";
-        ctx.fillText("💎540 九折", mx + 26 + bw * 2.5, by + 32);
+        ctx.fillText("钻 540 九折", mx + 26 + bw * 2.5, by + 32);
         addHitZone(mx + 26 + bw * 2, by, bw, 44, function () {
-          if (meta.diamonds < 540) {
-            showToast("💎 钻石不足540！");
-            return;
-          }
+          if (meta.diamonds < 540) { showToast("钻石不足 540"); return; }
           meta.diamonds -= 540;
           doGachaPull(10);
         });
 
-        // 一键全部升阶按钮
-        fillRoundRect(mx + 12, my + 194, mw - 24, 26, 7, "#16a34a", "#86efac", 1);
+        fillRoundRect(mx + 12, my + 202, mw - 24, 26, 7, "#16a34a", "#86efac", 1);
         ctx.fillStyle = "#fff";
         ctx.font = "bold 11px sans-serif";
-        ctx.fillText("✨ 点击一键升阶全部集齐碎片的神装", W * 0.5, my + 207);
-        addHitZone(mx + 12, my + 194, mw - 24, 26, function () {
+        ctx.fillText("✨ 点击一键升阶全部集齐碎片的神装", W * 0.5, my + 215);
+        addHitZone(mx + 12, my + 202, mw - 24, 26, function () {
           let cnt = 0;
-          for (let k = 0; k < WEAPONS_ORDER.length; k++) {
-            const wId = WEAPONS_ORDER[k];
+          for (let k = 0; k < SHOP_POOL_ORDER.length; k++) {
+            const wId = SHOP_POOL_ORDER[k];
             while (
-              MetaHelper.getWeaponMetaStar(wId, meta) < 10 &&
+              MetaHelper.getWeaponMetaStar(wId, meta) < MAX_WEAPON_STAR &&
               (meta.weaponShards[wId] || 0) >= MetaHelper.getShardCostForNextStar(MetaHelper.getWeaponMetaStar(wId, meta))
             ) {
               meta.weaponShards[wId] -= MetaHelper.getShardCostForNextStar(MetaHelper.getWeaponMetaStar(wId, meta));
@@ -2287,17 +2236,16 @@ function boot() {
             recomputeSynergies();
             Adapter.vibrateShort("heavy");
             Adapter.MiniSound.playMerge(4);
-            showToast("🌟 成功升阶 " + cnt + " 次神装专精！局内伤害暴涨！");
+            showToast("🌟 成功升阶 " + cnt + " 次专精！（上限+" + Math.round((META_MAX_DAMAGE_MUL - 1) * 100) + "%）");
           } else {
-            showToast("💡 碎片暂未满额，快抽盲盒收集碎片吧！");
+            showToast("💡 碎片暂未满额，快领补给收集碎片吧！");
           }
         });
 
-        // 8 大神装 2×4 卡片矩阵
         const cw = (mw - 30) * 0.5;
-        const ch = Math.floor((mh - 232) / 4) - 4;
-        for (let i = 0; i < WEAPONS_ORDER.length; i++) {
-          const wId = WEAPONS_ORDER[i];
+        const ch = 44;
+        for (let i = 0; i < Math.min(8, SHOP_POOL_ORDER.length); i++) {
+          const wId = SHOP_POOL_ORDER[i];
           const def = WEAPONS_DB[wId];
           const st = MetaHelper.getWeaponMetaStar(wId, meta);
           const sh = meta.weaponShards[wId] || 0;
@@ -2305,67 +2253,106 @@ function boot() {
           const col = i % 2;
           const row = Math.floor(i / 2);
           const cx = mx + 12 + col * (cw + 6);
-          const cy = my + 226 + row * (ch + 4);
-          fillRoundRect(cx, cy, cw, ch, 7, "#1e293b", sh >= need && st < 10 ? "#4ade80" : "rgba(148,163,184,0.25)", 1);
+          const cy = my + 236 + row * (ch + 5);
+          fillRoundRect(cx, cy, cw, ch, 7, "#FAF4EA", sh >= need && st < MAX_WEAPON_STAR ? "#457D5B" : "rgba(110,93,76,0.28)", 1);
           ctx.textAlign = "left";
-          ctx.fillStyle = "#f8fafc";
+          ctx.fillStyle = "#2F261E";
           ctx.font = "bold 10.5px sans-serif";
           ctx.fillText(def.emoji + def.shortName + " ★" + st, cx + 6, cy + ch * 0.35);
-          ctx.fillStyle = "#38bdf8";
+          ctx.fillStyle = "#3E6396";
           ctx.font = "9.5px sans-serif";
-          ctx.fillText("碎片 " + sh + "/" + need + " (+" + (st - 1) * 22 + "%)", cx + 6, cy + ch * 0.73);
+          ctx.fillText(st >= MAX_WEAPON_STAR ? "MAX" : "碎片 " + sh + "/" + need, cx + 6, cy + ch * 0.73);
         }
       }
       return;
     }
 
-    // 弹窗 D：战败复活或重开
     if (activeModal === "gameover") {
-      const mh = 256;
+      const mh = 290;
       const my = (H - mh) * 0.5;
-      fillRoundRect(mx, my, mw, mh, 16, "#1b2644", "#ef4444", 1.5);
+      const remainRevives = Math.max(0, MAX_REVIVES_PER_RUN - (state.revivesUsed || 0));
+      fillRoundRect(mx, my, mw, mh, 16, "#F4ECDD", "#ef4444", 1.5);
       ctx.textAlign = "center";
       ctx.fillStyle = "#fca5a5";
       ctx.font = "bold 15px sans-serif";
       ctx.fillText("🚨 工位防线失守（第 " + state.wave + " 波）", W * 0.5, my + 28);
-      ctx.fillStyle = "#fde68a";
-      ctx.font = "11px sans-serif";
-      ctx.fillText("🎁 本局补贴已入账：📄期权券 +8 · 💎摸鱼钻石 +15", W * 0.5, my + 54);
+      ctx.fillStyle = "#7A5218";
+      ctx.font = "10.5px sans-serif";
+      ctx.fillText("🎁 本局补贴：📄+8 · 💎+15" + (lastBattleReport ? " · 点击可查战后诊断" : ""), W * 0.5, my + 52);
 
-      fillRoundRect(mx + 18, my + 74, mw - 36, 42, 9, "#ea580c", "#fde047", 1.2);
-      ctx.fillStyle = "#fff";
-      ctx.font = "bold 12.5px sans-serif";
-      ctx.fillText("⚡ 满血复活 + 全屏清怪冲击波 (激励视频)", W * 0.5, my + 95);
-      addHitZone(mx + 18, my + 74, mw - 36, 42, function () {
-        triggerRewardedAd("满血复活并全屏清怪", function () {
-          state.hp = state.maxHp;
-          state.shield = Math.round(state.maxHp * 0.6);
-          battle.enemies = battle.enemies.filter(function (e) {
-            if (e.isBoss) {
-              e.hp = Math.max(1, Math.round(e.hp * 0.65));
-              return true;
-            }
-            return false;
-          });
-          battle.active = true;
-          showBanner("⚡ 满血复活！全屏小怪已清空！", 2000);
-        });
+      fillRoundRect(mx + 18, my + 68, mw - 36, 36, 9, "#EFE4D0", "#4A6FA5", 1);
+      ctx.fillStyle = "#355887";
+      ctx.font = "bold 11.5px sans-serif";
+      ctx.fillText("📊 查看战后诊断与同种子回放", W * 0.5, my + 86);
+      addHitZone(mx + 18, my + 68, mw - 36, 36, function () {
+        activeModal = "report";
       });
 
-      fillRoundRect(mx + 18, my + 126, mw - 36, 38, 9, "#6d28d9", "#c4b5fd", 1);
-      ctx.fillText("💼 去职级晋升 & 抽盲盒变强", W * 0.5, my + 145);
-      addHitZone(mx + 18, my + 126, mw - 36, 38, function () {
-        state = createNewRunState();
+      fillRoundRect(
+        mx + 18,
+        my + 112,
+        mw - 36,
+        42,
+        9,
+        remainRevives > 0 ? "#ea580c" : "#334155",
+        remainRevives > 0 ? "#fde047" : "#475569",
+        1.2
+      );
+      ctx.fillStyle = remainRevives > 0 ? "#fff" : "#6B5A49";
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText(
+        remainRevives > 0 ? "⚡ 满血复活清怪 (剩余 " + remainRevives + "/" + MAX_REVIVES_PER_RUN + " 次)" : "🚫 本局复活次数已用尽",
+        W * 0.5,
+        my + 133
+      );
+      if (remainRevives > 0) {
+        addHitZone(mx + 18, my + 112, mw - 36, 42, function () {
+          if ((state.revivesUsed || 0) >= MAX_REVIVES_PER_RUN) return;
+          triggerRewardedAd("满血复活并全屏清怪", function () {
+            state.revivesUsed = (state.revivesUsed || 0) + 1;
+            state.defeated = false;
+            state.inBattle = true;
+            state.hp = state.maxHp;
+            state.shield = Math.round(state.maxHp * 0.6);
+            if (!battle.sim) {
+              const snap = buildBattleSnapshot(state.activeBattleSeed || Date.now());
+              battle.sim = Sim.createBattleSim(snap, { recordEvents: true });
+              battle.processedEventCount = 0;
+            }
+            const simSt = battle.sim.state;
+            simSt.finished = false;
+            simSt.outcome = "running";
+            simSt.hp = state.maxHp;
+            simSt.shield = state.shield;
+            simSt.enemies = simSt.enemies.filter(function (e) {
+              if (e.isBoss) {
+                e.hp = Math.max(1, Math.round(e.hp * 0.65));
+                return true;
+              }
+              return false;
+            });
+            battle.active = true;
+            saveRun();
+            showBanner("⚡ 满血复活！全屏小怪已清空！", 2000);
+          });
+        });
+      }
+
+      fillRoundRect(mx + 18, my + 164, mw - 36, 38, 9, "#6d28d9", "#c4b5fd", 1);
+      ctx.fillStyle = "#fff";
+      ctx.fillText("💼 去职级晋升 & 领补给强化", W * 0.5, my + 183);
+      addHitZone(mx + 18, my + 164, mw - 36, 38, function () {
+        state = createNewRunState(state.roleId || "coder");
         recomputeSynergies();
         saveRun();
         metaTab = "talent";
         activeModal = "meta";
       });
 
-      fillRoundRect(mx + 18, my + 174, mw - 36, 36, 9, "#1e293b", "#64748b", 1);
-      ctx.fillText("🔄 重新开局挑战", W * 0.5, my + 192);
-      addHitZone(mx + 18, my + 174, mw - 36, 36, function () {
-        state = createNewRunState();
+      fillRoundRect(mx + 18, my + 212, mw - 36, 36, 9, "#E2D4BC", "#9E876B", 1);
+      ctx.fillText("🔄 重新开局挑战", W * 0.5, my + 230);
+      addHitZone(mx + 18, my + 212, mw - 36, 36, function () {
+        state = createNewRunState(state.roleId || "coder");
         recomputeSynergies();
         saveRun();
         activeModal = null;
@@ -2373,22 +2360,17 @@ function boot() {
       return;
     }
 
-    // 弹窗 E：第 10 波通关庆典
     if (activeModal === "victory") {
       const mh = 256;
       const my = (H - mh) * 0.5;
-      fillRoundRect(mx, my, mw, mh, 16, "#1b2644", "#fde047", 1.5);
+      fillRoundRect(mx, my, mw, mh, 16, "#F4ECDD", "#fde047", 1.5);
       ctx.textAlign = "center";
-      ctx.fillStyle = "#fde047";
+      ctx.fillStyle = "#8A5A18";
       ctx.font = "bold 16px sans-serif";
       ctx.fillText("🏆 准点下班传奇！击退第 10 波需求王！", W * 0.5, my + 30);
-      ctx.fillStyle = "#38bdf8";
+      ctx.fillStyle = "#3E6396";
       ctx.font = "bold 11.5px sans-serif";
-      ctx.fillText(
-        "🎊 章节大奖：📄期权券 +" + lastClearDrop.vouchers + " · 💎钻石 +" + lastClearDrop.diamonds,
-        W * 0.5,
-        my + 56
-      );
+      ctx.fillText("🎊 章节大奖：📄期权券 +" + lastClearDrop.vouchers + " · 💎钻石 +" + lastClearDrop.diamonds, W * 0.5, my + 56);
 
       fillRoundRect(mx + 18, my + 78, mw - 36, 42, 9, "#ea580c", "#fde047", 1.2);
       ctx.fillStyle = "#fff";
@@ -2403,8 +2385,8 @@ function boot() {
         activeModal = null;
       });
 
-      fillRoundRect(mx + 18, my + 130, mw - 36, 38, 9, "#7c3aed", "#d8b4fe", 1);
-      ctx.fillText("🎁 去茶水间十连抽升阶神装", W * 0.5, my + 149);
+      fillRoundRect(mx + 18, my + 130, mw - 36, 38, 9, "#B07D20", "#8A5A18", 1);
+      ctx.fillText("📦 去茶水间批量领补给升阶装备", W * 0.5, my + 149);
       addHitZone(mx + 18, my + 130, mw - 36, 38, function () {
         state.endlessMode = true;
         state.wave = 11;
@@ -2414,7 +2396,7 @@ function boot() {
         activeModal = "meta";
       });
 
-      fillRoundRect(mx + 18, my + 178, mw - 36, 36, 9, "#0f766e", "#5eead4", 1);
+      fillRoundRect(mx + 18, my + 178, mw - 36, 36, 9, "#3E6A50", "#FAF4EA", 1);
       ctx.fillText("📤 微信分享准点下班战报", W * 0.5, my + 196);
       addHitZone(mx + 18, my + 178, mw - 36, 36, function () {
         const rk = MetaHelper.getCorpRankInfo(meta).current;
@@ -2426,18 +2408,29 @@ function boot() {
   function doGachaPull(count) {
     gachaDrops = [];
     for (let i = 0; i < count; i++) {
-      const wId = WEAPONS_ORDER[Math.floor(Math.random() * WEAPONS_ORDER.length)];
-      const n = i < 2 && count >= 10 ? 7 : 3 + Math.floor(Math.random() * 3);
+      const wId = pickWeightedType("gachaWeight");
+      const isJackpot = (i < 2 && count >= 10) || Math.random() < 0.22;
+      const n = isJackpot ? 6 + Math.floor(Math.random() * 3) : 3 + Math.floor(Math.random() * 3);
       meta.weaponShards[wId] = (meta.weaponShards[wId] || 0) + n;
       gachaDrops.push(WEAPONS_DB[wId].emoji + "×" + n);
     }
     saveMeta();
     Adapter.vibrateShort("medium");
     Adapter.MiniSound.playMerge(count >= 10 ? 5 : 3);
-    showToast(count >= 10 ? "🎊 十连大暴击！快点击一键升阶！" : "🎁 抽中神装碎片 " + gachaDrops[0]);
+    showToast(count >= 10 ? "📦 批量补给大丰收！快点击一键升阶！" : "📦 获得装备碎片 " + gachaDrops[0]);
   }
 
   /* ==================== 主循环启动 ==================== */
+  ComplianceGate.initSidebarAndComplianceOverlay({
+    gameId: "gongwei_backpack",
+    gameTitle: "工位背包保卫战",
+    onClaimSidebarGift: function () {
+      meta.diamonds = (meta.diamonds || 0) + 60;
+      meta.vouchers = (meta.vouchers || 0) + 10;
+      saveMeta();
+      showToast("🎁 侧边栏礼：摸鱼钻 +60 · 期权券 +10", 2400);
+    }
+  });
   let lastMs = Date.now();
   function loop() {
     const now = Date.now();
@@ -2445,6 +2438,7 @@ function boot() {
     lastMs = now;
     updateBattle(dt);
     updateFx(dt);
+    stepSquashMap(dt);
     renderFrame();
     raf(loop);
   }

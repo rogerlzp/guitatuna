@@ -1,5 +1,5 @@
 /**
- * 05 抓大鹅·童年小卖部 — 微信(wx) / 抖音(tt) 双端原生小游戏运行时适配层
+ * 05 翻翻小卖部 · 童年杂货铺 — 微信(wx) / 抖音(tt) 双端原生小游戏运行时适配层
  * 封装能力：
  * 1. 主屏 Canvas 初始化、右上角胶囊安全区测量与离屏纹理 Canvas 工厂
  * 2. 触摸滑动拨弄与点击拾取事件归一化 (onTouchStart / Move / End)
@@ -20,12 +20,14 @@ var platformName = (typeof tt !== 'undefined' && tt)
 
 // 正式提审上线前替换为您在微信公众平台/抖音开放平台开通的激励视频广告单元 ID
 var AD_UNIT_IDS = {
-  wechat: '', // 例如 'adunit-xxxxxxxxxxxxxxxx'
-  douyin: ''  // 例如 'xxxxxxxxxxxxxx'
+  wechat: 'adunit-xxxx', // 正式提审前替换为微信流量主激励视频 ID
+  douyin: 'ttadunit-xxxx' // 正式提审前替换为抖音激励视频 ID
 };
 
-// 可选：联调本地或线上云排行榜 API 地址（开发工具勾选“不校验合法域名”即可直连本地 SQLite 服务）
-var CLOUD_API_BASE = 'http://127.0.0.1:9090/api/v1';
+// 可选：联调本地或线上云排行榜 API 地址（未配置时默认纯本地榜单，不请求内网 IP）
+var CLOUD_API_BASE = (typeof GameGlobal !== 'undefined' && GameGlobal.MATRIX_API_BASE) ||
+  (typeof globalThis !== 'undefined' && globalThis.MATRIX_API_BASE) ||
+  '';
 
 var mainCanvas = null;
 var mainCtx = null;
@@ -232,9 +234,10 @@ function showRewardedVideoAd(opts) {
   var startSimFallback = opts && opts.onStartSimulatedAd;
 
   var unitId = platformName === 'douyin' ? AD_UNIT_IDS.douyin : AD_UNIT_IDS.wechat;
+  var isPlaceholderUnit = !unitId || unitId === 'adunit-xxxx' || unitId === 'ttadunit-xxxx';
 
   // 若已配置真实流量主 adUnitId，优先调用微信/抖音原生激励视频广告组件
-  if (rt && unitId && typeof rt.createRewardedVideoAd === 'function') {
+  if (rt && !isPlaceholderUnit && typeof rt.createRewardedVideoAd === 'function') {
     try {
       if (!rewardedVideoAdInstance) {
         rewardedVideoAdInstance = rt.createRewardedVideoAd({ adUnitId: unitId });
@@ -261,10 +264,23 @@ function showRewardedVideoAd(opts) {
           if (rewardedVideoAdInstance && rewardedVideoAdInstance.offClose) {
             rewardedVideoAdInstance.offClose(closeHandler);
           }
-          runDevSimulatedAd(title, startSimFallback, onReward);
+          if (rt && typeof rt.showToast === 'function') {
+            try {
+              rt.showToast({ title: '广告暂未就绪，请稍后再试', icon: 'none' });
+            } catch (e) {}
+          }
+          if (typeof onCancel === 'function') onCancel();
         });
       return;
-    } catch (e) {}
+    } catch (e) {
+      if (rt && typeof rt.showToast === 'function') {
+        try {
+          rt.showToast({ title: '广告暂未就绪，请稍后再试', icon: 'none' });
+        } catch (err) {}
+      }
+      if (typeof onCancel === 'function') onCancel();
+      return;
+    }
   }
 
   // 开发态 (touristappid) 或无广告位时自动启动 3 秒怀旧电视小剧场兜底
@@ -343,8 +359,8 @@ function buildProvinceShareCardImage(opts) {
   c.textBaseline = 'middle';
   c.fillText(
     mode === 'win'
-      ? '🏆 全国抓鹅战力榜 · 我为家乡 +1 🪿'
-      : '🆘 槽位告急！急召老乡助力抓大鹅',
+      ? '🏆 全国小卖部人气榜 · 我为家乡 +1 🏪'
+      : '🆘 槽位告急！急召老乡进店搭把手',
     cw / 2,
     46
   );
@@ -394,7 +410,7 @@ function buildProvinceShareCardImage(opts) {
   c.stroke();
   c.fillStyle = '#d93829';
   c.font = 'bold 18px sans-serif';
-  c.fillText('嘎嘎求助攻!', 115, -73);
+  c.fillText('为老乡上分!', 115, -73);
   c.restore();
 
   // 省份排名战报卡
@@ -403,7 +419,7 @@ function buildProvinceShareCardImage(opts) {
   c.fill();
   c.fillStyle = '#ffe066';
   c.font = 'bold 24px sans-serif';
-  c.fillText('🚩 ' + provName + ' · 当前全国 #' + rank + ' (' + score + '🪿)', cw / 2, 290);
+  c.fillText('🚩 ' + provName + ' · 当前全国 #' + rank + ' (' + score + '🏪)', cw / 2, 290);
 
   // 底部行动号召按钮图样
   drawRoundRect(c, 85, 336, cw - 170, 46, 23);
@@ -414,7 +430,7 @@ function buildProvinceShareCardImage(opts) {
   c.stroke();
   c.fillStyle = '#ffffff';
   c.font = 'bold 20px sans-serif';
-  c.fillText('👉 点击立即进店帮老乡抓大鹅', cw / 2, 359);
+  c.fillText('👉 点击立即进店帮老乡理货上分', cw / 2, 359);
 
   if (card && typeof card.toTempFilePathSync === 'function') {
     try {
@@ -451,7 +467,7 @@ function initPassiveShareMenu(getShareContext) {
           mode: 'win'
         });
         return {
-          title: '急！快来为【' + pName + '】抓大鹅冲全国第一！就差你一只啦🪿',
+          title: '急！快来为【' + pName + '】小卖部冲全国第一！就差你一单啦🏪',
           imageUrl: img || undefined,
           query: 'from=menu&prov=' + encodeURIComponent(pName)
         };
@@ -473,27 +489,29 @@ function shareForProvinceRevive(opts, onDone) {
   });
 
   var shareTitle = mode === 'win'
-    ? '我刚抓出镇店大白鹅，为【' + pName + '】战力 +1！快来帮本省夺冠🏆'
-    : '🆘 差一点就抓到压箱底大白鹅！快来为【' + pName + '】助力复活🪿';
+    ? '我在童年杂货铺三星清仓，为【' + pName + '】人气 +1！快来帮本省夺冠🏆'
+    : '我在童年杂货铺畅玩翻找理货，为【' + pName + '】上分助威🏪';
 
   if (rt && typeof rt.shareAppMessage === 'function') {
     try {
       rt.shareAppMessage({
         title: shareTitle,
         imageUrl: img || undefined,
-        query: 'assist=1&prov=' + encodeURIComponent(pName)
+        query: 'brag=1&prov=' + encodeURIComponent(pName)
       });
     } catch (e) {}
   }
-
-  setTimeout(function () {
-    if (typeof onDone === 'function') onDone();
-  }, 350);
 }
 
 // ==================== 零外部音频资源 · WebAudio 合成音效引擎 ====================
 var audioCtx = null;
+var audioDryBus = null;
+var audioWetBus = null;
 var soundEnabled = getStorage('im9_05_wx_sound', true) !== false;
+
+function jitterPitch(f) {
+  return f * (0.96 + Math.random() * 0.08);
+}
 
 function ensureAudio() {
   if (!soundEnabled) return null;
@@ -502,7 +520,7 @@ function ensureAudio() {
       if (rt && typeof rt.createWebAudioContext === 'function') {
         audioCtx = rt.createWebAudioContext();
       } else if (typeof AudioContext !== 'undefined' || typeof webkitAudioContext !== 'undefined') {
-        var AC = AudioContext || webkitAudioContext;
+        var AC = typeof AudioContext !== 'undefined' ? AudioContext : webkitAudioContext;
         audioCtx = new AC();
       }
     } catch (e) {
@@ -514,7 +532,77 @@ function ensureAudio() {
       audioCtx.resume();
     } catch (e) {}
   }
+  // <800B 26ms glass-jar + wood-counter ConvolverNode (~8% wet)
+  if (audioCtx && !audioDryBus && typeof audioCtx.createGain === 'function') {
+    try {
+      audioDryBus = audioCtx.createGain();
+      audioDryBus.gain.value = 0.96;
+      audioDryBus.connect(audioCtx.destination);
+      if (typeof audioCtx.createConvolver === 'function' && typeof audioCtx.createBuffer === 'function') {
+        var sr = audioCtx.sampleRate || 44100;
+        var irLen = Math.floor(sr * 0.026);
+        var ir = audioCtx.createBuffer(1, irLen, sr);
+        var d = ir.getChannelData(0);
+        var idx1 = Math.floor(sr * 0.0042);
+        var idx2 = Math.floor(sr * 0.0095);
+        for (var j = 0; j < irLen; j++) {
+          var env = Math.exp((-j / irLen) * 5.0);
+          var t = j / sr;
+          var val = env * (Math.random() * 2 - 1) * 0.35;
+          if (j >= idx1 && j < idx1 + 48) {
+            val += 0.35 * Math.sin(2 * Math.PI * 2140 * t) * Math.exp(-(j - idx1) / 14);
+          }
+          if (j >= idx2 && j < idx2 + 48) {
+            val += 0.22 * Math.sin(2 * Math.PI * 3280 * t) * Math.exp(-(j - idx2) / 14);
+          }
+          d[j] = val;
+        }
+        var conv = audioCtx.createConvolver();
+        conv.buffer = ir;
+        audioWetBus = audioCtx.createGain();
+        audioWetBus.gain.value = 0.08;
+        conv.connect(audioWetBus);
+        audioWetBus.connect(audioCtx.destination);
+        audioDryBus.connect(conv);
+      }
+    } catch (e) {
+      audioDryBus = null;
+    }
+  }
   return audioCtx;
+}
+
+function playWrapperCloud(pulseCount, durSec, peakGain, hpFreq) {
+  var ac = ensureAudio();
+  if (!ac || typeof ac.createBuffer !== 'function') return;
+  try {
+    var sr = ac.sampleRate || 44100;
+    var totalLen = Math.max(256, Math.floor(sr * durSec));
+    var buf = ac.createBuffer(1, totalLen, sr);
+    var ch = buf.getChannelData(0);
+    for (var p = 0; p < pulseCount; p++) {
+      var pos = Math.floor(Math.random() * Math.max(1, totalLen - Math.floor(sr * 0.0032)));
+      var pLen = Math.max(12, Math.floor(sr * (0.001 + Math.random() * 0.002)));
+      var amp = 0.25 + Math.random() * 0.75;
+      for (var k = 0; k < pLen && (pos + k) < totalLen; k++) {
+        ch[pos + k] += (Math.random() * 2 - 1) * amp;
+      }
+    }
+    var src = ac.createBufferSource();
+    src.buffer = buf;
+    var hp = ac.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime((hpFreq || 2000) * (0.95 + Math.random() * 0.1), ac.currentTime);
+    hp.Q.value = 0.7;
+    var g = ac.createGain();
+    g.gain.setValueAtTime(peakGain || 0.14, ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + durSec);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(audioDryBus || ac.destination);
+    src.start(ac.currentTime);
+    src.stop(ac.currentTime + durSec + 0.01);
+  } catch (e) {}
 }
 
 function setSoundEnabled(flag) {
@@ -534,14 +622,14 @@ function playTone(type, fStart, fEnd, dur, vol, delay) {
     var osc = ac.createOscillator();
     var g = ac.createGain();
     osc.type = type || 'sine';
-    osc.frequency.setValueAtTime(fStart, t0);
+    osc.frequency.setValueAtTime(jitterPitch(fStart), t0);
     if (fEnd && fEnd !== fStart) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(40, fEnd), t0 + dur);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, jitterPitch(fEnd)), t0 + dur);
     }
     g.gain.setValueAtTime(vol || 0.14, t0);
     g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
     osc.connect(g);
-    g.connect(ac.destination);
+    g.connect(audioDryBus || ac.destination);
     osc.start(t0);
     osc.stop(t0 + dur + 0.01);
   } catch (e) {}
@@ -552,19 +640,21 @@ var AudioFX = {
     playTone('triangle', 580, 880, 0.05, 0.12, 0);
   },
   pick: function () {
-    playTone('sine', 340, 760, 0.09, 0.2, 0);
-    playTone('triangle', 680, 1120, 0.07, 0.08, 0.02);
+    playWrapperCloud(9, 0.065, 0.14, 2150);
+    playTone('triangle', 185, 92, 0.045, 0.17, 0);
+    playTone('sine', 560, 860, 0.075, 0.09, 0.014);
   },
   blocked: function () {
     playTone('sine', 190, 120, 0.08, 0.15, 0);
   },
   rummageLastAt: 0,
-  rummage: function () {
+  rummage: function (speedNorm) {
     var now = Date.now();
-    if (now - this.rummageLastAt < 80) return;
+    if (now - this.rummageLastAt < 48) return;
     this.rummageLastAt = now;
-    var f = 680 + Math.random() * 520;
-    playTone('triangle', f, f * 0.65, 0.04, 0.07, 0);
+    var sn = Math.max(0, Math.min(1, speedNorm || 0.5));
+    playWrapperCloud(Math.round(20 + 18 * sn), 0.085 + 0.095 * sn, 0.09 + sn * 0.11, 2000);
+    playTone('triangle', 165 + sn * 60, 96, 0.036, 0.06, 0);
   },
   toss: function (isSuper) {
     playTone('sine', 180, isSuper ? 680 : 480, 0.22, 0.16, 0);
@@ -601,7 +691,7 @@ var AudioFX = {
 
 // ==================== 云端全国省份排行榜 HTTP 请求（失败静默降级本地） ====================
 function requestCloudLeaderboard(callback) {
-  if (!rt || typeof rt.request !== 'function') {
+  if (!CLOUD_API_BASE || !rt || typeof rt.request !== 'function') {
     if (typeof callback === 'function') callback(null);
     return;
   }
@@ -627,7 +717,7 @@ function requestCloudLeaderboard(callback) {
 }
 
 function submitCloudProvinceScore(provCloudName, delta, themeId, callback) {
-  if (!rt || typeof rt.request !== 'function') {
+  if (!CLOUD_API_BASE || !rt || typeof rt.request !== 'function') {
     if (typeof callback === 'function') callback(null);
     return;
   }

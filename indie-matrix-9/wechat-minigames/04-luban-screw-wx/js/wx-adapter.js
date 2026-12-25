@@ -7,13 +7,17 @@
  * 4. wx.vibrateShort / wx.vibrateLong 物理触感反馈
  * 5. wx.getStorageSync / wx.setStorageSync 关卡与古建工坊进度持久化
  * 6. 真实微信流量主激励视频 wx.createRewardedVideoAd({ adUnitId: 'adunit-xxxx' }) 封装 + 无广告位自动模拟兜底
- * 7. wx.shareAppMessage 好友分享复活与右上角转发菜单挂载
+ * 7. wx.shareAppMessage 右上角被动转发菜单挂载（无分享奖励）
  * 8. wx.createWebAudioContext 纯合成金属棘轮/实木碰撞/古建编钟音效
  */
 'use strict';
 
 // 上线微信/抖音流量主后，在此替换为真实激励视频广告单元 ID（如 'adunit-8a9b0c1d2e3f4g5h'）
-var REWARDED_AD_UNIT_ID = 'adunit-xxxx';
+var AD_UNIT_IDS = {
+  wechat: 'adunit-xxxx',
+  douyin: 'ttadunit-xxxx'
+};
+var REWARDED_AD_UNIT_ID = AD_UNIT_IDS.wechat;
 
 var platformApi = (function () {
   if (typeof wx !== 'undefined' && wx && typeof wx.createCanvas === 'function') {
@@ -35,8 +39,6 @@ var mainCanvas = null;
 var memoryStore = {};
 var rewardedAdInstance = null;
 var pendingAdCallbacks = null;
-var pendingShareCallback = null;
-var shareStartTs = 0;
 
 /**
  * 获取主屏上屏 Canvas（必须在任何离屏 Canvas 之前调用）
@@ -226,7 +228,7 @@ function setStorage(key, value) {
 }
 
 /**
- * 初始化右上角系统转发菜单与好友分享复活监听
+ * 初始化右上角系统被动转发菜单（不发任何奖励）
  */
 function initShareSystem() {
   if (!platformApi) return;
@@ -240,83 +242,46 @@ function initShareSystem() {
     if (typeof platformApi.onShareAppMessage === 'function') {
       platformApi.onShareAppMessage(function () {
         return {
-          title: '只差最后两块榫板！快来帮我拧开这颗鲁班锁螺丝！',
+          title: '榫卯打螺丝 · 鲁班古建营造司，来体验木构解谜！',
           query: 'from=menu_share'
         };
-      });
-    }
-    if (typeof platformApi.onShow === 'function') {
-      platformApi.onShow(function () {
-        if (pendingShareCallback) {
-          var cb = pendingShareCallback;
-          pendingShareCallback = null;
-          var elapsed = Date.now() - shareStartTs;
-          // 真机从好友会话返回发放复活奖励（开发者工具模拟器通常不触发真机挂起，也在下方做友好兼容）
-          if (elapsed >= 600) {
-            cb(true);
-          } else {
-            cb(true);
-          }
-        }
       });
     }
   } catch (e) {}
 }
 
 /**
- * 拉起微信/抖音好友分享（用于「只差一步！」免费分享复活）
- */
-function shareForRevive(options) {
-  options = options || {};
-  var title = options.title || '备用孔位快满啦！帮我拆开这块千年鲁班榫卯！';
-  var onSuccess = options.onSuccess || function () {};
-
-  if (platformApi && typeof platformApi.shareAppMessage === 'function') {
-    shareStartTs = Date.now();
-    pendingShareCallback = onSuccess;
-    try {
-      platformApi.shareAppMessage({
-        title: title,
-        query: 'from=crisis_revive'
-      });
-      // 在微信开发者工具 touristappid 模拟器中，shareAppMessage 弹窗确认后未必触发前后台切换，提供 900ms 兜底回调保障丝滑体验
-      setTimeout(function () {
-        if (pendingShareCallback === onSuccess) {
-          pendingShareCallback = null;
-          onSuccess(true);
-        }
-      }, 900);
-      return;
-    } catch (e) {
-      pendingShareCallback = null;
-    }
-  }
-  onSuccess(true);
-}
-
-/**
  * 初始化真实微信/抖音流量主激励视频实例（单例复用，防止内存泄漏）
  */
+function getActiveRewardedAdUnitId() {
+  return platformName === 'douyin' ? AD_UNIT_IDS.douyin : AD_UNIT_IDS.wechat;
+}
+
 function ensureRewardedVideoAd() {
   if (rewardedAdInstance) return rewardedAdInstance;
   if (!platformApi || typeof platformApi.createRewardedVideoAd !== 'function') return null;
-  if (!REWARDED_AD_UNIT_ID || REWARDED_AD_UNIT_ID === 'adunit-xxxx') {
+  var unitId = getActiveRewardedAdUnitId();
+  if (!unitId || unitId === 'adunit-xxxx' || unitId === 'ttadunit-xxxx') {
     // 默认测试占位广告位：直接走内置 3 秒模拟激励视频，避免 touristappid 报无广告单元错误
     return null;
   }
 
   try {
     rewardedAdInstance = platformApi.createRewardedVideoAd({
-      adUnitId: REWARDED_AD_UNIT_ID
+      adUnitId: unitId
     });
-    rewardedAdInstance.onError(function () {
-      // 广告拉取失败或无填充时，优雅降级至模拟激励视频
-      if (pendingAdCallbacks && pendingAdCallbacks.onFallbackSim) {
-        var fb = pendingAdCallbacks.onFallbackSim;
-        pendingAdCallbacks = null;
-        fb();
-      }
-    });
+      rewardedAdInstance.onError(function () {
+        if (pendingAdCallbacks) {
+          var cbs = pendingAdCallbacks;
+          pendingAdCallbacks = null;
+          if (platformApi && typeof platformApi.showToast === 'function') {
+            try {
+              platformApi.showToast({ title: '广告暂未就绪，请稍后再试', icon: 'none' });
+            } catch (e) {}
+          }
+          if (cbs.onCancel) cbs.onCancel();
+        }
+      });
     rewardedAdInstance.onClose(function (res) {
       if (!pendingAdCallbacks) return;
       var cbs = pendingAdCallbacks;
@@ -358,9 +323,14 @@ function showRewardedVideoAd(callbacks) {
       })
       .catch(function () {
         if (pendingAdCallbacks) {
-          var fb = pendingAdCallbacks.onFallbackSim;
+          var cbs = pendingAdCallbacks;
           pendingAdCallbacks = null;
-          if (fb) fb();
+          if (platformApi && typeof platformApi.showToast === 'function') {
+            try {
+              platformApi.showToast({ title: '广告暂未就绪，请稍后再试', icon: 'none' });
+            } catch (e) {}
+          }
+          if (cbs.onCancel) cbs.onCancel();
         }
       });
   });
@@ -374,6 +344,16 @@ function createSoundEngine(storageKey) {
   var enabled = getStorage(key, true) !== false;
   var actx = null;
   var noiseBuffer = null;
+  var dryBus = null;
+  var wetBus = null;
+
+  function jitterPitch(f) {
+    return f * (0.96 + Math.random() * 0.08);
+  }
+
+  function jitterGain(g) {
+    return g * (0.84 + Math.random() * 0.34);
+  }
 
   function ensureAudio() {
     if (!enabled) return null;
@@ -404,6 +384,39 @@ function createSoundEngine(storageKey) {
         for (var i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
       } catch (e) {}
     }
+    // <800B procedural 25ms wooden cabinet resonator impulse (~9% wet send)
+    if (actx && !dryBus && typeof actx.createGain === 'function') {
+      try {
+        dryBus = actx.createGain();
+        dryBus.gain.value = 1.0;
+        dryBus.connect(actx.destination);
+        if (typeof actx.createConvolver === 'function' && typeof actx.createBuffer === 'function') {
+          var csr = actx.sampleRate || 44100;
+          var irLen = Math.floor(csr * 0.025);
+          var ir = actx.createBuffer(1, irLen, csr);
+          var idata = ir.getChannelData(0);
+          for (var j = 0; j < irLen; j++) {
+            var env = Math.exp((-j / irLen) * 5.2);
+            var t = j / csr;
+            idata[j] = env * (
+              0.42 * Math.sin(2 * Math.PI * 380 * t) +
+              0.30 * Math.sin(2 * Math.PI * 920 * t) +
+              0.16 * Math.sin(2 * Math.PI * 1680 * t) +
+              0.12 * (Math.random() * 2 - 1)
+            );
+          }
+          var conv = actx.createConvolver();
+          conv.buffer = ir;
+          wetBus = actx.createGain();
+          wetBus.gain.value = 0.09;
+          conv.connect(wetBus);
+          wetBus.connect(actx.destination);
+          dryBus.connect(conv);
+        }
+      } catch (e) {
+        dryBus = null;
+      }
+    }
     return actx;
   }
 
@@ -414,16 +427,18 @@ function createSoundEngine(storageKey) {
       var t0 = ac.currentTime + (delay || 0);
       var osc = ac.createOscillator();
       var g = ac.createGain();
+      var jf0 = jitterPitch(f0);
+      var jf1 = f1 ? jitterPitch(f1) : jf0;
       osc.type = type || 'sine';
-      osc.frequency.setValueAtTime(f0, t0);
+      osc.frequency.setValueAtTime(jf0, t0);
       if (f1 && f1 !== f0) {
-        osc.frequency.exponentialRampToValueAtTime(Math.max(24, f1), t0 + dur);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(24, jf1), t0 + dur);
       }
       g.gain.setValueAtTime(0.0001, t0);
-      g.gain.linearRampToValueAtTime(peak || 0.13, t0 + Math.min(0.012, dur * 0.25));
+      g.gain.linearRampToValueAtTime(jitterGain(peak || 0.13), t0 + Math.min(0.012, dur * 0.25));
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
       osc.connect(g);
-      g.connect(ac.destination);
+      g.connect(dryBus || ac.destination);
       osc.start(t0);
       osc.stop(t0 + dur + 0.01);
     } catch (e) {}
@@ -438,14 +453,14 @@ function createSoundEngine(storageKey) {
       src.buffer = noiseBuffer;
       var flt = ac.createBiquadFilter();
       flt.type = 'bandpass';
-      flt.frequency.setValueAtTime(freq, t0);
+      flt.frequency.setValueAtTime(jitterPitch(freq), t0);
       flt.Q.setValueAtTime(q || 3, t0);
       var g = ac.createGain();
-      g.gain.setValueAtTime(peak || 0.11, t0);
+      g.gain.setValueAtTime(jitterGain(peak || 0.11), t0);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
       src.connect(flt);
       flt.connect(g);
-      g.connect(ac.destination);
+      g.connect(dryBus || ac.destination);
       src.start(t0);
       src.stop(t0 + dur + 0.01);
     } catch (e) {}
@@ -465,21 +480,41 @@ function createSoundEngine(storageKey) {
       ensureAudio();
     },
     playUnscrew: function () {
-      burst(3500, 5.5, 0.03, 0.1, 0);
-      tone(1180, 1780, 0.07, 'triangle', 0.12, 0);
-      tone(1680, 2480, 0.1, 'sine', 0.13, 0.042);
+      // Stepped woodworker ratchet click
+      burst(920, 7.5, 0.022, 0.09, 0);
+      burst(2800, 6.0, 0.024, 0.08, 0.028);
+      tone(860, 1140, 0.055, 'triangle', 0.09, 0);
+      tone(1320, 1680, 0.075, 'sine', 0.09, 0.036);
+    },
+    playMortiseSlide: function () {
+      // Wooden dovetail pin sliding out along mortise groove + hollow pop
+      burst(900, 8.0, 0.048, 0.11, 0);
+      burst(1700, 10.0, 0.035, 0.08, 0.024);
+      tone(180, 96, 0.075, 'triangle', 0.14, 0);
+      tone(520, 680, 0.065, 'sine', 0.09, 0.048);
     },
     playBlocked: function () {
-      tone(210, 125, 0.065, 'triangle', 0.15, 0);
-      tone(175, 108, 0.07, 'triangle', 0.13, 0.05);
+      // Dual-bandpass hardwood clack + low body thunk
+      burst(900, 8.0, 0.028, 0.14, 0);
+      burst(1700, 10.0, 0.024, 0.10, 0.008);
+      tone(180, 90, 0.08, 'triangle', 0.18, 0);
+      tone(145, 78, 0.06, 'triangle', 0.12, 0.055);
     },
     playSwingStart: function () {
-      tone(340, 250, 0.1, 'sine', 0.06, 0.02);
+      burst(740, 6.5, 0.045, 0.06, 0.01);
+      tone(290, 210, 0.1, 'sine', 0.06, 0.02);
     },
     playBoardDrop: function (layer) {
-      var base = 155 + ((layer || 0) % 3) * 14;
-      tone(base, 54, 0.18, 'triangle', 0.2, 0);
-      burst(480, 2.2, 0.1, 0.16, 0);
+      var base = 175 + ((layer || 0) % 3) * 14;
+      tone(base, 86, 0.16, 'triangle', 0.2, 0);
+      burst(900, 8.0, 0.065, 0.14, 0);
+      burst(1700, 10.0, 0.042, 0.09, 0.012);
+    },
+    playPlateCollide: function (impulse) {
+      var strength = Math.min(1, Math.max(0.25, (impulse || 2) / 8));
+      tone(180, 92, 0.08, 'triangle', 0.14 * strength, 0);
+      burst(900, 8.0, 0.032, 0.11 * strength, 0);
+      burst(1700, 10.0, 0.022, 0.07 * strength, 0.008);
     },
     playBufferLand: function (slotIdx) {
       var f = 410 + (slotIdx || 0) * 52;
@@ -540,6 +575,7 @@ function nowMs() {
 }
 
 module.exports = {
+  AD_UNIT_IDS: AD_UNIT_IDS,
   REWARDED_AD_UNIT_ID: REWARDED_AD_UNIT_ID,
   platformName: platformName,
   getMainCanvas: getMainCanvas,
@@ -552,7 +588,6 @@ module.exports = {
   getStorage: getStorage,
   setStorage: setStorage,
   initShareSystem: initShareSystem,
-  shareForRevive: shareForRevive,
   showRewardedVideoAd: showRewardedVideoAd,
   createSoundEngine: createSoundEngine,
   requestFrame: requestFrame,

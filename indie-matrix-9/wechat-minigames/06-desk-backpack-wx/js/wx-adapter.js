@@ -16,10 +16,19 @@ const runtime =
   typeof wx !== "undefined" ? wx : typeof tt !== "undefined" ? tt : null;
 
 // 上线提审前在此填入微信/抖音流量主后台申请的真实激励视频广告单元 ID（如 "adunit-xxxxxxxx"）
-const DEFAULT_REWARDED_AD_UNIT_ID = "";
+const AD_UNIT_IDS = {
+  wechat: "adunit-xxxx",
+  douyin: "ttadunit-xxxx"
+};
+const DEFAULT_REWARDED_AD_UNIT_ID = AD_UNIT_IDS.wechat;
 
-/* ==================== 1. 主画布创建与胶囊安全区 ==================== */
+/* ==================== 1. 主画布创建与胶囊安全区（单例缓存） ==================== */
+let cachedMainEnv = null;
+
 function createMainCanvas() {
+  if (cachedMainEnv) {
+    return cachedMainEnv;
+  }
   let canvas;
   let winW = 375;
   let winH = 667;
@@ -71,7 +80,7 @@ function createMainCanvas() {
   // 计算避开微信右上角官方胶囊按钮后的顶部 HUD 起始安全高度
   const hudTop = menuRect && menuRect.bottom ? Math.max(safeTop + 4, menuRect.bottom + 6) : safeTop + 8;
 
-  return {
+  cachedMainEnv = {
     canvas: canvas,
     ctx: ctx,
     width: winW,
@@ -81,6 +90,7 @@ function createMainCanvas() {
     hudTop: hudTop,
     menuRect: menuRect
   };
+  return cachedMainEnv;
 }
 
 /* ==================== 2. 触屏手势识别（点击旋转 & 拖拽移动） ==================== */
@@ -252,15 +262,28 @@ function detectGridDropOutcome(opts) {
   const relCells = GridMath.getRotatedCells(typeId, rotation);
   const mat = buildGridOwnerMatrix(items, GridMath.getItemOccupiedCoords, ignoreItemId);
 
-  // 1) 手指直接悬停在同种同阶装备上 -> 触发二合一碰撞！
+  // 1) 手指直接悬停在可进化目标或同种同阶装备上 -> 触发进化 / 二合一！
   if (hoverR >= 0 && hoverR < 5 && hoverC >= 0 && hoverC < 5) {
     const hovered = mat[hoverR][hoverC];
-    if (hovered && hovered.type === typeId && hovered.level === level && hovered.level < 5) {
-      return {
-        mode: "merge",
-        targetItem: hovered,
-        cells: GridMath.getItemOccupiedCoords(hovered)
-      };
+    if (hovered) {
+      if (typeof GridMath.findEvolutionRecipe === "function") {
+        const evoRec = GridMath.findEvolutionRecipe(typeId, hovered.type);
+        if (evoRec) {
+          return {
+            mode: "evolve",
+            recipe: evoRec,
+            targetItem: hovered,
+            cells: GridMath.getItemOccupiedCoords(hovered)
+          };
+        }
+      }
+      if (hovered.type === typeId && hovered.level === level && hovered.level < 5) {
+        return {
+          mode: "merge",
+          targetItem: hovered,
+          cells: GridMath.getItemOccupiedCoords(hovered)
+        };
+      }
     }
   }
 
@@ -283,6 +306,18 @@ function detectGridDropOutcome(opts) {
   const overlaps = Object.keys(overlapMap).map(function (k) {
     return overlapMap[k];
   });
+
+  if (overlaps.length === 1 && typeof GridMath.findEvolutionRecipe === "function") {
+    const evoRec = GridMath.findEvolutionRecipe(typeId, overlaps[0].type);
+    if (evoRec) {
+      return {
+        mode: "evolve",
+        recipe: evoRec,
+        targetItem: overlaps[0],
+        cells: GridMath.getItemOccupiedCoords(overlaps[0])
+      };
+    }
+  }
 
   if (
     overlaps.length === 1 &&
@@ -380,15 +415,21 @@ function vibrateMerge(newLevel) {
 let cachedVideoAd = null;
 let cachedRewardHandler = null;
 
+function getPlatformRewardedAdUnitId() {
+  if (typeof tt !== "undefined" && tt) return AD_UNIT_IDS.douyin;
+  return AD_UNIT_IDS.wechat;
+}
+
 function showRewardedVideoAd(opts) {
-  const adUnitId = (opts && opts.adUnitId) || DEFAULT_REWARDED_AD_UNIT_ID;
+  const adUnitId = (opts && opts.adUnitId) || getPlatformRewardedAdUnitId() || DEFAULT_REWARDED_AD_UNIT_ID;
+  const isPlaceholderUnit = !adUnitId || adUnitId === "adunit-xxxx" || adUnitId === "ttadunit-xxxx";
   const rewardTitle = (opts && opts.rewardTitle) || "免费领取职场神装补给";
   const onReward = opts && opts.onReward;
   const onCancel = opts && opts.onCancel;
   const onSimulateOverlay = opts && opts.onSimulateOverlay;
 
   // 若已配置真实流量主 adUnitId 且运行在微信/抖音真机/开发工具中
-  if (adUnitId && runtime && typeof runtime.createRewardedVideoAd === "function") {
+  if (!isPlaceholderUnit && runtime && typeof runtime.createRewardedVideoAd === "function") {
     try {
       if (!cachedVideoAd) {
         cachedVideoAd = runtime.createRewardedVideoAd({ adUnitId: adUnitId });
@@ -412,15 +453,25 @@ function showRewardedVideoAd(opts) {
           });
         })
         .catch(function () {
-          // 广告拉取失败或未开通流量主时自动无缝降级为内置 3 秒模拟广告层
-          if (onSimulateOverlay) {
-            onSimulateOverlay(rewardTitle, onReward, onCancel);
-          } else if (onReward) {
-            onReward();
+          cachedRewardHandler = null;
+          if (runtime && typeof runtime.showToast === "function") {
+            try {
+              runtime.showToast({ title: "广告暂未就绪，请稍后再试", icon: "none" });
+            } catch (e) {}
           }
+          if (onCancel) onCancel();
         });
       return;
-    } catch (e) {}
+    } catch (e) {
+      cachedRewardHandler = null;
+      if (runtime && typeof runtime.showToast === "function") {
+        try {
+          runtime.showToast({ title: "广告暂未就绪，请稍后再试", icon: "none" });
+        } catch (err) {}
+      }
+      if (onCancel) onCancel();
+      return;
+    }
   }
 
   // 无广告位 ID（touristappid 开箱即玩模式）：唤起 Canvas 内置 3 秒模拟激励短片
@@ -556,7 +607,10 @@ class MiniSound {
   }
 
   playSnap() {
-    if (this._ok("snap", 35)) this._beep(440, 680, 0.055, "triangle", 0.08, 0);
+    if (!this._ok("snap", 35)) return;
+    const pj = 0.96 + Math.random() * 0.08;
+    this._beep(165 * pj, 92 * pj, 0.045, "triangle", 0.12, 0);
+    this._beep(2800 * pj, 1900 * pj, 0.015, "square", 0.03, 0);
   }
   playRotate() {
     if (this._ok("rot", 35)) this._beep(540, 780, 0.05, "sine", 0.075, 0);
@@ -596,6 +650,7 @@ class MiniSound {
 }
 
 module.exports = {
+  AD_UNIT_IDS: AD_UNIT_IDS,
   runtime: runtime,
   createMainCanvas: createMainCanvas,
   bindTouchGesture: bindTouchGesture,
