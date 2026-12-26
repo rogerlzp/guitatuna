@@ -107,9 +107,70 @@ data class DeepIndexCursorEntity(
     val lastScanAtMs: Long = 0L
 )
 
+@Entity(
+    tableName = "purge_audit_log",
+    indices = [
+        Index(name = "idx_audit_created_at", value = ["createdAtMs"]),
+        Index(name = "idx_audit_correlation", value = ["correlationId"])
+    ]
+)
+data class PurgeAuditLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val correlationId: String,
+    val createdAtMs: Long,
+    val updatedAtMs: Long,
+    val actionType: String, // SAFE_TRASH_30D, PERMANENT_DELETE, MOTION_PHOTO_STILL_EXPORT, SANDBOX_SIMULATION
+    val status: String,     // REQUESTED, CONFIRMED_TRASHED, CONFIRMED_DELETED, EXPORTED_ORIGINAL_KEPT, CANCELLED, FAILED
+    val requestedCount: Int,
+    val confirmedCount: Int,
+    val requestedBytes: Long,
+    val confirmedTrashedBytes: Long,
+    val sourceSummary: String, // Non-PII bucket counts only, e.g. "微信保存:3, 系统截屏:2"
+    val note: String = ""
+)
+
+object PurgeAuditExporter {
+    /**
+     * Local non-PII JSON report export via system ShareSheet (zero file paths or personal data).
+     * Clearly states that SAFE_TRASH_30D bytes are moved to system trash, not reclaimed until emptied.
+     */
+    fun formatLocalReportJson(logs: List<PurgeAuditLogEntity>): String {
+        val sb = StringBuilder()
+        sb.append("{\n")
+        sb.append("  \"schema\": \"swipepurge.purge_audit.v1\",\n")
+        sb.append("  \"disclaimer\": \"SAFE_TRASH_30D 的 confirmedTrashedBytes 表示已移入系统 30 天回收站的体积，清空系统回收站后才会实际释放磁盘空间。本记录仅含目录分类计数，不含文件名或路径。\",\n")
+        sb.append("  \"entries\": [\n")
+        logs.forEachIndexed { idx, e ->
+            sb.append("    {\n")
+            sb.append("      \"correlationId\": \"${esc(e.correlationId)}\",\n")
+            sb.append("      \"createdAtMs\": ${e.createdAtMs},\n")
+            sb.append("      \"actionType\": \"${esc(e.actionType)}\",\n")
+            sb.append("      \"status\": \"${esc(e.status)}\",\n")
+            sb.append("      \"requestedCount\": ${e.requestedCount},\n")
+            sb.append("      \"confirmedCount\": ${e.confirmedCount},\n")
+            sb.append("      \"requestedBytes\": ${e.requestedBytes},\n")
+            sb.append("      \"confirmedTrashedBytes\": ${e.confirmedTrashedBytes},\n")
+            sb.append("      \"sourceSummary\": \"${esc(e.sourceSummary)}\",\n")
+            sb.append("      \"note\": \"${esc(e.note)}\"\n")
+            sb.append("    }")
+            if (idx < logs.lastIndex) sb.append(",")
+            sb.append("\n")
+        }
+        sb.append("  ]\n")
+        sb.append("}")
+        return sb.toString()
+    }
+
+    private fun esc(s: String): String = s
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", " ")
+        .replace("\r", " ")
+}
+
 /**
  * SP-06 Single source of truth for all Room migration SQL statements.
- * Tested directly in real SQLite (v1->v7, v4->v7, v6->v7) against exported 7.json schema & indices.
+ * Tested directly in real SQLite (v1->v8, v4->v8, v6->v8, v7->v8) against exported 8.json schema & indices.
  */
 object MediaIndexMigrations {
     val MIGRATION_1_2_SQL = listOf(
@@ -183,6 +244,12 @@ object MediaIndexMigrations {
         "CREATE INDEX IF NOT EXISTS idx_media_size_head ON media_index(sizeBytes, headHashHex)",
         "CREATE INDEX IF NOT EXISTS idx_media_emb_ver ON media_index(analyzed, embeddingVer)",
         "CREATE INDEX IF NOT EXISTS idx_media_deep_queue ON media_index(isSandbox, mediaType, deepIndexStatus, deepIndexRetryAfterMs)"
+    )
+
+    val MIGRATION_7_8_SQL = listOf(
+        "CREATE TABLE IF NOT EXISTS purge_audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, correlationId TEXT NOT NULL, createdAtMs INTEGER NOT NULL, updatedAtMs INTEGER NOT NULL, actionType TEXT NOT NULL, status TEXT NOT NULL, requestedCount INTEGER NOT NULL, confirmedCount INTEGER NOT NULL, requestedBytes INTEGER NOT NULL, confirmedTrashedBytes INTEGER NOT NULL, sourceSummary TEXT NOT NULL, note TEXT NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS idx_audit_created_at ON purge_audit_log(createdAtMs)",
+        "CREATE INDEX IF NOT EXISTS idx_audit_correlation ON purge_audit_log(correlationId)"
     )
 
     /**
@@ -284,6 +351,29 @@ interface MediaIndexDao {
 
     @Query("DELETE FROM deep_index_cursor")
     suspend fun clearCursors()
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAuditLog(entry: PurgeAuditLogEntity): Long
+
+    @Query(
+        "UPDATE purge_audit_log SET status = :status, confirmedCount = :confirmedCount, " +
+            "confirmedTrashedBytes = :confirmedTrashedBytes, updatedAtMs = :updatedAtMs, note = :note " +
+            "WHERE correlationId = :correlationId"
+    )
+    suspend fun updateAuditLogByCorrelation(
+        correlationId: String,
+        status: String,
+        confirmedCount: Int,
+        confirmedTrashedBytes: Long,
+        updatedAtMs: Long,
+        note: String
+    )
+
+    @Query("SELECT * FROM purge_audit_log ORDER BY createdAtMs DESC, id DESC LIMIT :limit")
+    suspend fun getRecentAuditLogs(limit: Int = 100): List<PurgeAuditLogEntity>
+
+    @Query("DELETE FROM purge_audit_log")
+    suspend fun clearAuditLogs()
 }
 
 data class DeepIndexStats(
@@ -296,8 +386,8 @@ data class DeepIndexStats(
 )
 
 @Database(
-    entities = [MediaIndexEntity::class, DeepIndexCursorEntity::class],
-    version = 7,
+    entities = [MediaIndexEntity::class, DeepIndexCursorEntity::class, PurgeAuditLogEntity::class],
+    version = 8,
     exportSchema = true
 )
 abstract class MediaIndexDatabase : RoomDatabase() {
@@ -343,6 +433,12 @@ abstract class MediaIndexDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                MediaIndexMigrations.MIGRATION_7_8_SQL.forEach { db.execSQL(it) }
+            }
+        }
+
         /**
          * SP-06: NO unconditional fallbackToDestructiveMigration(). All schema changes must carry
          * explicit lossless migrations so user KEEP/FAVORITE/TRASHED/manual-lock decisions survive.
@@ -360,7 +456,8 @@ abstract class MediaIndexDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
                     )
                     .build()
                     .also { INSTANCE = it }
@@ -544,6 +641,35 @@ class MediaIndexRepository(context: Context) {
 
     suspend fun resetCursors() = withContext(Dispatchers.IO) {
         dao.clearCursors()
+    }
+
+    suspend fun recordAuditRequested(entry: PurgeAuditLogEntity) = withContext(Dispatchers.IO) {
+        dao.insertAuditLog(entry)
+    }
+
+    suspend fun finalizeAuditLog(
+        correlationId: String,
+        status: String,
+        confirmedCount: Int,
+        confirmedTrashedBytes: Long,
+        note: String = ""
+    ) = withContext(Dispatchers.IO) {
+        dao.updateAuditLogByCorrelation(
+            correlationId = correlationId,
+            status = status,
+            confirmedCount = confirmedCount,
+            confirmedTrashedBytes = confirmedTrashedBytes,
+            updatedAtMs = System.currentTimeMillis(),
+            note = note
+        )
+    }
+
+    suspend fun getRecentAuditLogs(limit: Int = 100): List<PurgeAuditLogEntity> = withContext(Dispatchers.IO) {
+        dao.getRecentAuditLogs(limit)
+    }
+
+    suspend fun clearAuditLogs() = withContext(Dispatchers.IO) {
+        dao.clearAuditLogs()
     }
 
     /**

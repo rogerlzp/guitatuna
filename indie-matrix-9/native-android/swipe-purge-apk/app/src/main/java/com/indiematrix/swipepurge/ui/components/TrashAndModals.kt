@@ -77,6 +77,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.util.UnstableApi
 import com.indiematrix.swipepurge.engine.MediaStoreScanner
+import com.indiematrix.swipepurge.engine.MotionPhotoStripper
 import com.indiematrix.swipepurge.engine.OnDeviceEmbeddingEngine
 import com.indiematrix.swipepurge.engine.PreferenceLearner
 import com.indiematrix.swipepurge.engine.VideoCompressResult
@@ -905,10 +906,15 @@ fun PhotoInspectDialog(
     onCompressVideo: ((PhotoItem) -> Unit)? = null,
     onFindSimilar: ((PhotoItem) -> Unit)? = null,
     onToggleManualProtect: ((PhotoItem, Int) -> Unit)? = null,
+    motionPhotoBetaEnabled: Boolean = false,
+    onMotionPhotoExported: ((PhotoItem, MotionPhotoStripper.MotionPhotoExportResult.Success) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showTechDetails by remember(photo.id) { mutableStateOf(false) }
+    var motionExportBusy by remember(photo.id) { mutableStateOf(false) }
+    var motionExportHint by remember(photo.id) { mutableStateOf<String?>(null) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1313,6 +1319,55 @@ fun PhotoInspectDialog(
                                 color = if (isLocked) NeonPalette.TextSecondary else NeonPalette.KeepEmerald,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    // v4.0 Experimental: Whitelist JPEG Motion Photo still extractor (default OFF)
+                    if (motionPhotoBetaEnabled && !photo.isSandbox && photo.mediaType == MediaType.IMAGE) {
+                        OutlinedButton(
+                            onClick = {
+                                if (!motionExportBusy) {
+                                    motionExportBusy = true
+                                    motionExportHint = "正在校验 JPEG/XMP/MP4 偏移并导出静态副本..."
+                                    scope.launch {
+                                        when (val res = MotionPhotoStripper.exportStillCopySafely(context, photo)) {
+                                            is MotionPhotoStripper.MotionPhotoExportResult.Success -> {
+                                                motionExportBusy = false
+                                                val tailNote = if (res.canOfferSystemTrashForOriginal) {
+                                                    "原片完好保留，可在相册核查后手动移入回收站"
+                                                } else {
+                                                    "当前系统低于 Android 11，仅导出副本、原片不动"
+                                                }
+                                                motionExportHint = "✅ 已导出静态副本 ${res.outputDisplayName}（节省 ${StorageFormatter.formatSize(res.savedBytes)}）· $tailNote"
+                                                onMotionPhotoExported?.invoke(photo, res)
+                                            }
+                                            is MotionPhotoStripper.MotionPhotoExportResult.Failed -> {
+                                                motionExportBusy = false
+                                                motionExportHint = "ℹ️ ${res.reason}"
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !motionExportBusy,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, NeonPalette.CyberCyan.copy(alpha = 0.6f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (motionExportBusy) "⏳ 校验与导出中..." else "✨ 实验：检测并导出静态图副本（不动原片）",
+                                color = NeonPalette.CyberCyan,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        motionExportHint?.let { msg ->
+                            Text(
+                                text = msg,
+                                color = NeonPalette.TextSecondary,
+                                fontSize = 10.5.sp,
+                                lineHeight = 15.sp
                             )
                         }
                     }
@@ -1749,6 +1804,9 @@ fun AboutAndSupportDialog(
     permissionState: GalleryPermissionState,
     onRequestMorePhotos: () -> Unit,
     onTriggerDeepIndex: (() -> Unit)? = null,
+    onOpenAuditLog: (() -> Unit)? = null,
+    motionPhotoBetaEnabled: Boolean = false,
+    onToggleMotionPhotoBeta: ((Boolean) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     var thanked by remember { mutableStateOf(false) }
@@ -1772,7 +1830,7 @@ fun AboutAndSupportDialog(
                 ) {
                     Column {
                         Text(
-                            text = "滑滑清相册 v3.2",
+                            text = "滑滑清相册 v4.0",
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 18.sp
@@ -1791,12 +1849,67 @@ fun AboutAndSupportDialog(
                     )
                 }
 
-                Text(
-                    text = "内置 LiteRT MobileNetV3-Small（1024→JL128 Int8 v2）、ML Kit 人脸检测与中文 OCR、SHA-256 精确去重及 Media3 视频瘦身，全部在本机离线运行，APK 不含 INTERNET 权限。",
-                    color = NeonPalette.TextSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
+                // Factual privacy & architecture transparency panel (no fake health scores!)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = NeonPalette.DeepSurface,
+                    border = BorderStroke(1.dp, NeonPalette.KeepEmerald.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "🔒 隐私与架构透明声明",
+                            color = NeonPalette.KeepEmerald,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "• 网络权限：无 INTERNET / ACCESS_NETWORK_STATE（CI 门禁强制审计）\n" +
+                                "• 数据库：Room v8（无损迁移，含 PurgeAuditLog 回收站账本）\n" +
+                                "• 端侧模型：MobileNetV3-Small（1024→JL128 Int8 v2）+ ML Kit 人脸与中文 OCR\n" +
+                                "• 当前验证状态：代码与 CI 已通过；真机与真实数据集验收待完成（PENDING_DEVICE_VALIDATION / PENDING_DATASET_VALIDATION）",
+                            color = NeonPalette.TextSecondary,
+                            fontSize = 10.5.sp,
+                            lineHeight = 15.5.sp
+                        )
+                    }
+                }
+
+                if (onOpenAuditLog != null) {
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenAuditLog()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, NeonPalette.CyberCyan.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("📋 查看 30 天回收站与清理账本", color = NeonPalette.CyberCyan, fontSize = 11.5.sp)
+                    }
+                }
+
+                if (onToggleMotionPhotoBeta != null) {
+                    OutlinedButton(
+                        onClick = { onToggleMotionPhotoBeta(!motionPhotoBetaEnabled) },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, if (motionPhotoBetaEnabled) NeonPalette.StarAmber else NeonPalette.CardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (motionPhotoBetaEnabled) {
+                                "🧪 动态照片静态化（白名单 JPEG 实验开关）：已开启"
+                            } else {
+                                "🧪 动态照片静态化（默认关闭 · 待真机矩阵验证）"
+                            },
+                            color = if (motionPhotoBetaEnabled) NeonPalette.StarAmber else NeonPalette.TextMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
 
                 if (onTriggerDeepIndex != null) {
                     OutlinedButton(

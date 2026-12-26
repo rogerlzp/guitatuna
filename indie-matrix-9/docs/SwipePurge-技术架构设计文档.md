@@ -3,7 +3,7 @@
 > **版本**：v3.2.0 remediation (`versionCode = 32` · SP-01～SP-09 全面收口)  
 > **工程路径**：[`native-android/swipe-purge-apk/`](../native-android/swipe-purge-apk/)  
 > **CI 门禁**：[`.github/workflows/swipe-purge-android-ci.yml`](../../.github/workflows/swipe-purge-android-ci.yml)  
-> **技术栈**：Kotlin `1.9.24` · Jetpack Compose (`BOM 2024.06.00`) · **Room `2.6.1` (v7, `exportSchema = true`, 显式 `@Entity` 索引, 无破坏性兜底)** · **LiteRT `1.0.1`** + `mobilenet_v3_small.tflite` (CPU XNNPACK) · Media3 Transformer `1.4.1` · ExifInterface `1.3.7` · ML Kit Face `16.1.7` · ML Kit Chinese OCR `16.0.1` · WorkManager `2.9.1`
+> **技术栈**：Kotlin `1.9.24` · Jetpack Compose (`BOM 2024.06.00`) · **Room `2.6.1` (v8, `exportSchema = true`, 显式 `@Entity` 索引, 无破坏性兜底, 含 `purge_audit_log`)** · **LiteRT `1.0.1`** + `mobilenet_v3_small.tflite` (CPU XNNPACK) · Media3 Transformer `1.4.1` · ExifInterface `1.3.7` · ML Kit Face `16.1.7` · ML Kit Chinese OCR `16.0.1` · WorkManager `2.9.1`
 
 ---
 
@@ -121,3 +121,16 @@ flowchart TD
 
 - **`PENDING_DEVICE_VALIDATION`**：真机上 MobileNetV3-Small 推理耗时/温升/内存峰值、`MediaMetadataRetriever` 异常视频实测、Android 13/14 权限撤销与回收站恢复流程。
 - **`PENDING_DATASET_VALIDATION`**：向 `eval/run_eval.py --dataset-dir` 接入脱敏真实媒体样本包与真机导出结果后完成最终 SP-09 阈值验收。
+
+## 八、v4.0 第一性原理架构增量（经 `/local-mumo` 三实验室评审确认，Session `47248716`）
+
+- **状态解耦与单飞批处理 (`model/SwipePurgeStateReducer.kt`)**：
+  - 抽离纯 Kotlin `SwipePurgeQueueSelector`（统一驱动 `WEEKLY_INBOX` / `SOURCE_TRIAGE` 与既有筛选队列）及 `PurgeBatchCoordinator`（`correlationId` 单飞防重，防止旋转/连点重复发起 `createTrashRequest`）。
+- **App 来源目录分诊 (`engine/MediaSourceClassifier.kt`)**：
+  - 纯 Kotlin 只读分类器（`CAMERA` 优先保护，微信/QQ/小红书/抖音/截屏/录屏/下载/其他，未知不猜文件名）；基于 API 29+ `VOLUME_NAME` 区分内置与可移除 SD 卡体积。
+- **Room v8 诚实回收站账本 (`data/MediaIndexDatabase.kt`, `ui/components/PurgeAuditDialog.kt`)**：
+  - 新增 `purge_audit_log` 表与两个显式索引（`idx_audit_created_at` / `idx_audit_correlation`），导出 `8.json`（保留 `6.json`/`7.json`），CI 执行 `v1→v8` / `v4→v8` / `v6→v8` / `v7→v8` 四路径完整 `TableInfo` 等价性校验。
+  - 严格区分 `requestedBytes` 与 `confirmedTrashedBytes`（`SAFE_TRASH_30D` 明确标注清空系统回收站后释放，绝不虚标「已释放」）；导出仅含目录分类统计的无 PII 本地 JSON。
+- **白名单 JPEG 动态照片静态化 (`engine/MotionPhotoStripper.kt`)**：
+  - 严格 fail-closed：仅 JPEG `FF D8` + 结构化段遍历 + Google MotionPhoto v1 / MicroVideo v1 白名单 + EOI/`ftyp` 校验 + 零重编码保留 EXIF/ICC/MakerNotes + 清除动态 XMP 标记并自检幂等；`IS_PENDING` 两阶段副本写入与 `StatFs` 护栏；API `< 30` 严格仅导出副本、不动原片；UI 默认关闭实验开关。
+- **明确硬砍（不纳入 v4.0）**：MobileCLIP/SigLIP 双塔（守住 `< 50 MB` APK 红线与 SP-09 基线）、HEVC 编码与自动精华裁剪、全分辨率前瞻预解码、多播放器卡片轮播、Glance 小组件与 Diff Loupe。
