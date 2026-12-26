@@ -33,11 +33,16 @@
 | **反链式视频去重（SP-01）** | 旧版 Union-Find 传递闭包易将 `A~B~C` 串联误并 | 按 `id` 排序的确定性 Complete-Linkage，拆分 **确认重复组**（可进建议清理）与 **相似视频候选（需人工复核，永不自动批量删）** |
 | **视频逐帧有效性治理（SP-02）** | 抽帧失败填 `0L` 假哈希或默认亮度易污染匹配 | 位掩码 `validFrameMask` 记录 10%/50%/90% 帧有效状态；有效对齐帧 `< 2` 或零哈希拒绝判断 |
 | **分页扫描与安全缓存（SP-04）** | 部分/受限快照误删 Room 历史决策、退避拖延 24h、扫描完成后漏扫新增媒体、部分授权推进全量游标 | `deep_index_cursor` 绑定 `permissionScope`/`scanGeneration` 与 `highWater` 边界，完成态多页增量追赶、权限变化/部分重选自动开新代次、Room 事务原子提交 + 默认禁止 stale 清理 + 退避精准唤醒 |
-| **Room v7 无损迁移（SP-06）** | 破坏性迁移兜底可能清空决策、缺少 `@Entity` 显式索引声明 | 移除 `fallbackToDestructiveMigration()`，补齐 3 个 `@Entity` 索引并导出 `6.json`/`7.json`，CI 执行完整 SQLite `TableInfo` 等价性校验（`v1→v7` / `v4→v7` / `v6→v7`） |
+| **本周新增收件箱（v4.0 Inbox Zero）** | 面对上万张存量 3 天弃坑 | 默认按 `DATE_ADDED` 筛选最近 7 天入库微任务（大文件优先），并提示「入库于本周 · 拍摄于 xx」，清空后展示完成庆祝卡片 |
+| **App 来源目录分诊（v4.0）** | 混杂时间线难辨认微信/社交图与相机原图 | 纯离线识别微信/QQ/小红书/抖音/截屏/录屏/下载/相机原拍/其他，区分内置与 SD 卡体积；**仅作只读筛选，永不自动删除** |
+| **诚实 30 天回收站账本（v4.0 Room v8）** | 误删焦虑且竞品虚标「已释放 X GB」 | `PurgeAuditLog` 按 `correlationId` 单飞记录请求与系统确认批次，严格区分「移入系统 30 天回收站（清空后才释放空间）」与「确认永久删除」；支持本地无 PII JSON 导出 |
+| **白名单 JPEG 动态照片静态化（v4.0 实验·默认关）** | 一张动态照片暗藏数 MB 视频 | 仅白名单支持 Google MotionPhoto v1 / MicroVideo v1 JPEG；结构化段遍历 + `ftyp` 校验 + 零重编码 + XMP 清除 + `IS_PENDING` 两阶段副本校验；**API < 30 仅导出副本不动原片** |
+| **Room v8 无损迁移（SP-06）** | 破坏性迁移兜底可能清空决策、缺少 `@Entity` 显式索引声明 | 移除 `fallbackToDestructiveMigration()`，保留 `6.json`/`7.json` 并导出 `8.json`（新增 `purge_audit_log`），CI 执行完整 SQLite `TableInfo` 等价性校验（`v1→v8` / `v4→v8` / `v6→v8` / `v7→v8`） |
 | **OCR 三态与手动加锁（SP-07）** | 空/失败 OCR 被当成普通可删截屏、缺少通用批量入口集中防线 | 区分保护/过期/正常/不确定/失败；`batchMoveCandidatesToTrash` 统一通过 `filterSafeBatchTrashCandidates` 拦截保护/手动锁/不确定/失败截屏并提示跳过数量 |
 | **精确媒体权限状态（SP-08）** | 单项/混合授权与展示文案不一致 | 精确区分 7 态（含 Android 14 `FULL_IMAGES_PARTIAL_VIDEOS` / `FULL_VIDEOS_PARTIAL_IMAGES`），分离 `imageScope` / `videoScope` 读取能力并在 `ON_RESUME` 与重授权后自动重置游标重扫 |
 
-> **诚实边界与验证状态**：OCR 保护采用保守策略降低漏判风险，但**不承诺绝对零漏判**，重要资料请善用「手动锁定保护」。SP-01～SP-08（含 R-01～R-06 代码侧整改）已通过 JVM 单测、真实 SQLite `v1→v7`/`v4→v7`/`v6→v7` 完整 `TableInfo` 等价性校验与 CI 门禁；真机推理/功耗/删除确认标记为 **`PENDING_DEVICE_VALIDATION`**，SP-09 真实媒体数据集评测标记为 **`PENDING_DATASET_VALIDATION`**。
+> **v4.0 硬砍清单（经 `/local-mumo` 三实验室评审确认，Session `47248716`）**：当前阶段明确**不做** MobileCLIP/SigLIP 双塔模型升级（守住 `< 50 MB` APK 红线与 SP-09 基线）、不做 HEVC 编码与自动精华裁剪、不做全分辨率前瞻解码、不做视频卡片多播放器轮播、不做 Glance 小组件与 Diff Loupe。  
+> **诚实边界与验证状态**：OCR 保护采用保守策略降低漏判风险，但**不承诺绝对零漏判**，重要资料请善用「手动锁定保护」。SP-01～SP-08 与 v4.0 工程交付已通过 JVM 单测、真实 SQLite `v1→v8` 四路径 `TableInfo` 等价性校验与 CI 门禁；真机推理/功耗/删除确认标记为 **`PENDING_DEVICE_VALIDATION`**，SP-09 真实媒体数据集评测标记为 **`PENDING_DATASET_VALIDATION`**。
 
 ---
 

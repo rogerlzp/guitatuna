@@ -206,6 +206,7 @@ object MediaStoreScanner {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             projectionList.add(MediaStore.MediaColumns.RELATIVE_PATH)
+            projectionList.add(MediaStore.MediaColumns.VOLUME_NAME)
         } else {
             @Suppress("DEPRECATION")
             projectionList.add(MediaStore.MediaColumns.DATA)
@@ -291,6 +292,9 @@ object MediaStoreScanner {
                     @Suppress("DEPRECATION")
                     c.getColumnIndex(MediaStore.MediaColumns.DATA)
                 }
+                val volCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    c.getColumnIndex(MediaStore.MediaColumns.VOLUME_NAME)
+                } else -1
 
                 while (c.moveToNext()) {
                     if (result.size >= safePageSize) {
@@ -325,19 +329,24 @@ object MediaStoreScanner {
                     val relPath = (if (pathCol >= 0) c.getString(pathCol) else null)
                         ?.takeIf { it.isNotBlank() }
                         ?: bucketName.ifBlank { "DCIM/Camera/" }
+                    val volName = (if (volCol >= 0) c.getString(volCol) else null)
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "external_primary"
 
                     val dateObj = Date(timestampMs)
                     val yearMonth = ymFmt.format(dateObj)
                     val monthLabel = monthLabelFmt.format(dateObj)
                     val dateFormatted = fullDateFmt.format(dateObj)
 
-                    val combinedLower = "$relPath/$bucketName/$displayName".lowercase(Locale.ROOT)
-                    val isScreenshot = !isVideo && (
-                        combinedLower.contains("screenshot") ||
-                            combinedLower.contains("screen_shot") ||
-                            combinedLower.contains("截屏") ||
-                            combinedLower.contains("截图")
-                        )
+                    val sourceBucket = MediaSourceClassifier.classify(
+                        relativePath = relPath,
+                        bucketDisplayName = bucketName,
+                        displayName = displayName,
+                        isVideo = isVideo,
+                        volumeName = volName
+                    )
+                    val isScreenshot = !isVideo &&
+                        sourceBucket == com.indiematrix.swipepurge.model.MediaSourceBucket.SCREENSHOTS
 
                     val idPrefix = if (isVideo) "vid" else "img"
                     result.add(
@@ -358,7 +367,11 @@ object MediaStoreScanner {
                             isSandbox = false,
                             mediaType = if (isVideo) MediaType.VIDEO else MediaType.IMAGE,
                             durationMs = durationMs,
-                            dateModifiedSec = modSec
+                            dateModifiedSec = modSec,
+                            dateAddedSec = addedSec,
+                            bucketDisplayName = bucketName,
+                            volumeName = volName,
+                            sourceBucket = sourceBucket
                         )
                     )
                     if (firstAddedSec == null) {
@@ -664,7 +677,21 @@ object MediaStoreScanner {
             Spec(29, "Screenshot_20261029_优惠券已失效.png", "2026-10", "2026年10月", "2026-10-29 13:18", baseTs - 3_250_000_000L, 1.7f, 1080, 2400, "Pictures/Screenshots/", true)
         )
 
+        val nowSec = System.currentTimeMillis() / 1000L
         return specs.mapIndexed { listIdx, s ->
+            val syntheticAddedSec = if (listIdx in setOf(0, 1, 4, 5, 24, 26)) {
+                nowSec - (listIdx + 1) * 3600L * 6L
+            } else {
+                s.tsMs / 1000L
+            }
+            val bucketName = s.path.trimEnd('/').substringAfterLast('/', "Camera")
+            val sourceBucket = MediaSourceClassifier.classify(
+                relativePath = s.path,
+                bucketDisplayName = bucketName,
+                displayName = s.name,
+                isVideo = s.mediaType == MediaType.VIDEO,
+                volumeName = "external_primary"
+            )
             PhotoItem(
                 id = String.format(Locale.US, "sandbox_%02d", listIdx + 1),
                 mediaStoreId = null,
@@ -683,7 +710,11 @@ object MediaStoreScanner {
                 sandboxSceneIndex = s.index,
                 mediaType = s.mediaType,
                 durationMs = s.durationMs,
-                dateModifiedSec = s.tsMs / 1000L
+                dateModifiedSec = s.tsMs / 1000L,
+                dateAddedSec = syntheticAddedSec,
+                bucketDisplayName = bucketName,
+                volumeName = "external_primary",
+                sourceBucket = sourceBucket
             )
         }
     }

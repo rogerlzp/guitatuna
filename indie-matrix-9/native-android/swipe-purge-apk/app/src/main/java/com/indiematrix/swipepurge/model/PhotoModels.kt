@@ -155,7 +155,21 @@ enum class PhotoStatus {
     TRASHED
 }
 
+enum class MediaSourceBucket(val label: String, val emoji: String) {
+    CAMERA("相机原拍", "📷"),
+    WECHAT("微信保存", "💬"),
+    QQ("QQ保存", "🐧"),
+    XIAOHONGSHU("小红书", "📕"),
+    DOUYIN("抖音/快手", "🎵"),
+    SCREENSHOTS("系统截屏", "📱"),
+    SCREEN_RECORDING("系统录屏", "⏺️"),
+    DOWNLOADS("浏览器/下载", "⬇️"),
+    UNCATEGORIZED("其他/未分类", "📁")
+}
+
 enum class FilterMode(val label: String, val emoji: String) {
+    WEEKLY_INBOX("本周新增", "📥"),
+    SOURCE_TRIAGE("来源分诊", "🗂️"),
     EXACT_DUP("100%重复", "📋"),
     LARGE_VIDEO("视频瘦身", "🎬"),
     SIMILAR("连拍对比", "👯"),
@@ -204,6 +218,12 @@ data class PhotoItem(
     val mediaType: MediaType = MediaType.IMAGE,
     val durationMs: Long = 0L,
     val dateModifiedSec: Long = 0L,
+    val dateAddedSec: Long = 0L,
+    val bucketDisplayName: String = "",
+    val volumeName: String = "external_primary",
+    val sourceBucket: MediaSourceBucket = MediaSourceBucket.UNCATEGORIZED,
+    val isMotionPhotoCandidate: Boolean = false,
+    val motionPhotoEstimatedSavingsBytes: Long = 0L,
     val analyzed: Boolean = false,
     val qualityScore: Float = 50f,
     // Offline ML Kit face detection (for portrait bursts)

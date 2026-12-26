@@ -79,24 +79,31 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
 import com.indiematrix.swipepurge.data.MediaIndexMigrations
 import com.indiematrix.swipepurge.data.MediaIndexRepository
+import com.indiematrix.swipepurge.data.PurgeAuditLogEntity
 import com.indiematrix.swipepurge.engine.ExactDuplicateDetector
 import com.indiematrix.swipepurge.engine.ImageAnalyzer
+import com.indiematrix.swipepurge.engine.MediaSourceClassifier
 import com.indiematrix.swipepurge.engine.MediaStoreScanner
+import com.indiematrix.swipepurge.engine.MotionPhotoStripper
 import com.indiematrix.swipepurge.engine.PreferenceLearner
 import com.indiematrix.swipepurge.engine.VideoCompressResult
 import com.indiematrix.swipepurge.engine.VideoIntelligenceEngine
+import com.indiematrix.swipepurge.model.ActivePurgeBatch
 import com.indiematrix.swipepurge.model.FilterMode
 import com.indiematrix.swipepurge.model.GalleryAccessMode
 import com.indiematrix.swipepurge.model.GalleryPermissionState
+import com.indiematrix.swipepurge.model.MediaSourceBucket
 import com.indiematrix.swipepurge.model.MediaType
 import com.indiematrix.swipepurge.model.OcrShieldState
 import com.indiematrix.swipepurge.model.PhotoItem
 import com.indiematrix.swipepurge.model.PhotoStatus
+import com.indiematrix.swipepurge.model.PurgeBatchCoordinator
 import com.indiematrix.swipepurge.model.PurgeBattleReport
 import com.indiematrix.swipepurge.model.PurgeMode
 import com.indiematrix.swipepurge.model.StorageFormatter
 import com.indiematrix.swipepurge.model.SwipeActionType
 import com.indiematrix.swipepurge.model.SwipeHistoryRecord
+import com.indiematrix.swipepurge.model.SwipePurgeQueueSelector
 import com.indiematrix.swipepurge.model.decideResumePermissionAction
 import com.indiematrix.swipepurge.model.evaluateGalleryPermissionState
 import com.indiematrix.swipepurge.model.filterSafeBatchTrashCandidates
@@ -109,6 +116,7 @@ import com.indiematrix.swipepurge.ui.components.ExactDuplicateWorkspace
 import com.indiematrix.swipepurge.ui.components.OfflineSearchDialog
 import com.indiematrix.swipepurge.ui.components.OnboardingScreen
 import com.indiematrix.swipepurge.ui.components.PhotoInspectDialog
+import com.indiematrix.swipepurge.ui.components.PurgeAuditDialog
 import com.indiematrix.swipepurge.ui.components.PurgeBattleReportDialog
 import com.indiematrix.swipepurge.ui.components.ReminderSettingsDialog
 import com.indiematrix.swipepurge.ui.components.SwipeCardDeck
@@ -153,6 +161,7 @@ private const val PREFS_NAME = "swipe_purge_native_prefs"
 private const val KEY_ONBOARDING_DONE = "onboarding_done"
 private const val KEY_CUMULATIVE_FREED = "cumulative_freed_bytes"
 private const val KEY_REMINDER_ENABLED = "on_this_day_reminder_enabled"
+private const val KEY_MOTION_PHOTO_BETA = "motion_photo_beta_enabled"
 private const val KEY_REMINDER_HOUR = "on_this_day_reminder_hour"
 private const val KEY_REMINDER_MINUTE = "on_this_day_reminder_minute"
 
@@ -253,12 +262,19 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
     var photos by remember { mutableStateOf<List<PhotoItem>>(emptyList()) }
     val historyStack = remember { mutableStateListOf<List<SwipeHistoryRecord>>() }
 
-    var activeFilter by remember { mutableStateOf(FilterMode.LARGE_VIDEO) }
+    var activeFilter by remember { mutableStateOf(FilterMode.WEEKLY_INBOX) }
     var selectedYearMonth by remember { mutableStateOf<String?>(null) } // null = 全部月份
+    var selectedSourceBucket by remember { mutableStateOf<MediaSourceBucket?>(null) }
     var filterOnThisDayOnly by remember { mutableStateOf(false) }
     var showTrashScreen by remember { mutableStateOf(false) }
     var purgeMode by remember { mutableStateOf(PurgeMode.SAFE_TRASH_30D) }
     var lastLaunchedPurgeMode by remember { mutableStateOf(PurgeMode.SAFE_TRASH_30D) }
+    var activePurgeBatch by remember { mutableStateOf<ActivePurgeBatch?>(null) }
+    var showAuditLogDialog by remember { mutableStateOf(false) }
+    var auditLogs by remember { mutableStateOf<List<PurgeAuditLogEntity>>(emptyList()) }
+    var motionPhotoBetaEnabled by remember {
+        mutableStateOf(prefs.getBoolean(KEY_MOTION_PHOTO_BETA, false))
+    }
 
     var programmaticSwipe by remember { mutableStateOf<Pair<Long, SwipeActionType>?>(null) }
     var inspectedPhoto by remember { mutableStateOf<PhotoItem?>(null) }
@@ -450,18 +466,7 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
             photos = initialPrepared
             dismissedPrefIds = emptySet()
             DeepIndexScheduler.scheduleChargingIdleIndex(context)
-            val hasExactDupsCached = initialPrepared.any {
-                it.status == PhotoStatus.PENDING && it.duplicateGroupId != null
-            }
-            val hasLargeOrVideo = initialPrepared.any {
-                it.status == PhotoStatus.PENDING &&
-                    (it.mediaType == MediaType.VIDEO || it.sizeBytes >= ImageAnalyzer.LARGE_FILE_THRESHOLD_BYTES)
-            }
-            activeFilter = when {
-                hasExactDupsCached -> FilterMode.EXACT_DUP
-                hasLargeOrVideo -> FilterMode.LARGE_VIDEO
-                else -> FilterMode.MONTH
-            }
+            activeFilter = SwipePurgeQueueSelector.chooseInitialFilterMode(initialPrepared)
             isScanning = false
 
             val unanalyzedCount = initialPrepared.count { !it.analyzed && it.mediaType == MediaType.IMAGE }
@@ -604,13 +609,48 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
         )
     }
 
-    // Android 11+ (API 30) MediaStore.createDeleteRequest & API 29 RecoverableSecurityException callback
+    // Android 11+ (API 30) MediaStore.createTrashRequest / createDeleteRequest & API 29 RecoverableSecurityException callback
     val deleteIntentSenderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
+        val batch = activePurgeBatch
+        activePurgeBatch = null
         if (result.resultCode == Activity.RESULT_OK) {
-            finalizePurgedItems(pendingDeletePhotoIds, isSystemPhysical = true)
+            val targetIds = batch?.itemIds ?: pendingDeletePhotoIds
+            if (batch != null) {
+                val finalStatus = if (batch.mode == PurgeMode.SAFE_TRASH_30D) {
+                    PurgeBatchCoordinator.STATUS_CONFIRMED_TRASHED
+                } else {
+                    PurgeBatchCoordinator.STATUS_CONFIRMED_DELETED
+                }
+                val confirmedBytes = photos.filter { targetIds.contains(it.id) }.sumOf { it.sizeBytes }
+                scope.launch {
+                    indexRepo.finalizeAuditLog(
+                        correlationId = batch.correlationId,
+                        status = finalStatus,
+                        confirmedCount = targetIds.size,
+                        confirmedTrashedBytes = confirmedBytes,
+                        note = if (batch.mode == PurgeMode.SAFE_TRASH_30D) {
+                            "清空系统回收站后才会实际释放磁盘空间"
+                        } else {
+                            "用户已在系统弹窗确认永久删除"
+                        }
+                    )
+                }
+            }
+            finalizePurgedItems(targetIds, isSystemPhysical = true)
         } else {
+            if (batch != null) {
+                scope.launch {
+                    indexRepo.finalizeAuditLog(
+                        correlationId = batch.correlationId,
+                        status = PurgeBatchCoordinator.STATUS_CANCELLED,
+                        confirmedCount = 0,
+                        confirmedTrashedBytes = 0L,
+                        note = "用户取消系统确认弹窗，未改动文件"
+                    )
+                }
+            }
             pendingDeletePhotoIds = emptySet()
             bannerHint = "已取消系统删除确认，照片仍安全保留在待删回收站中"
         }
@@ -677,40 +717,18 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
         PreferenceLearner.recommendSimilarJunk(photos, dismissedPrefIds)
     }
 
-    val filteredDeck = remember(photos, activeFilter, selectedYearMonth, filterOnThisDayOnly) {
-        when (activeFilter) {
-            FilterMode.EXACT_DUP -> {
-                photos.filter { it.status == PhotoStatus.PENDING && it.duplicateGroupId != null }
-            }
-            FilterMode.LARGE_VIDEO -> {
-                photos.filter {
-                    it.status == PhotoStatus.PENDING &&
-                        (it.mediaType == MediaType.VIDEO || it.sizeBytes >= ImageAnalyzer.LARGE_FILE_THRESHOLD_BYTES)
-                }.sortedByDescending { it.sizeBytes }
-            }
-            FilterMode.MONTH -> {
-                if (filterOnThisDayOnly) {
-                    onThisDayItems
-                } else {
-                    photos.filter {
-                        it.status == PhotoStatus.PENDING &&
-                            (selectedYearMonth == null || it.yearMonth == selectedYearMonth)
-                    }
-                }
-            }
-            FilterMode.SIMILAR -> {
-                photos.filter { it.status == PhotoStatus.PENDING && it.similarGroupId != null }
-            }
-            FilterMode.BLURRY -> {
-                photos.filter { it.status == PhotoStatus.PENDING && it.isBlurry }
-            }
-            FilterMode.SCREENSHOT -> {
-                photos.filter { it.status == PhotoStatus.PENDING && it.isScreenshot }
-            }
-            FilterMode.FAVORITE -> {
-                photos.filter { it.status == PhotoStatus.FAVORITE }
-            }
-        }
+    val sourceBucketStats = remember(photos) {
+        MediaSourceClassifier.summarizeSources(photos)
+    }
+
+    val filteredDeck = remember(photos, activeFilter, selectedYearMonth, selectedSourceBucket, filterOnThisDayOnly) {
+        SwipePurgeQueueSelector.selectVisibleQueue(
+            photos = photos,
+            activeFilter = activeFilter,
+            selectedYearMonth = selectedYearMonth,
+            selectedSourceBucket = selectedSourceBucket,
+            filterOnThisDayOnly = filterOnThisDayOnly
+        )
     }
 
     fun applySwipeDecision(photo: PhotoItem, action: SwipeActionType) {
@@ -833,6 +851,30 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
 
         // Android 11+ (API 30+): Default SAFE_TRASH_30D uses createTrashRequest (reversible 30 days!)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val (batch, rejectReason) = PurgeBatchCoordinator.tryBeginBatch(
+                currentActive = activePurgeBatch,
+                targets = checked,
+                mode = mode,
+                nowMs = System.currentTimeMillis(),
+                uuidProvider = { java.util.UUID.randomUUID().toString() }
+            )
+            if (batch == null) {
+                bannerHint = rejectReason ?: "已有待确认的回收站请求正在进行"
+                return
+            }
+            activePurgeBatch = batch
+            val auditEntry = PurgeAuditLogEntity(
+                correlationId = batch.correlationId,
+                createdAtMs = batch.createdAtMs,
+                updatedAtMs = batch.createdAtMs,
+                actionType = mode.name,
+                status = PurgeBatchCoordinator.STATUS_REQUESTED,
+                requestedCount = checked.size,
+                confirmedCount = 0,
+                requestedBytes = batch.requestedBytes,
+                confirmedTrashedBytes = 0L,
+                sourceSummary = batch.sourceSummary
+            )
             try {
                 val pendingIntent = if (mode == PurgeMode.SAFE_TRASH_30D) {
                     android.provider.MediaStore.createTrashRequest(
@@ -847,10 +889,20 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
                     )
                 }
                 pendingDeletePhotoIds = checkedIds
+                scope.launch { indexRepo.recordAuditRequested(auditEntry) }
                 deleteIntentSenderLauncher.launch(
                     IntentSenderRequest.Builder(pendingIntent.intentSender).build()
                 )
             } catch (e: Throwable) {
+                activePurgeBatch = null
+                scope.launch {
+                    indexRepo.recordAuditRequested(
+                        auditEntry.copy(
+                            status = PurgeBatchCoordinator.STATUS_FAILED,
+                            note = e.localizedMessage?.take(120) ?: "拉起系统弹窗失败"
+                        )
+                    )
+                }
                 bannerHint = "拉起系统删除/回收站授权失败：${e.localizedMessage ?: "请检查相册权限"}"
             }
         } else {
@@ -958,7 +1010,7 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
                         }
                     }
                     Text(
-                        text = "SwipePurge v3.2 · 端侧 AI 纯净版",
+                        text = "SwipePurge v4.0 · 端侧 AI 纯净版",
                         color = NeonPalette.TextMuted,
                         fontSize = 10.sp
                     )
@@ -966,6 +1018,24 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Honest 30-day Trash Audit Log Button (Room v8)
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(NeonPalette.CardElevated)
+                        .border(1.dp, NeonPalette.CardBorder, CircleShape)
+                        .clickable {
+                            scope.launch {
+                                auditLogs = indexRepo.getRecentAuditLogs(100)
+                                showAuditLogDialog = true
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = "📋", fontSize = 13.sp)
+                }
+
                 // Daily "On This Day" WorkManager Reminder Settings Button
                 Box(
                     modifier = Modifier
@@ -1229,6 +1299,14 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
             ) {
                 FilterMode.entries.forEach { mode ->
                     val count = when (mode) {
+                        FilterMode.WEEKLY_INBOX -> {
+                            val now = System.currentTimeMillis()
+                            photos.count { it.status == PhotoStatus.PENDING && SwipePurgeQueueSelector.isInWeeklyInbox(it, now) }
+                        }
+                        FilterMode.SOURCE_TRIAGE -> {
+                            val nonCam = photos.count { it.status == PhotoStatus.PENDING && it.sourceBucket != MediaSourceBucket.CAMERA }
+                            if (nonCam > 0) nonCam else photos.count { it.status == PhotoStatus.PENDING }
+                        }
                         FilterMode.EXACT_DUP -> photos.count { it.status == PhotoStatus.PENDING && it.duplicateGroupId != null }
                         FilterMode.LARGE_VIDEO -> photos.count {
                             it.status == PhotoStatus.PENDING &&
@@ -1267,6 +1345,77 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
 
             // Contextual Sub-Toolbar (Month Selector OR AI One-Tap Batch Purge)
             when (activeFilter) {
+                FilterMode.WEEKLY_INBOX, FilterMode.SOURCE_TRIAGE -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = if (activeFilter == FilterMode.WEEKLY_INBOX) {
+                                "📥 本周入库微任务（按入库时间筛选，优先大文件 · 仅统计当前可访问媒体）"
+                            } else {
+                                "🗂️ 基于相册目录识别（仅只读筛选，不自动删除 · 仅统计当前可访问媒体）"
+                            },
+                            color = NeonPalette.TextMuted,
+                            fontSize = 10.5.sp
+                        )
+                        if (activeFilter == FilterMode.WEEKLY_INBOX && filteredDeck.isNotEmpty()) {
+                            filteredDeck.firstOrNull()?.let { top ->
+                                if (SwipePurgeQueueSelector.isAddedDateDifferentFromTaken(top)) {
+                                    Text(
+                                        text = "💡 当前卡片入库于本周 · 拍摄于 ${top.dateFormatted}",
+                                        color = NeonPalette.CyberCyan,
+                                        fontSize = 10.5.sp
+                                    )
+                                }
+                            }
+                        }
+                        if (sourceBucketStats.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val allActive = selectedSourceBucket == null
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (allActive) NeonPalette.CyberCyan.copy(alpha = 0.2f) else NeonPalette.CardSurface)
+                                        .border(1.dp, if (allActive) NeonPalette.CyberCyan else NeonPalette.CardBorder, CircleShape)
+                                        .clickable { selectedSourceBucket = null }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "全部来源",
+                                        color = if (allActive) NeonPalette.CyberCyan else NeonPalette.TextMuted,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                sourceBucketStats.forEach { stat ->
+                                    val isSel = selectedSourceBucket == stat.bucket
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (isSel) NeonPalette.CyberCyan.copy(alpha = 0.2f) else NeonPalette.CardSurface)
+                                            .border(1.dp, if (isSel) NeonPalette.CyberCyan else NeonPalette.CardBorder, CircleShape)
+                                            .clickable { selectedSourceBucket = if (isSel) null else stat.bucket }
+                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "${stat.bucket.emoji} ${stat.bucket.label} ${stat.pendingCount} (${StorageFormatter.formatSize(stat.totalBytes)})",
+                                            color = if (isSel) NeonPalette.CyberCyan else NeonPalette.TextSecondary,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 FilterMode.EXACT_DUP -> Unit
 
                 FilterMode.LARGE_VIDEO -> {
@@ -1643,6 +1792,28 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
                     "🔓 已解除保护锁定"
                 }
             },
+            motionPhotoBetaEnabled = motionPhotoBetaEnabled,
+            onMotionPhotoExported = { src, res ->
+                val now = System.currentTimeMillis()
+                scope.launch {
+                    indexRepo.recordAuditRequested(
+                        PurgeAuditLogEntity(
+                            correlationId = "motion_${now}_${src.id}",
+                            createdAtMs = now,
+                            updatedAtMs = now,
+                            actionType = "MOTION_PHOTO_STILL_EXPORT",
+                            status = PurgeBatchCoordinator.STATUS_EXPORTED_ORIGINAL_KEPT,
+                            requestedCount = 1,
+                            confirmedCount = 1,
+                            requestedBytes = res.originalBytes,
+                            confirmedTrashedBytes = 0L,
+                            sourceSummary = src.sourceBucket.label,
+                            note = "已导出静态副本，节省 ${StorageFormatter.formatSize(res.savedBytes)}，原片完好保留"
+                        )
+                    )
+                }
+                bannerHint = "✨ 已导出纯静态图副本（节省 ${StorageFormatter.formatSize(res.savedBytes)}），原片完好保留"
+            },
             onDismiss = { inspectedPhoto = null }
         )
     }
@@ -1707,7 +1878,36 @@ fun SwipePurgeRootApp(openOnThisDaySignal: Long = 0L) {
                     bannerHint = "⚡ 已发起后台深度索引（受温控与内存保护）"
                 }
             },
+            onOpenAuditLog = {
+                scope.launch {
+                    auditLogs = indexRepo.getRecentAuditLogs(100)
+                    showAuditLogDialog = true
+                }
+            },
+            motionPhotoBetaEnabled = motionPhotoBetaEnabled,
+            onToggleMotionPhotoBeta = { enabled ->
+                motionPhotoBetaEnabled = enabled
+                prefs.edit().putBoolean(KEY_MOTION_PHOTO_BETA, enabled).apply()
+                bannerHint = if (enabled) {
+                    "🧪 已开启白名单 JPEG 动态照片静态化实验功能（默认不动原片）"
+                } else {
+                    "已关闭动态照片静态化实验功能"
+                }
+            },
             onDismiss = { showAboutDialog = false }
+        )
+    }
+
+    if (showAuditLogDialog) {
+        PurgeAuditDialog(
+            logs = auditLogs,
+            onClearLogs = {
+                scope.launch {
+                    indexRepo.clearAuditLogs()
+                    auditLogs = emptyList()
+                }
+            },
+            onDismiss = { showAuditLogDialog = false }
         )
     }
 
@@ -1916,7 +2116,11 @@ private fun EmptyDeckCardState(
             Text("🎉", fontSize = 46.sp)
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "当前「${activeFilter.label}」队列已审阅完毕！",
+                text = if (activeFilter == FilterMode.WEEKLY_INBOX) {
+                    "本周新增已清空！"
+                } else {
+                    "当前「${activeFilter.label}」队列已审阅完毕！"
+                },
                 color = Color.White,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 18.sp,
