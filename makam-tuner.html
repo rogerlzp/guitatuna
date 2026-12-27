@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MakamTuner — Microtonal Bağlama &amp; Oud Tuner (53-TET Koma / 24-TET)</title>
   <meta name="description" content="Built for Turkish Bağlama, Oud, Kanun and Arabic Maqam musicians. 53-TET Holdrian koma &amp; 24-TET quarter-tone accuracy, 0.18mm steel over-tension guard, offline ready." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a100a'/%3E%3Cpath d='M16 5v18M11 13a5 5 0 0 0 10 0M10 26h12' stroke='%23C9A24D' stroke-width='2.2' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='16' cy='13' r='2.2' fill='%232F9E77'/%3E%3C/svg%3E" />
   <style>
     :root {
       --walnut-deep: #140c07;
@@ -407,7 +408,105 @@
       .grid-4 { grid-template-columns: 1fr; }
       .bench-strip { grid-template-columns: 1fr; }
       .waitlist-form { grid-template-columns: 1fr; }
+      .audition-grid { grid-template-columns: 1fr 1fr; }
     }
+
+    .audition-badge {
+      display: inline-block;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--jade);
+      background: rgba(47, 158, 119, 0.14);
+      border: 1px solid rgba(47, 158, 119, 0.42);
+      border-radius: 999px;
+      padding: 3px 10px;
+      margin-bottom: 10px;
+      font-weight: 700;
+    }
+
+    .audition-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    @media (max-width: 520px) {
+      .audition-grid { grid-template-columns: 1fr; }
+    }
+
+    .aud-chip {
+      appearance: none;
+      border: 1px solid var(--walnut-edge);
+      background: var(--walnut-deep);
+      color: var(--parchment);
+      border-radius: 8px;
+      padding: 12px 13px;
+      text-align: left;
+      cursor: pointer;
+      font-family: inherit;
+      transition: border-color 0.14s ease, background 0.14s ease, transform 0.08s ease;
+    }
+
+    [dir="rtl"] .aud-chip { text-align: right; }
+    .aud-chip:hover { border-color: var(--brass); background: #1e130c; }
+    .aud-chip:active { transform: translateY(1px); }
+    .aud-chip.playing {
+      border-color: var(--jade);
+      background: rgba(47, 158, 119, 0.14);
+      box-shadow: 0 0 0 1px rgba(47, 158, 119, 0.45);
+    }
+
+    .aud-chip-title {
+      font-weight: 700;
+      font-size: 13.5px;
+      color: var(--parchment);
+      margin-bottom: 3px;
+    }
+
+    .aud-chip-meta {
+      font-size: 12px;
+      color: var(--brass-hi);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .aud-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--walnut-edge);
+    }
+
+    .aud-readout {
+      font-size: 13px;
+      color: var(--parchment-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .aud-readout strong {
+      color: var(--jade);
+      font-weight: 700;
+    }
+
+    .aud-ab-btn {
+      appearance: none;
+      border: 1px solid var(--brass);
+      background: rgba(201, 162, 77, 0.12);
+      color: var(--brass-hi);
+      border-radius: 6px;
+      padding: 8px 13px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+
+    .aud-ab-btn:hover { background: rgba(201, 162, 77, 0.22); }
+    .aud-ab-btn.playing { border-color: var(--lacquer); color: var(--parchment); background: rgba(194, 59, 43, 0.24); }
   </style>
 </head>
 <body>
@@ -479,6 +578,44 @@
       <div class="bench-stat">
         <div class="bench-val"><span dir="ltr">15</span></div>
         <div class="bench-lbl" data-i18n="stat3">Tunings including Kısa/Uzun Sap, Misket, Turkish &amp; Arabic Oud, Kanun</div>
+      </div>
+    </section>
+
+    <section class="section" id="audition" aria-label="Interactive 53-TET and 24-TET reference comma audition">
+      <span class="audition-badge" data-i18n="audBadge">Interactive Reference Audition · Not a Mic Tuner</span>
+      <h2 data-i18n="audTitle">Hear true 53-TET Holdrian koma vs. 12-TET in 2 seconds</h2>
+      <p data-i18n="audDesc">
+        Tap any string below to trigger a live in-browser Karplus-Strong plucked waveguide (works offline, zero audio files). Compare Segâh and Arabic 24-TET quarter-tones directly against Western 12-TET E4.
+      </p>
+      <div class="audition-grid">
+        <button type="button" class="aud-chip" data-aud-id="rast_d4">
+          <div class="aud-chip-title" data-i18n="aud1Title">Rast · Karar (D4)</div>
+          <div class="aud-chip-meta"><span dir="ltr">293.66 Hz · 0.0c</span></div>
+        </button>
+        <button type="button" class="aud-chip" data-aud-id="ussak_segah">
+          <div class="aud-chip-title" data-i18n="aud2Title">Uşşak · Segâh (-1.5k)</div>
+          <div class="aud-chip-meta"><span dir="ltr">323.22 Hz · -34.0c vs E4</span></div>
+        </button>
+        <button type="button" class="aud-chip" data-aud-id="rast_segah">
+          <div class="aud-chip-title" data-i18n="aud3Title">Rast · Segâh (-1k)</div>
+          <div class="aud-chip-meta"><span dir="ltr">325.34 Hz · -22.6c vs E4</span></div>
+        </button>
+        <button type="button" class="aud-chip" data-aud-id="hicaz_24tet">
+          <div class="aud-chip-title" data-i18n="aud4Title">Arabic 24-TET (-50c)</div>
+          <div class="aud-chip-meta"><span dir="ltr">320.24 Hz · -50.0c vs E4</span></div>
+        </button>
+        <button type="button" class="aud-chip" data-aud-id="baglama_steel">
+          <div class="aud-chip-title" data-i18n="aud5Title">Bağlama 0.18mm Steel</div>
+          <div class="aud-chip-meta"><span dir="ltr">293.66 Hz · bright steel</span></div>
+        </button>
+        <button type="button" class="aud-chip" data-aud-id="oud_cs2">
+          <div class="aud-chip-title" data-i18n="aud6Title">Turkish Oud Low C#2</div>
+          <div class="aud-chip-meta"><span dir="ltr">69.30 Hz · warm gut</span></div>
+        </button>
+      </div>
+      <div class="aud-controls">
+        <div class="aud-readout" id="audReadout" data-i18n="audReady">Tap any chip above to unlock audio and hear reference intonation.</div>
+        <button type="button" class="aud-ab-btn" id="audCompare12" data-i18n="audAbBtn">Compare 12-TET E4 (329.63 Hz)</button>
       </div>
     </section>
 
@@ -590,7 +727,18 @@
           betaCta: "Request Android Beta Build",
           privacyLink: "Privacy Policy",
           waitMailtoBtn: "Send Confirmation Email",
-          waitCopyBtn: "Copy Request"
+          waitCopyBtn: "Copy Request",
+          audBadge: "Interactive Reference Audition · Not a Mic Tuner",
+          audTitle: "Hear true 53-TET Holdrian koma vs. 12-TET in 2 seconds",
+          audDesc: "Tap any string below to trigger a live in-browser Karplus-Strong plucked waveguide (works offline, zero audio files). Compare Segâh and Arabic 24-TET quarter-tones directly against Western 12-TET E4.",
+          aud1Title: "Rast · Karar (D4)",
+          aud2Title: "Uşşak · Segâh (-1.5k)",
+          aud3Title: "Rast · Segâh (-1k)",
+          aud4Title: "Arabic 24-TET (-50c)",
+          aud5Title: "Bağlama 0.18mm Steel",
+          aud6Title: "Turkish Oud Low C#2",
+          audReady: "Tap any chip above to unlock audio and hear reference intonation.",
+          audAbBtn: "Compare 12-TET E4 (329.63 Hz)"
         },
         tr: {
           brandSub: "Luthier Mikrotonal Referans",
@@ -626,7 +774,18 @@
           betaCta: "Android Beta Sürümü İste",
           privacyLink: "Gizlilik Politikası",
           waitMailtoBtn: "Onay E-postası Gönder",
-          waitCopyBtn: "Talebi Kopyala"
+          waitCopyBtn: "Talebi Kopyala",
+          audBadge: "Etkileşimli Referans Dinleme · Mikrofon Akort Cihazı Değildir",
+          audTitle: "Gerçek 53-TET Holdrian koma ve 12-TET farkını 2 saniyede duyun",
+          audDesc: "Tarayıcıda canlı Karplus-Strong tel sentezi için aşağıdaki herhangi bir tele dokunun (çevrimdışı, ses dosyası yok). Segâh ve çeyrek sesleri doğrudan Batı 12-TET Mi4 ile kıyaslayın.",
+          aud1Title: "Rast · Karar (Re4)",
+          aud2Title: "Uşşak · Segâh (-1.5k)",
+          aud3Title: "Rast · Segâh (-1k)",
+          aud4Title: "Arapça 24-TET (-50c)",
+          aud5Title: "Bağlama 0.18mm Çelik",
+          aud6Title: "Türk Udu Kalın Do#2",
+          audReady: "Sesi açmak ve referans aralığı duymak için yukarıdaki bir tele dokunun.",
+          audAbBtn: "12-TET Mi4 ile Kıyasla (329.63 Hz)"
         },
         ar: {
           brandSub: "مرجع ضبط المقامات والآلات الوترية",
@@ -662,7 +821,18 @@
           betaCta: "اطلب نسخة Android التجريبية",
           privacyLink: "سياسة الخصوصية",
           waitMailtoBtn: "إرسال رسالة التأكيد",
-          waitCopyBtn: "نسخ الطلب"
+          waitCopyBtn: "نسخ الطلب",
+          audBadge: "استماع مرجعي تفاعلي · ليس موالف ميكروفون",
+          audTitle: "اسمع الفرق الحقيقي بين كوما 53-TET وربع تون 24-TET والسلم الغربي 12-TET",
+          audDesc: "اضغط أي وتر أدناه لتوليد نغمة Karplus-Strong فيزيائية مباشرة داخل المتصفح (دون ملفات صوتية). قارن درجة سيكاه والربع تون مباشرة مع Mi4 الغربية (12-TET).",
+          aud1Title: "راست · قرار (D4)",
+          aud2Title: "عشاق · سيكاه (-1.5 كومة)",
+          aud3Title: "راست · سيكاه (-1 كومة)",
+          aud4Title: "ربع تون عربي 24-TET (-50c)",
+          aud5Title: "وتر بغلمة 0.18mm فولاذي",
+          aud6Title: "عود تركي غليظ C#2",
+          audReady: "اضغط أي زر أعلاه لتشغيل الصوت وسماع النغمة المرجعية.",
+          audAbBtn: "قارن مع 12-TET E4 (329.63 Hz)"
         }
       };
 
@@ -753,6 +923,114 @@
           fallbackCopy();
         }
       });
+
+      // Interactive 53-TET / 24-TET Karplus-Strong Reference Comma Audition (iOS Safari safe)
+      const A4 = 440.0;
+      const D4 = A4 * Math.pow(2, -7 / 12);
+      const E4 = A4 * Math.pow(2, -5 / 12);
+      const CS2 = A4 * Math.pow(2, -32 / 12);
+      const AUD_PRESETS = {
+        rast_d4: { label: "Rast · Karar (D4)", freq: D4, offset: "0.0c (Karar)", damping: 0.992, brightness: 0.55, dur: 1.7 },
+        ussak_segah: { label: "Uşşak · Segâh (-1.5k)", freq: E4 * Math.pow(2, -1.5 / 53), offset: "-34.0c vs 12-TET E4", damping: 0.993, brightness: 0.6, dur: 1.7 },
+        rast_segah: { label: "Rast · Segâh (-1k)", freq: E4 * Math.pow(2, -1 / 53), offset: "-22.6c vs 12-TET E4", damping: 0.993, brightness: 0.6, dur: 1.7 },
+        hicaz_24tet: { label: "Arabic 24-TET (-50c)", freq: E4 * Math.pow(2, -50 / 1200), offset: "-50.0c vs 12-TET E4", damping: 0.992, brightness: 0.52, dur: 1.7 },
+        baglama_steel: { label: "Bağlama 0.18mm Steel (D4)", freq: D4, offset: "0.0c · steel waveguide", damping: 0.996, brightness: 0.85, dur: 1.9 },
+        oud_cs2: { label: "Turkish Oud Low C#2", freq: CS2, offset: "69.3 Hz · warm gut", damping: 0.991, brightness: 0.35, dur: 2.1 },
+        western_e4: { label: "Western 12-TET E4", freq: E4, offset: "0.0c (12-TET reference)", damping: 0.993, brightness: 0.62, dur: 1.7 }
+      };
+
+      let audCtx = null;
+      let activeTimer = null;
+
+      function ensureAudCtx() {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        if (!audCtx) {
+          audCtx = new AC();
+        }
+        if (audCtx.state === "suspended") {
+          audCtx.resume().catch(() => {});
+        }
+        return audCtx;
+      }
+
+      function synthesizeKarplusStrong(ctx, freq, durSec, damping, brightness) {
+        const sr = ctx.sampleRate;
+        const totalSamples = Math.max(256, Math.floor(sr * durSec));
+        const buf = ctx.createBuffer(1, totalSamples, sr);
+        const out = buf.getChannelData(0);
+
+        const period = Math.max(2, sr / freq);
+        const N = Math.floor(period);
+        const frac = period - N;
+        const ring = new Float32Array(N + 2);
+
+        // Filtered noise excitation (brighter for steel Bağlama, warmer for Oud)
+        let prevNoise = 0;
+        for (let i = 0; i <= N; i++) {
+          const white = Math.random() * 2 - 1;
+          prevNoise = brightness * white + (1 - brightness) * prevNoise;
+          ring[i] = prevNoise * 0.72;
+        }
+
+        let ptr = 0;
+        let prevSample = 0;
+        const len = N + 1;
+        for (let i = 0; i < totalSamples; i++) {
+          const i0 = ptr % len;
+          const i1 = (ptr + 1) % len;
+          const delayed = ring[i0] * (1 - frac) + ring[i1] * frac;
+          const filtered = 0.5 * (delayed + prevSample) * damping;
+          prevSample = delayed;
+          ring[i0] = filtered;
+          const fadeOut = i > totalSamples - 1200 ? (totalSamples - i) / 1200 : 1;
+          out[i] = filtered * fadeOut * 0.65;
+          ptr = (ptr + 1) % len;
+        }
+        return buf;
+      }
+
+      const readoutEl = document.getElementById("audReadout");
+      const compareBtn = document.getElementById("audCompare12");
+      const audChips = Array.from(document.querySelectorAll(".aud-chip"));
+
+      function playAudition(id, triggerEl) {
+        const p = AUD_PRESETS[id];
+        if (!p) return;
+        audChips.forEach((c) => c.classList.remove("playing"));
+        compareBtn.classList.remove("playing");
+        if (triggerEl) triggerEl.classList.add("playing");
+
+        if (readoutEl) {
+          readoutEl.innerHTML = `<strong>${p.label}</strong> &nbsp;·&nbsp; <span dir="ltr">${p.freq.toFixed(2)} Hz</span> &nbsp;·&nbsp; <span dir="ltr">${p.offset}</span>`;
+        }
+
+        clearTimeout(activeTimer);
+        activeTimer = setTimeout(() => {
+          if (triggerEl) triggerEl.classList.remove("playing");
+        }, 1200);
+
+        try {
+          const ctx = ensureAudCtx();
+          if (!ctx) return;
+          const src = ctx.createBufferSource();
+          src.buffer = synthesizeKarplusStrong(ctx, p.freq, p.dur, p.damping, p.brightness);
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.001, ctx.currentTime);
+          gain.gain.linearRampToValueAtTime(0.82, ctx.currentTime + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + p.dur);
+          src.connect(gain);
+          gain.connect(ctx.destination);
+          src.start();
+        } catch (_) {}
+      }
+
+      audChips.forEach((chip) => {
+        chip.addEventListener("click", () => playAudition(chip.getAttribute("data-aud-id"), chip));
+      });
+      if (compareBtn) {
+        compareBtn.addEventListener("click", () => playAudition("western_e4", compareBtn));
+      }
     })();
   </script>
 </body>
