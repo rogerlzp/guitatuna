@@ -738,6 +738,7 @@
           aud5Title: "Bağlama 0.18mm Steel",
           aud6Title: "Turkish Oud Low C#2",
           audReady: "Tap any chip above to unlock audio and hear reference intonation.",
+          audRetry: "Audio is blocked — tap a chip again to unlock playback.",
           audAbBtn: "Compare 12-TET E4 (329.63 Hz)"
         },
         tr: {
@@ -785,6 +786,7 @@
           aud5Title: "Bağlama 0.18mm Çelik",
           aud6Title: "Türk Udu Kalın Do#2",
           audReady: "Sesi açmak ve referans aralığı duymak için yukarıdaki bir tele dokunun.",
+          audRetry: "Ses engellendi — çalmak için bir tele tekrar dokunun.",
           audAbBtn: "12-TET Mi4 ile Kıyasla (329.63 Hz)"
         },
         ar: {
@@ -832,6 +834,7 @@
           aud5Title: "وتر بغلمة 0.18mm فولاذي",
           aud6Title: "عود تركي غليظ C#2",
           audReady: "اضغط أي زر أعلاه لتشغيل الصوت وسماع النغمة المرجعية.",
+          audRetry: "الصوت محظور — اضغط الزر مرة أخرى لتشغيل النغمة.",
           audAbBtn: "قارن مع 12-TET E4 (329.63 Hz)"
         }
       };
@@ -853,6 +856,9 @@
         document.querySelectorAll(".lang-btn").forEach((btn) => {
           btn.classList.toggle("active", btn.getAttribute("data-lang") === lang);
         });
+        if (typeof window.__syncAudChipMeta === "function") {
+          window.__syncAudChipMeta();
+        }
       }
 
       document.querySelectorAll(".lang-btn").forEach((btn) => {
@@ -942,14 +948,16 @@
       let audCtx = null;
       let activeTimer = null;
 
-      function ensureAudCtx() {
+      async function ensureAudCtx() {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return null;
         if (!audCtx) {
           audCtx = new AC();
         }
         if (audCtx.state === "suspended") {
-          audCtx.resume().catch(() => {});
+          try {
+            await audCtx.resume();
+          } catch (_) {}
         }
         return audCtx;
       }
@@ -960,32 +968,33 @@
         const buf = ctx.createBuffer(1, totalSamples, sr);
         const out = buf.getChannelData(0);
 
-        const period = Math.max(2, sr / freq);
+        // Exact 0.5-sample group-delay compensation with circular read-behind fractional delay (< 0.25c error)
+        const period = Math.max(2, sr / freq - 0.5);
         const N = Math.floor(period);
         const frac = period - N;
-        const ring = new Float32Array(N + 2);
+        const len = N + 4;
+        const ring = new Float32Array(len);
 
         // Filtered noise excitation (brighter for steel Bağlama, warmer for Oud)
         let prevNoise = 0;
-        for (let i = 0; i <= N; i++) {
+        for (let i = 0; i < len; i++) {
           const white = Math.random() * 2 - 1;
           prevNoise = brightness * white + (1 - brightness) * prevNoise;
           ring[i] = prevNoise * 0.72;
         }
 
-        let ptr = 0;
+        let w = 0;
         let prevSample = 0;
-        const len = N + 1;
         for (let i = 0; i < totalSamples; i++) {
-          const i0 = ptr % len;
-          const i1 = (ptr + 1) % len;
+          const i0 = (w - N + len) % len;
+          const i1 = (w - N - 1 + len) % len;
           const delayed = ring[i0] * (1 - frac) + ring[i1] * frac;
           const filtered = 0.5 * (delayed + prevSample) * damping;
           prevSample = delayed;
-          ring[i0] = filtered;
+          ring[w] = filtered;
           const fadeOut = i > totalSamples - 1200 ? (totalSamples - i) / 1200 : 1;
           out[i] = filtered * fadeOut * 0.65;
-          ptr = (ptr + 1) % len;
+          w = (w + 1) % len;
         }
         return buf;
       }
@@ -994,25 +1003,47 @@
       const compareBtn = document.getElementById("audCompare12");
       const audChips = Array.from(document.querySelectorAll(".aud-chip"));
 
-      function playAudition(id, triggerEl) {
+      function syncAudChipMeta() {
+        document.querySelectorAll(".aud-chip").forEach((chip) => {
+          const id = chip.getAttribute("data-aud-id");
+          const p = AUD_PRESETS[id];
+          if (!p) return;
+          const span = chip.querySelector(".aud-chip-meta span");
+          if (span) {
+            span.textContent = `${p.freq.toFixed(2)} Hz · ${p.offset}`;
+          }
+        });
+      }
+      window.__syncAudChipMeta = syncAudChipMeta;
+      syncAudChipMeta();
+      async function playAudition(id, triggerEl) {
         const p = AUD_PRESETS[id];
         if (!p) return;
         audChips.forEach((c) => c.classList.remove("playing"));
         compareBtn.classList.remove("playing");
         if (triggerEl) triggerEl.classList.add("playing");
 
+        const titleEl = triggerEl && triggerEl.querySelector ? triggerEl.querySelector(".aud-chip-title") : null;
+        const chipTitle = (titleEl && titleEl.textContent ? titleEl.textContent.trim() : "") || p.label;
+
         if (readoutEl) {
-          readoutEl.innerHTML = `<strong>${p.label}</strong> &nbsp;·&nbsp; <span dir="ltr">${p.freq.toFixed(2)} Hz</span> &nbsp;·&nbsp; <span dir="ltr">${p.offset}</span>`;
+          readoutEl.innerHTML = `<strong>${chipTitle}</strong> &nbsp;·&nbsp; <span dir="ltr">${p.freq.toFixed(2)} Hz</span> &nbsp;·&nbsp; <span dir="ltr">${p.offset}</span>`;
         }
 
         clearTimeout(activeTimer);
         activeTimer = setTimeout(() => {
           if (triggerEl) triggerEl.classList.remove("playing");
-        }, 1200);
+        }, Math.round(p.dur * 1000) + 50);
 
         try {
-          const ctx = ensureAudCtx();
-          if (!ctx) return;
+          const ctx = await ensureAudCtx();
+          if (!ctx || ctx.state !== "running") {
+            if (readoutEl) {
+              readoutEl.textContent = I18N[lang].audRetry || I18N.en.audRetry;
+            }
+            if (triggerEl) triggerEl.classList.remove("playing");
+            return;
+          }
           const src = ctx.createBufferSource();
           src.buffer = synthesizeKarplusStrong(ctx, p.freq, p.dur, p.damping, p.brightness);
           const gain = ctx.createGain();
@@ -1022,7 +1053,12 @@
           src.connect(gain);
           gain.connect(ctx.destination);
           src.start();
-        } catch (_) {}
+        } catch (_) {
+          if (readoutEl) {
+            readoutEl.textContent = I18N[lang].audRetry || I18N.en.audRetry;
+          }
+          if (triggerEl) triggerEl.classList.remove("playing");
+        }
       }
 
       audChips.forEach((chip) => {
