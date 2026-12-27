@@ -184,6 +184,79 @@
       color: var(--parchment-muted);
     }
 
+    .trust-strip {
+      margin-bottom: 14px;
+      padding: 11px 13px;
+      border-radius: 8px;
+      border: 1px solid var(--walnut-edge);
+      background: linear-gradient(165deg, rgba(36, 22, 14, 0.92) 0%, rgba(20, 12, 7, 0.88) 100%);
+      display: grid;
+      gap: 8px;
+    }
+
+    .trust-version {
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--parchment-muted);
+    }
+
+    .trust-hash-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .trust-hash-chip {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      letter-spacing: 0.02em;
+      padding: 4px 9px;
+      border-radius: 5px;
+      border: 1px solid rgba(201, 162, 77, 0.35);
+      background: var(--walnut-deep);
+      color: var(--brass-hi);
+    }
+
+    .trust-copy-btn {
+      appearance: none;
+      border: 1px solid var(--brass);
+      background: rgba(201, 162, 77, 0.1);
+      color: var(--brass-hi);
+      border-radius: 5px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.14s ease;
+    }
+
+    .trust-copy-btn:hover { background: rgba(201, 162, 77, 0.22); }
+
+    .trust-browser {
+      font-size: 11.5px;
+      line-height: 1.4;
+      color: var(--parchment-muted);
+    }
+
+    .status-box.error {
+      background: rgba(194, 59, 43, 0.1);
+      border-color: rgba(194, 59, 43, 0.38);
+    }
+
+    .status-fallback {
+      margin-top: 8px;
+      font-size: 12.5px;
+      color: var(--parchment-muted);
+    }
+
+    .status-fallback a {
+      color: var(--brass-hi);
+      text-decoration: none;
+    }
+
+    .status-fallback a:hover { text-decoration: underline; }
+
     /* Luthier Dial Preview Card */
     .dial-card {
       background: linear-gradient(160deg, #2a1910 0%, #180f09 100%);
@@ -539,8 +612,16 @@
           Built specifically for Turkish 53-TET comma intervals, Arabic 24-TET quarter-tones, low Oud C#2/C2 strings, and 0.18mm Bağlama steel tension protection. Offline-first, zero ads on the dial.
         </p>
         <div class="cta-row">
-          <a class="btn btn-brass" href="#waitlist" data-i18n="ctaIos">Join iOS Waitlist</a>
-          <a class="btn btn-outline" href="#beta" data-i18n="ctaBeta">Android Musician Beta</a>
+          <a class="btn btn-brass" id="apkDownloadHero" href="./downloads/MakamTuner-v1.0.0-beta1.apk" download="MakamTuner-v1.0.0-beta1.apk" data-i18n="ctaApk">Download Android APK (1.5 MB)</a>
+          <a class="btn btn-outline" href="#waitlist" data-i18n="ctaIos">Join iOS Waitlist</a>
+        </div>
+        <div class="trust-strip" id="heroTrustStrip" aria-label="APK verification">
+          <p class="trust-version" data-i18n="trustVersion">v1.0.0-beta1 · 1.5 MB · Free, zero ads · Same package &amp; release key as Google Play (smooth upgrade)</p>
+          <div class="trust-hash-row">
+            <span class="trust-hash-chip" dir="ltr">SHA-256: cc5bf7f5…5dec2</span>
+            <button type="button" class="trust-copy-btn" id="apkHashCopy" data-i18n="hashCopy">Copy</button>
+          </div>
+          <p class="trust-browser" data-i18n="trustBrowser">Opening from WhatsApp / Instagram / Reddit? Tap ⋮ → Open in Chrome to download.</p>
         </div>
         <p class="fine-note" data-i18n="pricingNote">
           Android Pro planned: $14.99/yr or $24.99 lifetime (regional TR pricing available). Zero forced accounts.
@@ -569,7 +650,7 @@
     <section class="bench-strip" aria-label="Acoustic verification summary">
       <div class="bench-stat">
         <div class="bench-val"><span dir="ltr">8 / 8</span></div>
-        <div class="bench-lbl" data-i18n="stat1">Open-audio real-instrument cohorts within ±15c (0 octave jumps)</div>
+        <div class="bench-lbl" data-i18n="stat1">Real-instrument studio cohorts verified · 0 octave jumps</div>
       </div>
       <div class="bench-stat">
         <div class="bench-val"><span dir="ltr">53 &amp; 24</span></div>
@@ -657,10 +738,7 @@
       </form>
       <div class="status-box" id="waitStatus" role="status">
         <div id="waitStatusText"></div>
-        <div class="status-actions">
-          <a class="btn btn-brass" id="waitMailto" href="#" data-i18n="waitMailtoBtn">Send Confirmation Email</a>
-          <button type="button" class="btn btn-outline" id="waitCopyBtn" data-i18n="waitCopyBtn">Copy Request</button>
-        </div>
+        <div class="status-fallback" id="waitStatusFallback" hidden></div>
       </div>
     </section>
 
@@ -676,7 +754,7 @@
         <li data-i18n="qa4">4. Ear consonance vs built-in Karar Drone: Segâh / quarter-tone Rast matches your ear with headphones.</li>
       </ul>
       <div class="cta-row" style="margin-top: 16px;">
-        <a class="btn btn-brass" href="mailto:rogerlzp@gmail.com?subject=MakamTuner%20Android%20Beta%20QA&amp;body=Instrument%3A%20%0APhone%20Model%3A%20%0ACountry%3A%20" data-i18n="betaCta">Request Android Beta Build</a>
+        <a class="btn btn-brass" id="apkDownloadBeta" href="./downloads/MakamTuner-v1.0.0-beta1.apk" download="MakamTuner-v1.0.0-beta1.apk" data-i18n="ctaApk">Download Android APK (1.5 MB)</a>
       </div>
     </section>
 
@@ -698,12 +776,16 @@
           eyebrow: "Android Closed Beta · iOS Waitlist Open",
           heroTitle: "Tune Bağlama & Oud to true Holdrian koma — not 12-TET guesses.",
           heroLead: "Built specifically for Turkish 53-TET comma intervals, Arabic 24-TET quarter-tones, low Oud C#2/C2 strings, and 0.18mm Bağlama steel tension protection. Offline-first, zero ads on the dial.",
+          ctaApk: "Download Android APK (1.5 MB)",
           ctaIos: "Join iOS Waitlist",
-          ctaBeta: "Android Musician Beta",
+          trustVersion: "v1.0.0-beta1 · 1.5 MB · Free, zero ads · Same package & release key as Google Play (smooth upgrade)",
+          hashCopy: "Copy",
+          hashCopied: "Copied",
+          trustBrowser: "Opening from WhatsApp / Instagram / Reddit? Tap ⋮ → Open in Chrome to download.",
           pricingNote: "Android Pro planned: $14.99/yr or $24.99 lifetime (regional TR pricing available). Zero forced accounts.",
           dialSub: "Rast · 53-TET (-1 koma / -22.6c)",
           guardTag: "0.18mm Steel Guard",
-          stat1: "Open-audio real-instrument cohorts within ±15c (0 octave jumps)",
+          stat1: "Real-instrument studio cohorts verified · 0 octave jumps",
           stat2: "Native Holdrian koma & quarter-tone grids (not rounded semitones)",
           stat3: "Tunings including Kısa/Uzun Sap, Misket, Turkish & Arabic Oud, Kanun",
           f1Title: "60 FPS Optical Strobe & Hands-Free Flow",
@@ -718,16 +800,18 @@
           waitDesc: "Android ships first. Once 15 musicians register genuine iOS demand below, we kick off the native iOS build immediately. Leave your email and primary instrument — no spam, one notification when TestFlight opens.",
           emailPh: "musician@example.com",
           waitBtn: "Notify Me on iOS",
+          waitSaving: "Saving...",
+          waitSuccess: "You are on the list! We received your email and will send one note when iOS TestFlight opens.",
+          waitSuccessDup: "You're already on the list — we'll send one note when iOS TestFlight opens.",
+          waitFail: "Could not reach the server. Check your connection and try again.",
+          waitFailMail: "Or email us directly:",
           betaTitle: "Android Founding Musician QA (4 Quick Checks · 5 min)",
           betaDesc: "We run real-instrument ear checks before wide store launch. Testers receive direct email support within 48 hours and a founding promo code for private QA feedback (no store-review strings attached).",
           qa1: "1. Short-neck Bağlama (0.18mm Alt Tel D4): clean lock with no octave jump, plus Üst Tel Bam octave alert.",
           qa2: "2. Long-neck Bağlama (Uzun Sap / Misket): stable F#3 / A3 transitions without false lock.",
           qa3: "3. Turkish Oud (low C#2 = 69.3 Hz) & Arabic Oud Hicaz: steady low-string tracking on phone mic (zero -12 st drop).",
           qa4: "4. Ear consonance vs built-in Karar Drone: Segâh / quarter-tone Rast matches your ear with headphones.",
-          betaCta: "Request Android Beta Build",
           privacyLink: "Privacy Policy",
-          waitMailtoBtn: "Send Confirmation Email",
-          waitCopyBtn: "Copy Request",
           audBadge: "Interactive Reference Audition · Not a Mic Tuner",
           audTitle: "Hear true 53-TET Holdrian koma vs. 12-TET in 2 seconds",
           audDesc: "Tap any string below to trigger a live in-browser Karplus-Strong plucked waveguide (works offline, zero audio files). Compare Segâh and Arabic 24-TET quarter-tones directly against Western 12-TET E4.",
@@ -746,12 +830,16 @@
           eyebrow: "Android Kapalı Beta · iOS Bekleme Listesi",
           heroTitle: "Bağlama ve Ud'u gerçek Holdrian koma ile akort edin.",
           heroLead: "Türk müziği 53-TET koma aralıkları, Arapça 24-TET çeyrek sesler, kalın Ud Do#2/Do2 telleri ve 0.18mm Bağlama tel kopma koruması için özel tasarlandı. Çevrimdışı, reklamsız kadran.",
+          ctaApk: "Android APK İndir (1.5 MB)",
           ctaIos: "iOS Bekleme Listesine Katıl",
-          ctaBeta: "Android Müzisyen Beta",
+          trustVersion: "v1.0.0-beta1 · 1.5 MB · Ücretsiz, reklamsız · Google Play ile aynı paket ve imza anahtarı (sorunsuz güncelleme)",
+          hashCopy: "Kopyala",
+          hashCopied: "Kopyalandı",
+          trustBrowser: "WhatsApp, Instagram veya Reddit içinden mi açıyorsunuz? ⋮ → Chrome'da aç'a dokunarak indirin.",
           pricingNote: "Planlanan Android Pro: bölgesel TR fiyatlı yıllık veya tek seferlik ömür boyu lisans. Hesap zorunluluğu yok.",
           dialSub: "Rast · 53-TET (-1 koma / -22.6c)",
           guardTag: "0.18mm Tel Koruması",
-          stat1: "Açık arşiv gerçek enstrüman grubu ±15c içinde (0 oktav atlaması)",
+          stat1: "8 gerçek enstrüman kaydıyla doğrulandı · 0 oktav atlaması",
           stat2: "Gerçek Holdrian koma ve çeyrek ses ızgarası (yuvarlanmış yarım ses değil)",
           stat3: "Kısa/Uzun Sap, Misket, Türk ve Arap Udu, Kanun dahil 15 akort",
           f1Title: "60 FPS Optik Stroboskop ve Eller Serbest Akış",
@@ -766,16 +854,18 @@
           waitDesc: "Önce Android yayınlanıyor. Aşağıda 15 müzisyen gerçek iOS talebi bıraktığında yerel iOS sürümünü hemen başlatıyoruz. TestFlight açıldığında tek bir bildirim gönderilir.",
           emailPh: "muzisyen@ornek.com",
           waitBtn: "iOS'ta Haber Ver",
+          waitSaving: "Kaydediliyor...",
+          waitSuccess: "Listedesiniz! E-postanızı aldık; iOS TestFlight açıldığında tek bir bilgilendirme göndereceğiz.",
+          waitSuccessDup: "Zaten listedesiniz — iOS TestFlight açıldığında tek bir bilgilendirme göndereceğiz.",
+          waitFail: "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+          waitFailMail: "Ya da doğrudan yazın:",
           betaTitle: "Android Kurucu Müzisyen Testi (4 Kısa Kontrol · 5 dk)",
           betaDesc: "Mağaza lansmanı öncesi gerçek enstrümanla kulak testi yapıyoruz. Katılan müzisyenlere 48 saat içinde destek ve özel QA promo kodu verilir.",
           qa1: "1. Kısa Sap Bağlama (0.18mm Alt Tel Re): oktav atlamadan temiz kilit ve Üst Bam teli oktav uyarısı.",
           qa2: "2. Uzun Sap & Misket Düzeni: F#3 / A3 geçişlerinde yanlış kilitlenme olmaması.",
           qa3: "3. Türk Udu (kalın Do#2 = 69.3 Hz) ve Arap Udu Hicaz: telefon mikrofonunda sabit takip.",
           qa4: "4. Karar Dem Sesi kulak uyumu: Kulaklıkla Segâh / çeyrek ses Rast yeşil kilitle uyuşması.",
-          betaCta: "Android Beta Sürümü İste",
           privacyLink: "Gizlilik Politikası",
-          waitMailtoBtn: "Onay E-postası Gönder",
-          waitCopyBtn: "Talebi Kopyala",
           audBadge: "Etkileşimli Referans Dinleme · Mikrofon Akort Cihazı Değildir",
           audTitle: "Gerçek 53-TET Holdrian koma ve 12-TET farkını 2 saniyede duyun",
           audDesc: "Tarayıcıda canlı Karplus-Strong tel sentezi için aşağıdaki herhangi bir tele dokunun (çevrimdışı, ses dosyası yok). Segâh ve çeyrek sesleri doğrudan Batı 12-TET Mi4 ile kıyaslayın.",
@@ -794,12 +884,16 @@
           eyebrow: "نسخة Android التجريبية المغلقة · قائمة انتظار iOS",
           heroTitle: "اضبط العود والبغلمة على الكوما الهولدريانية والربع تون الحقيقي.",
           heroLead: "صُمم خصيصاً لسلم 53-TET التركي (كومة) وسلم 24-TET العربي (ربع تون)، مع تتبع ثابت لأوتار العود المنخفضة C#2/C2 وحماية أوتار البغلمة الرفيعة 0.18mm من الانقطاع. يعمل دون إنترنت وبلا إعلانات على القرص.",
+          ctaApk: "تنزيل Android APK (1.5 MB)",
           ctaIos: "انضم لقائمة انتظار iOS",
-          ctaBeta: "النسخة التجريبية لموسيقيي Android",
+          trustVersion: "v1.0.0-beta1 · 1.5 MB · مجاني وبلا إعلانات · نفس الحزمة ومفتاح التوقيع كما في Google Play (ترقية سلسة)",
+          hashCopy: "نسخ",
+          hashCopied: "تم النسخ",
+          trustBrowser: "تفتح الصفحة من واتساب أو إنستغرام أو ريديت؟ اضغط ⋮ ثم «فتح في Chrome» للتنزيل.",
           pricingNote: "خطة Android Pro: اشتراك سنوي أو ترخيص مدى الحياة لمرة واحدة (تسعير إقليمي متاح). دون حساب إلزامي.",
           dialSub: "راست · 53-TET (-1 كومة / -22.6 سنت)",
           guardTag: "حماية وتر 0.18mm",
-          stat1: "8 من 8 مجموعات تسجيلات حقيقية ضمن ‎±15c‎ (صفر قفزات أوكتاف)",
+          stat1: "تم التحقق عبر 8 مجموعات تسجيلات حقيقية · 0 قفزات أوكتاف",
           stat2: "شبكة أصلية للكوما 53 والربع تون 24 (بلا تقريب لنصف التون)",
           stat3: "15 ضبطاً تشمل البغلمة القصيرة والطويلة والعود التركي والعربي والقانون",
           f1Title: "ستروب بصري 60 إطار/ث وانتقال تلقائي دون لمس",
@@ -814,16 +908,18 @@
           waitDesc: "تصدر نسخة Android أولاً. فور تسجيل 15 موسيقياً رغبة حقيقية في iOS سنبدأ بناء النسخة الأصلية فوراً. سنرسل إشعاراً واحداً فقط عند فتح TestFlight.",
           emailPh: "musician@example.com",
           waitBtn: "نبّهني عند توفر iOS",
+          waitSaving: "جارٍ الحفظ...",
+          waitSuccess: "أنت على القائمة! استلمنا بريدك وسنرسل رسالة واحدة عند فتح iOS TestFlight.",
+          waitSuccessDup: "أنت مسجّل مسبقاً — سنرسل رسالة واحدة عند فتح iOS TestFlight.",
+          waitFail: "تعذّر الاتصال بالخادم. تحقق من الشبكة وحاول مرة أخرى.",
+          waitFailMail: "أو راسلنا مباشرة:",
           betaTitle: "اختبار الموسيقيين المؤسسين على Android (4 فحوص · 5 دقائق)",
           betaDesc: "نختبر الدقة السمعية على آلات حقيقية قبل الإطلاق العام. يحصل المختبرون على دعم مباشر خلال 48 ساعة ورمز اختبار Pro خاص (دون أي شرط لنشر تقييم على المتجر).",
           qa1: "1. البغلمة القصيرة (وتر 0.18mm أسفل D4): قفل ثابت بلا قفز أوكتاف مع تنبيه وتر Bam.",
           qa2: "2. البغلمة الطويلة / Misket: انتقال مستقر عند F#3 / A3 دون قفل خاطئ.",
           qa3: "3. العود التركي (C#2 = 69.3 Hz) والعود العربي حجاز: تتبع ثابت عبر ميكروفون الهاتف بلا هبوط -12 نصف تون.",
           qa4: "4. توافق الأذن مع صوت القرار (Karar Drone): تطابق درجة سيكاه / راست ربع تون عبر السماعات.",
-          betaCta: "اطلب نسخة Android التجريبية",
           privacyLink: "سياسة الخصوصية",
-          waitMailtoBtn: "إرسال رسالة التأكيد",
-          waitCopyBtn: "نسخ الطلب",
           audBadge: "استماع مرجعي تفاعلي · ليس موالف ميكروفون",
           audTitle: "اسمع الفرق الحقيقي بين كوما 53-TET وربع تون 24-TET والسلم الغربي 12-TET",
           audDesc: "اضغط أي وتر أدناه لتوليد نغمة Karplus-Strong فيزيائية مباشرة داخل المتصفح (دون ملفات صوتية). قارن درجة سيكاه والربع تون مباشرة مع Mi4 الغربية (12-TET).",
@@ -841,6 +937,7 @@
 
       const validLangs = ["en", "tr", "ar"];
       let lang = "en";
+      let waitlistBusy = false;
       function applyLang(next) {
         lang = validLangs.includes(next) ? next : "en";
         document.documentElement.lang = lang;
@@ -859,6 +956,10 @@
         if (typeof window.__syncAudChipMeta === "function") {
           window.__syncAudChipMeta();
         }
+        const hashBtn = document.getElementById("apkHashCopy");
+        if (hashBtn && I18N[lang].hashCopy) hashBtn.textContent = I18N[lang].hashCopy;
+        const wBtn = document.querySelector("#waitlistForm button[type='submit']");
+        if (wBtn && !waitlistBusy && I18N[lang].waitBtn) wBtn.textContent = I18N[lang].waitBtn;
       }
 
       document.querySelectorAll(".lang-btn").forEach((btn) => {
@@ -870,41 +971,14 @@
         applyLang(initialLang);
       }
 
-      const form = document.getElementById("waitlistForm");
-      const statusBox = document.getElementById("waitStatus");
-      const statusText = document.getElementById("waitStatusText");
-      const mailtoLink = document.getElementById("waitMailto");
-      const copyBtn = document.getElementById("waitCopyBtn");
-      let lastPayload = "";
+      const APK_SHA256 = "cc5bf7f5a85ee8a3e3f64d14753246a7cd944b25ee7bac7e03d71844f7d5dec2";
+      const WAITLIST_API = "https://mcp.cozygridgames.com/api/waitlist";
 
-      form.addEventListener("submit", (e) => {
-        e.preventDefault();
-        const email = document.getElementById("waitEmail").value.trim();
-        const instrument = document.getElementById("waitInstrument").value;
-        if (!email) return;
-        const entry = { email, instrument, lang, ts: new Date().toISOString() };
-        try {
-          const arr = JSON.parse(localStorage.getItem("makam_ios_waitlist") || "[]");
-          arr.push(entry);
-          localStorage.setItem("makam_ios_waitlist", JSON.stringify(arr.slice(-50)));
-        } catch (_) {}
-        lastPayload = `MakamTuner iOS Waitlist\nEmail: ${email}\nInstrument: ${instrument}\nLang: ${lang}\nTime: ${entry.ts}`;
-        const mailUrl = `mailto:rogerlzp@gmail.com?subject=${encodeURIComponent("MakamTuner iOS Waitlist - " + instrument)}&body=${encodeURIComponent(lastPayload)}`;
-        mailtoLink.setAttribute("href", mailUrl);
-        statusText.textContent = lang === "tr"
-          ? `Kaydınız yerelde saklandı (${instrument}). Listeye işlenmesi için lütfen tek tıkla e-posta gönderin:`
-          : lang === "ar"
-            ? `تم حفظ طلبك محلياً (${instrument}). اضغط أدناه لإرسال رسالة التأكيد إلى صندوق الاستوديو:`
-            : `Saved locally (${instrument}). Click below to send your waitlist confirmation to our studio inbox:`;
-        statusBox.classList.add("visible");
-      });
-
-      copyBtn.addEventListener("click", async () => {
-        if (!lastPayload) return;
-        const doneLabel = lang === "tr" ? "Kopyalandı" : lang === "ar" ? "تم النسخ" : "Copied";
-        const fallbackCopy = () => {
+      function copyTextHttpSafe(text, onDone) {
+        const done = typeof onDone === "function" ? onDone : () => {};
+        const fallback = () => {
           const ta = document.createElement("textarea");
-          ta.value = lastPayload;
+          ta.value = text;
           ta.setAttribute("readonly", "");
           ta.style.position = "fixed";
           ta.style.left = "-9999px";
@@ -912,23 +986,129 @@
           ta.select();
           try {
             document.execCommand("copy");
-            copyBtn.textContent = doneLabel;
+            done(true);
           } catch (_) {
-            copyBtn.textContent = lang === "tr" ? "Seç ve Kopyala" : lang === "ar" ? "انسخ يدوياً" : "Copy manually";
+            done(false);
           }
           document.body.removeChild(ta);
         };
         if (navigator.clipboard && window.isSecureContext) {
-          try {
-            await navigator.clipboard.writeText(lastPayload);
-            copyBtn.textContent = doneLabel;
-          } catch (_) {
-            fallbackCopy();
-          }
+          navigator.clipboard.writeText(text).then(() => done(true)).catch(() => fallback());
         } else {
-          fallbackCopy();
+          fallback();
         }
-      });
+      }
+
+      function trackApkClick() {
+        fetch(WAITLIST_API, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ product: "makam-tuner", intent: "android_apk_click", lang }),
+          keepalive: true
+        }).catch(() => {});
+      }
+
+      const apkHero = document.getElementById("apkDownloadHero");
+      const apkBeta = document.getElementById("apkDownloadBeta");
+      if (apkHero) apkHero.addEventListener("click", trackApkClick);
+      if (apkBeta) apkBeta.addEventListener("click", trackApkClick);
+
+      const hashCopyBtn = document.getElementById("apkHashCopy");
+      if (hashCopyBtn) {
+        hashCopyBtn.addEventListener("click", () => {
+          copyTextHttpSafe(APK_SHA256, (ok) => {
+            if (ok) {
+              hashCopyBtn.textContent = I18N[lang].hashCopied || I18N.en.hashCopied;
+              setTimeout(() => {
+                hashCopyBtn.textContent = I18N[lang].hashCopy || I18N.en.hashCopy;
+              }, 1600);
+            }
+          });
+        });
+      }
+
+      const form = document.getElementById("waitlistForm");
+      const statusBox = document.getElementById("waitStatus");
+      const statusText = document.getElementById("waitStatusText");
+      const statusFallback = document.getElementById("waitStatusFallback");
+      const waitSubmitBtn = form ? form.querySelector('button[type="submit"]') : null;
+
+      function setWaitlistIdle() {
+        waitlistBusy = false;
+        if (waitSubmitBtn) {
+          waitSubmitBtn.disabled = false;
+          waitSubmitBtn.textContent = I18N[lang].waitBtn || I18N.en.waitBtn;
+        }
+      }
+
+      function showWaitSuccess(duplicate) {
+        statusBox.classList.remove("error");
+        statusText.textContent = duplicate
+          ? (I18N[lang].waitSuccessDup || I18N.en.waitSuccessDup)
+          : (I18N[lang].waitSuccess || I18N.en.waitSuccess);
+        if (statusFallback) {
+          statusFallback.hidden = true;
+          statusFallback.innerHTML = "";
+        }
+        statusBox.classList.add("visible");
+        setWaitlistIdle();
+      }
+
+      function showWaitFailure() {
+        statusBox.classList.add("error");
+        statusText.textContent = I18N[lang].waitFail || I18N.en.waitFail;
+        if (statusFallback) {
+          statusFallback.hidden = false;
+          statusFallback.innerHTML = `${I18N[lang].waitFailMail || I18N.en.waitFailMail} <a href="mailto:rogerlzp@gmail.com">rogerlzp@gmail.com</a>`;
+        }
+        statusBox.classList.add("visible");
+        setWaitlistIdle();
+      }
+
+      if (form) {
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          if (waitlistBusy) return;
+          const emailInput = document.getElementById("waitEmail");
+          const email = emailInput ? emailInput.value.trim() : "";
+          const instrument = document.getElementById("waitInstrument").value;
+          if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            if (emailInput) emailInput.focus();
+            return;
+          }
+          waitlistBusy = true;
+          if (waitSubmitBtn) {
+            waitSubmitBtn.disabled = true;
+            waitSubmitBtn.textContent = I18N[lang].waitSaving || I18N.en.waitSaving;
+          }
+          statusBox.classList.remove("visible", "error");
+          try {
+            const res = await fetch(WAITLIST_API, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                email,
+                instrument,
+                lang,
+                product: "makam-tuner",
+                intent: "ios_waitlist"
+              })
+            });
+            let data = null;
+            try {
+              data = await res.json();
+            } catch (_) {}
+            if (res.ok && data && data.ok === true) {
+              showWaitSuccess(!!data.duplicate);
+              form.reset();
+            } else {
+              showWaitFailure();
+            }
+          } catch (_) {
+            showWaitFailure();
+          }
+        });
+      }
 
       // Interactive 53-TET / 24-TET Karplus-Strong Reference Comma Audition (iOS Safari safe)
       const A4 = 440.0;
